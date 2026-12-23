@@ -91,3 +91,139 @@ frames!(Crypt => enum Frame {
 holds!(Hide { me });
 holds!(NextTurn { group });
 holds!(Take { group });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    const PILES: [&str; 3] = ["Crypt", "Astrolabe", "Village"];
+    const HIDE: Option<(Player, Asker, u8)> = Some((P0, Asker::Card(id::CRYPT), 0));
+    const TAKE: Option<(Player, Asker, u8)> = Some((P0, Asker::Card(id::CRYPT), 2));
+
+    /// P0 has played every Treasure of `hand` and is at its Night decision.
+    fn night(hand: &[CardId]) -> Game {
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, hand, &[id::COPPER; 16], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        g.step(Choice::Mode(0));
+        g.until(P0, Phase::Night);
+        g
+    }
+
+    fn to_p0(g: &mut Game) {
+        g.next_turn();
+        while g.turn().0 != P0 {
+            g.next_turn();
+        }
+    }
+
+    /// Nocturne p.5 and the 2022 errata: any number of the non-Duration Treasures in play, then
+    /// one a turn back to hand. The coins they gave stay.
+    #[test]
+    fn treasures_wait_under_it_and_come_back_one_a_turn() {
+        // The second Crypt keeps the Night phase open after the first one's pick.
+        let mut g = night(&[id::CRYPT, id::CRYPT, id::GOLD, id::SILVER, id::COPPER, id::ASTROLABE]);
+        let coins = g.coins();
+        g.play(id::CRYPT);
+        assert_eq!(g.asks(), HIDE);
+        g.refused(card(id::ASTROLABE));
+        g.refused(card(id::CRYPT));
+        // A set is picked in the order of the kinds: Silver before Gold.
+        g.play(id::SILVER);
+        g.play(id::GOLD);
+        let mut under = vec![id::GOLD, id::SILVER];
+        under.sort_unstable();
+        assert_eq!((g.groups(P0), g.coins(), g.count(Loc::InPlay(P0), id::COPPER)), (vec![under], coins, 1));
+        assert_eq!(g.count(Loc::InPlay(P0), id::GOLD), 0);
+        to_p0(&mut g);
+        // Astrolabe's half waits too, and the owner orders the two.
+        g.play(id::CRYPT);
+        assert_eq!(g.asks(), TAKE);
+        g.play(id::GOLD);
+        assert_eq!((g.groups(P0), g.count(Loc::Hand(P0), id::GOLD), g.pending()), (vec![vec![id::SILVER]], 1, 1));
+        to_p0(&mut g);
+        assert_eq!((g.groups(P0).len(), g.pending(), g.count(Loc::Hand(P0), id::SILVER)), (0, 0, 1));
+        assert_eq!(g.count(Loc::InPlay(P0), id::CRYPT), 1, "until this turn's Clean-up");
+        g.next_turn();
+        assert_eq!(g.count(Loc::InPlay(P0), id::CRYPT), 0);
+    }
+
+    #[test]
+    fn with_nothing_under_it_it_is_discarded_this_turn() {
+        for hand in [&[id::CRYPT, id::GOLD][..], &[id::CRYPT][..]] {
+            let mut g = night(hand);
+            g.play(id::CRYPT);
+            g.close(id::CRYPT);
+            assert_eq!((g.pending(), g.groups(P0).len()), (0, 0));
+            g.next_turn();
+            assert_eq!(g.count(Loc::InPlay(P0), id::CRYPT), 0);
+        }
+    }
+
+    /// Two Crypts keep two groups, and each gives one card a turn.
+    #[test]
+    fn two_crypts_never_mix() {
+        let mut g = night(&[id::CRYPT, id::CRYPT, id::GOLD, id::GOLD, id::SILVER, id::SILVER]);
+        g.play(id::CRYPT);
+        g.play(id::GOLD);
+        g.play(id::GOLD);
+        g.close(id::CRYPT);
+        g.play(id::CRYPT);
+        g.play(id::SILVER);
+        g.play(id::SILVER);
+        g.close(id::CRYPT);
+        assert_eq!((g.groups(P0), g.pending()), (vec![vec![id::GOLD; 2], vec![id::SILVER; 2]], 2));
+        to_p0(&mut g);
+        // Each pick is of one card alone, so both are taken without a decision.
+        assert_eq!((g.groups(P0), g.pending()), (vec![vec![id::GOLD], vec![id::SILVER]], 2));
+        assert_eq!([id::GOLD, id::SILVER].map(|c| g.count(Loc::Hand(P0), c)), [1, 1]);
+        to_p0(&mut g);
+        assert_eq!((g.groups(P0).len(), g.pending()), (0, 0));
+    }
+
+    /// Which Treasures went under is public, and which comes back is not: the worlds take
+    /// different cards.
+    #[test]
+    fn which_card_came_back_is_hidden_from_the_other_player() {
+        let w = [id::GOLD, id::SILVER].map(|first| {
+            let mut g = night(&[id::CRYPT, id::GOLD, id::SILVER]);
+            g.play(id::CRYPT);
+            g.play(id::SILVER);
+            g.play(id::GOLD);
+            g.close(id::CRYPT);
+            assert_eq!(g.known(P1, Loc::Hand(P0)), 0);
+            to_p0(&mut g);
+            g.play(first);
+            g
+        });
+        alike(P1, w, 3, playing(&[id::COPPER]));
+    }
+
+    /// In a possessed turn the possessor picks, and the cards are the possessed player's.
+    #[test]
+    fn a_possessed_player_s_crypt_is_the_possessed_player_s() {
+        let mut g = possessed(&PILES, &[id::CRYPT, id::GOLD, id::SILVER], &[id::COPPER; 12]);
+        g.until(P1, Phase::Treasure);
+        g.step(Choice::Mode(0));
+        g.until(P1, Phase::Night);
+        g.play(id::CRYPT);
+        assert_eq!((g.asks(), g.actor()), (Some((P1, Asker::Card(id::CRYPT), 0)), Some(P0)));
+        g.play(id::SILVER);
+        // The pick ends with no kind left, and with it the possessed turn.
+        g.play(id::GOLD);
+        assert_eq!((g.turn().1, g.actor(), g.asks()), (TurnKind::Normal, Some(P1), Some((P1, Asker::Card(id::CRYPT), 2))));
+    }
+
+    #[test]
+    fn cards_under_it_when_the_game_ends_count() {
+        let mut g = night(&[id::CRYPT, id::GOLD]);
+        let owned = g.s.owned(P0);
+        g.play(id::CRYPT);
+        g.play(id::GOLD);
+        g.drain(id::PROVINCE, g.count(Loc::Supply, id::PROVINCE));
+        g.next_turn();
+        assert!(g.s.decision().is_none(), "the Province pile is empty");
+        assert_eq!((g.groups(P0), g.s.owned(P0)), (vec![vec![id::GOLD]], owned));
+    }
+}

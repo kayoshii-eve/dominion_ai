@@ -1128,7 +1128,13 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::SetAsideDown { player, to, .. } if possessed(player) => {
             (DOWN_POSSESSED, player, arrived(before, after, to))
         }
-        Step::Return { group, .. } if possessed(group.owner()) => {
+        Step::TopToWaiting { player, group } if possessed(player) => {
+            (DOWN_POSSESSED, player, arrived(before, after, Loc::Waiting(group)))
+        }
+        Step::SetAsideSelected { from: Loc::Hand(player), group } if possessed(player) => {
+            (DOWN_POSSESSED, player, arrived(before, after, Loc::Waiting(group)))
+        }
+        Step::Return { group, .. } | Step::ReturnGroup { group } if possessed(group.owner()) => {
             let player = group.owner();
             (CAME_BACK, player, arrived(before, after, Loc::Hand(player)))
         }

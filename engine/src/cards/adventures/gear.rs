@@ -65,3 +65,166 @@ frames!(Gear => enum Frame {
 });
 holds!(SetAside { me, lasts });
 holds!(NextTurn { group });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    const PILES: [&str; 5] = ["Gear", "Throne Room", "Royal Carriage", "Village", "Band of Misfits"];
+    const SET: Option<(Player, Asker, u8)> = Some((P0, Asker::Card(id::GEAR), 0));
+
+    fn ready(hand: &[CardId], top: &[CardId]) -> Game {
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, hand, &[top, &[id::COPPER; 12]].concat(), &[], &[]);
+        g.action_phase();
+        g
+    }
+
+    fn to_p0(g: &mut Game) {
+        g.next_turn();
+        while g.turn().0 != P0 {
+            g.next_turn();
+        }
+    }
+
+    /// Adventures p.12: two cards, then up to two of the hand face down until the next turn
+    /// starts.
+    #[test]
+    fn up_to_two_cards_wait_for_the_next_turn() {
+        for (picks, waits) in [(&[id::GOLD, id::DUCHY][..], 2), (&[id::GOLD][..], 1), (&[][..], 0)] {
+            let mut g = ready(&[id::GEAR, id::ESTATE], &[id::GOLD, id::DUCHY]);
+            g.play(id::GEAR);
+            assert_eq!(g.asks(), SET);
+            for &c in picks {
+                g.play(c);
+            }
+            g.close(id::GEAR);
+            assert_eq!(g.groups(P0).iter().map(Vec::len).sum::<usize>(), waits);
+            assert_eq!(g.pending(), usize::from(waits > 0));
+            g.next_turn();
+            assert_eq!(g.count(Loc::InPlay(P0), id::GEAR), u8::from(waits > 0));
+            if waits == 0 {
+                continue;
+            }
+            g.next_turn();
+            let came: u8 = picks.iter().map(|&c| g.count(Loc::Hand(P0), c)).sum();
+            assert_eq!((g.groups(P0).len(), g.pending(), usize::from(came)), (0, 0, waits));
+            g.next_turn();
+            assert_eq!(g.count(Loc::InPlay(P0), id::GEAR), 0);
+        }
+    }
+
+    /// With an empty deck and an empty hand there is nothing to pick.
+    #[test]
+    fn with_no_card_it_is_discarded_this_turn() {
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::GEAR], &[], &[], &[]);
+        g.action_phase();
+        g.play(id::GEAR);
+        assert_eq!((g.pending(), g.groups(P0).len(), g.past_actions()), (0, 0, true));
+        g.next_turn();
+        assert_eq!(g.count(Loc::InPlay(P0), id::GEAR), 0);
+    }
+
+    /// Two plays keep two groups; each comes back whole.
+    #[test]
+    fn each_play_keeps_its_own_group() {
+        for by in [id::THRONE_ROOM, id::ROYAL_CARRIAGE] {
+            let mut g = Game::new(&PILES);
+            let mut hand = vec![id::GEAR, id::ESTATE, id::DUCHY];
+            if by == id::ROYAL_CARRIAGE {
+                g.to_mat(P0, by);
+            } else {
+                hand.push(by);
+            }
+            g.arrange(P0, &hand, &[&[id::GOLD, id::SILVER, id::PROVINCE, id::CURSE][..], &[id::COPPER; 12]].concat(), &[], &[]);
+            g.action_phase();
+            if by == id::THRONE_ROOM {
+                g.play(by);
+            }
+            g.play(id::GEAR);
+            // A set is picked in the order of the kinds: Silver before Gold.
+            g.play(id::SILVER);
+            g.play(id::GOLD);
+            if by == id::ROYAL_CARRIAGE {
+                g.call_carriage();
+            }
+            g.play(id::ESTATE);
+            g.play(id::DUCHY);
+            let mut groups = vec![vec![id::SILVER, id::GOLD], vec![id::ESTATE, id::DUCHY]];
+            groups.iter_mut().for_each(|g| g.sort_unstable());
+            assert_eq!((g.groups(P0), g.pending()), (groups, 2), "{by:?}");
+            to_p0(&mut g);
+            assert_eq!((g.groups(P0).len(), g.pending()), (0, 0));
+            assert_eq!([id::GOLD, id::SILVER, id::ESTATE, id::DUCHY].map(|c| g.count(Loc::Hand(P0), c)), [1; 4]);
+            assert_eq!([id::GEAR, by].map(|c| g.count(Loc::InPlay(P0), c)), [1, 1]);
+            g.next_turn();
+            assert_eq!([id::GEAR, by].map(|c| g.count(Loc::InPlay(P0), c)), [0, 0]);
+        }
+    }
+
+    #[test]
+    fn a_reckless_gear_keeps_two_groups() {
+        let mut g = Game::traits(&["Gear"], &[], &[("Reckless", "Gear")]);
+        g.arrange(P0, &[id::GEAR, id::ESTATE, id::DUCHY], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::GEAR);
+        g.play(id::ESTATE);
+        g.close(id::GEAR);
+        g.play(id::DUCHY);
+        g.close(id::GEAR);
+        assert_eq!((g.groups(P0).len(), g.pending()), (2, 2));
+    }
+
+    /// A Throne Room played from the Supply keeps nothing in play: what the second play sets
+    /// aside stays aside (Q-0020, Q-0066).
+    #[test]
+    fn a_lost_play_s_cards_stay_aside() {
+        let mut g = ready(&[id::BAND_OF_MISFITS, id::GEAR, id::ESTATE, id::DUCHY], &[id::COPPER; 4]);
+        g.play(id::BAND_OF_MISFITS);
+        g.play(id::THRONE_ROOM);
+        g.play(id::GEAR);
+        g.play(id::ESTATE);
+        g.close(id::GEAR);
+        g.play(id::DUCHY);
+        g.close(id::GEAR);
+        assert_eq!((g.groups(P0), g.pending()), (vec![vec![id::ESTATE]], 1));
+        assert_eq!(g.count(Loc::Stranded(P0), id::DUCHY), 1);
+    }
+
+    #[test]
+    fn band_of_misfits_cannot_play_it() {
+        let mut g = ready(&[id::BAND_OF_MISFITS], &[]);
+        g.play(id::BAND_OF_MISFITS);
+        g.refused(card(id::GEAR));
+    }
+
+    /// The possessor picks for the possessed player and sees the cards come back.
+    #[test]
+    fn a_possessed_player_s_gear_returns_in_that_player_s_own_turn() {
+        let mut g = possessed(&PILES, &[id::GEAR, id::GOLD], &[id::COPPER; 12]);
+        g.play(id::GEAR);
+        assert_eq!((g.asks(), g.actor()), (Some((P1, Asker::Card(id::GEAR), 0)), Some(P0)));
+        g.play(id::GOLD);
+        g.close(id::GEAR);
+        assert_eq!(g.groups(P1), vec![vec![id::GOLD]]);
+        g.next_turn();
+        while g.turn().0 != P1 {
+            g.next_turn();
+        }
+        assert_eq!((g.turn().1, g.count(Loc::Hand(P1), id::GOLD), g.seen(P0, Loc::Hand(P1), id::GOLD)), (TurnKind::Normal, 1, 1));
+    }
+
+    /// The other player sees how many cards wait and not which.
+    #[test]
+    fn the_cards_set_aside_are_hidden_from_the_other_player() {
+        let w = [id::ESTATE, id::DUCHY].map(|aside| {
+            let mut g = ready(&[id::GEAR, id::ESTATE, id::DUCHY], &[id::COPPER; 4]);
+            g.play(id::GEAR);
+            g.play(aside);
+            g.close(id::GEAR);
+            g
+        });
+        alike(P1, w, 2, playing(&[id::COPPER]));
+    }
+}

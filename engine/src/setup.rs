@@ -2675,6 +2675,38 @@ mod tests {
         assert!(refused * 20 < 20_000, "{refused}");
     }
 
+    /// A play with a group of its own is a pending entry of its own, as many as the copies can be
+    /// played at once, and its cards wait: Gear two a play, an Archive two after its first, Crypt
+    /// every Treasure. Setup refuses a kingdom whose plays pass `PENDING_CAP` or `WAITING_CAP`.
+    #[test]
+    fn group_bounds_and_the_kingdoms_setup_refuses() {
+        let b = |piles: &[&str]| {
+            let k = Kingdom::from_names(piles, &[]).expect("runs");
+            (k.pending_bound(), k.waiting_bound())
+        };
+        assert_eq!(b(&["Gear"]), (10, 20));
+        assert_eq!(b(&["Archive"]), (10, 21));
+        assert_eq!(b(&["Gear", "Throne Room"]), (20, 40));
+        assert_eq!(b(&["Archive", "Throne Room", "Royal Carriage"]), (30, 61));
+        assert_eq!(b(&["Crypt"]), (10, 60 + 40 + 30 + 14));
+        let mut rng = crate::chance::Rng::new(9);
+        let (mut refused, mut worst) = (0, (0, 0));
+        let mut why = std::collections::BTreeMap::new();
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::GROUP_POOL);
+            match k.capacity() {
+                Ok(()) => worst = (worst.0.max(k.pending_bound()), worst.1.max(k.waiting_bound())),
+                Err(e) => {
+                    refused += 1;
+                    *why.entry(format!("{e:?}")).or_insert(0) += 1;
+                }
+            }
+        }
+        println!("20,000 kingdoms of pool 60: refused {refused}; worst accepted pending and waiting {worst:?}");
+        println!("refused by: {why:?}");
+        assert!(refused * 100 < 20_000, "{refused}");
+    }
+
     /// What the nine cards with a trigger of their own add to the bounds of a kingdom that trashes
     /// four cards at once: the frames of the deepest trigger (Squire's or Catacombs' question, and
     /// over the gain the trigger of a gained Lost City or Port) over the four windows. And the count

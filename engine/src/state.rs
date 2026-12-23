@@ -22,7 +22,7 @@ pub(crate) const STACK_CAP: usize = 512;
 /// Distinct pending effects alive at once. Identical ones merge into one entry with a count,
 /// so the bound is the number of distinct (player, timing, frame) values. The setup bound
 /// (`Kingdom::pending_bound`) is the kernel unit's work.
-pub(crate) const PENDING_CAP: usize = 24;
+pub(crate) const PENDING_CAP: usize = 48;
 
 pub(crate) type Stack = Inline<Frame, STACK_CAP>;
 

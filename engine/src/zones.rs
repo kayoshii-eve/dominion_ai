@@ -608,6 +608,10 @@ impl Group {
         Group(n << 1 | p.0)
     }
 
+    pub(crate) fn is_haven(self) -> bool {
+        self.0 >> 1 == Self::HAVEN
+    }
+
     pub(crate) fn owner(self) -> Player {
         if self.0 & 1 == 0 {
             Player::P0
@@ -646,7 +650,7 @@ impl Default for Waiting {
 }
 
 /// Most cards that wait set aside at once, both players' together (`Kingdom::waiting_bound`).
-pub(crate) const WAITING_CAP: usize = 80;
+pub(crate) const WAITING_CAP: usize = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Zones {

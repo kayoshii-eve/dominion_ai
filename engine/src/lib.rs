@@ -81,6 +81,6 @@ mod sizes {
         // 15,908 bytes (15,906 in a release build), with 512 frames, 256 in-play records and a deck of
         // 1,024. The time of a copy follows the bytes; the design document has it measured at each
         // size (the capacity of the frame stack).
-        assert!(state <= 16 * 1024, "State grew past 16 KiB: revisit the capacity table");
+        assert!(state <= 18 * 1024, "State grew past 18 KiB: revisit the capacity table");
     }
 }

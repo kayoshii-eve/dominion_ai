@@ -456,9 +456,12 @@ pub(crate) const TOKEN_GIVERS: [CardId; 9] = [
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 4] = [
+const NO_FIELD: [(CardId, &str); 7] = [
     (id::ISLAND, "encoding version 4 has no field for the Island mats"),
     (id::HAVEN, "encoding version 4 has no field for cards that wait set aside"),
+    (id::ARCHIVE, "encoding version 4 has no field for cards that wait set aside"),
+    (id::GEAR, "encoding version 4 has no field for cards that wait set aside"),
+    (id::CRYPT, "encoding version 4 has no field for cards that wait set aside"),
     (id::NATIVE_VILLAGE, "encoding version 4 has no field for the Native Village mats"),
     (id::HIGHWAY, "encoding version 4 has no field for the turn's cost reduction"),
 ];
@@ -469,8 +472,8 @@ const NO_FIELD: [(CardId, &str); 4] = [
 /// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the
 /// game, and so is every card that gives them (`TOKEN_GIVERS`). So is Druid: no field holds its three Boons, nor the cards The River's Gift still owes at
 /// the end of the turn; and Werewolf: no field holds the States, nor which Hexes are left. So are
-/// Haven, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
-/// cards on the players' mats, nor those that wait set aside. Highway is refused: no field holds how
+/// Haven, Archive, Gear, Crypt, Island and Native Village, in the kingdom or as Way of the Mouse's card:
+/// no field holds the cards on the players' mats, nor those that wait set aside. Highway is refused: no field holds how
 /// much the costs are lowered. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.

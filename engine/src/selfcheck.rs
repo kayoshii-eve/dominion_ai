@@ -24,6 +24,8 @@ use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Group, Loc, PlayRef, DECK_CAP};
 
+#[path = "selfcheck/groups.rs"]
+mod groups;
 #[path = "selfcheck/mats.rs"]
 mod mats;
 #[path = "selfcheck/names.rs"]
@@ -33,6 +35,7 @@ mod prosperity;
 #[path = "selfcheck/triggers.rs"]
 mod triggers;
 
+use groups::GroupRecord;
 use mats::MatRecord;
 pub use mats::Mats;
 use names::NameRecord;
@@ -314,13 +317,13 @@ const ADVENTURES_A: [&str; 10] = [
 /// numbered pool says otherwise.
 pub const EVERY_CARD: [&str; 188] = joined(
     &joined::<185>(
-    &joined::<174>(
-        &joined::<162>(
-            &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
-            &DARK_AGES,
+        &joined::<174>(
+            &joined::<162>(
+                &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
+                &DARK_AGES,
+            ),
+            &PROSPERITY,
         ),
-        &PROSPERITY,
-    ),
         &CORNUCOPIA,
     ),
     &SET_ASIDE_GROUPS,
@@ -1800,6 +1803,8 @@ impl OwedRecord {
                 *held.entry(f.card_id()).or_insert(0) += i64::from(e.count);
             }
         }
+        // `GroupRecord` compares these, which owe by the cards their groups hold.
+        held.retain(|c, _| !groups::CARDS.contains(c));
         if held != owed {
             return Some(format!("{next:?} started a turn with {held:?} to come, {owed:?} owed by its plays"));
         }
@@ -4670,6 +4675,7 @@ struct Game {
     hexes: Option<HexRecord>,
     way_gifts: WayRecord,
     mats: Option<MatRecord>,
+    groups: Option<GroupRecord>,
     triggers: Option<TriggerRecord>,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
@@ -4836,6 +4842,7 @@ impl Game {
             debts: DebtRecord::of(s),
             hexes: HexRecord::of(s),
             mats: MatRecord::of(s),
+            groups: GroupRecord::of(s),
             triggers: TriggerRecord::of(s),
             inherited: [0; Player::COUNT],
             trashed_potion: false,
@@ -4913,6 +4920,7 @@ impl Game {
             || self.hexes.is_some()
             || self.empires.is_some()
             || self.mats.is_some()
+            || self.groups.is_some()
             || self.triggers.is_some();
         let dark = [id::SAGE, id::WANDERING_MINSTREL, id::STOREROOM, id::POOR_HOUSE];
         let dark = dark.iter().any(|&c| s.slot_of(c).is_some());
@@ -4979,7 +4987,9 @@ impl Game {
         self.owed.read(s, call.is_some(), &log);
         self.counts.read(s, &log);
         let counted = self.counts.differs(s, before.turn.number, actions);
-        let owed = steps.take_started().iter().find_map(|t| self.owed.started(s, t));
+        let turns = steps.take_started();
+        let owed = turns.iter().find_map(|t| self.owed.started(s, t));
+        let owed = owed.or_else(|| self.groups.as_mut().and_then(|r| r.differs(s, &log, &turns)));
         let owed = owed.or_else(|| steps.take_opened().iter().find_map(|(n, has)| self.owed.opened(*n, has)));
         if s.decision().is_some_and(names::shop_asks) && s.turn.number == before.turn.number {
             asks.push(s.turn.played.total());
@@ -9234,6 +9244,21 @@ pub(crate) mod kit {
             self.s.legal().as_slice().to_vec()
         }
 
+        /// The cards `p`'s waiting effects hold, one sorted list for each group.
+        pub(crate) fn groups(&self, p: Player) -> Vec<Vec<CardId>> {
+            let mut by = std::collections::BTreeMap::<Group, Vec<CardId>>::new();
+            for w in self.s.zones.waiting.as_slice().iter().filter(|w| w.group.owner() == p) {
+                let (k, _) = w.card.card().expect("a card that waits");
+                by.entry(w.group).or_default().push(self.s.id(k));
+            }
+            by.into_values()
+                .map(|mut cards| {
+                    cards.sort_unstable();
+                    cards
+                })
+                .collect()
+        }
+
         /// Who decides now, and which pause asks: the card (or phase) and the pause's position.
         pub(crate) fn asks(&self) -> Option<(Player, Asker, u8)> {
             self.s.decision().map(|d| (d.subject, d.kind.asker, d.kind.step))
@@ -9610,6 +9635,7 @@ pub(crate) mod kit {
             let Some(d) = a.s.decision() else { return asked };
             let turn = a.s.turn.number;
             let same = a.s.observe(viewer) == b.s.observe(viewer);
+
             assert!(same, "{viewer:?} told the worlds apart at decision {n}, turn {turn}: {d:?}");
             asked.push(d.kind.asker);
             if n > 0 && d.actor == viewer && turn > after {

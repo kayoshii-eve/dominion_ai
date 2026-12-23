@@ -80,6 +80,11 @@ pub enum Verb {
     /// Native Village mat, the cards nothing brings back, or one card that waits set aside.
     LookFaceDown,
     ToTavern,
+    /// Cards from the hand or the deck top into a play's own face-down group (Archive, Gear).
+    /// Haven's cards are `SetAsideDown`.
+    GroupAside,
+    /// Cards of a play's own group back to hand.
+    GroupReturn,
     /// Cards in play set aside face down under a waiting effect; which left play is public
     /// (Crypt).
     SetAsidePlayed,
@@ -144,10 +149,11 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::TopToVillage => (Verb::TopToVillage, Count),
         Move::VillageToHand => (Verb::VillageToHand, Count),
         Move::SetAsideDown(..) => (Verb::SetAsideDown, Count),
-        Move::Return(..) | Move::ReturnGroup(_) => (Verb::Return, Count),
-        Move::TopToWaiting(_) => (Verb::SetAsideDown, Count),
+        Move::Return(_, g) if g.is_haven() => (Verb::Return, Count),
+        Move::Return(..) | Move::ReturnGroup(_) => (Verb::GroupReturn, Count),
+        Move::TopToWaiting(_) => (Verb::GroupAside, Count),
         Move::SelectedToWaiting(Loc::InPlay(_), _) => (Verb::SetAsidePlayed, All),
-        Move::SelectedToWaiting(..) => (Verb::SetAsideDown, Count),
+        Move::SelectedToWaiting(..) => (Verb::GroupAside, Count),
         Move::StrandGroup(_) => (Verb::Stranded, Count),
         Move::LookMat(_) | Move::LookWaiting(..) => (Verb::LookFaceDown, Count),
     }
@@ -516,6 +522,8 @@ fn rank(verb: Verb) -> u8 {
         Verb::AsideToHand => 38,
         Verb::SetAsidePlayed => 39,
         Verb::Stranded => 40,
+        Verb::GroupAside => 41,
+        Verb::GroupReturn => 42,
     }
 }
 
