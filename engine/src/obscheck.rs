@@ -1155,7 +1155,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let player = from.owner()?;
             return (moved > 0).then_some(Shown { verb: TOGETHER, player, cards: Counts::default(), moved, at: None });
         }
-        Step::DiscardTop { player, .. } | Step::DiscardLooked { player, .. } => {
+        Step::DiscardTop { player, .. } => {
             let deck = Loc::Deck(player);
             let moved = before.zones.size(deck).saturating_sub(after.zones.size(deck));
             return (moved > 0).then_some(Shown { verb: TOGETHER, player, cards: Counts::default(), moved, at: None });
