@@ -6,11 +6,12 @@ import pytest
 torch = pytest.importorskip("torch", reason="PyTorch is in the dependency group learn: uv sync --group learn")
 
 import dominion  # noqa: E402
-from dominion import layout  # noqa: E402
-from dominion.selfplay import effects, kingdoms, net, tokens  # noqa: E402
-from dominion.selfplay.collect import TURN_CAP  # noqa: E402
+from dominion import FIRST_CARD, STOP, layout  # noqa: E402
+from dominion.selfplay import kingdoms, net, tokens  # noqa: E402
 
-TINY = net.NetConfig(width=32, layers=2, heads=2, feed=64)
+TINY = net.NetConfig(width=32, layers=2)
+CARD = tokens.CARD_NUMBERS.index
+SCENE = tokens.SCENE_NUMBERS.index
 
 
 @pytest.fixture(scope="module")
@@ -29,10 +30,20 @@ def rows():
     return np.concatenate(obs), np.concatenate(mask)
 
 
-def model():
+def model(config=TINY, readouts=True):
+    """A network of fixed weights. A new one reads nothing yet, so with ``readouts`` its readouts are
+    drawn too: what it answers then depends on its input."""
     torch.manual_seed(1)
-    cards = np.array([dominion.card_number(c) for c in (*kingdoms.BASE, *kingdoms.BASICS)])
-    return net.EntityTransformer(TINY, cards, effects.rows(cards)).eval()
+    m = net.EntityTransformer(config).eval()
+    if readouts:
+        for readout in (m.card_score, m.mode_scores, m.win):
+            torch.nn.init.normal_(readout.weight, std=0.3)
+    return m
+
+
+def answer(m, t):
+    with torch.no_grad():
+        return m(net.to_torch(t))
 
 
 def test_the_split_keeps_its_kingdoms_out_of_training():
@@ -46,13 +57,21 @@ def test_the_split_keeps_its_kingdoms_out_of_training():
     assert kingdoms.split() == split
 
 
-def test_an_untrained_network_answers_a_batch_of_kingdoms_with_legal_actions_only(rows):
+def test_an_untrained_network_plays_every_legal_action_alike_and_values_every_row_at_0(rows):
     obs, mask = rows
-    t = tokens.tokenize(obs, mask, TURN_CAP)
-    with torch.no_grad():
-        out = model()(net.to_torch(t))
-    p = out.policy.exp().numpy()
-    assert np.isfinite(out.value().numpy()).all() and np.isfinite(out.margin.numpy()).all()
+    t = tokens.tokenize(obs, mask)
+    out = answer(model(readouts=False), t)
+    legal = t.action >= 0
+    share = legal / legal.sum(1, keepdims=True)
+    np.testing.assert_allclose(out.policy.exp().numpy(), share, atol=1e-6)
+    assert (out.value().numpy() == 0).all()
+    assert len(set(legal.sum(1))) > 3, "rows of one width would not tell a padded column from a legal one"
+
+
+def test_only_the_legal_actions_of_a_row_have_a_share(rows):
+    obs, mask = rows
+    t = tokens.tokenize(obs, mask)
+    p = answer(model(), t).policy.exp().numpy()
     np.testing.assert_allclose(p.sum(1), 1, atol=1e-5)
     assert (p[t.action < 0] == 0).all() and (p[t.action >= 0] > 0).all()
     r, a = np.nonzero(t.action >= 0)
@@ -61,92 +80,197 @@ def test_an_untrained_network_answers_a_batch_of_kingdoms_with_legal_actions_onl
     np.testing.assert_array_equal(named, mask)
 
 
-def test_a_card_action_points_to_its_own_card(rows):
+def test_an_action_that_names_a_card_reads_that_card_s_row(rows):
     obs, mask = rows
-    t = tokens.tokenize(obs, mask, TURN_CAP)
-    r, a = np.nonzero(t.action >= dominion.FIRST_CARD)
-    np.testing.assert_array_equal(
-        t.card[r, t.target[r, a] - tokens.GLOBALS], t.action[r, a] - dominion.FIRST_CARD
-    )
-    assert (t.target[(t.action >= 0) & (t.action < dominion.FIRST_CARD)] == tokens.DECISION).all()
+    t = tokens.tokenize(obs, mask)
+    r, a = np.nonzero(t.action >= FIRST_CARD)
+    np.testing.assert_array_equal(t.card[r, t.read[r, a] - FIRST_CARD], t.action[r, a] - FIRST_CARD)
+
+    # Without attention a row's score comes from that row alone: other numbers in the row of one
+    # legal card move its action against every other action and nothing else.
+    m = model(net.NetConfig(width=32, layers=0))
+    j = np.argmax((t.action >= FIRST_CARD).any(1) & ((t.action >= 0).sum(1) > 2))
+    one = tokens.Tokens(*(x[j : j + 1] for x in t))
+    named = int(np.argmax(one.action[0] >= FIRST_CARD))
+    numbers = one.card_numbers.copy()
+    numbers[0, one.read[0, named] - FIRST_CARD] += 1
+    a, b = answer(m, one), answer(m, one._replace(card_numbers=numbers))
+    moved = (b.policy - a.policy).numpy()[0][one.action[0] >= 0]
+    others = np.delete(moved, named)
+    np.testing.assert_allclose(others, others[0], atol=1e-6)
+    assert abs(moved[named] - others[0]) > 1e-3
+    assert a.win == b.win
 
 
-def test_the_answer_does_not_depend_on_the_order_of_the_card_tokens(rows):
+def test_the_answer_does_not_depend_on_the_order_of_the_card_rows(rows):
     obs, mask = rows
-    t = tokens.tokenize(obs, mask, TURN_CAP)
+    t = tokens.tokenize(obs, mask)
     order = np.random.default_rng(2).permutation(t.card.shape[1])
-    back = np.concatenate([np.arange(tokens.GLOBALS), tokens.GLOBALS + np.argsort(order)])
+    place = np.argsort(order)
     moved = t._replace(
-        card=t.card[:, order], card_numbers=t.card_numbers[:, order], present=t.present[:, order], target=back[t.target]
+        card=t.card[:, order],
+        card_numbers=t.card_numbers[:, order],
+        read=np.where(t.read >= FIRST_CARD, FIRST_CARD + place[np.maximum(t.read - FIRST_CARD, 0)], t.read),
     )
-    m = model()
-    with torch.no_grad():
-        a, b = m(net.to_torch(t)), m(net.to_torch(moved))
+    m = model().double()
+    double = lambda x: x._replace(card_numbers=x.card_numbers.astype(float), scene_numbers=x.scene_numbers.astype(float))
+    a, b = answer(m, double(t)), answer(m, double(moved))
     legal = t.action >= 0
-    np.testing.assert_allclose(a.policy.numpy()[legal], b.policy.numpy()[legal], atol=1e-4)
-    np.testing.assert_allclose(a.margin.numpy(), b.margin.numpy(), atol=1e-4)
+    np.testing.assert_allclose(a.policy.numpy()[legal], b.policy.numpy()[legal], rtol=0, atol=1e-6)
+    np.testing.assert_allclose(a.win.numpy(), b.win.numpy(), rtol=0, atol=1e-6)
 
 
 def test_padding_does_not_change_an_answer(rows):
     obs, mask = rows
-    t = tokens.tokenize(obs, mask, TURN_CAP)
+    t = tokens.tokenize(obs, mask)
     n, more = len(obs), 5
     padded = t._replace(
         card=np.concatenate([t.card, np.full((n, more), tokens.NO_CARD)], 1),
         card_numbers=np.pad(t.card_numbers, ((0, 0), (0, more), (0, 0)), constant_values=9),
-        present=np.pad(t.present, ((0, 0), (0, more))),
         action=np.pad(t.action, ((0, 0), (0, more)), constant_values=-1),
-        target=np.pad(t.target, ((0, 0), (0, more)), constant_values=tokens.DECISION),
+        read=np.pad(t.read, ((0, 0), (0, more))),
     )
     m = model()
-    with torch.no_grad():
-        a, b = m(net.to_torch(t)), m(net.to_torch(padded))
+    a, b = answer(m, t), answer(m, padded)
     legal = t.action >= 0
-    np.testing.assert_allclose(a.policy.numpy()[legal], b.policy.numpy()[:, :-more][legal], atol=1e-4)
-    np.testing.assert_allclose(a.margin.numpy(), b.margin.numpy(), atol=1e-4)
+    np.testing.assert_allclose(a.policy.numpy()[legal], b.policy.numpy()[:, :-more][legal], atol=1e-5)
+    np.testing.assert_allclose(a.win.numpy(), b.win.numpy(), atol=1e-5)
+    assert (b.policy.numpy()[:, -more:] == -np.inf).all()
 
 
-def test_the_tokens_count_every_card_of_both_players_and_name_the_known_deck_positions(rows):
+def test_two_states_a_player_cannot_tell_apart_give_the_same_tokens():
+    split, rng = kingdoms.split(), np.random.default_rng(5)
+    differed = 0
+    for seed in range(8):
+        game = dominion.Game(list(split.draw(rng)), seed, turn_limit=200)
+        policy = dominion.policies.Uniform(seed)
+        for step in range(120):
+            if game.over:
+                break
+            me = game.decision[0]
+            obs, mask = game.observe(me)
+            if step % 10 == 0:
+                twin = game.determinize(me, 100 * seed + step)
+                differed += bool((twin.observe(1 - me)[0] != game.observe(1 - me)[0]).any())
+                theirs, its_mask = twin.observe(me)
+                for a, b in zip(tokens.tokenize(obs[None], mask[None]), tokens.tokenize(theirs[None], its_mask[None])):
+                    assert a.tobytes() == b.tobytes()
+            game.step(int(policy(obs[None], mask[None])[0]))
+    assert differed > 20, "the two states have to differ for the player across the table"
+
+
+def test_the_card_rows_count_every_card_of_both_players_and_name_the_known_deck_positions(rows):
     obs, mask = rows
-    t = tokens.tokenize(obs, mask, TURN_CAP)
-    column = tokens.CARD_NUMBERS.index
+    t = tokens.tokenize(obs, mask)
     me = layout.get(obs, "viewer").astype(int)
     size = layout.get(obs, "size")
+    places = ("hand", "deck", "discard", "in_play", "aside")
     for who, seat in (("me", me), ("other", 1 - me)):
-        mine = [i for i, z in enumerate(layout.ZONES) if z[-1] in "01" and z != "trash"]
-        total = np.array([sum(size[j, i] for i in mine if layout.ZONES[i][-1] == str(s)) for j, s in enumerate(seat)])
-        np.testing.assert_allclose(t.card_numbers[:, :, column(f"{who}_owned")].sum(1) * 10, total, atol=1e-3)
+        total = np.array([sum(size[j, layout.ZONES.index(f"{z}{s}")] for z in places) for j, s in enumerate(seat)])
+        counted = sum(t.card_numbers[:, :, CARD(f"{who}_{z}")] for z in places)
+        if who == "other":
+            counted = counted + t.card_numbers[:, :, CARD("other_unknown")]
+        np.testing.assert_allclose(counted.sum(1) * 10, total, atol=1e-3)
         for depth in range(tokens.LOOK):
             position = layout.get(obs, "deck_position")[np.arange(len(obs)), seat, depth]
-            named = t.card_numbers[:, :, column(f"{who}_deck_{depth}")]
+            named = t.card_numbers[:, :, CARD(f"{who}_deck_{depth}")]
             np.testing.assert_array_equal(named.sum(1), position >= 0)
             seen = position >= 0
             np.testing.assert_array_equal(t.card[seen, named[seen].argmax(1)], position[seen])
-    assert t.card_numbers[:, :, column("me_deck_0")].any()
+    assert t.card_numbers[:, :, CARD("me_deck_0")].any()
 
 
-def test_a_card_without_a_row_of_effects_makes_the_answer_nan_and_not_a_guess(rows):
-    obs, mask = rows
-    t = tokens.tokenize(obs, mask, TURN_CAP)
-    m = model()
-    village = dominion.card_number("Village")
-    m.effects[village] = torch.nan
-    with torch.no_grad():
-        value = m(net.to_torch(t)).value().numpy()
-    has = (t.card == village).any(1)
-    assert has.any() and not has.all()
-    np.testing.assert_array_equal(np.isnan(value), has)
+def test_a_known_card_deep_in_a_deck_is_told_by_its_position():
+    batch = dominion.VecEnv(1, 1, kingdom=kingdoms.split().new_sets[0]).reset()
+    obs = batch.obs.copy()
+    me = int(layout.get(obs, "viewer")[0])
+    copper, estate = dominion.card_number("Copper"), dominion.card_number("Estate")
+    decks = layout.get(obs, "deck_position")
+    decks[0, me, :10] = -1
+    decks[0, me, [5, 7]] = copper  # the 6th and the 8th card from the top
+    decks[0, me, 6] = estate
+    for z in ("deck0", "deck1"):
+        layout.get(obs, "size")[0, layout.ZONES.index(z)] = 10
+    t = tokens.tokenize(obs, batch.mask)
+    below = dict(zip(t.card[0].tolist(), t.card_numbers[0, :, CARD("me_deck_below")].tolist()))
+    assert (below[copper], below[estate]) == (1 / 2 + 1 / 8, 1 / 4)
+    assert t.card_numbers[0, :, CARD("other_deck_below")].sum() == 0
 
 
 def test_the_opening_row_reads_as_the_opening_of_the_game():
     batch = dominion.VecEnv(4, 1, kingdom=kingdoms.split().new_sets[0]).reset()
-    t = tokens.tokenize(batch.obs, batch.mask, TURN_CAP)
-    player = dict(zip(tokens.PLAYER_NUMBERS, np.moveaxis(t.player_numbers, 2, 0)))
-    turn = dict(zip(tokens.TURN_NUMBERS, t.turn_numbers.T))
-    np.testing.assert_allclose(player["owned"], 1.0)
-    np.testing.assert_allclose(player["points"], 0.3)
-    np.testing.assert_allclose(player["hand"], 0.5)
-    np.testing.assert_allclose(turn["provinces"], 0.8)
-    np.testing.assert_allclose(turn["own_turn"], 0.1)
-    np.testing.assert_allclose(turn["turns_to_cap"], (TURN_CAP - 1) / 100)
-    assert (turn["empty_piles"] == 0).all() and (turn["mine"] == 1).all()
+    t = tokens.tokenize(batch.obs, batch.mask)
+    scene = dict(zip(tokens.SCENE_NUMBERS, t.scene_numbers.T))
+    for name, value in (("own_turn", 0.1), ("actions", 0.1), ("buys", 0.1), ("other_hand", 0.5), ("other_deck", 0.5)):
+        np.testing.assert_allclose(scene[name], value, err_msg=name)
+    np.testing.assert_allclose(scene["my_points"], 0.3)
+    np.testing.assert_allclose(scene["other_points"], 0.3)
+    assert (scene["mine"] == 1).all() and (scene["seat"] == layout.get(batch.obs, "viewer")).all()
+    province = t.card == dominion.card_number("Province")
+    np.testing.assert_allclose(t.card_numbers[:, :, CARD("supply")][province], 0.8)
+    for name in ("picked", "hand_shown", "discard_shown"):
+        assert name in tokens.MISSING and not t.card_numbers[:, :, CARD(name)].any()
+    assert "given" in tokens.MISSING and not t.given.any()
+
+
+def test_every_weight_gets_a_gradient(rows):
+    obs, mask = rows
+    t = tokens.tokenize(obs, mask)
+    rng = np.random.default_rng(4)
+    # The columns the rows do not fill yet are filled here, so that their weights are asked for too.
+    numbers = t.card_numbers.copy()
+    for name in set(tokens.MISSING) & set(tokens.CARD_NUMBERS):
+        numbers[:, :, CARD(name)] = rng.random(t.card.shape)
+    t = net.to_torch(t._replace(card_numbers=numbers, given=rng.integers(0, FIRST_CARD + 1, len(obs))))
+    m = model(readouts=False).train()
+    optimizer = torch.optim.SGD(m.parameters(), 1.0)
+    for _ in range(2):  # from readouts at 0 nothing reaches the body before the first step
+        out = m(t)
+        optimizer.zero_grad()
+        (torch.nn.functional.binary_cross_entropy_with_logits(out.win, (t.phase == 1).float()) - out.policy[:, 0].mean()).backward()
+        optimizer.step()
+    for name, weight in m.named_parameters():
+        assert weight.grad is not None and weight.grad.abs().sum() > 0, name
+
+
+def made_up(n, seed):
+    """``n`` rows of five card rows, each card a legal action beside Stop. The right action names the
+    card of which most are in the hand, or with many coins the card of the fullest pile: the coins
+    are in the scene row and the counts in the card rows. The player is ahead or behind on points."""
+    rng = np.random.default_rng(seed)
+    k, pool = 5, np.array([dominion.card_number(c) for c in (*kingdoms.BASE, *kingdoms.BASICS)])
+    card = np.sort(np.array([rng.choice(pool, k, replace=False) for _ in range(n)]), 1)
+    numbers = np.zeros((n, k, len(tokens.CARD_NUMBERS)), np.float32)
+    counts = rng.permuted(np.tile(np.arange(k) / 4, (n, 2, 1)), axis=2)
+    numbers[:, :, CARD("me_hand")], numbers[:, :, CARD("supply")] = counts[:, 0], counts[:, 1]
+    scene = np.zeros((n, len(tokens.SCENE_NUMBERS)), np.float32)
+    rich = rng.integers(2, size=n)
+    scene[:, SCENE("coins")] = rich
+    scene[:, SCENE("my_points") : SCENE("other_points") + 1] = rng.random((n, 2))
+    action = np.concatenate([np.full((n, 1), STOP), FIRST_CARD + card], 1)
+    read = np.tile(np.concatenate([[STOP], FIRST_CARD + np.arange(k)]), (n, 1))
+    zero = np.zeros(n, np.int64)
+    right = 1 + counts[np.arange(n), rich].argmax(1)
+    ahead = scene[:, SCENE("my_points")] > scene[:, SCENE("other_points")]
+    return net.to_torch(tokens.Tokens(card, numbers, scene, zero, zero, zero, action, read)), torch.from_numpy(right), torch.from_numpy(ahead)
+
+
+def test_a_rule_that_joins_the_scene_row_and_the_card_rows_is_learned():
+    train, right, ahead = made_up(1000, 1)
+    torch.manual_seed(1)
+    m = net.EntityTransformer(TINY)
+    optimizer = torch.optim.AdamW(m.parameters(), 1e-2)
+    order = torch.Generator().manual_seed(1)
+    for _ in range(30):
+        for i in torch.randperm(1000, generator=order).split(100):
+            out = m(tokens.Tokens(*(x[i] for x in train)))
+            loss = -out.policy.gather(1, right[i, None]).mean()
+            loss = loss + torch.nn.functional.binary_cross_entropy_with_logits(out.win, ahead[i].float())
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+    test, right, ahead = made_up(1000, 2)
+    with torch.no_grad():
+        out = m(test)
+    assert (out.policy.argmax(1) == right).float().mean() > 0.9
+    assert ((out.value() > 0) == ahead).float().mean() > 0.9

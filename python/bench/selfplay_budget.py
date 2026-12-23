@@ -26,7 +26,7 @@ from dominion import layout
 from dominion.bots import BigMoneyGreening, BigSmithy
 from dominion.policies import Uniform
 from dominion.selfplay import evaluation, kingdoms, rating
-from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, PLAYER_NUMBERS, tokenize
+from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, SCENE_NUMBERS, tokenize
 
 CAPS = (40, 60, 80, 100, 150, 200, 300)
 LIMIT = 1000
@@ -46,11 +46,10 @@ def network(size: str, seed: int, device: str):
     """An untrained network of ``net.SIZES``."""
     import torch
 
-    from dominion.selfplay import effects, net
+    from dominion.selfplay import net
 
     torch.manual_seed(seed)
-    cards = np.array([dominion.card_number(c) for c in (*kingdoms.BASE, *kingdoms.BASICS)])
-    return net.EntityTransformer(net.SIZES[size], cards, effects.rows(cards)).to(device)
+    return net.EntityTransformer(net.SIZES[size]).to(device)
 
 
 def untrained(seed: int, device: str, size: str):
@@ -61,7 +60,7 @@ def untrained(seed: int, device: str, size: str):
     model = network(size, seed, device).eval()
 
     def policy(obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
-        t = tokenize(obs, mask, LIMIT)
+        t = tokenize(obs, mask)
         with torch.no_grad():
             p = model(net.to_torch(t, device)).policy.exp().cpu()
         return t.action[np.arange(len(obs)), torch.multinomial(p, 1)[:, 0].numpy()]
@@ -85,17 +84,18 @@ def ends(args: argparse.Namespace) -> None:
     open_, turns, decisions = np.ones(n, bool), np.zeros(n, int), np.zeros(n, int)
     result, score, provinces = np.zeros(n, int), np.zeros((n, 2), int), np.zeros(n, int)
     lead = {c: np.full(n, -99) for c in CAPS}
-    points, known_top, seen, legal = PLAYER_NUMBERS.index("points"), CARD_NUMBERS.index("me_deck_0"), 0, 0
+    mine, theirs = SCENE_NUMBERS.index("my_points"), SCENE_NUMBERS.index("other_points")
+    known_top, seen, legal = CARD_NUMBERS.index("me_deck_0"), 0, 0
     before, same_row = None, 0
     start = time.perf_counter()
     while open_.any():
         obs, mask = np.concatenate([b.obs for b in batches]), np.concatenate([b.mask for b in batches])
-        t = tokenize(obs, mask, LIMIT)
+        t = tokenize(obs, mask)
         if before is not None:
             same_row += int((before == obs).all(1)[open_].sum())
         before = obs
         turn = layout.get(obs, "turn_number").astype(int)
-        margin = np.rint((t.player_numbers[:, 0, points] - t.player_numbers[:, 1, points]) * 10).astype(int)
+        margin = np.rint((t.scene_numbers[:, mine] - t.scene_numbers[:, theirs]) * 10).astype(int)
         margin = np.where(layout.get(obs, "viewer") == 0, margin, -margin)
         for c, at in lead.items():
             now = open_ & (turn > c) & (at == -99)
@@ -268,7 +268,7 @@ def engine(args: argparse.Namespace) -> None:
         a = time.perf_counter()
         actions = policy(obs, mask)
         b = time.perf_counter()
-        tokenize(obs, mask, LIMIT)
+        tokenize(obs, mask)
         c = time.perf_counter()
         batches = [e.step(actions[i * 32 : (i + 1) * 32]) for i, e in enumerate(envs)]
         d = time.perf_counter()
@@ -299,7 +299,7 @@ def sizes(args: argparse.Namespace) -> None:
 
     for name, config in net.SIZES.items():
         count = sum(p.numel() for p in network(name, 1, "cpu").parameters())
-        unseen = CARDS + 1 - len(kingdoms.BASE) - len(kingdoms.BASICS)
+        unseen = CARDS + 1 - len(kingdoms.BASE) - len(kingdoms.BASICS)  # card vectors no base game reads
         print(f"{name}: {count:,} weights, {count - unseen * config.width:,} move")
 
 
@@ -318,10 +318,10 @@ def speed(args: argparse.Namespace) -> None:
         for _ in range(16):
             b = env.step(policy(b.obs, b.mask))
             kept.append((b.obs, b.mask))
-    all_rows = tokenize(np.concatenate([o for o, _ in kept]), np.concatenate([m for _, m in kept]), LIMIT)
+    all_rows = tokenize(np.concatenate([o for o, _ in kept]), np.concatenate([m for _, m in kept]))
     model = network(args.size, args.seed, args.device)
     optimizer = torch.optim.AdamW(model.parameters(), 1e-4)
-    print(f"size {args.size}, {args.device}, {all_rows.card.shape[1]} card tokens, {all_rows.action.shape[1]} actions")
+    print(f"size {args.size}, {args.device}, {all_rows.card.shape[1]} card rows, {all_rows.action.shape[1]} actions")
     for n in (64, 256, 1024, 4096):
         t = type(all_rows)(*(np.ascontiguousarray(a[:n]) for a in all_rows))
 
@@ -332,7 +332,7 @@ def speed(args: argparse.Namespace) -> None:
 
         def learn() -> None:
             out = model(net.to_torch(t, args.device))
-            loss = -out.policy[:, 0].mean() + out.value().square().mean() + out.margin.square().mean()
+            loss = -out.policy[:, 0].mean() + torch.nn.functional.binary_cross_entropy_with_logits(out.win, torch.ones_like(out.win))
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()

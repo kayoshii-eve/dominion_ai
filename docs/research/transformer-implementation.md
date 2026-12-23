@@ -1,6 +1,6 @@
 # Transformer の本体はどの実装に乗るか（開発機 M4 Max の MPS）
 
-対象は `dominion.selfplay.net.EntityTransformer`。自作の `Block`（`scaled_dot_product_attention` を呼ぶ pre-norm の層）を、同じ重みと同じ入力のまま差し替えて測った。測ったスクリプトは `python/bench/transformer_implementation.py`。
+対象は `dominion.selfplay.net.EntityTransformer`。自作の `Block`（`scaled_dot_product_attention` を呼ぶ pre-norm の層）を、同じ重みと同じ入力のまま差し替えて測った。測ったスクリプトは `python/bench/transformer_implementation.py`。下の値は、場の行が 4 つで、手を種類ごとの 2 層の頭で読み、m の注意の頭が 8 本の網で取った。`Block` の計算は今の `net.py` と同じで、スクリプトは今の網を測る。
 
 ## 結論
 

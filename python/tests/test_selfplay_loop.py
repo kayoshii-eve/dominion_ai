@@ -9,7 +9,7 @@ from dominion._core import ACTIONS, OBS_LEN, card_number
 from dominion.selfplay.collect import Answer, Opponents, Start
 from dominion.selfplay.kingdoms import HELD_OUT_CARDS, Split, split
 from dominion.selfplay.loop import Collector
-from dominion.selfplay.tokens import tokenize
+from dominion.selfplay.tokens import NO_CARD, SCENE_NUMBERS, tokenize
 
 SEED = 20261224
 
@@ -25,10 +25,9 @@ class Hashed:
         legal = (tokens.action >= 0).sum(1)
         rng = np.random.default_rng(1)
         numbers = tokens.card_numbers @ rng.integers(1, 1000, tokens.card_numbers.shape[2]).astype(np.float64)
-        key = np.rint(10 * (numbers * (1 + tokens.card) * tokens.present).sum(1)).astype(np.uint64)
-        key += np.rint(100 * tokens.turn_numbers @ rng.integers(1, 1000, tokens.turn_numbers.shape[1])).astype(np.uint64)
-        key += np.rint(10 * tokens.player_numbers.sum(1) @ rng.integers(1, 1000, 8)).astype(np.uint64)
-        key += (1000 * tokens.phase + 37 * tokens.step + tokens.asker + self.salt).astype(np.uint64)
+        key = np.rint(10 * (numbers * (1 + tokens.card) * (tokens.card != NO_CARD)).sum(1)).astype(np.uint64)
+        key += np.rint(100 * tokens.scene_numbers @ rng.integers(1, 1000, tokens.scene_numbers.shape[1])).astype(np.uint64)
+        key += (1000 * tokens.phase + 37 * tokens.step + self.salt).astype(np.uint64)
         key *= np.uint64(0x9E3779B97F4A7C15)
         return ((key >> np.uint64(33)) % legal.astype(np.uint64)).astype(np.int64)
 
@@ -40,7 +39,7 @@ class Hashed:
     def action(self, game):
         """The action it takes at ``game``'s decision, asked alone."""
         obs, mask = game.observe(game.decision[0])
-        tokens = tokenize(obs[None], mask[None], game.turn_limit)
+        tokens = tokenize(obs[None], mask[None])
         return int(tokens.action[0, self.columns(tokens)[0]])
 
 
@@ -57,7 +56,7 @@ class Remembering(Hashed):
         self.count[rows, seats] = 0
 
     def answer(self, tokens, rows, roots):
-        seats = tokens.player_numbers[:, 0, 6].astype(np.intp)
+        seats = tokens.scene_numbers[:, SCENE_NUMBERS.index("seat")].astype(np.intp)
         self.count[rows, seats] += 1
         return super().answer(tokens, rows, roots)._replace(value=self.count[rows, seats].astype(np.float32))
 
@@ -201,11 +200,11 @@ def of_row_0(collector, player, games):
         for p in collector.played:
             if p.game % collector.n == 0 and len(seen) < games:
                 i = np.flatnonzero(record.game == p.game)
-                k = int(record.tokens.present[i].sum(1).max())
+                k = int((record.tokens.card[i] != NO_CARD).sum(1).max())
                 columns = (taken(record), record.seat, record.result, record.margin, record.value)
-                columns += (record.tokens.card[:, :k], record.tokens.card_numbers[:, :k], record.tokens.turn_numbers)
+                columns += (record.tokens.card[:, :k], record.tokens.card_numbers[:, :k], record.tokens.scene_numbers)
                 wide = int((record.tokens.action[i] >= 0).sum(1).max())
-                columns += (record.tokens.player_numbers, record.policy[:, :wide])
+                columns += (record.policy[:, :wide],)
                 seen[p.game] = (p.seed, p.start, p.acts.tolist()), [c[i] for c in columns]
         if len(seen) == games:
             return list(seen.values())
@@ -312,5 +311,6 @@ def test_games_start_from_the_positions_given():
     assert len({p.seed for p in collector.played}) == len(collector.played)
     assert (position.observe(position.decision[0])[0] == seen).all(), "the kept position moved"
     turn = layout.get(seen[None], "turn_number")[0]
-    assert turn > 2 and record.tokens.turn_numbers[:, 1].max() == pytest.approx((200 - turn) / 100)
+    own = record.tokens.scene_numbers[:, SCENE_NUMBERS.index("own_turn")]
+    assert turn > 2 and own.min() == pytest.approx((turn + 1) // 2 / 10), "a game went back before its start"
     assert record.tokens.action.max() < ACTIONS and seen.shape == (OBS_LEN,)
