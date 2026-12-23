@@ -330,7 +330,8 @@ impl MovingWays {
     pub(super) fn stepped(&mut self, before: &State, s: &State) -> Option<String> {
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         let asks = |way, step| next == Some((Asker::Card(way), step));
-        let same_turn = s.turn.number == before.turn.number;
+        // A game that ends in the step cleans up without starting another turn.
+        let same_turn = s.turn.number == before.turn.number && s.result.is_none();
         if let Some((p, card, pile, played)) = self.back.take() {
             // With no gain made yet, the pile holds the card: what a gain brings can take another.
             let unmoved = !matches!(self.owes, Some(Owes::Gain(_))) || asks(id::WAY_OF_THE_BUTTERFLY, 1);
