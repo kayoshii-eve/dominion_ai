@@ -38,7 +38,7 @@ use crate::cards::CardFrame;
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
-use crate::state::State;
+use crate::state::{Policy, State};
 use crate::turn::{Counter, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
 
@@ -239,6 +239,8 @@ pub(crate) struct Fired {
     pub(crate) play: Option<PlayId>,
     /// The card the window's move moved, for gain, trash and discard timings (B2).
     pub(crate) moved: Option<Slot>,
+    /// `Gain`: the player who gained the card bought it (Haggler, Hoard).
+    pub(crate) bought: bool,
     /// The called card in play, for a Reserve card the engine called from the Tavern mat: its
     /// own record, not a play (calling is not playing).
     pub(crate) me: Option<Me>,
@@ -608,13 +610,18 @@ impl<'a, C> Plan<'a, C> {
     }
 
     pub(crate) fn gain(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
-        self.step(Step::Gain { player: p, card, to, own: true })
+        self.step(Step::Gain { player: p, card, to, own: true, bought: false })
+    }
+
+    /// The gain of a card `p` bought.
+    pub(in crate::kernel) fn gain_bought(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
+        self.step(Step::Gain { player: p, card, to, own: true, bought: true })
     }
 
     /// A gain that the gained card's own trigger does not act on (Port's second Port). Everything
     /// else that acts on a gain does.
     pub(crate) fn gain_plain(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
-        self.step(Step::Gain { player: p, card, to, own: false })
+        self.step(Step::Gain { player: p, card, to, own: false, bought: false })
     }
 
     pub(crate) fn trash(&mut self, p: Player, card: Slot, from: Loc) -> Did<'_, 'a, C> {
@@ -879,26 +886,52 @@ impl<'a, C> Plan<'a, C> {
 
     // --- Later effects. Registering is not a step: no card can react to it, and nothing can
     // observe it before the hook returns. A later frame carries nothing of its own; it takes
-    // its player from `Fired::player` (`frames!` checks that it is zero-sized). --------------
+    // its player from `Fired::player` (`frames!` checks that it is zero-sized).
+    //
+    // Which verb: what happens once at the start of the next turn, `at_next_turn`; "the next
+    // time", or once at a named moment of this turn, `this_turn`; "this turn, each time you gain
+    // (or trash, or discard) a card", `each_time`. The condition on the event is the frame's
+    // `Later::wants`. Not built (unit L2 adds each as a value of `state::Policy` and a verb here):
+    // a listener for another player's events (`Hears`), one that stands in another player's window
+    // (`Acts`), one that lasts until its owner's next turn or while its card is in play (`Life`),
+    // and a standing fact that no window offers (`Uses`). ------------------------------------
 
     /// A Duration's later half: run `t` at the start of `me`'s owner's next turn. `me.host`
     /// stays in play until it has run.
     pub(crate) fn at_next_turn<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L) {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, true, Some(t.into()));
+        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::NEXT_START, Some(t.into()));
     }
 
     /// Keeps `me.host` in play until the start of `me`'s owner's next turn and does nothing
     /// else: the entry is never offered in a window, and it is used up when that turn starts
     /// (Outpost, Seaside2nd p.5).
     pub(crate) fn hold_until_next_turn(&mut self, me: Me) {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, true, None);
+        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::NEXT_START, None);
     }
 
     /// A delayed effect for the rest of this turn, with no card kept in play: run `t` for
     /// `owner` each time `when` happens and `t.wants` it (Merchant, The River's Gift). It
     /// expires once this turn is over, after the `TurnEnd` window.
     pub(crate) fn this_turn<L: Later<C> + Into<CardFrame>>(&mut self, owner: Player, when: When, t: L) {
-        self.steps.defer(owner, None, when, false, Some(t.into()));
+        self.steps.defer(owner, None, when, Policy::THIS_TURN, Some(t.into()));
+    }
+
+    /// For the rest of this turn, run `t` for `owner` after every `Gain`, `Trash` or `Discard` of
+    /// `owner`'s that `t.wants`, once for each registration made before the event (Haggler,
+    /// Collection). A hook's registrations enter the table before its planned steps run, so
+    /// `p.trash(..); p.each_time(..)` in one hook hears that very trash: a card that hears only
+    /// later events registers in a `then` written after the step. Two discards open no window and
+    /// are not heard: cards discarded from set aside (`Step::DiscardAside`) and those of Clean-up.
+    /// The row in `RUNS` needs `on_gain` or `on_trash`. No card is kept in play, and one that
+    /// leaves play loses nothing. `t` is
+    /// mandatory; an effect the player may decline asks in its own hook. List `t` as `each` in
+    /// `frames!`. `Fired::moved` is the card, and `Fired::bought` whether `owner` bought it.
+    pub(crate) fn each_time<L>(&mut self, owner: Player, when: When, t: L)
+    where
+        L: Later<C> + EachTime + Into<CardFrame>,
+    {
+        debug_assert!(matches!(when, When::Gain | When::Trash | When::Discard), "{when:?} has no marks (`turn::open`)");
+        self.steps.defer(owner, None, when, Policy::EACH_TIME, Some(t.into()));
     }
 }
 
@@ -995,14 +1028,17 @@ pub(crate) fn pick_answer<C, P: Selects<C>>(
     Ok(Answered::Done)
 }
 
+/// A pause struct listed as `each`: setup counts it against `state::EACH_TIME_CAP`.
+pub(crate) trait EachTime {}
+
 /// Declares a card's pause structs. Generates:
 /// - a reference to `Impl::<Card>`, so a card left out of the registry does not compile;
 /// - `enum Frame` with one variant per struct;
 /// - `impl From<Struct> for CardFrame` for each, so `Plan::ask`, `pick`, `then`, `after` and the
 ///   deferrals accept only listed structs;
 /// - `impl Paused for Frame`, dispatching each entry by its tag (`ask`, `pick`, `then`,
-///   `after`, `later`) through the pause trait implemented for this card, with
-///   `DecisionKind` = (card id, position in this list);
+///   `after`, `later`, and `each` for a `later` that `Plan::each_time` registers) through the pause trait
+///   implemented for this card, with `DecisionKind` = (card id, position in this list);
 /// - for each `later` struct, a check that it is zero-sized (B4).
 macro_rules! frames {
     ($card:ident => enum $F:ident { $( $how:ident $V:ident($T:ty) ),* $(,)? }) => {
@@ -1024,6 +1060,9 @@ macro_rules! frames {
             /// The `later` structs in this list: the distinct later effects one player can
             /// register through this card, which setup's pending bound sums.
             pub(crate) const LATER_FRAMES: usize = 0 $( + $crate::card::frames!(@is_later $how) )*;
+
+            /// Those of them that act each time (`Plan::each_time`).
+            pub(crate) const EACH_FRAMES: usize = 0 $( + $crate::card::frames!(@is_each $how) )*;
 
             #[allow(unused_mut, unused_assignments, unreachable_code)]
             #[allow(
@@ -1115,7 +1154,10 @@ macro_rules! frames {
     (@is_after after) => { true };
     (@is_after $how:ident) => { false };
     (@is_later later) => { 1 };
+    (@is_later each) => { 1 };
     (@is_later $how:ident) => { 0 };
+    (@is_each each) => { 1 };
+    (@is_each $how:ident) => { 0 };
     (@is_pick pick) => { true };
     (@is_pick $how:ident) => { false };
 
@@ -1124,6 +1166,10 @@ macro_rules! frames {
             ::core::mem::size_of::<$T>() == 0,
             "a `later` frame carries nothing of its own; it takes its player from `Fired::player`"
         );
+    };
+    (@size each $T:ty) => {
+        impl $crate::card::EachTime for $T {}
+        $crate::card::frames!(@size later $T);
     };
     (@size $how:ident $T:ty) => {};
     (@asking ask $x:ident $step:expr, $card:ident) => {
@@ -1168,12 +1214,14 @@ macro_rules! frames {
     (@deliver later $x:ident $s:ident $steps:ident $d:ident $card:ident) => {
         $crate::decision::Later::<$crate::cards::$card>::resume($x, $crate::card::Hook::new($s, $steps), $d.fired())
     };
+    (@deliver each $($rest:tt)*) => { $crate::card::frames!(@deliver later $($rest)*) };
     (@deliver $how:ident $x:ident $s:ident $steps:ident $d:ident $card:ident) => {
         unreachable!("only after and later frames receive a delivery")
     };
     (@wants later $x:ident $s:ident $f:ident $card:ident) => {
         $crate::decision::Later::<$crate::cards::$card>::wants(&$x, $s, $f)
     };
+    (@wants each $($rest:tt)*) => { $crate::card::frames!(@wants later $($rest)*) };
     (@wants $how:ident $x:ident $s:ident $f:ident $card:ident) => { true };
 }
 pub(crate) use frames;
@@ -1318,6 +1366,11 @@ macro_rules! registry {
             /// The `later` structs in the card's `frames!` list.
             pub(crate) fn later_frames(self) -> usize {
                 match self { $( Impl::$Name => $($seg)::+ :: Frame::LATER_FRAMES ),* }
+            }
+
+            /// The `each` structs in the card's `frames!` list.
+            pub(crate) fn each_frames(self) -> usize {
+                match self { $( Impl::$Name => $($seg)::+ :: Frame::EACH_FRAMES ),* }
             }
         }
 

@@ -165,7 +165,11 @@ impl EventRecord {
             }
         }
         if let (Asker::Card(id::DEMAND), 0, Choice::Card(card), true) = (d.kind.asker, d.kind.step, c, same_turn) {
-            if gained != [(gainer, card)] || (!possessed && s.known_top(buyer, 0) != before.slot_of(card)) {
+            // A gained Port brings a second one.
+            let most = left(card).min(if card == id::PORT { 2 } else { 1 });
+            let counted = gained.len() >= usize::from(most.min(1)) && gained.len() <= usize::from(most);
+            let on_top = possessed || most == 0 || s.known_top(buyer, 0) == before.slot_of(card);
+            if !counted || gained.iter().any(|&g| g != (gainer, card)) || !on_top {
                 wrong = Some(format!("Demand gained {gained:?}, not {card:?} onto the deck"));
             }
         }

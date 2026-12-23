@@ -2913,7 +2913,7 @@ mod tests {
             ("turn", |t| t.turn.coins += 1),
             ("extra", |t| t.extra.dropped += 1),
             ("tokens", |t| t.tokens[1].vp += 1),
-            ("pending", |t| t.pending.add(Player::P1, crate::turn::When::TurnEnd, false, None, None)),
+            ("pending", |t| t.pending.add(Player::P1, crate::turn::When::TurnEnd, Default::default(), None, None)),
             ("landscapes", |t| t.landscapes.mouse = Some(Slot::FIRST)),
             ("fate", |t| t.fate.boons += 1),
             ("result", |t| t.result = Some(crate::turn::score(t))),
@@ -3029,7 +3029,8 @@ mod tests {
     /// on it. A frame with no such field counts nothing.
     #[test]
     fn a_frame_field_declared_unreached_is_counted_and_fails_the_round_trip() {
-        use crate::turn::{About, GainTo, Moved, Outcome, Source, When, Window};
+        use crate::state::Marks;
+        use crate::turn::{About, By, GainTo, Moved, Outcome, Source, When, Window};
         let s = crate::selfcheck::random_kingdom(&mut Rng::new(5))
             .start(Rules::default(), &mut Rng::new(6))
             .expect("setup");
@@ -3039,7 +3040,7 @@ mod tests {
         };
         let unreached = [
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: false },
-            window(When::Discard, About::Moved(Moved { card: k, own: true, more: false })),
+            window(When::Discard, About::Moved(Moved { card: k, own: true, more: false, by: By::effect(p) })),
             EngineFrame::WindowEach { when: When::Discard, player: p, card: k, n: 2, more: false },
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
@@ -3065,12 +3066,13 @@ mod tests {
         let counted = [
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None }, shown: false },
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: true },
-            window(When::Gain, About::Moved(Moved { card: k, own: true, more: false })),
+            window(When::Gain, About::Moved(Moved { card: k, own: true, more: false, by: By::effect(p) })),
             EngineFrame::WindowEach { when: When::Trash, player: p, card: k, n: 2, more: false },
+            EngineFrame::Marks(Marks::NONE),
             window(When::AttackPlayed, About::Nothing),
             EngineFrame::Fire(Source::Pending(0)),
             EngineFrame::Step(Step::Draw { player: p, left: 1 }),
-            EngineFrame::Step(Step::Gain { player: p, card: k, to: GainTo::Hand, own: true }),
+            EngineFrame::Step(Step::Gain { player: p, card: k, to: GainTo::Hand, own: true, bought: false }),
             EngineFrame::Pay(k),
         ];
         let below = |f: EngineFrame| {

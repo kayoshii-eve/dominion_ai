@@ -9,7 +9,7 @@ use crate::card::{Me, This};
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, CardId, Player};
-use crate::state::State;
+use crate::state::{Life, State};
 use crate::turn::TurnKind;
 use crate::view::{Entry, Verb};
 use crate::zones::{Group, Loc};
@@ -281,8 +281,10 @@ impl MatRecord {
                 return Some(format!("{p:?}'s {name} hold {there:?}, {held:?} by the choices and the log"));
             }
         }
-        let waits = |e: &&crate::state::PendingEffect| {
-            e.player == p && e.next_turn && matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN)
+        let waits = |e: &&crate::state::Listener| {
+            e.player == p
+                && e.policy.life == Life::NextStart
+                && matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN)
         };
         let to_come: i32 = s.pending.entries().iter().filter(waits).map(|e| i32::from(e.count)).sum();
         let asked = s.decision().is_some_and(|d| (d.kind.asker, d.kind.step, d.subject) == (HOLD, RETURN, p));
