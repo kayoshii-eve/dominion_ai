@@ -1167,6 +1167,22 @@ mod tests {
         (view, row)
     }
 
+    /// The place to pay Debt before Poor House takes its coins is told apart by the card's number and
+    /// the step after the card's own, with "go on" and the payment in the row's legal list.
+    #[test]
+    fn the_place_to_pay_before_a_loss_is_told_apart_in_the_row() {
+        let asks = |s: &State| s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::POOR_HOUSE));
+        let want = [id::POOR_HOUSE, id::OVERLORD];
+        let (s, kinds) = reach(&["Poor House", "Overlord"], &[], None, &want, asks);
+        let actor = s.decision().expect("the place to pay").actor;
+        let (_, row) = row_of(&s, &kinds, actor);
+        let told = (field::ASKER_KIND.at(&row), field::ASKER.at(&row), field::STEP.at(&row));
+        assert_eq!(told, (1, card_number(id::POOR_HOUSE), 1));
+        let mut legal = legal_indices(&row).to_vec();
+        legal.sort_unstable();
+        assert_eq!(legal, [Choice::PAY_DEBT.index() as i16, Choice::Stop.index() as i16]);
+    }
+
     /// Setup accepts a game with a Way: the row carries the Way and the card it sets aside.
     /// The Way choice is a decision of the turn structure with two answers, Stop for the card's
     /// own instructions and the Way's card number, and both are in the row's legal list.

@@ -14,8 +14,8 @@ use crate::chance::Chance;
 use crate::decision::{
     answer, legal_of, modes, Among, Answer, Asker, Choice, Decide, DecisionKind, GameResult, Illegal, Legal, Place,
 };
-use crate::frame::{Answered, Asking, Delivery, Frame, Paused, Steps};
-use crate::ids::{id, info, Boon, Cost, Hex, Player, Slot, StateCard, Types};
+use crate::frame::{card_kind, Answered, Asking, Delivery, Frame, Paused, Steps};
+use crate::ids::{id, info, Boon, CardId, Cost, Hex, Player, Slot, StateCard, Types};
 use crate::state::{Heir, Inline, Marks, State, Tokens, Uses};
 use crate::view::Play;
 use crate::zones::{Counts, Group, Loc, Move, PlayRef, Vis};
@@ -715,6 +715,7 @@ pub(crate) enum EngineFrame {
     },
     ChooseWay(ChooseWay),
     WhichFirst(WhichFirst),
+    MayAct(MayAct),
     /// After `me` resolved: the `ActionResolved` window, then the next play of a `times` play.
     Resolved {
         me: Me,
@@ -1130,6 +1131,43 @@ modes! {
     pub(crate) enum First { This, Another }
 }
 
+/// A place inside a card's instructions where the turn's player may do what is allowed at any time,
+/// before the next instruction reads or changes what that would change (Q-0021: Debt is paid
+/// between a card's coins and their loss). Stop, "go on", is its own answer, and it has that answer
+/// only while the act the card names is possible: otherwise it is not asked, and after an act it
+/// comes back while another is possible. Every token move allowed then is offered beside Stop.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct MayAct {
+    /// The card whose instructions these are, which is the asker.
+    pub(crate) card: CardId,
+    pub(crate) act: Act,
+}
+
+/// The act that changes what a card's next instruction does, named by the card (`Plan::may_act`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Act {
+    /// Paying Debt with the coins that are there. A loss of coins names it: a coin from a Coffers is
+    /// worth no more before the loss than after it, and a Villagers gives no coin.
+    PayDebt,
+    /// Paying Debt, also with the coin of a Coffers: for a card that reads whether Debt is held.
+    #[allow(dead_code, reason = "for the card units that wait for it (Change)")]
+    PayDebtFromCoffers,
+    /// Spending a Coffers: for a card that reads or offers to pay coins.
+    #[allow(dead_code, reason = "for the card units that wait for it (Black Market)")]
+    SpendCoffers,
+}
+
+impl Act {
+    fn possible(self, s: &State) -> bool {
+        let p = s.turn.player;
+        match self {
+            Act::PayDebt => offers_debt(s, p),
+            Act::PayDebtFromCoffers => offers_debt(s, p) || (s.tokens[p.index()].debt > 0 && offers_coffers(s, p)),
+            Act::SpendCoffers => offers_coffers(s, p),
+        }
+    }
+}
+
 impl Decide<Engine> for WhichFirst {
     type Answer = First;
 
@@ -1482,6 +1520,11 @@ impl Paused for EngineFrame {
             EngineFrame::Window(w) => (w.player, turn_kind(s.turn.phase, 1)),
             EngineFrame::ChooseWay(c) => (c.me.owner(), turn_kind(s.turn.phase, 2)),
             EngineFrame::WhichFirst(w) => (w.group.owner(), turn_kind(s.turn.phase, 3)),
+            // The decision after those of the card's own frame list.
+            EngineFrame::MayAct(d) => {
+                let own = Impl::of(d.card).expect("a card file planned it").frames();
+                (s.turn.player, card_kind(d.card, own))
+            }
             _ => return None,
         };
         Some(Asking { subject, kind })
@@ -1496,6 +1539,7 @@ impl Paused for EngineFrame {
             EngineFrame::Window(d) => legal_of::<Engine, _>(d, s, out),
             EngineFrame::ChooseWay(d) => legal_of::<Engine, _>(d, s, out),
             EngineFrame::WhichFirst(d) => legal_of::<Engine, _>(d, s, out),
+            EngineFrame::MayAct(d) if d.act.possible(s) => out.push(Choice::Stop),
             _ => {}
         }
     }
@@ -1510,6 +1554,7 @@ impl Paused for EngineFrame {
             EngineFrame::Window(d) => answer::<Engine, _>(d, h, c),
             EngineFrame::ChooseWay(d) => answer::<Engine, _>(d, h, c),
             EngineFrame::WhichFirst(d) => answer::<Engine, _>(d, h, c),
+            EngineFrame::MayAct(_) if c == Choice::Stop => Ok(()),
             _ => Err(Illegal::NotOffered(c)),
         }
         .map(|()| Answered::Done)
@@ -1625,7 +1670,8 @@ impl Paused for EngineFrame {
             | EngineFrame::Night(_)
             | EngineFrame::Window(_)
             | EngineFrame::ChooseWay(_)
-            | EngineFrame::WhichFirst(_) => unreachable!("a decision frame is answered, not run"),
+            | EngineFrame::WhichFirst(_)
+            | EngineFrame::MayAct(_) => unreachable!("a decision frame is answered, not run"),
         }
     }
 }
@@ -2664,6 +2710,38 @@ engine_into!(ActionPhase => ActionPhase, Treasures => Treasures, Buys => Buys, N
 
 #[cfg(test)]
 mod tests {
+    /// A place to act inside a card asks while the act its card names is possible, and no more: what
+    /// the turn's player holds decides, never what the other player holds. Each act is offered beside
+    /// Stop whichever is named.
+    #[test]
+    fn the_named_act_decides_whether_the_place_asks() {
+        use super::{Act, EngineFrame, MayAct};
+        use crate::frame::{Frame, Paused};
+        use crate::selfcheck::kit::*;
+        let (stop, pay, spend) = (Choice::Stop, Choice::PAY_DEBT, Choice::SPEND_COFFERS);
+        for (coins, coffers, debt, any, asks) in [
+            (0, 0, 1, vec![], [false, false, false]),
+            (1, 0, 0, vec![], [false, false, false]),
+            (1, 0, 1, vec![stop, pay], [true, true, false]),
+            (0, 1, 1, vec![stop, spend], [false, true, true]),
+            (1, 1, 0, vec![stop, spend], [false, false, true]),
+            (1, 1, 1, vec![stop, spend, pay], [true, true, true]),
+        ] {
+            let mut g = Game::new(&["Poor House"]);
+            g.add_coins(coins);
+            g.set_debt(P0, debt);
+            g.set_tokens(P0, coffers, 1, 0);
+            g.set_debt(P1, 1);
+            g.set_tokens(P1, 1, 1, 0);
+            for (act, asks) in [Act::PayDebt, Act::PayDebtFromCoffers, Act::SpendCoffers].into_iter().zip(asks) {
+                let mut legal = crate::decision::Legal::EMPTY;
+                Frame::Engine(EngineFrame::MayAct(MayAct { card: id::POOR_HOUSE, act })).legal(&g.s, &mut legal);
+                let want = if asks { &any[..] } else { &[] };
+                assert_eq!(legal.as_slice(), want, "{act:?}: {coins} coins, {coffers} Coffers, {debt} Debt");
+            }
+        }
+    }
+
     /// No coin and no card to draw leave the two one-less tokens where they lie.
     #[test]
     fn no_coin_and_a_draw_of_none_keep_the_tokens() {

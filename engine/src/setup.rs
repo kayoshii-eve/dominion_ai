@@ -401,8 +401,8 @@ const RUNS: [Runs; 289] = [
     // card's place and up to three more steps.
     row(id::IRONMONGER, 5, 5, 0),
     row(id::JUNK_DEALER, 4, 1, 0).trashes(1),
-    // The coins, the reveal, the count; the count's loss.
-    row(id::POOR_HOUSE, 3, 1, 0),
+    // The coins, the reveal, the count; the count's place to pay Debt and its loss.
+    row(id::POOR_HOUSE, 3, 2, 0),
     // The Action, the reveal, `Shown`; `Shown`: the reveal (a shuffle window and itself again)
     // over itself: 3.
     row(id::SAGE, 3, 3, 0),
