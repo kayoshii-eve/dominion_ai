@@ -7561,20 +7561,28 @@ mod tests {
             (
                 "Crucible trashes a Nomads",
                 kit::Game::new(&["Crucible", "Nomads"]),
-                vec![id::CRUCIBLE, id::NOMADS],
-                vec![Choice::Stop, play(id::CRUCIBLE)],
+                vec![id::CRUCIBLE, id::NOMADS, id::ESTATE],
+                vec![Choice::Stop, play(id::CRUCIBLE), play(id::NOMADS)],
             ),
             (
                 "Demand gains an Inn, which shuffles itself away",
-                kit::Game::traits(&["Inn"], &["Demand"], &[("Cheap", "Inn")]),
+                kit::Game::of(
+                    Kingdom::from_names(&["Inn"], &["Demand"]).and_then(|k| k.with_trait("Cheap", "Inn")).expect("runs"),
+                    Rules { auto_single: true },
+                    17,
+                ),
                 vec![],
                 vec![play(id::DEMAND), play(id::INN)],
             ),
             (
                 "Demand gains a Farmland, which gains a Nomads",
-                kit::Game::of(Kingdom::from_names(&["Farmland", "Highway", "Nomads"], &["Demand"]).expect("runs"), Rules::default(), 17),
+                kit::Game::of(
+                    Kingdom::from_names(&["Farmland", "Highway", "Nomads"], &["Demand"]).expect("runs"),
+                    Rules { auto_single: true },
+                    17,
+                ),
                 vec![id::HIGHWAY, id::HIGHWAY, id::COPPER],
-                vec![play(id::HIGHWAY), play(id::HIGHWAY), Choice::Stop, play(id::DEMAND), play(id::FARMLAND), play(id::COPPER), play(id::NOMADS)],
+                vec![play(id::HIGHWAY), play(id::HIGHWAY), Choice::Stop, play(id::DEMAND), play(id::FARMLAND)],
             ),
             (
                 "Groom gains a Border Village, which gains a Silver",
@@ -7603,6 +7611,7 @@ mod tests {
             }
             if name.starts_with("Demand") {
                 g.add_coins(6);
+                g.set_buys(2);
             }
             let (game, _) = checked(g, &script, 1);
             assert_eq!(game.failure, None, "{name}");
