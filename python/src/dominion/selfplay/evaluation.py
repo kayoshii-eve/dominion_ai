@@ -34,6 +34,7 @@ class Habits:
     village: float  # the same for Village
     actions_a_turn: float  # Action cards played a turn of its own, by itself or through another card
     first_province: float  # its own turn of its first Province, over games with one
+    provinces: float  # Provinces it bought a game
 
 
 @dataclass(frozen=True)
@@ -147,14 +148,16 @@ class _Diary:
         self.turns, self.actions, self.last = np.zeros(n, int), np.zeros(n, int), np.zeros(n, int)
         self.held = {c: np.zeros(n, bool) for c in ("Chapel", "Village")}
         self.used = {c: np.zeros(n, bool) for c in self.held}
-        self.province = np.zeros(n, int)
+        self.province, self.provinces = np.zeros(n, int), np.zeros(n, int)
 
     def see(self, rows: np.ndarray, obs: np.ndarray, actions: np.ndarray) -> None:
         number, seat = layout.get(obs, "turn_number").astype(int), layout.get(obs, "viewer").astype(int)
         # A player without a Province can only name one to gain it.
-        first = (actions == choice_of("Province")) & (self.province[rows] == 0)
+        named = actions == choice_of("Province")
+        first = named & (self.province[rows] == 0)
         self.province[rows[first]] = ((number + 1 - seat) // 2)[first]
         buy = (layout.get(obs, "asker_kind") == 0) & (layout.get(obs, "asker") == _BUY)
+        self.provinces[rows] += named & buy
         new = buy & (layout.get(obs, "turn_player") == seat) & (self.last[rows] != number)
         rows, obs = rows[new], obs[new]
         self.last[rows] = number[new]
@@ -178,6 +181,7 @@ def _habits(diary: Sequence[_Diary]) -> Habits:
         used["Village"],
         share(sum(d.actions.sum() for d in diary), sum(d.turns.sum() for d in diary)),
         share(province.sum(), (province > 0).sum()),
+        share(sum(d.provinces.sum() for d in diary), len(province)),
     )
 
 

@@ -1,6 +1,8 @@
 """The self-play loop (``dominion.selfplay.loop``): what it records against the same games replayed one
 by one with ``Game``."""
 
+import pickle
+
 import numpy as np
 import pytest
 
@@ -215,6 +217,36 @@ def test_the_same_seed_and_players_give_the_same_record_byte_for_byte():
         return [x.tobytes() for r in records for x in (*r.tokens, *r[1:])]
 
     assert run() == run()
+
+
+def test_a_collector_goes_on_from_its_state_as_if_it_had_never_stopped():
+    """With a past self, games cut at the cap and games stopped for a long turn; the state is taken
+    before the first call and twice in the middle of games, and goes through bytes."""
+
+    def made():
+        return Collector(9, SEED, past=Hashed(9), turn_cap=60, turn_decisions=12)
+
+    whole, parts = made(), made()
+    for calls in (0, 2, 1, 3):
+        for _ in range(calls):
+            a, b = whole.collect(Hashed(value=0.25), 700), parts.collect(Hashed(value=0.25), 700)
+            assert [x.tobytes() for x in (*a.tokens, *a[1:])] == [x.tobytes() for x in (*b.tokens, *b[1:])]
+            assert [(p.game, p.seats, p.acts.tolist()) for p in whole.played] == [(p.game, p.seats, p.acts.tolist()) for p in parts.played]
+        state = pickle.loads(pickle.dumps(parts.state()))
+        parts = made()
+        parts.restore(state)
+    assert whole.stopped and any(p.capped for p in whole.played)
+    assert whole.longest_turn == parts.longest_turn
+    for p, q in zip(whole.stopped, parts.stopped, strict=True):
+        assert (p.replay().observe(0)[0] == q.replay().observe(0)[0]).all()
+
+
+def test_the_state_of_another_collector_is_refused():
+    state = Collector(4, SEED).state()
+    with pytest.raises(ValueError, match="made the same"):
+        Collector(4, SEED + 1).restore(state)
+    with pytest.raises(ValueError, match="Starts"):
+        Collector(4, SEED, starts=Kept(Start(split().train[:10]))).state()
 
 
 def test_a_past_self_plays_a_seeded_share_of_games_and_is_not_recorded():

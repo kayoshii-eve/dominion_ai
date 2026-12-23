@@ -7,6 +7,7 @@
     uv run python bench/selfplay_budget.py coverage --games 1000
     uv run python bench/selfplay_budget.py engine
     uv run --group learn python bench/selfplay_budget.py speed --size s --device mps --seconds 2
+    uv run --group learn python bench/selfplay_budget.py split --size xs --device mps --updates 12
     uv run python bench/selfplay_budget.py cost
     uv run python bench/selfplay_budget.py search
 
@@ -16,6 +17,7 @@ Kingdoms are drawn from the training pool of ``dominion.selfplay.kingdoms``.
 from __future__ import annotations
 
 import argparse
+import os
 import time
 from collections import Counter
 
@@ -352,6 +354,48 @@ def speed(args: argparse.Namespace) -> None:
         print(line, flush=True)
 
 
+def split(args: argparse.Namespace) -> None:
+    """Where the time of one run of way A goes, by timing the parts the run itself calls. The first
+    third of the updates is left out: the device sees its shapes for the first time there."""
+    import torch
+
+    from dominion.selfplay import loop, run
+
+    spent: Counter[str] = Counter()
+
+    def timed(name: str, call):
+        def wrapped(*a, **k):
+            start = time.perf_counter()
+            try:
+                return call(*a, **k)
+            finally:
+                spent[name] += time.perf_counter() - start
+
+        return wrapped
+
+    one = run.Run(run.Config(args.size, args.seed, rows=args.rows), args.device)
+    if args.weights:
+        one.net.load_state_dict(torch.load(args.weights, map_location=args.device))
+    loop.tokenize = timed("tokens", loop.tokenize)
+    one.player.answer = timed("answer", one.player.answer)
+    one.collector._env.step = timed("engine", one.collector._env.step)
+    one.collector._deal = timed("new games", one.collector._deal)
+    one.learner.learn = timed("update", one.learner.learn)
+    lines = []
+    for i in range(args.updates):
+        before, seconds, decisions = Counter(spent), one.seconds, one.decisions
+        one.update()
+        if i >= args.updates // 3:
+            parts = {k: v - before[k] for k, v in spent.items()}
+            lines.append(parts | {"all": one.seconds - seconds, "decisions": one.decisions - decisions})
+    n = sum(x["decisions"] for x in lines)
+    parts = {k: 1e6 * sum(x[k] for x in lines) / n for k in (*spent, "all")}
+    parts["the rest"] = 2 * parts["all"] - sum(parts.values())
+    each = [1e6 * x["all"] / x["decisions"] for x in lines]
+    print(f"{args.size} on {args.device}, {args.rows} games side by side, load {os.getloadavg()[0]:.0f}: us a decision, {len(lines)} updates of {n / len(lines):,.0f}")
+    print(", ".join(f"{k} {v:.1f}" for k, v in parts.items()), f"(by update {min(each):.1f} to {max(each):.1f})")
+
+
 # Microseconds, from ``engine``, ``search`` and ``speed --device mps`` (M4 Max, shared; the tokens and the
 # network 2026-12-24, the rest 2026-12-23).
 ENGINE_US, TOKENS_US, DEAL_US, DEPTH, PYTHON_TREE_US = 4.42, 3.53, 2.20, 1.84, 33.8
@@ -434,7 +478,7 @@ def search(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("ends", "pairs", "ladder", "coverage", "sizes", "engine", "speed", "cost", "search"))
+    parser.add_argument("what", choices=("ends", "pairs", "ladder", "coverage", "sizes", "engine", "speed", "split", "cost", "search"))
     parser.add_argument("--player", choices=("uniform", "untrained", "money", "smithy"), default="uniform")
     parser.add_argument("--games", type=int, default=512)
     parser.add_argument("--kingdoms", type=int, default=64)
@@ -455,8 +499,11 @@ def main() -> None:
     parser.add_argument("--simulations", type=int, default=32)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--size", default="xs")
+    parser.add_argument("--rows", type=int, default=1024)
+    parser.add_argument("--updates", type=int, default=12)
+    parser.add_argument("--weights", help="of a run, for games as it plays them")
     args = parser.parse_args()
-    {"ends": ends, "pairs": pairs, "ladder": ladder, "coverage": coverage, "sizes": sizes, "engine": engine, "speed": speed, "cost": cost, "search": search}[args.what](args)
+    {"ends": ends, "pairs": pairs, "ladder": ladder, "coverage": coverage, "sizes": sizes, "engine": engine, "speed": speed, "split": split, "cost": cost, "search": search}[args.what](args)
 
 
 if __name__ == "__main__":
