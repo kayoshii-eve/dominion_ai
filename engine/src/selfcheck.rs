@@ -7088,27 +7088,27 @@ mod tests {
     fn horses_still_to_gain_are_left_out_while_a_window_asks() {
         use crate::selfcheck::kit::*;
         let (supplies, paddock, collection) = (id::SUPPLIES, id::PADDOCK, id::COLLECTION);
-        let run = |card_: CardId, reckless: bool| {
-            let on: &[(&str, &str)] = if reckless { &[("Reckless", card_.name())] } else { &[] };
+        let run = |bearer: CardId, reckless: bool| {
+            let on: &[(&str, &str)] = if reckless { &[("Reckless", bearer.name())] } else { &[] };
             let landscapes: &[&str] = if reckless { &["Reckless"] } else { &[] };
             let mut g = Game::traits(&["Supplies", "Paddock", "Collection"], landscapes, on);
-            g.arrange(P0, &[collection, card_], &[id::COPPER; 8], &[], &[]);
+            g.arrange(P0, &[collection, bearer], &[id::COPPER; 8], &[], &[]);
             g.action_phase();
             let mut game = super::Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
             game.failure = None; // the arranged cards are not those a game starts with
             let mut steps = Steps::measuring();
             let mut step = |g: &mut Game, c: Choice| {
                 game.step(&mut g.s, c, &mut g.rng, &mut steps);
-                assert_eq!(game.failure.as_ref().map(|f| &f.1), None, "{} {reckless}", card_.name());
+                assert_eq!(game.failure.as_ref().map(|f| &f.1), None, "{} {reckless}", bearer.name());
             };
-            if card_ == paddock {
+            if bearer == paddock {
                 step(&mut g, Choice::Stop);
                 step(&mut g, card(collection));
                 g.action_phase();
             } else {
                 step(&mut g, card(collection));
             }
-            step(&mut g, card(card_));
+            step(&mut g, card(bearer));
             while g.asks().is_some_and(|(_, _, pause)| pause == 1) {
                 let listener = g.legal()[0];
                 step(&mut g, listener);
