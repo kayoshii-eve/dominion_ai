@@ -1,0 +1,98 @@
+card	n	who	turn	when	kind	among	min	max	order	limit	matters	gap	source	doubt
+Bad Omens	1				none								Nocturne rulebook 2021 p.10	
+Bard	1				none								Nocturne rulebook 2021 p.5	
+Bat	1	player	own	play	set	hand	0	2	yes	trashed one at a time; on-trash effects	exchange for Vampire follows if at least one trashed; Vampire pile stock		Nocturne rulebook 2021 p.9	
+Blessed Village	1	player	any	gain	mode	receive the seen Boon now, or at start of next turn	1	1		two modes	which Boon was turned over; whose turn and phase it is		Nocturne rulebook 2021 p.5	
+Blessed Village	2	player	any	gain	turn-order	effects due on this gain	1	1	yes	only when 2+ due (Tracker, Changeling, ...)	gained card and where it lies		Nocturne rulebook 2021 p.5	
+Blessed Village	3	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	only when the Boon was kept	the kept Boon; other start-of-turn effects waiting		Nocturne rulebook 2021 p.5	
+Cemetery	1	player	any	gain	set	hand	0	4	yes	trashed one at a time	Haunted Mirror on-trash may follow		Nocturne rulebook 2021 p.5	
+Cemetery	2	player	any	gain	turn-order	effects due on this gain	1	1	yes	Changeling exchange, Tracker and others	whether exchanging still leaves the trash to happen		Nocturne rulebook 2021 p.5	
+Changeling	1	player	own	play	pile	names of cards in play that the supply or pile still holds	1	1		copy of a card in play, this turn or earlier; Changeling itself is trashed first	cards gained this turn (Devil's Workshop, Monastery)		Nocturne rulebook 2021 p.5	
+Changeling	2	player	any	gain	may	exchange the gained card for a Changeling	0	1		gained card costs 3 or more now; Changeling pile not empty	gained card's effects still happen		Nocturne rulebook 2021 p.5	
+Changeling	3	player	any	gain	turn-order	effects due on this gain	1	1	yes	the exchange against Tracker, Blessed Village and others	where the gained card lies; what stops being movable after the exchange		Nocturne rulebook 2021 p.5	
+Cobbler	1	player	own	start-of-turn	pile	supply	1	1		costs up to 4; goes to hand	hand and other start-of-turn effects		Nocturne rulebook 2021 p.5	
+Cobbler	2	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes		effects still waiting		Nocturne rulebook 2021 p.5	
+Conclave	1	player	own	play	play	Action cards in hand, or none	0	1		no copy of it in play; +1 Action only if one is played	cards in play; Actions left		Nocturne rulebook 2021 p.5	
+Crypt	1	player	own	play	set	Treasures in play (not Durations)	0	all		set aside face down under Crypt	coins already made stay; which Treasures should come back first		Nocturne rulebook 2021 p.5; errata 2022	
+Crypt	2	player	own	start-of-turn	one	cards set aside under this Crypt	1	1		one per turn while any remain	hand now; turns left; several Crypts each hold their own cards		Nocturne rulebook 2021 p.5	
+Crypt	3	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes		effects still waiting		Nocturne rulebook 2021 p.5	
+Cursed Gold	1	player	own	play	play	play it now, later or not at all among Treasures	0	1	yes	playing gains a Curse	coins needed; Curse stock; other Treasures still in hand		Nocturne rulebook 2021 p.9	
+Cursed Village	1	player	any	gain	turn-order	effects due on this gain	1	1	yes	own Hex against other on-gain effects	the Hex is not seen until turned over		Nocturne rulebook 2021 p.6	
+Delusion	1				none								Nocturne rulebook 2021 p.10	
+Den of Sin	1	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	draws 2	what drawing first or last would change (reshuffle, discards)		Nocturne rulebook 2021 p.6	
+Devil's Workshop	1	player	own	play	pile	supply	1	1		only with exactly 1 card gained this turn; costs up to 4	number of cards gained this turn		Nocturne rulebook 2021 p.6	
+Druid	1	player	any	play	mode	the three set-aside Boons	1	1		the Boon stays beside the supply	each Boon's text; turn state		Nocturne rulebook 2021 p.6	
+Envious / Deluded	1	player	own	start-of-buy	turn-order	start-of-buy-phase effects	1	1	yes	the State returns itself then	which side is up		Nocturne rulebook 2021 p.10	
+Envy	1				none								Nocturne rulebook 2021 p.10	
+Exorcist	1	player	own	play	one	hand	1	1		trashed card decides which Spirits are cheaper	Spirit piles left		Nocturne rulebook 2021 p.6	
+Exorcist	2	player	own	play	pile	Spirit piles	1	1		Spirit cheaper than the trashed card	cost of the trashed card as it was; on-trash effects already done		Nocturne rulebook 2021 p.6	
+Faithful Hound	1	player	any	discard	react	this discarded card	0	1		not during Clean-up; set aside, returns at end of turn	what caused the discard		Nocturne rulebook 2021 p.6	
+Faithful Hound	2	player	any	discard	turn-order	effects due on this discard	1	1	yes	several Hounds or other on-discard reactions discarded together	order of the discard		Nocturne rulebook 2021 p.6	
+Faithful Hound	3	player	any	end-of-turn	turn-order	end-of-turn effects	1	1	yes		River's Gift draw and others waiting		Nocturne rulebook 2021 p.6	
+Famine	1	player	any	other:hex	order	revealed Actions	0	all	yes	order they are discarded; the rest are shuffled into the deck	player is the one receiving the Hex		Nocturne rulebook 2021 p.10	
+Fear	1	player	any	other:hex	one	Actions and Treasures in hand	1	1		only with 5+ cards in hand; reveal hand if none	player is the one receiving the Hex		Nocturne rulebook 2021 p.10	
+Fool	1	player	own	play	turn-order	the three Boons taken, not yet received	1	1	yes	choose the next one after resolving the last	Boons still to receive; what has happened so far		Nocturne rulebook 2021 p.6	
+Ghost	1	player	own	play	order	revealed non-Action cards	0	all	yes	discard order	the Action found and set aside		Nocturne rulebook 2021 p.9	
+Ghost	2	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	once chosen both plays happen with nothing between	the set-aside Action; second play happens even if the card left play		Nocturne rulebook 2021 p.9	
+Ghost Town	1	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	+1 Card +1 Action	effects still waiting		Nocturne rulebook 2021 p.6	
+Goat	1	player	own	play	one	hand	0	1		optional trash	coins made; Treasures still in hand		Nocturne rulebook 2021 p.9	
+Greed	1				none								Nocturne rulebook 2021 p.11	
+Guardian	1	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	+1 coin	effects still waiting		Nocturne rulebook 2021 p.7	
+Haunted Mirror	1	player	any	trash	one	Action cards in hand	0	1		discarding it gains a Ghost	Ghost stock		Nocturne rulebook 2021 p.9	
+Haunted Mirror	2	player	any	trash	turn-order	effects due on this trash	1	1	yes	only when 2+ due (Priest, Sewers, Market Square)	what is still being resolved		Nocturne rulebook 2021 p.9	
+Haunting	1	player	any	other:hex	one	hand, to put on the deck	1	1		only with 4+ cards in hand	player is the one receiving the Hex		Nocturne rulebook 2021 p.11	
+Idol	1	player	own	play	play	which Treasure to play next, or stop	0	1	yes	odd count of Idols gives a Boon that can draw or discard	Idols in play; Treasures still in hand		Nocturne rulebook 2021 p.7	
+Imp	1	player	own	play	play	Action cards in hand, or none	0	1		no copy of it in play; uses no Action	the 2 cards just drawn; cards in play		Nocturne rulebook 2021 p.9	
+Leprechaun	1				none								Nocturne rulebook 2021 p.7	
+Locusts	1	player	any	other:hex	pile	supply and piles the card may be gained from	1	1		cheaper than the trashed card and sharing a type; Copper or Estate gives a Curse instead	which card was trashed; on-trash effects		Nocturne rulebook 2021 p.10	
+Lost in the Woods	1	player	own	start-of-turn	one	hand	0	1		discard to receive a Boon	the Boon is unknown when choosing		Nocturne rulebook 2021 p.10	
+Lost in the Woods	2	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes		effects still waiting; draws to come		Nocturne rulebook 2021 p.10	
+Lucky Coin	1	player	own	play	play	play it now, later or not at all among Treasures	0	1	yes	playing gains a Silver	whether a Silver is wanted; Silver stock		Nocturne rulebook 2021 p.9	
+Magic Lamp	1	player	own	play	play	play order of Treasures	0	1	yes	trashes itself only with 6+ cards having exactly one copy in play, checked as it is played	cards in play; Treasures still in hand		Nocturne rulebook 2021 p.9	
+Miserable / Twice Miserable	1				none								Nocturne rulebook 2021 p.11	
+Misery	1				none								Nocturne rulebook 2021 p.11	
+Monastery	1	player	own	play	set	hand, and Coppers in play	0	X	yes	X is cards gained this turn; each trash optional, one at a time	gains this turn; on-trash effects can change the hand between trashes		Nocturne rulebook 2021 p.7	
+Necromancer	1	player	own	play	one	face-up non-Duration Actions in the trash	1	1		turned face down until end of turn; played where it is	which ones are face down; Actions left; turn state		Nocturne rulebook 2021 p.7; errata 2022	
+Night Watchman	1	player	own	play	set	looked-at 5	0	5	yes	discard any; order of discards	top cards and deck size		Nocturne rulebook 2021 p.7	
+Night Watchman	2	player	own	play	order	looked-at cards kept	0	all	yes	back onto the deck	what was discarded; draws to come		Nocturne rulebook 2021 p.7	
+Pasture	1				none								Nocturne rulebook 2021 p.9	
+Pixie	1	player	own	play	may	trash Pixie to receive the discarded Boon twice	0	1		Boon is seen first	which Boon; whether Pixie is still in play		Nocturne rulebook 2021 p.7	
+Plague	1				none								Nocturne rulebook 2021 p.11	
+Pooka	1	player	own	play	one	Treasures in hand except Cursed Gold	0	1		trash for +4 Cards	deck and discard size		Nocturne rulebook 2021 p.7	
+Pouch	1				none								Nocturne rulebook 2021 p.9	
+Poverty	1	player	any	other:hex	set	hand	X	X	yes	discard down to 3; order of discards	player is the one receiving the Hex; draws to come		Nocturne rulebook 2021 p.11	
+Raider	1	other	others	play	one	hand cards that match a card the attacker has in play	1	1		only with 5+ cards in hand; if none, reveal hand	which cards the attacker has in play		Nocturne rulebook 2021 p.7	
+Raider	2	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	+3 coins	effects still waiting		Nocturne rulebook 2021 p.7	
+Sacred Grove	1	other	others	play	may	receive the same Boon as the player	0	1		Boon does not give +1 coin	which Boon; the player's state		Nocturne rulebook 2021 p.8	
+Secret Cave	1	player	own	play	may	discard 3 cards or not	0	1		Magic Lamp and draws aside, only all three give the bonus	hand after the draw		Nocturne rulebook 2021 p.8	
+Secret Cave	2	player	own	play	set	hand	3	3	yes	all cards if fewer than 3, then no bonus	chosen to discard; order of discards		Nocturne rulebook 2021 p.8	
+Secret Cave	3	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	+3 coins, only if 3 were discarded	effects still waiting		Nocturne rulebook 2021 p.8	
+Shepherd	1	player	own	play	set	Victory cards in hand	0	all	yes	revealed and discarded; 2 cards each	deck and discard size; reshuffle		Nocturne rulebook 2021 p.8	
+Skulk	1	player	any	gain	turn-order	effects due on this gain	1	1	yes	Gold gain against other on-gain effects (Changeling, Tracker)	Gold stock		Nocturne rulebook 2021 p.8	
+The Earth's Gift	1	player	any	other:boon	one	Treasures in hand	0	1		discard one to gain	player is the one receiving the Boon		Nocturne rulebook 2021 p.11	
+The Earth's Gift	2	player	any	other:boon	pile	supply	1	1		costs up to 4; only after a discard	which Treasure was discarded; turn state		Nocturne rulebook 2021 p.11	
+The Field's Gift	1				none								Nocturne rulebook 2021 p.11	
+The Flame's Gift	1	player	any	other:boon	one	hand	0	1		optional trash	player is the one receiving the Boon; further Boons still waiting (Fool)		Nocturne rulebook 2021 p.11	
+The Forest's Gift	1				none								Nocturne rulebook 2021 p.11	
+The Moon's Gift	1	player	any	other:boon	one	discard pile	0	1		onto the deck; the whole discard may be looked through	discard contents; draws to come		Nocturne rulebook 2021 p.11	
+The Mountain's Gift	1				none								Nocturne rulebook 2021 p.11	
+The River's Gift	1	player	any	end-of-turn	turn-order	end-of-turn effects	1	1	yes	the draw comes after the new hand	other end-of-turn effects		Nocturne rulebook 2021 p.11	
+The Sea's Gift	1				none								Nocturne rulebook 2021 p.11	
+The Sky's Gift	1	player	any	other:boon	may	discard 3 cards or not	0	1		Gold only if 3 discarded	hand; player is the one receiving the Boon		Nocturne rulebook 2021 p.11	
+The Sky's Gift	2	player	any	other:boon	set	hand	3	3	yes	all cards if fewer than 3	order of discards		Nocturne rulebook 2021 p.11	
+The Sun's Gift	1	player	any	other:boon	set	looked-at 4	0	4	yes	discard any; order of discards	top cards and deck size; player is the one receiving		Nocturne rulebook 2021 p.11	
+The Sun's Gift	2	player	any	other:boon	order	looked-at cards kept	0	all	yes	back onto the deck	draws to come		Nocturne rulebook 2021 p.11	
+The Swamp's Gift	1				none								Nocturne rulebook 2021 p.11	
+The Wind's Gift	1	player	any	other:boon	set	hand after drawing 2	2	2	yes	order of discards	player is the one receiving the Boon; hand after the draw		Nocturne rulebook 2021 p.11	
+Tormentor	1				none								Nocturne rulebook 2021 p.8	
+Tracker	1	player	any	gain	may	put the gained card onto the deck	0	1		while Tracker is in play; each gain	draws to come (this Clean-up); where the card was gained to		Nocturne rulebook 2021 p.8	
+Tracker	2	player	any	gain	turn-order	effects due on this gain	1	1	yes	topdecking against Changeling and other on-gain effects	gained card and where it lies		Nocturne rulebook 2021 p.8	
+Tragic Hero	1	player	own	play	pile	Treasures in the supply	1	1		only with 8+ cards in hand after drawing; gains even if the trash fails	hand just drawn		Nocturne rulebook 2021 p.8	
+Vampire	1	player	own	play	pile	supply	1	1		costs up to 5, not Vampire; Hexes resolve first, exchange last	what the Hex did; Bat stock		Nocturne rulebook 2021 p.8	
+War	1	player	any	other:hex	order	revealed cards not trashed	0	all	yes	discard order; first card costing 3 or 4 is trashed	player is the one receiving the Hex		Nocturne rulebook 2021 p.11	
+Werewolf	1	player	own	play	play	play it in the Action phase (draw) or in the Night phase (Hex)	0	1		Night play takes no Action	phase; Actions left		Nocturne rulebook 2021 p.8	
+Will-o'-Wisp	1				none								Nocturne rulebook 2021 p.9	
+Wish	1	player	own	play	pile	supply	1	1		costs up to 6, to hand; only if Wish returned	turn state (Action phase)		Nocturne rulebook 2021 p.10	
+Zombie Apprentice	1	player	own	play	one	Action cards in hand	0	1		trash for +3 Cards +1 Action; reached through Necromancer	hand; Actions left		Nocturne rulebook 2021 p.10	
+Zombie Mason	1	player	own	play	pile	supply	0	1		costs up to 1 more than the trashed top card; optional	which card was trashed; on-trash effects done		Nocturne rulebook 2021 p.10	
+Zombie Spy	1	player	own	play	may	discard the looked-at top card	0	1		else it goes back	card seen after the draw; draws to come		Nocturne rulebook 2021 p.10	
