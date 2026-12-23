@@ -26,11 +26,14 @@ use crate::zones::{Counts, Group, Loc, DECK_CAP};
 
 #[path = "selfcheck/mats.rs"]
 mod mats;
+#[path = "selfcheck/tallies.rs"]
+mod tallies;
 #[path = "selfcheck/triggers.rs"]
 mod triggers;
 
 use mats::MatRecord;
 pub use mats::Mats;
+use tallies::Tallies;
 use triggers::TriggerRecord;
 pub use triggers::Triggers;
 
@@ -258,19 +261,40 @@ const INTRIGUE: [&str; 18] = [
     "Courtier",
 ];
 
+/// `INTRIGUE_POOL` and the Renaissance and Rising Sun cards and Events that needed nothing new of
+/// the kernel: pool 56.
+pub const RENAISSANCE_RISING_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &RENAISSANCE_RISING);
+
+const RENAISSANCE_RISING: [&str; 11] = [
+    "Hideout",
+    "Scholar",
+    "Seer",
+    "Old Witch",
+    "Aristocrat",
+    "Artist",
+    "Rice",
+    "Rice Broker",
+    "Amass",
+    "Gather",
+    "Sea Trade",
+];
+
 /// Every card setup accepts: pool 0. It grows with the engine, so its kingdoms change with every
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Only this pool holds Werewolf with the Seaside or Alchemy cards, `TRIGGERS` or the
 /// cards of `MATS` with Druid, the Alchemy, Hinterlands or Intrigue cards, and the last two together.
-pub const EVERY_CARD: [&str; 102] = joined(
-    &joined::<84>(
-        &joined::<73>(
-            &joined::<64>(&joined::<60>(&joined::<54>(&WEREWOLF_POOL, &SEASIDE), &ALCHEMY), &MATS),
-            &TRIGGERS,
+pub const EVERY_CARD: [&str; 113] = joined(
+    &joined::<102>(
+        &joined::<84>(
+            &joined::<73>(
+                &joined::<64>(&joined::<60>(&joined::<54>(&WEREWOLF_POOL, &SEASIDE), &ALCHEMY), &MATS),
+                &TRIGGERS,
+            ),
+            &HINTERLANDS,
         ),
-        &HINTERLANDS,
+        &INTRIGUE,
     ),
-    &INTRIGUE,
+    &RENAISSANCE_RISING,
 );
 
 /// The cards of pools 40 and 41 and the Hinterlands cards that needed nothing new of the kernel:
@@ -335,7 +359,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// cards (40, `SEASIDE_POOL`), those of 38 and the Alchemy cards (41, `ALCHEMY_POOL`), those of
 /// 40 and four more Seaside cards (42, `MAT_POOL`), those of 42 and nine more (44,
 /// `TRIGGER_POOL`), those of 40 and 41 and the Hinterlands cards (51, `HINTERLANDS_POOL`), or those
-/// of 40 and 41 and the Intrigue cards (52, `INTRIGUE_POOL`). Each draws, seed for seed, the kingdoms the
+/// of 40 and 41 and the Intrigue cards (52, `INTRIGUE_POOL`), or those of 52 and the Renaissance and
+/// Rising Sun cards (56, `RENAISSANCE_RISING_POOL`). Each draws, seed for seed, the kingdoms the
 /// self-check drew when its last card was the newest one the engine ran, so the games of a kingdom
 /// without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -356,6 +381,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         44 => Some(&TRIGGER_POOL),
         51 => Some(&HINTERLANDS_POOL),
         52 => Some(&INTRIGUE_POOL),
+        56 => Some(&RENAISSANCE_RISING_POOL),
         _ => None,
     }
 }
@@ -989,7 +1015,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 20] = [
+const TRASHING: [(CardId, u8); 24] = [
     (id::BANDIT, 1),
     (id::CHAPEL, 0),
     (id::MINE, 0),
@@ -1010,6 +1036,10 @@ const TRASHING: [(CardId, u8); 20] = [
     (id::REPLACE, 0),
     (id::TRADING_POST, 0),
     (id::STEWARD, 1),
+    (id::HIDEOUT, 0),
+    (id::OLD_WITCH, 0),
+    (id::RICE_BROKER, 0),
+    (id::SEA_TRADE, 0),
 ];
 
 /// The cards each player of one game trashed, counted from the choices, never from the engine's
@@ -2582,7 +2612,8 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// Traits, with one chance in two Cheap, Reckless or both, equally likely, each on a pile that
 /// takes one, drawn uniformly and not the other's; a Trait whose pile takes the bounds past a
 /// capacity is left out in the same way. Last, when `ways` holds Tomb, the Landmark with one chance
-/// in two, left out in the same way.
+/// in two, left out in the same way. Then Amass, Gather and Sea Trade, each with one chance in two,
+/// left out too when the landscapes are full.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
     let mut piles = piles.to_vec();
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
@@ -2638,6 +2669,13 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
         let with = k.with_landscape("Tomb").expect("the Landmark the run loop runs");
         if with.capacity().is_ok() {
             k = with;
+        }
+    }
+    for event in ["Amass", "Gather", "Sea Trade"] {
+        if ways.contains(&event) && rng.below(2) == 1 {
+            if let Some(with) = k.with_landscape(event).ok().filter(|k| k.capacity().is_ok()) {
+                k = with;
+            }
         }
     }
     k
@@ -3143,6 +3181,7 @@ struct Game {
     hexes: Option<HexRecord>,
     mats: Option<MatRecord>,
     triggers: Option<TriggerRecord>,
+    tallies: Tallies,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
     /// `see_trash_to_gain`.
@@ -3301,6 +3340,7 @@ impl Game {
             hexes: HexRecord::of(s),
             mats: MatRecord::of(s),
             triggers: TriggerRecord::of(s),
+            tallies: Tallies::default(),
             inherited: [0; Player::COUNT],
             trashed_potion: false,
             end: None,
@@ -3357,6 +3397,7 @@ impl Game {
         }
         let before = *s;
         let actions = self.counts.actions_after(s, d, c);
+        let judged = self.tallies.judges(s, d, c);
         // The log keeps the moves only where a record reads them: they cost time.
         let records = self.druid.is_some() || self.hexes.is_some() || self.mats.is_some() || self.triggers.is_some();
         let moves = records || OwedRecord::reads_moves(s);
@@ -3405,12 +3446,14 @@ impl Game {
         self.owed.read(s, call.is_some(), &log);
         self.counts.read(s, &log);
         let counted = self.counts.differs(s, before.turn.number, actions);
+        let tallied = self.tallies.differs(judged, &before, s, d, c);
         let owed = steps.take_started().iter().find_map(|t| self.owed.started(s, t));
         let owed = owed.or_else(|| steps.take_opened().iter().find_map(|(n, has)| self.owed.opened(*n, has)));
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
             .or_else(|| {
-                let found = unshown.or(owed).or(counted).or_else(|| stone_coins(&before, s, d, c)).or(potion);
+                let found =
+                    unshown.or(owed).or(counted).or(tallied).or_else(|| stone_coins(&before, s, d, c)).or(potion);
                 let found = found.or_else(|| potion_money(&before, s, d, c));
                 found.map(|e| (Failure::Invariant, e))
             });
