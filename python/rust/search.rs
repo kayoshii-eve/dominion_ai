@@ -209,6 +209,7 @@ struct Root {
     kinds: Kinds,
     limit: u16,
     id: u64,
+    /// The cards of the player's own deck whose place it does not know.
     unseen: u16,
     nodes: Vec<Node>,
     edges: Vec<Edge>,
