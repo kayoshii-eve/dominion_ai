@@ -5,11 +5,14 @@ draw shuffles, and what to buy when the other player may end the game in its nex
     uv run python bench/choices.py swaps --games 2048
     uv run python bench/choices.py endings --games 512
     uv run python bench/choices.py often --player uniform|money|smithy|village
+    uv run python bench/choices.py check --positions 20
 
 A counted position comes from a game of rule bots, two turns before the turn cap: the player finishes
 this turn, the other player takes one, the player takes the last, and the points decide. So the chance
-to win after each act is a finite sum over hands, a tie being half a win. Both players do the best they
-can, and the cards the player cannot see are dealt evenly.
+to win after each act is a finite sum over hands. Level points are half a win in a game the cap cuts,
+and in a game the rules end they are a win for the player who has had fewer turns (``win``). Both
+players do the best they can, and the cards the player cannot see are dealt evenly. ``check`` plays
+counted positions out by the engine.
 
 ``shuffles`` asks for the Smithy or the end of the Action phase, with fewer than 3 cards in the deck: the
 draw shuffles the discard pile without the cards in hand. The decks hold Treasures, Victory cards,
@@ -32,7 +35,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import cache
-from math import comb
+from math import comb, inf, sqrt
 from typing import NamedTuple
 
 import numpy as np
@@ -84,6 +87,12 @@ class Position:
     def owned(self) -> Cards:
         return self.hand + self.deck + self.discard + self.play
 
+    @property
+    def ahead(self) -> int:
+        """The turns the player has had more than the other once this one ends: seat 0 takes the odd
+        turns, and these decks take no extra one."""
+        return self.turn % 2
+
 
 def read(row: np.ndarray) -> Position:
     """One engine row as a ``Position``."""
@@ -132,8 +141,11 @@ def next_hands(deck: tuple[int, ...], discard: tuple[int, ...], n: int = 5) -> I
         yield tuple(a + b for a, b in zip(deck, h)), p
 
 
-def win(lead: float) -> float:
-    return 1.0 if lead > 0 else 0.5 if lead == 0 else 0.0
+def win(lead, ahead: int = 0):
+    """The chance a finished game is, for a lead in points or an array of them. At level points the player
+    who has had fewer turns wins: ``ahead`` is how many more the player has had than the other. It is 0
+    for a game cut at the turn cap, where the turns have no say."""
+    return (lead > 0) + (lead == 0) * (0.5 - 0.5 * ahead)
 
 
 class Take(NamedTuple):
@@ -278,8 +290,7 @@ class Wait:
     def wins(self, owned: Cards, piles: dict[str, int], coins: int, buys: int, gains: int, curses: int) -> np.ndarray:
         """The chance to win by the points the other player ends with."""
         best = max(points(owned + got) for got in bundles(Take(coins, buys, gains), piles, SCORING))
-        lead = best + curses - self.their_points
-        return (lead > 0) + 0.5 * (lead == 0)
+        return win(best + curses - self.their_points)  # the rules end none of these games (``shuffle_positions``)
 
     def best(self, coins: int, deck: tuple[int, ...], discard: Cards) -> float:
         """``discard`` is all the player owns that is not in ``deck``, before the purchase."""
@@ -387,18 +398,31 @@ def purchase(p: Position) -> Ending:
         left, mine = after(p.piles, got), p.owned + got
         now, can_end[buy] = points(mine), 0.0
         if ended(left, empty):
-            out[buy] = win(now - their_points)
+            out[buy] = win(now - their_points, p.ahead)
             continue
         last = chances(next_hands(_hand(p.deck), _hand(p.discard + p.hand + p.play + got)))
 
         @cache
-        def gain(ways: tuple[Take, ...], piles: tuple[tuple[str, int], ...]) -> int:
-            return max(points(mine + g) for t in ways for g in bundles(t, dict(piles), SCORING))
+        def reach(ways: tuple[Take, ...], piles: tuple[tuple[str, int], ...]) -> tuple[float, float]:
+            """The most points of the player's own last turn when its purchases end the game by the rules,
+            and when the cap does."""
+            by_rules = by_cap = -inf
+            for t in ways:
+                for g in bundles(t, dict(piles), SCORING):
+                    if ended(after(dict(piles), g), empty):
+                        by_rules = max(by_rules, points(mine + g))
+                    else:
+                        by_cap = max(by_cap, points(mine + g))
+            return by_rules, by_cap
 
         @cache
         def wait(theirs_: int, piles: tuple[tuple[str, int], ...]) -> float:
             """The player's own last turn."""
-            return sum(q * win(gain(ways, piles) - theirs_) for ways, q in last.items())
+            out = 0.0
+            for ways, q in last.items():
+                by_rules, by_cap = reach(ways, piles)
+                out += q * max(win(by_rules - theirs_, p.ahead), win(by_cap - theirs_))
+            return out
 
         @cache
         def reply(ways: tuple[Take, ...]) -> tuple[float, bool]:
@@ -407,9 +431,9 @@ def purchase(p: Position) -> Ending:
             for g in itertools.chain.from_iterable(bundles(t, left, wanted) for t in ways):
                 then, total = after(left, g), points(p.their_owned + g)
                 if ended(then, empty):
-                    over.append(win(now - total))
+                    over.append(win(now - total, p.ahead - 1))
                 else:
-                    key = tuple((c, min(n, MOST_TAKEN)) for c, n in then.items() if c in SCORING)
+                    key = tuple((c, min(n, MOST_TAKEN)) for c, n in then.items() if c in SCORING or not n)
                     waits[key] = max(waits.get(key, total), total)
             return min([*over, *(wait(total, key) for key, total in waits.items())]), bool(over)
 
@@ -512,7 +536,7 @@ def shuffle_positions(games: int, seed: int) -> list[tuple[Found, Position]]:
         size, me = layout.get(obs, "size"), layout.get(obs, "viewer").astype(int)
         deck, pile = (size[np.arange(len(obs)), layout.ZONES.index(f"{z}0") + me] for z in ("deck", "discard"))
         ok = _asks(obs, "action") & mask[:, _number("Smithy")] & ~mask[:, _number("Village")] & (deck < 3) & (pile >= 3)
-        return ok & (layout.get(obs, "turn_actions") == 1)
+        return ok & (layout.get(obs, "turn_actions") == 1) & (lowest_piles(obs) > 4)
 
     found = []
     for i, (name, mine) in enumerate((("terminals", Terminals), ("mixed", Mixed))):
@@ -521,6 +545,8 @@ def shuffle_positions(games: int, seed: int) -> list[tuple[Found, Position]]:
             found += play(name, SHUFFLES, pair if seat == 0 else pair[::-1], games // 4, 4 * seed + 2 * i + seat, asks)
     np.random.default_rng(seed).shuffle(found)
     read_ = ((f, read(f.row)) for f in found)
+    # With 4 cards in each Victory pile, and more than 4 in the three lowest piles, the rules end none of
+    # these games before the cap: the two turns and this one take at most 3 Provinces and 4 cards.
     kept = [(f, p) for f, p in read_ if min(p.piles.get(c, 0) for c in VICTORY) >= 4]
     return sorted(kept, key=lambda x: coins_of(x[1].hand) < 8)
 
@@ -540,12 +566,20 @@ def ending_positions(games: int, seed: int) -> list[tuple[Found, Position]]:
     return [(f, read(f.row)) for f in found]
 
 
+def _supply(obs: np.ndarray) -> np.ndarray:
+    """The cards of each pile, by card slot; a slot of no card holds too many to matter."""
+    return np.where(layout.get(obs, "card") >= 0, layout.get(obs, "known")[:, layout.ZONES.index("supply")], 999)
+
+
+def lowest_piles(obs: np.ndarray) -> np.ndarray:
+    """The cards of the three lowest piles: the fewest that leave three empty."""
+    return np.sort(_supply(obs), 1)[:, :3].sum(1)
+
+
 def to_the_end(obs: np.ndarray) -> np.ndarray:
-    """The fewest cards that end the game: the Provinces, or the cards of the lowest piles up to a third empty one."""
-    cards = layout.get(obs, "card")
-    supply = np.where(cards >= 0, layout.get(obs, "known")[:, layout.ZONES.index("supply")], 999)
-    provinces = (supply * (cards == card_number("Province"))).sum(1)
-    return np.minimum(provinces, np.sort(supply, 1)[:, :3].sum(1))
+    """The fewest cards that end the game: the Provinces, or ``lowest_piles``."""
+    provinces = (_supply(obs) * (layout.get(obs, "card") == card_number("Province"))).sum(1)
+    return np.minimum(provinces, lowest_piles(obs))
 
 
 def coins_of(cards: Cards) -> int:
@@ -566,9 +600,10 @@ class Counted:
     win: dict[int, float]
     group: int = -1
 
-    def lost(self, action: int) -> float:
-        """The chance to win that ``action`` gives away; an act that is not counted is worse than doing nothing."""
-        return max(self.win.values()) - self.win.get(action, self.win[STOP])
+    def lost(self, action: int) -> float | None:
+        """The chance to win that ``action`` gives away. None for a purchase that is not counted: no score
+        holds it, since it may be better than buying nothing."""
+        return max(self.win.values()) - self.win[action] if action in self.win else None
 
     @property
     def gap(self) -> float:
@@ -605,8 +640,9 @@ def counted_draws(positions: list[tuple[Found, Position]], seconds: float) -> li
 
 def shares(kept: list[Counted], rules: dict[str, Callable[[Counted], int]]) -> None:
     for name, rule in rules.items():
-        lost = np.array([k.lost(rule(k)) for k in kept])
-        print(f"  {name}: right in {(lost < 1e-9).mean():.3f}, chance to win given away {lost.mean():.3f}")
+        lost = np.array([x for k in kept if (x := k.lost(rule(k))) is not None])
+        left = f", {len(kept) - len(lost)} answers not counted and left out" if len(lost) < len(kept) else ""
+        print(f"  {name}: right in {(lost < 1e-9).mean():.3f}, chance to win given away {lost.mean():.3f}{left}")
 
 
 def shuffles(args: argparse.Namespace) -> list[Counted]:
@@ -717,6 +753,219 @@ def endings(args: argparse.Namespace) -> list[Counted]:
     return [k for k, _ in kept if k.lost(most_points(k)) >= args.least or k.gap >= args.least]
 
 
+# The same answers, played out by the engine: every rule is asked of it and none of the sums above
+
+
+def _legal(g: dominion.Game) -> list[int]:
+    mask = g.legal_mask()
+    return [PLAY_ALL] if mask[PLAY_ALL] else [int(a) for a in np.flatnonzero(mask)]
+
+
+def _turn(g: dominion.Game) -> int:
+    return int(layout.get(g.observe(g.decision[0])[0], "turn_number"))
+
+
+def _after(g: dominion.Game, action: int, seed: int = 0) -> dominion.Game:
+    g = g.clone(seed)
+    g.step(action)
+    return g
+
+
+def _chance(g: dominion.Game, me: int) -> float:
+    return (g.result[1][me] + 1) / 2
+
+
+def _cards(row: np.ndarray, zone: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in layout.get(row, "known")[layout.ZONES.index(zone)])
+
+
+def _most(g: dominion.Game, me: int, memo: dict[bytes, float]) -> float:
+    """The most the player can still get by its own choices, with nothing hidden left to be drawn."""
+    if g.over:
+        return _chance(g, me)
+    if g.decision[0] != me:  # an attack asks the other player, and no choice of it moves a point
+        return _most(_after(g, _legal(g)[0]), me, memo)
+    key = g.observe(me)[0].tobytes()
+    if key not in memo:
+        best = 0.0
+        for a in _legal(g):
+            if (best := max(best, _most(_after(g, a), me, memo))) == 1:
+                break
+        memo[key] = best
+    return memo[key]
+
+
+def _their_lines(g: dominion.Game, me: int) -> tuple[dict, list[float]]:
+    """Every way the other player's turn can go: a path for each supply and set of cards it can leave, and
+    the chances the lines that end the game give."""
+    first, seen, leaves, over = _turn(g), set(), {}, []
+
+    def go(g: dominion.Game, path: tuple[int, ...]) -> None:
+        if g.over:
+            over.append(_chance(g, me))
+            return
+        if _turn(g) != first:
+            row = g.observe(me)[0]
+            zones = [i for i, z in enumerate(layout.ZONES) if z.endswith(str(1 - me))]
+            theirs = layout.get(row, "known")[zones].sum(0) + layout.get(row, "unknown")
+            leaves.setdefault((_cards(row, "supply"), theirs.tobytes()), path)
+            return
+        row = g.observe(g.decision[0])[0]
+        if row.tobytes() not in seen:
+            seen.add(row.tobytes())
+            for a in _legal(g):
+                go(_after(g, a), (*path, a))
+
+    go(g, ())
+    return leaves, over
+
+
+def engine_purchase(start: dominion.Game, act: int, deals: int, rng: np.random.Generator) -> tuple[float, float]:
+    """The chance to win after ``act``, a purchase of ``endings``, and its standard error. The player's next
+    hand is met over ``deals`` deals; the other player takes the line that is worst for the player over
+    those hands, knowing its own; the player then does its best."""
+    me = start.decision[0]
+    first, turns, replies, mine = _turn(start), Counter(), {}, Counter()
+    for seed in rng.integers(1, 1 << 62, deals):
+        g = start.determinize(me, int(seed))
+        g.step(act)
+        while not g.over and _turn(g) == first:
+            g.step(STOP)
+        if g.over:  # by the purchase itself, whatever was dealt
+            return _chance(g, me), 0.0
+        theirs = _cards(g.observe(g.decision[0])[0], f"hand{1 - me}")
+        turns[theirs] += 1
+        replies.setdefault(theirs, g)
+        mine[_cards(g.observe(me)[0], f"hand{me}")] += 1
+    hands = list(mine)
+    share = np.array([mine[h] for h in hands]) / deals
+    value, square, under = 0.0, 0.0, np.zeros(len(hands))
+    lasts, memo = {}, {}
+    for theirs, many in turns.items():
+        g = replies[theirs]
+        dealt = {_cards(g.observe(me)[0], f"hand{me}"): g}
+
+        def deal(hand: tuple[int, ...]) -> dominion.Game:
+            for _ in range(1_000_000):
+                if hand in dealt:
+                    return dealt[hand]
+                d = g.determinize(g.decision[0], int(rng.integers(1, 1 << 62)))
+                dealt.setdefault(_cards(d.observe(me)[0], f"hand{me}"), d)
+            raise RuntimeError("a hand of the player was not dealt again")
+
+        leaves, over = _their_lines(g, me)
+        worst, by_hand = min(over, default=2.0), None
+        for key, path in leaves.items():
+            for h in hands:
+                if (h, key) not in lasts:
+                    d = deal(h).clone(0)
+                    for a in path:
+                        d.step(a)
+                    lasts[h, key] = _most(d, me, memo)
+            res = np.array([lasts[h, key] for h in hands])
+            if share @ res < worst - 1e-12:
+                worst, by_hand = share @ res, res
+        value += many / deals * worst
+        square += many / deals * worst**2
+        if by_hand is not None:
+            under += many / deals * by_hand
+    spread = share @ under**2 - (share @ under) ** 2
+    return float(value), sqrt((max(square - value**2, 0) + max(spread, 0)) / deals)
+
+
+def _last_turn(g: dominion.Game, me: int, rng: np.random.Generator, firsts: dict, trial: bool = False) -> float:
+    """The player's last turn: Villages first, the choice between two other Actions by trials over new
+    deals, then the best of its purchases."""
+    village = _number("Village")
+    while not g.over:
+        actor, _, kind, asker, _ = g.decision
+        legal = _legal(g)
+        if actor != me:
+            g.step(legal[0])
+        elif kind == 0 and layout.PHASES[asker] == "action":
+            acts = [a for a in legal if a != STOP]
+            if village in acts:
+                g.step(village)
+            elif len(acts) < 2 or trial:
+                g.step(_number("Smithy") if _number("Smithy") in acts else (acts or [STOP])[0])
+            else:
+                row = g.observe(me)[0]
+                key = tuple(_cards(row, f"{z}{me}") for z in ("hand", "deck", "discard", "in_play"))
+                if key not in firsts:
+                    seeds = [int(x) for x in rng.integers(1, 1 << 62, 32)]
+                    firsts[key] = max(acts, key=lambda a: sum(_last_turn(_after(g.determinize(me, s), a), me, rng, firsts, True) for s in seeds))
+                g.step(firsts[key])
+        elif legal == [PLAY_ALL]:
+            g.step(PLAY_ALL)
+        else:
+            return _most(g, me, {})
+    return _chance(g, me)
+
+
+def engine_draw(start: dominion.Game, act: int, deals: int, rng: np.random.Generator) -> tuple[float, float]:
+    """The chance to win after ``act``, the Smithy or the end of the Action phase, and its standard error.
+    Of the counted purchases the player takes the one that did best, over ``deals`` other deals, where it
+    saw what it sees; the other player takes the most points; the player then plays its last turn."""
+    me = start.decision[0]
+    first, firsts, seen = _turn(start), {}, {}
+    counted = {_number(c) for c in (None, *COST)}
+    for n in range(2 * deals):
+        g = start.determinize(me, int(rng.integers(1, 1 << 62)))
+        g.step(act)
+        while layout.PHASES[g.decision[3]] != "buy":
+            g.step(PLAY_ALL if g.legal_mask()[PLAY_ALL] else STOP)
+        buys = [a for a in _legal(g) if a in counted]
+        later, res = int(rng.integers(1, 1 << 62)), []
+        for buy in buys:
+            d = _after(g, buy, later)
+            while _turn(d) == first:
+                d.step(STOP)
+            while _turn(d) == first + 1:  # it draws nothing: its purchase is its turn
+                d.step(max(_legal(d), key=lambda a: points(read(_after(d, a).observe(me)[0]).their_owned)))
+            res.append(_last_turn(d, me, rng, firsts))
+        seen.setdefault(g.observe(me)[0].tobytes(), (buys, [], []))[1 + (n >= deals)].append(res)
+    overall: dict[int, list[float]] = {}
+    for buys, tried, _ in seen.values():
+        for res in tried:
+            for buy, r in zip(buys, res):
+                overall.setdefault(buy, []).append(r)
+    out = []
+    for buys, tried, kept in seen.values():
+        if len(tried) >= 20:
+            j = int(np.mean(tried, 0).argmax())
+        else:  # a rare sight: the purchase that does best over all
+            j = max(range(len(buys)), key=lambda i: np.mean(overall.get(buys[i], [0.0])))
+        out += [res[j] for res in kept]
+    return float(np.mean(out)), float(np.std(out) / sqrt(len(out)))
+
+
+def check(args: argparse.Namespace) -> list[Counted]:
+    """Counted positions played out by the engine, those whose answer is open: how far the two are apart."""
+    rng = np.random.default_rng(args.seed)
+    kinds_ = {
+        "endings": (ending_positions(args.games, args.seed), lambda p: {_number(c): v for c, v in purchase(p).win.items()}, engine_purchase),
+        "shuffles": (shuffle_positions(args.games, args.seed), lambda p: dict(zip((_number("Smithy"), STOP), draw_or_not(p))), engine_draw),
+    }  # fmt: skip
+    for kind, (positions, count, play_out) in kinds_.items():
+        diffs, outside, done = [], [], 0
+        for f, p in positions:
+            if done == args.positions:
+                break
+            counted = count(p)
+            if not 0.02 < max(counted.values()) < 0.98:
+                continue
+            done += 1
+            for act, want in counted.items():
+                got, error = play_out(f.game(), act, args.deals, rng)
+                diffs.append(abs(got - want))
+                if diffs[-1] > 3 * error + 1 / args.deals:
+                    name = "nothing" if act == STOP else card_name(act - FIRST_CARD)
+                    outside.append(f"  turn {p.turn}, chance seed {f.seed}, {name}: counted {want:.4f}, engine {got:.4f} +- {error:.4f}")
+        print(f"{kind}: {done} positions, {len(diffs)} acts, {args.deals} deals: largest difference {max(diffs):.4f}, mean "
+              f"{np.mean(diffs):.4f}, outside 3 standard errors and one deal {len(outside)}", *outside, sep="\n")  # fmt: skip
+    return []
+
+
 def often(args: argparse.Namespace) -> None:
     """How often a game asks the two questions: an optional draw past the deck, and a purchase with at
     most 3 cards to take before the end."""
@@ -755,7 +1004,7 @@ def often(args: argparse.Namespace) -> None:
           f"a purchase near the end {end / games:.2f} a game, in {len(in_end) / games:.2f} of the games, {end / asked:.4f} of the decisions")  # fmt: skip
 
 
-COMMANDS = {f.__name__: f for f in (shuffles, swaps, endings, often)}
+COMMANDS = {f.__name__: f for f in (shuffles, swaps, endings, often, check)}
 
 
 def main() -> None:
@@ -764,6 +1013,8 @@ def main() -> None:
     parser.add_argument("--games", type=int, default=512)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--seconds", type=float, default=50)
+    parser.add_argument("--positions", type=int, default=20, help="of each kind, for ``check``")
+    parser.add_argument("--deals", type=int, default=1000, help="of each act, for ``check``")
     parser.add_argument("--least", type=float, default=0.05, help="chances to win apart, for the answer to count")
     parser.add_argument("--player", choices=("uniform", "money", "smithy", "village"), default="uniform")
     parser.add_argument("--out", help="write the positions with a clear answer to this .npz file (``save``)")

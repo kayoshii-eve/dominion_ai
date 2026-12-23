@@ -1,5 +1,6 @@
 """The counted answers of bench/choices.py: by hand, and against the engine's own shuffles."""
 
+import dataclasses
 import importlib.util
 import sys
 from collections import Counter
@@ -167,3 +168,82 @@ def test_a_changed_row_is_the_changed_position_and_the_file_keeps_the_answers(dr
     g = again.game()
     np.testing.assert_array_equal(g.observe(g.decision[0])[0], draws[1][0].row)
     assert file["win"][1].tolist() == [0.25, 0.5]
+
+
+def _piles(empty=(), **over):
+    """The piles of an ``endings`` game, those of ``empty`` gone."""
+    piles = {**{c: 9 for c in choices.ENDINGS}, **MONEY, "Estate": 8, "Duchy": 8, "Province": 8, "Curse": 10, **over}
+    return {c: n for c, n in piles.items() if c not in empty}
+
+
+@pytest.mark.parametrize("turn, seat", ((29, 0), (30, 1)))
+def test_level_points_go_to_the_player_with_fewer_turns_when_the_rules_end_the_game(turn, seat):
+    """Seat 0 has had one turn more than seat 1 after its own turn, and as many after the other's."""
+
+    def chance(buy=None, **parts):
+        return choices.purchase(dataclasses.replace(position(**parts), turn=turn)).win[buy]
+
+    # The player's purchase levels the points and takes the last Province.
+    assert chance(
+        "Province", kingdom_piles=_piles(Province=1), hand={"Gold": 3}, discard={"Gold": 5}, theirs={"Chapel": 5},
+        their_rest={"Province": 1}, coins=9,
+    ) == (0.0, 0.5)[seat]  # fmt: skip
+    # The other player takes the last Province and levels: it has to, or it loses.
+    assert chance(
+        kingdom_piles=_piles(Province=1), deck={"Chapel": 5}, hand={"Province": 1}, their_known={"Gold": 3},
+        theirs={"Chapel": 2},
+    ) == (0.5, 1.0)[seat]  # fmt: skip
+    # The player's last turn levels the points only with the Estate that empties a third pile.
+    assert chance(
+        kingdom_piles=_piles(("Bandit", "Bureaucrat"), Estate=1), deck={"Copper": 2, "Chapel": 3},
+        theirs={"Chapel": 5}, their_rest={"Estate": 1},
+    ) == (0.0, 0.5)[seat]  # fmt: skip
+    # Nothing ends the game: the cap cuts it, and the turns have no say.
+    assert chance(kingdom_piles=_piles(), deck={"Chapel": 5}, theirs={"Chapel": 5}) == 0.5
+
+
+def test_two_positions_the_rules_end_level_are_counted_as_the_engine_ends_them():
+    """Both from bots' games. Seat 0 loses by taking the last Province; seat 1 wins for certain by taking
+    a Province, since the other player can do no better than level."""
+    found = {(f.seed, p.turn): (f, p) for f, p in choices.ending_positions(1536, 71)}
+    province = choices._number("Province")
+    for key, want in (((14588639996192975005, 39), 0.0), ((15297079131466099698, 36), 1.0)):
+        f, p = found[key]
+        e = choices.purchase(p)
+        assert e.win["Province"] == want
+        assert want == 0 or max(e.win, key=e.win.get) == "Province"
+        assert choices.engine_purchase(f.game(), province, 100, np.random.default_rng(0))[0] == pytest.approx(want)
+
+
+def test_the_other_players_turn_counts_in_a_draw():
+    p = position(
+        {**FULL, **MONEY}, hand={"Smithy": 1, "Estate": 1, "Moat": 3}, discard={"Moat": 8}, their_known={"Gold": 3},
+        theirs={"Village": 2},
+    )  # fmt: skip
+    assert choices.draw_or_not(p) == (0, 0)
+
+
+def test_every_card_of_the_discard_pile_is_in_the_shuffle_at_the_end():
+    """The next hand is all five cards, 8 coins, and only a Province brings the lead."""
+    p = position(_piles(), hand={"Copper": 2, "Estate": 1}, discard={"Gold": 2}, theirs={"Chapel": 5}, their_rest={"Province": 1})
+    assert choices.purchase(p).win[None] == 1
+
+
+def test_a_council_room_gives_its_buy_in_the_last_turn():
+    """12 coins and a second Buy take a Province and an Estate, 7 points against 6."""
+    p = position({**FULL, **MONEY}, hand={"Gold": 2}, discard={"Gold": 2}, theirs={"Village": 5}, their_rest={"Province": 1})
+    assert choices.draw_or_not(p, only=("Council Room",))[1] == 1
+
+
+def test_a_purchase_that_is_not_counted_is_in_no_score():
+    k = choices.Counted(None, None, {STOP: 0.25, choices._number("Smithy"): 0.5})
+    assert k.lost(STOP) == 0.25 and k.lost(choices._number("Militia")) is None
+
+
+def test_the_engine_plays_out_a_counted_draw(draws):
+    """Every purchase open, both players and the cards dealt by the engine."""
+    rng = np.random.default_rng(2)
+    found, counted = next((f, c) for f, p in draws if 0.2 < max(c := choices.draw_or_not(p)) < 0.8 and abs(c[0] - c[1]) > 0.05)
+    for act, want in zip((choices._number("Smithy"), STOP), counted):
+        got, error = choices.engine_draw(found.game(), act, 150, rng)
+        assert got == pytest.approx(want, abs=3 * error + 0.01)
