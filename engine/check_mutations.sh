@@ -884,6 +884,21 @@ expect row_drops_the_plays_of_the_way_s_card "test result: FAILED" \
 expect row_names_no_pile_for_a_trait "test result: FAILED" \
   "edit src/encode.rs 's/on_piles\[j\] = card_number\(card\);/let _ = (j, card);/'" \
   "a_game_with_a_trait_is_accepted_and_its_row_names"
+# The decision in progress and what the other player knows, in the row: the other player's hand read
+# as what that player knows of the viewer's, the picks left out, Sentry's first answer shown to the
+# other player, and the deck cards the viewer has seen in place of those the other has.
+expect observation_reads_the_other_hand_into_the_marks "test result: FAILED" \
+  "edit src/observe.rs 's/(\n        Observation \{\n            viewer,)/\n        masked.zones.own[viewer.index()].hand_seen = self.zones.own[other.index()].hand;\$1/'" \
+  "two_worlds_the_viewer_cannot_tell_apart"
+expect row_drops_the_picks "test result: FAILED" \
+  "edit src/encode.rs 's/\n    kind_counts\(row, &f::PICKED, ids, obs\.picked\(\)\);//'" \
+  "a_row_holds_the_cards_already_picked"
+expect observation_shows_sentry_s_first_answer_to_both "test result: FAILED" \
+  "edit src/observe.rs 's/self\.decision\(\)\.filter\(\|d\| d\.actor == self\.viewer\)\?;/self.decision()?;/'" \
+  "a_row_holds_the_answer_sentry_already_has"
+expect observation_calls_what_the_viewer_saw_shown "test result: FAILED" \
+  "edit src/observe.rs 's/seen\.by\(self\.viewer\.other\(\)\)/seen.by(self.viewer)/'" \
+  "a_row_holds_which_top_cards a_row_holds_what_the_other_player_knows"
 # Seaside, pool 40.
 expect bazaar_gives_one_action "test result: FAILED" \
   "edit src/cards/seaside/bazaar.rs 's/p\.add_actions\(2\);/p.add_actions(1);/'" \
