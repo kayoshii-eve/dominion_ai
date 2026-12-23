@@ -16,6 +16,18 @@ def never_buy(obs, mask):
     return np.where(mask[:, dm.STOP], dm.STOP, mask.argmax(axis=1))
 
 
+def points_out(batch, i):
+    """The points of both players together in the game that ended in row ``i``, counted from what is
+    public: the cards of the base game with points that are in neither the Supply nor the trash. The
+    three starting Estates of each player are not from the pile of eight."""
+    slots = batch.ended_card[i].tolist()
+    total = 0
+    for name, worth, cards in (("Estate", 1, 14), ("Duchy", 3, 8), ("Province", 6, 8), ("Curse", -1, 10)):
+        k = slots.index(dm.card_number(name))
+        total += worth * (cards - int(batch.ended_supply[i, k]) - int(batch.ended_trash[i, k]))
+    return total
+
+
 def test_games_that_never_end_by_the_rules_end_at_the_limit_and_are_counted():
     """Games in which nobody buys, so no Outpost or Possession is ever in a deck: no extra turn is
     reached; the limit with extra turns is test_games_with_possessed_and_outpost_turns_end_at_the_limit_and_are_counted."""
@@ -35,8 +47,8 @@ def test_games_that_never_end_by_the_rules_end_at_the_limit_and_are_counted():
             limited += 1
             assert batch.ended_limit[i] and batch.ended_game[i] == playing[i]
             assert highest[i] == limit, "the game was shown at the limit's turn, never after"
-            assert (batch.score[i] == 0).all() and (batch.outcome[i] == 0).all()
-            assert (batch.agent_outcome[i] == 0).all()
+            assert batch.score[i].tolist() == [3, 3], "three Estates each"
+            assert (batch.outcome[i] == 0).all() and (batch.agent_outcome[i] == 0).all()
             highest[i] = 0
     print(f"limit={limit} games ended at the limit={limited}")
 
@@ -44,7 +56,7 @@ def test_games_that_never_end_by_the_rules_end_at_the_limit_and_are_counted():
 def test_games_with_possessed_and_outpost_turns_end_at_the_limit_and_are_counted():
     """A possessed turn and an Outpost turn take a turn number like any other, so a game that buys
     them and no Province ends at the limit as the others do: its rows show a number at most the
-    limit, it ends marked with no result, and the last turn shown is the limit's. The test needs
+    limit, it ends marked, and the last turn shown is the limit's. The test needs
     rows of possessed and Outpost turns on the way."""
     limit, n = 60, 8
     env = dm.VecEnv(n, 3, kingdom=POSSESSION_KINGDOM, turn_limit=limit)
@@ -62,7 +74,7 @@ def test_games_with_possessed_and_outpost_turns_end_at_the_limit_and_are_counted
             limited += 1
             assert batch.ended_limit[i] and batch.ended_game[i] == playing[i]
             assert highest[i] == limit, "the game was shown at the limit's turn, never after"
-            assert (batch.score[i] == 0).all() and (batch.outcome[i] == 0).all()
+            assert batch.score[i].sum() == points_out(batch, i)
             highest[i] = 0
     assert limited == 16, f"{limited} games ended in {calls} calls"
     reach.need("limit", 50, 250)
@@ -92,13 +104,39 @@ def test_a_handle_past_its_limit_is_over_and_says_why():
         g.step(int(never_buy(None, g.legal_mask()[None])[0]))
         steps += 1
     (score, outcome, turns, limited) = g.result
-    assert limited and score == (0, 0) and outcome == (0, 0) and 12 < turns <= 14
+    assert limited and score == (3, 3) and outcome == (0, 0) and 12 < turns <= 14
     assert g.decision is None
     for call in (lambda: g.step(dm.STOP), g.legal_mask, lambda: g.observe(0)):
         with pytest.raises(dm.GameOverError, match="turn limit 12"):
             call()
     assert g.clone(1).over and g.determinize(0, 1).result == g.result
     print(f"steps to the limit of 12 turns: {steps}")
+
+
+def test_a_batch_scores_a_game_cut_at_the_limit_as_a_handle_that_played_it_does():
+    """Big Money against Uniform, cut at 30 turns: the row of each cut game carries the points and the
+    outcome of a handle given the same answers from the same seeds, the leader on points wins, and
+    ``Tally`` leaves every one of these games out of its wins."""
+    n, limit = 16, 30
+    env = dm.VecEnv(n, 1, kingdom=KINGDOM, turn_limit=limit)
+    a, b = BigMoney(1), Uniform(2)
+    batch = env.reset()
+    alone = {g: dm.Game(KINGDOM, dm.game_seeds(1, g)[1], turn_limit=limit) for g in range(n)}
+    cut = 0
+    while cut < 40:
+        answers = dm.act(batch, a, b)
+        for g, x in zip(batch.game.tolist(), answers.tolist()):
+            alone.setdefault(g, dm.Game(KINGDOM, dm.game_seeds(1, g)[1], turn_limit=limit)).step(x)
+        batch = env.step(answers, out=batch)
+        for i in np.flatnonzero(batch.done):
+            score, outcome, _, limited = alone.pop(int(batch.ended_game[i])).result
+            assert limited == batch.ended_limit[i]
+            assert (tuple(batch.score[i]), tuple(batch.outcome[i])) == (score, outcome)
+            assert sum(score) == points_out(batch, i)
+            assert np.sign(score[0] - score[1]) == outcome[0] == -outcome[1], "15 turns each, or no tie"
+            cut += limited
+    tally = dm.play(dm.VecEnv(n, 1, kingdom=KINGDOM, turn_limit=limit), a, b, 40)
+    assert tally.scored + tally.limited == 40 and sum(tally.wins) + tally.ties == tally.scored
 
 
 def test_a_handle_at_the_largest_limit_ends_before_the_encoding_overflows():

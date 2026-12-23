@@ -9,9 +9,9 @@
 
 use dominion_engine::encode::{self, Kinds};
 use dominion_engine::{
-    accepted_kingdom_cards, actor_row, game_seeds, outcome, random_kingdoms, Asker, BatchError, Buffers, CardId,
-    Choice, FixedKingdom, Kingdom, KingdomRule, Phase, Player, Rng, Rules, SetupError, State, VecEnv as Env, Zone,
-    CARD_COUNT, DEFAULT_TURN_LIMIT, MAX_TURN_LIMIT,
+    accepted_kingdom_cards, actor_row, cut_result, game_seeds, outcome, random_kingdoms, Asker, BatchError, Buffers,
+    CardId, Choice, FixedKingdom, GameResult, Kingdom, KingdomRule, ListedKingdoms, Phase, Placed, Player, Rng, Rules,
+    SetupError, State, VecEnv as Env, Zone, CARD_COUNT, DEFAULT_TURN_LIMIT, MAX_TURN_LIMIT,
 };
 use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyReadwriteArray1, PyReadwriteArray2};
 use pyo3::create_exception;
@@ -180,6 +180,24 @@ fn named_kingdom(
     }
 }
 
+/// The kingdoms of a list, each ten kingdom cards by name, checked as a named kingdom is. A refusal
+/// says which entry it is about.
+fn listed_kingdoms(lists: &[Vec<String>], rules: Rules, seed: u64) -> PyResult<ListedKingdoms> {
+    if lists.is_empty() {
+        return Err(PyValueError::new_err("kingdoms: the list is empty"));
+    }
+    let one = |names: &Vec<String>| {
+        let k = kingdom(names, &[], None, &[])?;
+        set_up(k, rules, &mut Rng::new(seed))?;
+        Ok(k)
+    };
+    let named = |(i, names)| {
+        one(names)
+            .map_err(|e: PyErr| Python::attach(|py| PyValueError::new_err(format!("kingdoms[{i}]: {}", e.value(py)))))
+    };
+    lists.iter().enumerate().map(named).collect::<PyResult<_>>().map(ListedKingdoms)
+}
+
 /// What a set-up failure says. A failed `reset` starts no game and leaves the games that ran, so
 /// it says nothing about which games run; a failed `step` fails after the other games moved, and
 /// the environment holds no games until `reset`.
@@ -198,7 +216,9 @@ fn batch_error(e: BatchError) -> PyErr {
         BatchError::Illegal { .. } => IllegalActionError::new_err(e.to_string()),
         BatchError::Setup { game, error } => PyValueError::new_err(setup_text(game, &error, false)),
         BatchError::Encode { .. } | BatchError::NotReset => PyRuntimeError::new_err(e.to_string()),
-        BatchError::Shape { .. } | BatchError::TurnLimit { .. } => PyValueError::new_err(e.to_string()),
+        BatchError::Shape { .. } | BatchError::TurnLimit { .. } | BatchError::Place { .. } => {
+            PyValueError::new_err(e.to_string())
+        }
     }
 }
 
@@ -220,7 +240,7 @@ struct NativeVecEnv {
 #[pymethods]
 impl NativeVecEnv {
     #[new]
-    #[pyo3(signature = (n, seed, kingdom=None, auto_single=true, turn_limit=DEFAULT_TURN_LIMIT, landscapes=Vec::new(), mouse=None, traits=None))]
+    #[pyo3(signature = (n, seed, kingdom=None, auto_single=true, turn_limit=DEFAULT_TURN_LIMIT, landscapes=Vec::new(), mouse=None, traits=None, kingdoms=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         #[pyo3(from_py_with = games_arg)] n: usize,
@@ -231,17 +251,23 @@ impl NativeVecEnv {
         landscapes: Vec<String>,
         mouse: Option<String>,
         traits: Option<Bound<'_, PyDict>>,
+        kingdoms: Option<Vec<Vec<String>>>,
     ) -> PyResult<Self> {
         let rules = Rules { auto_single };
         let traits = trait_pairs(traits.as_ref())?;
-        let rule: Box<dyn KingdomRule + Send + Sync> = match named_kingdom(kingdom, landscapes, mouse, traits)? {
-            Some(k) => {
+        let named = named_kingdom(kingdom, landscapes, mouse, traits)?;
+        let rule: Box<dyn KingdomRule + Send + Sync> = match (named, kingdoms) {
+            (Some(_), Some(_)) => {
+                return Err(PyValueError::new_err("name one kingdom or a list of kingdoms, not both"))
+            }
+            (None, Some(lists)) => Box::new(listed_kingdoms(&lists, rules, seed)?),
+            (Some(k), None) => {
                 // A kingdom the engine or the encoding refuses fails here, with the engine's
                 // message, and not at the first `reset`.
                 set_up(k, rules, &mut Rng::new(seed))?;
                 Box::new(FixedKingdom(k))
             }
-            None => Box::new(random_kingdoms()),
+            (None, None) => Box::new(random_kingdoms()),
         };
         let env = Env::new(n, seed, rules, rule, turn_limit).map_err(batch_error)?;
         Ok(NativeVecEnv { env })
@@ -337,6 +363,60 @@ impl NativeVecEnv {
         };
         let env = &mut self.env;
         py.detach(|| env.step(&actions, &mut out)).map_err(step_error)
+    }
+
+    /// Puts a deal of each game's position into its row (`Env::place`). `GameOverError` for a game
+    /// that has ended, at its turn limit too; nothing is changed then.
+    #[allow(clippy::too_many_arguments)]
+    fn place(
+        &mut self,
+        py: Python<'_>,
+        rows: PyReadonlyArray1<'_, u64>,
+        games: Vec<PyRef<'_, Game>>,
+        seeds: PyReadonlyArray1<'_, u64>,
+        mut obs: PyReadwriteArray2<'_, i16>,
+        mut mask: PyReadwriteArray2<'_, bool>,
+        mut seat: PyReadwriteArray1<'_, u8>,
+        mut seat_a: PyReadwriteArray1<'_, u8>,
+        mut game: PyReadwriteArray1<'_, u64>,
+        mut done: PyReadwriteArray1<'_, bool>,
+        mut score: PyReadwriteArray2<'_, i16>,
+        mut outcome: PyReadwriteArray2<'_, i8>,
+        mut ended_game: PyReadwriteArray1<'_, u64>,
+        mut ended_seat_a: PyReadwriteArray1<'_, u8>,
+        mut ended_limit: PyReadwriteArray1<'_, bool>,
+        mut ended_card: PyReadwriteArray2<'_, i16>,
+        mut ended_supply: PyReadwriteArray2<'_, i16>,
+        mut ended_trash: PyReadwriteArray2<'_, i16>,
+    ) -> PyResult<()> {
+        let (rows, seeds) = (rows.as_slice()?, seeds.as_slice()?);
+        if rows.len() != games.len() || rows.len() != seeds.len() {
+            let (r, g, s) = (rows.len(), games.len(), seeds.len());
+            return Err(PyValueError::new_err(format!("{r} rows, {g} games and {s} seeds: give one of each per row")));
+        }
+        let mut placed = Vec::with_capacity(rows.len());
+        for ((&row, game), &seed) in rows.iter().zip(&games).zip(seeds) {
+            game.deciding()?;
+            placed.push(Placed { row: row as usize, state: &game.state, kinds: &game.kinds, seed });
+        }
+        let mut out = Buffers {
+            obs: obs.as_slice_mut()?,
+            mask: mask.as_slice_mut()?,
+            seat: seat.as_slice_mut()?,
+            seat_a: seat_a.as_slice_mut()?,
+            game: game.as_slice_mut()?,
+            done: done.as_slice_mut()?,
+            score: score.as_slice_mut()?,
+            outcome: outcome.as_slice_mut()?,
+            ended_game: ended_game.as_slice_mut()?,
+            ended_seat_a: ended_seat_a.as_slice_mut()?,
+            ended_limit: ended_limit.as_slice_mut()?,
+            ended_card: ended_card.as_slice_mut()?,
+            ended_supply: ended_supply.as_slice_mut()?,
+            ended_trash: ended_trash.as_slice_mut()?,
+        };
+        let env = &mut self.env;
+        py.detach(|| env.place(&placed, &mut out)).map_err(batch_error)
     }
 
     /// A handle on a copy of the game in row `i`, holding its true state, hidden cards and all,
@@ -467,18 +547,15 @@ impl Game {
     }
 
     /// `((score by seat), (outcome by seat), turns, ended_limit)` once the game has ended, else
-    /// `None`. A game ended at the turn limit has no result: `(0, 0), (0, 0)`, its turn number
-    /// past the limit, and `True`. Those zeros are not a tie and not zero points, and no caller
-    /// may sum, average or compare them as a result.
+    /// `None`. A game ended at the turn limit gives the points as they stood there and who led on
+    /// them (`cut_result`), its turn number past the limit, and `True`.
     #[getter]
     #[allow(clippy::type_complexity)]
     fn result(&self) -> Option<((i16, i16), (i8, i8), u16, bool)> {
-        if let Some(turn) = self.stopped {
-            return Some(((0, 0), (0, 0), turn, true));
-        }
-        let r = self.state.status().over()?;
+        let cut = self.stopped.is_some();
+        let r: GameResult = if cut { cut_result(&self.state) } else { self.state.status().over()? };
         let o = outcome(&r);
-        Some(((r.vp[0], r.vp[1]), (o[0], o[1]), r.turns, false))
+        Some(((r.vp[0], r.vp[1]), (o[0], o[1]), r.turns, cut))
     }
 
     /// `viewer`'s observation as `(obs, mask)`: the arrays a batch row holds. The mask is empty
@@ -664,6 +741,8 @@ mod core_module {
     const DEFAULT_TURN_LIMIT: u16 = dominion_engine::DEFAULT_TURN_LIMIT;
     #[pymodule_export]
     const MAX_TURN_LIMIT: u16 = dominion_engine::MAX_TURN_LIMIT;
+    #[pymodule_export]
+    const FIRST_PLACED_GAME: u64 = dominion_engine::FIRST_PLACED_GAME;
 }
 
 #[cfg(test)]

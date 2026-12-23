@@ -5057,7 +5057,7 @@ fn potion_money(before: &State, s: &State, d: Decision, c: Choice) -> Option<Str
 /// per full ten cards its owner has (Dominion2nd p.12). Each victory token is a point; how many
 /// tokens a player should have is `TrashRecord`'s to say. Miserable is two points less and Twice
 /// Miserable four (Dominion-Nocturne-Rules p.11); who should hold them is `HexRecord`'s to say.
-fn recount(s: &State) -> [i16; Player::COUNT] {
+pub(crate) fn recount(s: &State) -> [i16; Player::COUNT] {
     let value = |c: CardId, cards: u16| match c {
         c if c == id::ESTATE => 1,
         c if c == id::ISLAND => 2,
