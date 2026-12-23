@@ -7,7 +7,7 @@ use crate::chance::{Chance, Rng};
 use crate::frame::Frame;
 use crate::ids::{id, info, Boon, CardId, Class, Hex, Player, StateCard, Types, BOONS, HEXES};
 use crate::state::{
-    FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, MAX_KINDS, PENDING_CAP, STACK_CAP,
+    FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, EACH_TIME_CAP, MAX_KINDS, PENDING_CAP, STACK_CAP,
 };
 use crate::turn::{EngineFrame, ExtraTurns, Turn, When};
 use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP, WAITING_CAP};
@@ -185,7 +185,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 222] = [
+const RUNS: [Runs; 225] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -494,6 +494,9 @@ const RUNS: [Runs; 222] = [
     row(id::CARTOGRAPHER, 5, 3, 0),
     // Draw, Action, the reduction.
     row(id::HIGHWAY, 3, 0, 0),
+    // The coins. Over the window of the card bought: its marks, then the window of the card gained
+    // for it and its marks.
+    row(id::HAGGLER, 1, 0, 0).on_gain(3),
     // Intrigue. A Treasure: the coins.
     row(id::HAREM, 1, 0, 0),
     row(id::DUKE, 0, 0, 0),
@@ -580,6 +583,10 @@ const RUNS: [Runs; 222] = [
     row(id::MONUMENT, 2, 0, 0),
     // A Treasure: the coins.
     row(id::BANK, 1, 0, 0),
+    // The coins and the Buy. Over a gain window: its marks and the token.
+    row(id::COLLECTION, 2, 0, 0).on_gain(2),
+    // The coins. Over the window of the card bought: as Haggler, with a Gold.
+    row(id::HOARD, 1, 0, 0).on_gain(3),
     // The ask; the answer's trash, then its window under the gain ask.
     row(id::EXPAND, 1, 2, 0).trashes(1),
     // The coin, the token, the two asks. An answer's trash over the tokens: 2.
@@ -733,6 +740,11 @@ fn stack_bound_of(r: &Runs, fires: usize, starts: usize, trash: usize, gain: usi
 /// `SetPhase` below the window, and the window again (`turn::start_turn`, `Window::resume`).
 const START: usize = 3;
 
+/// Whether the card registers a listener that acts each time (`Plan::each_time`).
+fn acts_each_time(c: CardId) -> bool {
+    Impl::of(c).is_some_and(|i| i.each_frames() > 0)
+}
+
 /// Copies of kinds whose hooks play a card (`Impl::plays_cards`). Each copy can be one level of a
 /// chain of plays resolving inside one another (Throne Room playing Throne Room, Vassal turning
 /// up a Throne Room), and no card is twice in one chain: Throne Room plays from hand and Vassal
@@ -868,6 +880,7 @@ impl Kingdom {
         for (what, need, max) in [
             ("stack of frames", self.stack_bound(), STACK_CAP),
             ("pending effects", self.pending_bound(), PENDING_CAP),
+            ("effects that act each time", self.each_time_bound(), EACH_TIME_CAP),
             ("pinned in-play records", self.pinned_bound(), IN_PLAY_CAP),
             ("cards that wait set aside", self.waiting_bound(), WAITING_CAP),
         ] {
@@ -1021,9 +1034,17 @@ impl Kingdom {
         cards
     }
 
-    /// The most frames a gained card's own trigger keeps over its gain window (`Runs::on_gain`).
+    /// The most frames kept over a gain window (`Runs::on_gain`): by the deepest own trigger of a
+    /// gained card, and by the listeners that act on each gain (`Plan::each_time`), one inside
+    /// another: a card one of them gains opens a window in which the others act, and none acts on
+    /// what itself brought (Haggler and Hoard hear only a card bought). Each window an own trigger
+    /// opens keeps marks for the listeners below it (`EngineFrame::Marks`).
     fn gain_bound(&self, table: &[Runs]) -> usize {
-        self.kinds().iter().filter_map(|&c| find(table, c)).map(|r| r.on_gain).max().unwrap_or(0)
+        let kinds = self.kinds();
+        let rows = || kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_gain > 0);
+        let own = rows().filter(|r| !acts_each_time(r.card)).map(|r| r.on_gain).max().unwrap_or(0);
+        let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
+        each + if each > 0 { 2 * own } else { own }
     }
 
     /// The frames that firing triggers adds where `r` trashes: the windows of the cards trashed at
@@ -1033,11 +1054,15 @@ impl Kingdom {
     fn trash_bound(&self, table: &[Runs], r: &Runs) -> usize {
         let kinds = self.kinds();
         let rows = kinds.iter().chain(self.landscapes.as_slice()).filter_map(|&c| find(table, c));
-        let fires = rows.map(|r| r.on_trash).max().unwrap_or(0);
+        let (each, own): (Vec<&Runs>, Vec<&Runs>) =
+            rows.filter(|r| r.on_trash > 0).partition(|r| acts_each_time(r.card));
+        let fires = own.iter().map(|r| r.on_trash).max().unwrap_or(0) + each.iter().map(|r| r.on_trash).sum::<usize>();
         if fires == 0 || r.trashes == 0 {
             return 0;
         }
-        r.trashes.min(self.trash_windows()) - 1 + fires + self.gain_bound(table)
+        // With a listener each window keeps its marks below it.
+        let window = if each.is_empty() { 1 } else { 2 };
+        (r.trashes.min(self.trash_windows()) - 1) * window + fires + self.gain_bound(table)
     }
 
     /// The most frames the windows of one trash take, whatever it holds: one for each copy of a
@@ -1326,6 +1351,12 @@ impl Kingdom {
         (later + holds) * Player::COUNT
     }
 
+    /// Distinct `EachTime` entries (`state::Marks` has a byte for each): as `pending_bound`, of the
+    /// `each` structs only.
+    pub(crate) fn each_time_bound(&self) -> usize {
+        self.bounded().iter().filter_map(|&c| Impl::of(c)).map(Impl::each_frames).sum::<usize>() * Player::COUNT
+    }
+
     /// In-play records that cannot settle at once (`Zones::pinned`): busy, acting as another
     /// card, a host of a pending effect, or the card that played a host or a busy card. Each is
     /// one card in play, so each copy of a kind pins at most `pins` records (the `RUNS` column),
@@ -1564,7 +1595,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 185, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 188, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -1956,6 +1987,7 @@ mod tests {
             "Develop plan",
             "Develop cont",
             "Cartographer cont",
+            "Haggler plan",
             "Harem plan",
             "Mill cont",
             "Courtyard plan",
@@ -2007,6 +2039,7 @@ mod tests {
             "Sacrifice plan",
             "Monument plan",
             "Bank plan",
+            "Hoard plan",
             "Expand trashes",
             "Expand plan",
             "Expand cont",
@@ -2218,8 +2251,12 @@ mod tests {
         let is_pile = |c: CardId| info(c).class == Class::Kingdom;
         let names = |cards: &[CardId]| cards.iter().map(|c| c.name()).collect::<Vec<_>>();
         let accepted = |cards: &[CardId]| Kingdom::from_names(&names(cards), &["Tomb"]).expect("the rows of RUNS run");
-        let deepest_of = |f: fn(&Runs) -> usize| RUNS.iter().filter(|r| is_pile(r.card)).max_by_key(|r| f(r));
-        let listeners = [deepest_of(|r| r.on_trash), deepest_of(|r| r.on_gain)].map(|r| r.expect("rows").card);
+        // The deepest own triggers, and every card that acts on each gain: their frames add up.
+        let deepest_own = |f: fn(&Runs) -> usize| {
+            RUNS.iter().filter(|r| is_pile(r.card) && !acts_each_time(r.card)).max_by_key(|r| f(r)).expect("rows").card
+        };
+        let mut listeners = vec![deepest_own(|r| r.on_trash), deepest_own(|r| r.on_gain)];
+        listeners.extend(RUNS.iter().map(|r| r.card).filter(|&c| acts_each_time(c)));
         // The widest trash of a hand: the listeners and the piles whose copies have own triggers,
         // then any others; outside the piles, the Way's card, Cursed Gold and Will-o'-Wisp.
         let mut widest: Vec<CardId> = RUNS.iter().filter(|r| is_pile(r.card)).map(|r| r.card).collect();
@@ -2311,6 +2348,27 @@ mod tests {
         let with = deepest + chain + kept;
         println!("worst for frames with Vassal under the Way, Inheritance and Reckless: {with} of {STACK_CAP}");
         assert!(with <= STACK_CAP, "{with} frames pass STACK_CAP {STACK_CAP}");
+    }
+
+    /// The listeners that act on each gain: their frames over a gain window add up, an own trigger's
+    /// double for the marks of the windows it opens, and each has an entry a player. Over a trash
+    /// each window of the move has its marks.
+    #[test]
+    fn the_bounds_of_the_listeners_that_act_each_time() {
+        let k = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("runs");
+        let gain = |piles: &[&str]| k(piles).gain_bound(&RUNS);
+        let port = gain(&["Port"]);
+        assert_eq!([&["Haggler"][..], &["Collection"], &["Haggler", "Hoard", "Collection"]].map(gain), [3, 2, 8]);
+        assert_eq!(gain(&["Haggler", "Port"]), 3 + 2 * port);
+        let all = k(&["Haggler", "Hoard", "Collection"]);
+        assert_eq!((all.each_time_bound(), all.pending_bound()), (6, 6));
+        assert_eq!(k(&["Merchant", "Caravan"]).each_time_bound(), 0);
+        let mut table = RUNS;
+        table.iter_mut().filter(|r| r.card == id::COLLECTION).for_each(|r| r.on_trash = 2);
+        let trash = |k: &Kingdom, t: &[Runs]| k.trash_bound(t, find(t, id::CHAPEL).expect("a row"));
+        let chapel = k(&["Chapel", "Collection", "Village"]);
+        assert_eq!(trash(&chapel, &RUNS), 0);
+        assert_eq!(trash(&chapel, &table), 3 * 2 + 2 + 2, "four windows, the first in the row of Chapel");
     }
 
     /// Way of the Mouse's bounds. Vassal set aside makes every Action copy a level of a chain

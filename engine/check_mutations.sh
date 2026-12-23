@@ -1843,6 +1843,38 @@ expect first_mate_s_next_pick_ends_no_play "test result: FAILED" \
   "edit src/selfcheck.rs 's/self\.next_pick\(c\);/let _ = Self::next_pick;/'" \
   "a_carriage_called_on_a_first_mate_replays_it_and_not_a_card_it_played_earlier"
 
+# Listeners for the turn (m2-k-l1): the marks of an event, the purchase, and the three cards.
+expect each_listener_acts_twice "test result: FAILED" \
+  "edit src/state.rs 's/= u8::try_from\(e\.count\)\.unwrap_or\(u8::MAX\);/= 2 * e.count as u8;/'" \
+  "cards::prosperity::hoard::"
+expect equal_listeners_act_as_one "test result: FAILED" \
+  "edit src/state.rs 's/= u8::try_from\(e\.count\)\.unwrap_or\(u8::MAX\);/= 1;/'" \
+  "cards::prosperity::collection::"
+expect marks_shared_by_the_windows_of_one_move "test result: FAILED" \
+  "edit src/turn.rs 's/stack\.swap\(i - 1, top - 1\);//'" \
+  "the_marks_stay_with_their_window"
+expect only_the_last_window_of_a_kind_has_marks "test result: FAILED" \
+  "edit src/turn.rs 's/steps\.push\(marks\);//'" \
+  "two_copies_act_once_on_each_card_of_a_bulk_trash"
+expect every_gain_counts_as_bought "test result: FAILED" \
+  "edit src/turn.rs 's/By::gain\(player, bought\)/By::gain(player, true)/'" \
+  "cards::prosperity::hoard::"
+expect haggler_gains_a_victory_card "test result: FAILED" \
+  "edit src/cards/hinterlands/haggler.rs 's/ && !s\.types_of\(card\)\.has\(Types::VICTORY\)//'" \
+  "cards::hinterlands::haggler::"
+expect haggler_hears_every_gain "test result: FAILED" \
+  "edit src/cards/hinterlands/haggler.rs 's/\n        f\.bought\n/\n        f.moved.is_some()\n/'" \
+  "cards::hinterlands::haggler::"
+expect hoard_hears_every_purchase "test result: FAILED" \
+  "edit src/cards/prosperity/hoard.rs 's/f\.bought && f\.moved\.is_some_and\(\|card\| s\.types_of\(card\)\.has\(Types::VICTORY\)\)/f.bought/'" \
+  "cards::prosperity::hoard::"
+expect collection_hears_victory_cards "test result: FAILED" \
+  "edit src/cards/prosperity/collection.rs 's/s\.types_of\(card\)\.has\(Types::ACTION\)/!s.types_of(card).has(Types::TREASURE)/'" \
+  "cards::prosperity::collection::"
+expect listener_record_owes_one_act_a_card "test result: FAILED" \
+  "edit src/selfcheck/listeners.rs 's/self\.owed\[i\] \+= self\.made\[i\];/self.owed[i] += self.made[i].min(1);/'" \
+  "selfcheck_runs_clean_with_the_listeners"
+
 # Prosperity (m2-prosperity-a): one mistake a card, two where the card has two sides, and the
 # self-check's recount.
 expect workers_village_without_its_buy "test result: FAILED" \

@@ -3895,3 +3895,55 @@ mod looking {
         inside(&mut looking(&[id::GOLD; 3], &[]), Step::Look { player: P0, n: 1 });
     }
 }
+
+/// What the listeners that act each time owe an event (`EngineFrame::Marks`), where the frames
+/// show it and no accepted card's answer does.
+#[cfg(test)]
+mod marks_tests {
+    use super::{own_trigger, About, EngineFrame, Moved, Step, When, Window};
+    use crate::frame::Frame;
+    use crate::selfcheck::kit::*;
+
+    /// The windows on the stack, top first, with the marks below each: the card the window is
+    /// about, and the copies of the first listener that have not acted on it.
+    fn owed(g: &Game) -> Vec<(CardId, u8)> {
+        let stack = g.s.stack.as_slice();
+        let of = |pair: &[Frame]| match pair {
+            [Frame::Engine(EngineFrame::Marks(m)), Frame::Engine(EngineFrame::Window(Window { about: About::Moved(Moved { card, .. }), .. }))] => {
+                Some((g.s.id(*card), m.left(0)))
+            }
+            _ => None,
+        };
+        stack.windows(2).rev().filter_map(of).collect()
+    }
+
+    /// Two copies wait for each card of a hand trashed at once. When the own trigger of a card in a
+    /// window below is picked, that window comes on top with its own marks and the one it was
+    /// picked in keeps the rest of its own.
+    #[test]
+    fn the_marks_stay_with_their_window() {
+        const PILES: [&str; 4] = ["Collection", "Squire", "Hunting Grounds", "Militia"];
+        let mut made = Game::new(&PILES);
+        made.arrange(P0, &[id::COLLECTION], &[], &[], &[]);
+        made.action_phase();
+        made.until(P0, Phase::Treasure);
+        made.step(card(id::COLLECTION));
+        let mut g = Game::new(&PILES);
+        g.ask_everything();
+        g.arrange(P0, &[id::SQUIRE, id::HUNTING_GROUNDS], &[], &[], &[]);
+        g.action_phase();
+        g.listen(&made, id::COLLECTION, When::Trash);
+        g.listen(&made, id::COLLECTION, When::Trash);
+        g.run_steps(&[Step::TrashHand { player: P0 }]);
+        let [(top, 2), (below, 2)] = owed(&g)[..] else { panic!("{:?}", owed(&g)) };
+        assert!([top, below].iter().all(|&c| own_trigger(&g.s, g.slot(c), When::Trash).is_some()));
+        g.step(card(id::COLLECTION));
+        assert_eq!(owed(&g), [(top, 1), (below, 2)]);
+        g.step(card(below));
+        while !matches!(g.asks(), Some((_, Asker::Turn(_), _))) {
+            let c = g.legal()[0];
+            g.step(c);
+        }
+        assert_eq!(owed(&g), [(below, 2), (top, 1)]);
+    }
+}
