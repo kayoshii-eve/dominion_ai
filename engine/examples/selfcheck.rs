@@ -1,7 +1,11 @@
 //! Runs the self-check: complete games with each agent, every step checked, and the replay
 //! check. Exits with status 1 on any failure.
 //!
-//! `cargo run --release --example selfcheck -- [games per agent] [replay games] [seed] [turn cap] [pool]`
+//! `cargo run --release --example selfcheck -- [games per agent] [replay games] [seed] [turn cap] [pool] [game]`
+//!
+//! A report names the first game of each distinct failure (`failure game N: ...`). With the
+//! sixth argument, that game alone is played with each agent, and where it fails each step is
+//! printed up to the failure: the other arguments stay as in the run.
 //!
 //! The pool is the number of kingdom cards the kingdoms are drawn from (`selfcheck::pool`): 26 for
 //! the base set alone, which draws the kingdoms of the units before the probe cards seed for seed,
@@ -16,7 +20,7 @@
 use std::process::ExitCode;
 use std::time::Instant;
 
-use dominion_engine::selfcheck::{self, replay_check, run, Agent, Config, KINGDOM_CARDS};
+use dominion_engine::selfcheck::{self, game_alone, replay_check, run, Agent, Config, KINGDOM_CARDS};
 
 fn main() -> ExitCode {
     let args: Vec<u64> = std::env::args().skip(1).map(|a| a.parse().expect("numbers only")).collect();
@@ -31,6 +35,12 @@ fn main() -> ExitCode {
         )
     });
     let mut failed = false;
+    if let Some(&g) = args.get(5) {
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            failed |= game_alone(&Config { games, seed, agent, turn_cap, pool }, g);
+        }
+        return if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS };
+    }
     for agent in [Agent::Uniform, Agent::Greedy] {
         let t = Instant::now();
         let r = run(&Config { games, seed, agent, turn_cap, pool });

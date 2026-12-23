@@ -924,7 +924,7 @@ impl Decide<Engine> for Buys {
 
     fn among(&self, _s: &State) {}
 
-    /// An Event with `Behavior::ONCE_PER_GAME` is offered only while its bit in
+    /// An Event with `Behavior::ONCE_PER_GAME` or `ONCE_PER_TURN` is offered only while its bit in
     /// `Tokens::events_used` is clear; buying it sets the bit (Inheritance, B5).
     fn resume(self, h: Hook<'_, Engine>, a: BuyAnswer) {
         let night = h.state().kinds.night;

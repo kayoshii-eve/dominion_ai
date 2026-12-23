@@ -1815,6 +1815,64 @@ expect event_record_gives_gamble_no_buy "test result: FAILED" \
   "edit src/selfcheck/events.rs 's/id::TOIL \| id::GAMBLE\)\)/id::TOIL))/'" \
   "the_records_agree_with_each_menagerie_event"
 
+expect report_tells_two_games_of_one_failure_apart "test result: FAILED" \
+  "edit src/selfcheck.rs 's/words\(a\) == words\(b\)/a == b/'" \
+  "a_report_names_the_first_game_of_each_distinct_failure"
+expect horse_record_leaves_no_later_pass_of_supplies "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/id::SUPPLIES => \*follow,/id::SUPPLIES => 0,/'" \
+  "horses_still_to_gain_are_left_out_while_a_window_asks"
+expect horse_record_leaves_no_planned_gain "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/u8::from\(Some\(\*card\) == horse\)/u8::from(Some(*card) != horse)/'" \
+  "horses_still_to_gain_are_left_out_while_a_window_asks"
+
+expect empires_record_reads_the_next_turns_gain_as_the_events "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if i < own \{/if i < own + log.len() {/'" \
+  "a_gain_of_the_next_turn_is_not_the_events"
+
+expect listener_record_counts_a_returned_port_as_left_in_the_pile "test result: FAILED" \
+  "edit src/selfcheck/listeners.rs 's/> back\);/> 0 * back);/'" \
+  "a_port_back_in_the_pile_after_the_purchase_was_not_there_to_gain"
+
+expect rats_record_reads_the_next_pass_draw_as_the_rats "test result: FAILED" \
+  "edit src/selfcheck/triggers.rs 's/if nothing_below &&/if !nothing_below \&\&/'" \
+  "a_reckless_sentry_draws_the_rats_it_kept_after_the_one_it_trashed"
+
+expect hex_record_counts_the_next_turns_trash "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\{ ended \} else \{ begun \};/{ \&log[..] } else { begun };/'" \
+  "a_trash_of_the_next_turn_is_not_the_hexes"
+
+expect plain_play_record_reads_the_hand_after_the_games_end "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/ \|\| s\.status\(\)\.over\(\)\.is_some\(\);/;/'" \
+  "a_play_that_ends_the_game_is_not_counted_on_the_hand_after_it"
+
+expect menagerie_record_without_the_coin_of_the_realms_actions "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/self\.called \+= 2,/self.called += 0,/'" \
+  "a_coin_of_the_realm_called_before_a_hunting_lodge_adds_its_actions"
+
+expect menagerie_record_leaves_out_a_paddocks_second_coins "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/to_come\.coins \+= 2 \* u16::from\(follow\);/to_come.coins += 0;/'" \
+  "the_menagerie_record_counts_what_a_gain_window_holds_back"
+
+expect menagerie_record_leaves_out_the_planned_actions "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/to_come\.actions \+= n,/to_come.actions += 0 * n,/'" \
+  "the_menagerie_record_counts_what_a_gain_window_holds_back"
+
+expect menagerie_record_holds_a_groom_back_for_its_horses_window "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/if !groom_waits\(s\) \{/if !open(When::Gain) {/'" \
+  "the_menagerie_record_counts_what_a_gain_window_holds_back"
+
+expect menagerie_record_gives_one_of_two_trashes_of_a_step "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/self\.all_six \+= 1,/self.all_six = 1,/'" \
+  "the_menagerie_record_counts_two_effects_of_one_step"
+
+expect highway_record_does_not_wait_for_a_way "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \|\| chooses_way\(s\)\.is_some\(\) \{/ {/'" \
+  "the_highway_record_waits_for_a_way_asked_in_the_buy_phase"
+
+expect desperation_stays_bought_for_the_next_turn "test result: FAILED" \
+  "edit src/turn.rs 's/tokens\[p\.index\(\)\]\.events_used &= /tokens[p.other().index()].events_used \&= /'" \
+  "desperation_is_on_offer_again_in_an_outpost_turn"
+
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).
 expect own_trigger_for_the_turn_player "test result: FAILED" \
