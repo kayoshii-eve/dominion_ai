@@ -24,6 +24,8 @@ use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Group, Loc, PlayRef, DECK_CAP};
 
+#[path = "selfcheck/landmarks.rs"]
+mod landmarks;
 #[path = "selfcheck/mats.rs"]
 mod mats;
 #[path = "selfcheck/names.rs"]
@@ -33,6 +35,7 @@ mod prosperity;
 #[path = "selfcheck/triggers.rs"]
 mod triggers;
 
+pub use landmarks::Landmarks;
 use mats::MatRecord;
 pub use mats::Mats;
 use names::NameRecord;
@@ -312,15 +315,18 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 185] = joined(
-    &joined::<174>(
-        &joined::<162>(
-            &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
-            &DARK_AGES,
+pub const EVERY_CARD: [&str; 196] = joined(
+    &joined::<185>(
+        &joined::<174>(
+            &joined::<162>(
+                &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
+                &DARK_AGES,
+            ),
+            &PROSPERITY,
         ),
-        &PROSPERITY,
+        &CORNUCOPIA,
     ),
-    &CORNUCOPIA,
+    &LANDMARKS,
 );
 
 const BATCH_ONE: [&str; 108] = joined(
@@ -479,6 +485,25 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
     out
 }
 
+/// The Landmarks that only score.
+const LANDMARKS: [&str; 11] = [
+    "Bandit Fort",
+    "Fountain",
+    "Keep",
+    "Museum",
+    "Obelisk",
+    "Orchard",
+    "Palace",
+    "Tower",
+    "Triumphal Arch",
+    "Wall",
+    "Wolf Den",
+];
+
+/// `INTRIGUE_POOL` and those eleven: pool 57. A kingdom drawn from it has up to two Landmarks,
+/// Tomb among them (`with_ways`).
+pub const LANDMARK_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &LANDMARKS);
+
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
@@ -490,7 +515,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// `ADVENTURES_A_POOL`), Menagerie cards (47, `MENAGERIE_POOL`) or Plunder cards (49,
 /// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), the Hinterlands cards
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
-/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`). Each draws, seed for seed,
+/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`), those of 52 and the
+/// scoring Landmarks (57, `LANDMARK_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -519,6 +545,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         52 => Some(&INTRIGUE_POOL),
         53 => Some(&PROSPERITY_POOL),
         54 => Some(&CORNUCOPIA_POOL),
+        57 => Some(&LANDMARK_POOL),
         _ => None,
     }
 }
@@ -602,6 +629,7 @@ pub struct Report {
     pub werewolves: Werewolves,
     pub mats: Mats,
     pub triggers: Triggers,
+    pub landmarks: Landmarks,
 }
 
 /// Tomb: the games whose kingdom had it, and the victory tokens players took, which each game's
@@ -3733,6 +3761,7 @@ impl Report {
             werewolves,
             mats,
             triggers,
+            landmarks,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -3775,6 +3804,7 @@ impl Report {
         self.werewolves.absorb(&werewolves);
         self.mats.absorb(&mats);
         self.triggers.absorb(&triggers);
+        self.landmarks.absorb(&landmarks);
     }
 
     pub fn failures(&self) -> u64 {
@@ -3880,6 +3910,9 @@ impl fmt::Display for Report {
                 "traits games={} cheap={} reckless={} both={} followed_again={} returned={}",
                 t.games, t.cheap, t.reckless, t.both, t.followed_again, t.returned
             )?;
+        }
+        if !self.landmarks.is_empty() {
+            writeln!(f, "{}", self.landmarks)?;
         }
         let t = &self.tombs;
         if t.games > 0 {
@@ -4051,7 +4084,8 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// capacity is left out in the same way. Then, when `ways` holds Tomb, the Landmark with one chance
 /// in two, left out in the same way; then the Event Trade in the same way. Last, when `ways` holds Events of `EVENTS`, some of them: a
 /// number from none to all that the kingdom has room for, each number equally likely, and that
-/// many different ones.
+/// many different ones. After all of that, when `ways` holds Landmarks of `LANDMARKS`, some of them:
+/// none to as many as leave the kingdom two Landmarks, Tomb counted, each number equally likely.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
     let mut piles = piles.to_vec();
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
@@ -4133,6 +4167,15 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
             if with.capacity().is_ok() {
                 k = with;
             }
+        }
+    }
+    let mut landmarks: Vec<&str> = LANDMARKS.iter().copied().filter(|n| ways.contains(n)).collect();
+    if !landmarks.is_empty() {
+        let tomb = usize::from(k.landscapes.as_slice().contains(&id::TOMB));
+        let room = (2 - tomb).min(LANDSCAPES - k.landscapes.len());
+        for _ in 0..rng.below(room.min(landmarks.len()) as u32 + 1) {
+            let name = landmarks.swap_remove(rng.below(landmarks.len() as u32) as usize);
+            k = k.with_landscape(name).expect("a Landmark the run loop runs, with room for it");
         }
     }
     k
@@ -4602,7 +4645,7 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         };
         // Distant Lands scores only on the mat (Dominion-Adventures-Rules p.11).
         let far = s.slot_of(id::DISTANT_LANDS).map_or(0, |k| i16::from(s.count(Loc::Tavern(p), k)));
-        cards + 4 * far + s.tokens[p.index()].vp + misery
+        cards + 4 * far + s.tokens[p.index()].vp + misery + landmarks::points(s, p)
     })
 }
 
@@ -4787,6 +4830,9 @@ fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Found {
     let recounted = s.status().over().map(|r| r.vp).filter(|&vp| vp != recount(s));
     if let Some(vp) = recounted {
         return Some((Failure::Invariant, format!("result {vp:?}, recount {:?}", recount(s))));
+    }
+    if let Some(e) = landmarks::obelisk_violation(s) {
+        return Some((Failure::Invariant, e));
     }
     if measure.short_sets > 0 {
         return Some((Failure::Invariant, format!("{} set picks closed below their minimum", measure.short_sets)));
@@ -5174,6 +5220,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
                 returned: game.measure.returned,
             });
         }
+        if let Some(end) = &game.end {
+            r.landmarks.absorb(&Landmarks::of(end));
+        }
         if game.end.as_ref().is_some_and(|e| has_landscape(e, id::TOMB)) {
             let TrashRecord { by, possessed, victims, .. } = game.trashes;
             r.tombs.absorb(&Tombs { games: 1, tokens: by.iter().sum(), possessed, victims });
@@ -5537,6 +5586,27 @@ mod tests {
             assert!(t.games > 100 && t.tokens > 1000 && t.victims > 0, "{t:?}");
             assert!(p.games > 100 && p.trashed > 100, "{p:?}");
             assert_eq!(p.cursed_golds > 100, agent == Agent::Uniform, "{p:?}");
+        }
+    }
+
+    /// Games of pool 57: the points of each finished game compared with the record's own count.
+    /// A kingdom has at most two Landmarks, Tomb among them.
+    #[test]
+    fn selfcheck_runs_clean_with_the_scoring_landmarks() {
+        let mut rng = Rng::new(57);
+        let mut seen = [0u32; 3];
+        for _ in 0..2000 {
+            let k = random_kingdom_of(&mut rng, &LANDMARK_POOL);
+            let landmark = |c: &&CardId| info(**c).types.has(Types::LANDMARK);
+            seen[k.landscapes.as_slice().iter().filter(landmark).count()] += 1;
+        }
+        assert!(seen.iter().all(|&n| n > 200), "{seen:?}");
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 57, agent, turn_cap: 400, pool: &LANDMARK_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            let l = r.landmarks;
+            assert!(l.games.iter().chain(&l.scored).all(|&n| n > 0), "{l}");
         }
     }
 
@@ -9155,6 +9225,14 @@ pub(crate) mod kit {
         /// Victory points of each player now (`turn::score`).
         pub(crate) fn vp(&self) -> [i16; 2] {
             crate::turn::score(&self.s).vp
+        }
+
+        /// The points each player gets from the game's Landmarks alone.
+        pub(crate) fn landmark_vp(&self) -> [i16; 2] {
+            let mut without = self.s;
+            without.landscapes.ids = crate::state::Landscapes::NONE.ids;
+            let (all, cards) = (self.vp(), crate::turn::score(&without).vp);
+            [all[0] - cards[0], all[1] - cards[1]]
         }
 
         /// Test setup: the turn in progress goes back to its Action decision, as if it had

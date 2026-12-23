@@ -708,6 +708,12 @@ impl Observation {
         l.traits.as_slice().iter().map(|&(pile, i)| (l.ids.as_slice()[i as usize], self.masked.id(pile)))
     }
 
+    /// The pile Obelisk chose at setup, public from then on. `None` without Obelisk or an Action
+    /// pile.
+    pub fn obelisk(&self) -> Option<CardId> {
+        self.masked.obelisk_pile().map(|k| self.masked.id(k))
+    }
+
     /// The landscapes of the game (Events, Landmarks, Ways, Traits), in the order the kingdom named them:
     /// public to both players all game, as every landscape is.
     pub fn landscapes(&self) -> &[CardId] {

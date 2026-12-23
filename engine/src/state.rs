@@ -264,6 +264,27 @@ impl State {
         of_type.map(|(_, n)| u16::from(n)).sum()
     }
 
+    /// Copies of `c` among `p`'s cards, those `owned` counts (Fountain, Palace).
+    pub(crate) fn owned_named(&self, p: Player, c: CardId) -> u16 {
+        self.slot_of(c).map_or(0, |k| self.owned_of(p, k))
+    }
+
+    /// Calls `f` once for each name among `p`'s cards, with its printed types and copies
+    /// (Keep, Orchard). Printed: no one's turn is in progress at the end of the game.
+    pub(crate) fn each_owned(&self, p: Player, f: &mut dyn FnMut(Slot, Types, u8)) {
+        self.zones.owned(p).iter().for_each(|(k, n)| f(k, info(self.id(k)).types, n));
+    }
+
+    /// Whether kind `k` comes from a Supply pile that has no card left (Tower).
+    pub(crate) fn from_empty_pile(&self, k: Slot) -> bool {
+        self.zones.from_empty_supply_pile(k)
+    }
+
+    /// Obelisk's pile, chosen at setup and public; `None` without Obelisk or an Action pile.
+    pub(crate) fn obelisk_pile(&self) -> Option<Slot> {
+        self.landscapes.obelisk
+    }
+
     /// Empty Supply piles. A pile counts once however many kinds it holds; kinds outside the
     /// Supply (Cursed Gold, the Mouse's card) are not piles (Poacher, Dominion2nd p.13).
     pub(crate) fn empty_supply_piles(&self) -> u8 {
@@ -606,11 +627,17 @@ pub(crate) struct Landscapes {
     /// Traits on kingdom piles, set at setup: (pile's kind, landscape index). Setup refuses a
     /// kingdom with more (`SetupError::Capacity`).
     pub(crate) traits: Inline<(Slot, u8), 2>,
+    /// Obelisk's pile, by its kind, chosen at setup.
+    pub(crate) obelisk: Option<Slot>,
 }
 
 impl Landscapes {
-    pub(in crate::kernel) const NONE: Landscapes =
-        Landscapes { ids: Inline::filled(CardId(0)), mouse: None, traits: Inline::filled((Slot::FIRST, 0)) };
+    pub(in crate::kernel) const NONE: Landscapes = Landscapes {
+        ids: Inline::filled(CardId(0)),
+        mouse: None,
+        traits: Inline::filled((Slot::FIRST, 0)),
+        obelisk: None,
+    };
 }
 
 /// Boons and Hexes are not cards (Dominion-Nocturne-Rules p.3), so they take no `Slot`.
