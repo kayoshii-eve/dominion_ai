@@ -444,6 +444,33 @@ def cost(args: argparse.Namespace) -> None:
             print(f"{way}, {size}: {us:.0f} us a decision, {hours}")
 
 
+def regret(args: argparse.Namespace) -> None:
+    """What playouts say of the win rate an act loses against the best legal one. A simulation: ``--acts``
+    legal acts, a playout won or lost at even odds, one act better than the chosen one by ``loss``, the
+    others equal to it. ``naive`` is the best mean of the screening less the chosen act's; ``fresh``
+    screens, then plays the act that came first and the chosen act out again and reads those alone. Then
+    the cost, with the measured speeds, of ``--positions`` positions with ``--again`` fresh pairs each."""
+    rng, positions = np.random.default_rng(args.seed), 100_000
+    pairs_needed = (1.960 + 0.842) ** 2 * 0.5 / 0.01**2
+    print(f"a loss of 0.01 in one position, 95% interval clear of 0 in 80% of the tries: {pairs_needed:,.0f} playouts an act")
+    for loss in (0.0, 0.01, 0.05, 0.1):
+        rates = np.full(args.acts, 0.5 - loss / 2)
+        rates[1] += loss
+        for screen in (64, 256, 1024):
+            means = rng.binomial(screen, rates, (positions, args.acts)) / screen
+            first = means.argmax(1)
+            again = rng.binomial(args.again, rates[first]) - rng.binomial(args.again, rates[0], positions)
+            fresh = np.where(first == 0, 0, again / args.again)
+            print(f"loss {loss:.2f}, screening {screen}: naive {(means.max(1) - means[:, 0]).mean():.4f}, fresh {fresh.mean():.4f}, "
+                  f"half-width of a class {1.96 * fresh.std() / args.positions**0.5:.4f}")  # fmt: skip
+    for size in ("xs", "m"):
+        us = ENGINE_US + TOKENS_US + 1e6 / ANSWER[size]
+        for left in (40, 200):
+            one = pairs_needed * 2 * left * us / 1e6
+            group = args.positions * (args.acts * 64 + 2 * args.again) * left * us / 1e6
+            print(f"{size}, {left} decisions a playout: {us:.1f} us a decision; the one position, two acts {one:,.0f} s; a class {group:,.0f} s")
+
+
 class Node:
     __slots__ = ("actions", "actor", "prior", "total", "visits")
 
@@ -497,7 +524,7 @@ def search(args: argparse.Namespace) -> None:
           f"root actions tried {reached / roots:.2f}")  # fmt: skip
 
 
-COMMANDS = {f.__name__: f for f in (ends, laps, opening, pairs, ladder, sizes, engine, speed, cost, search)}
+COMMANDS = {f.__name__: f for f in (ends, laps, opening, pairs, ladder, sizes, engine, speed, cost, regret, search)}
 
 
 def main() -> None:
@@ -519,6 +546,9 @@ def main() -> None:
     parser.add_argument("--plan", default="none")
     parser.add_argument("--memo", type=int, default=0)
     parser.add_argument("--memo-share", type=float, default=0.25, help="games and players a decision, for speed")
+    parser.add_argument("--acts", type=int, default=6)
+    parser.add_argument("--positions", type=int, default=200)
+    parser.add_argument("--again", type=int, default=200)
     args = parser.parse_args()
     COMMANDS[args.what](args)
 

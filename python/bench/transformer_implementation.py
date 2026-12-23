@@ -34,7 +34,7 @@ import dominion
 from dominion import FIRST_CARD
 from dominion.selfplay import effects, kingdoms, net
 from dominion.selfplay.tokens import (
-    CARD_NUMBERS, GLOBALS, NO_CARD, PLAYER_NUMBERS, TURN_NUMBERS, Tokens,
+    CARD_NUMBERS, EFFECT_NUMBERS, GLOBALS, NO_CARD, PLAYER_NUMBERS, TURN_NUMBERS, Tokens,
 )
 
 CARDS = np.array([dominion.card_number(c) for c in (*kingdoms.BASE, *kingdoms.BASICS)])
@@ -116,11 +116,13 @@ def batch(rows: int, tokens: int) -> Tokens:
     legal = torch.arange(ACTIONS)[None] < 2 + rand(ACTIONS - 1, (rows, 1))
     action = torch.where(legal, rand(FIRST_CARD + len(CARDS), (rows, ACTIONS)), -1)
     target = (torch.rand(rows, ACTIONS, generator=g) * (GLOBALS + kinds[:, None])).long()
+    none, empty = torch.zeros(rows, dtype=torch.int64), torch.zeros(rows, 0, dtype=torch.int64)
     return Tokens(
         card, numbers, present,
         torch.rand(rows, 2, len(PLAYER_NUMBERS), generator=g),
         torch.rand(rows, len(TURN_NUMBERS), generator=g),
-        rand(3, (rows,)), card[:, 0].clone(), rand(4, (rows,)), action, target,
+        rand(3, (rows,)), card[:, 0].clone(), rand(4, (rows,)), none, action, target,
+        empty, empty, empty, empty, empty, torch.zeros(rows, 0, len(EFFECT_NUMBERS)), none,
     )  # fmt: skip
 
 
