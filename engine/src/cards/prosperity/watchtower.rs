@@ -68,6 +68,7 @@ holds!(Send { owner });
 mod tests {
     use super::Watchtower;
     use crate::selfcheck::kit::*;
+    use crate::setup::Kingdom;
     use crate::turn::{GainTo, Step, TakeTo};
 
     const PILES: [&str; 10] = [
@@ -248,6 +249,45 @@ mod tests {
         g.run_steps(&[Step::Gain { player: P0, card: silver, to: GainTo::Discard, own: true, bought: false }]);
         assert_eq!(g.asks(), Some((P0, WINDOW, 0)), "no window");
         assert_eq!(g.count(Loc::Discard(P0), id::SILVER), 1);
+    }
+
+    /// The windows of a moved card stack one over another: a Market Square for each Gold trashed,
+    /// and a Tunnel's window for each copy discarded at once, under setup's bound.
+    #[test]
+    fn the_stacked_windows_stay_under_the_bound() {
+        let piles = ["Watchtower", "Market Square", "Forge", "Tunnel", "Cellar"];
+        let bound = Kingdom::from_names(&piles, &[]).expect("a kingdom").stack_bound();
+        let mut g = Game::new(&piles);
+        let mut hand = [id::MARKET_SQUARE; 9];
+        hand[..2].copy_from_slice(&[id::FORGE, id::WATCHTOWER]);
+        g.arrange(P0, &hand, &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::FORGE);
+        g.step(card(id::MARKET_SQUARE));
+        g.close(id::FORGE);
+        while g.turn().2 == 1 && g.asks().is_some_and(|a| a.2 > 0 || a.1 == Asker::Card(id::WATCHTOWER)) {
+            let legal = g.legal();
+            let next = [TOWER, card(id::MARKET_SQUARE), TRASH].into_iter().find(|c| legal.contains(c));
+            g.step(next.unwrap_or(legal[0]));
+        }
+        assert!(g.max.stack > 12, "{}", g.max.stack);
+        assert!(usize::from(g.max.stack) <= bound, "{} frames over {bound}", g.max.stack);
+
+        let mut g = Game::new(&piles);
+        let mut hand = [id::TUNNEL; 9];
+        hand[0] = id::CELLAR;
+        g.arrange(P0, &hand, &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::CELLAR);
+        for _ in 0..8 {
+            g.step(card(id::TUNNEL));
+        }
+        g.close(id::CELLAR);
+        while g.legal().contains(&card(id::TUNNEL)) {
+            g.step(card(id::TUNNEL));
+        }
+        assert_eq!(g.count(Loc::Discard(P0), id::GOLD), 8);
+        assert!(usize::from(g.max.stack) <= bound, "{} frames over {bound}", g.max.stack);
     }
 
     /// The verbs for the cards to come: into the hand, played, set aside, and a gain from the trash.

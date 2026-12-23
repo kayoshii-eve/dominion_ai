@@ -133,6 +133,13 @@ struct Runs {
 /// `Runs::trashes` of a card that trashes the hand, which can hold every card of the game.
 const HAND: usize = usize::MAX;
 
+/// Whether `c` has a trigger that acts when `c` itself is moved at `when`.
+fn has_own_trigger(c: CardId, when: When) -> bool {
+    let imp = Impl::of(c);
+    let mut all = (0..).map_while(|i| imp.and_then(|imp| imp.trigger(i)));
+    all.any(|t| t.when == when && t.live == Live::Moved)
+}
+
 const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
     Runs {
         card,
@@ -525,7 +532,7 @@ const RUNS: [Runs; 285] = [
     // The coins. Over the window of the card bought: its marks, then the window of the card gained
     // for it and its marks.
     row(id::HAGGLER, 1, 0, 0).on_gain(3),
-    // Shown: `RevealMoved` and `Gain`, with the window of the Gold.
+    // Shown: `RevealMoved` and `Gain` over the window of the discard (`Kingdom::moved_bound`).
     row(id::TUNNEL, 0, 0, 2),
     // Intrigue. A Treasure: the coins.
     row(id::HAREM, 1, 0, 0),
@@ -617,7 +624,8 @@ const RUNS: [Runs; 285] = [
     row(id::COLLECTION, 2, 0, 0).on_gain(2),
     // The coins. Over the window of the card bought: as Haggler, with a Gold.
     row(id::HOARD, 1, 0, 0).on_gain(3),
-    // Shown: `Reveal` and the question; then the window of a trash.
+    // Played: the draw. Over the window of a gain: `Reveal` and the question, then `TakeMoved`, and
+    // the window of a trash (`Kingdom::moved_bound`).
     row(id::WATCHTOWER, 1, 0, 0).on_gain(2),
     row(id::DEN_OF_SIN, 0, 0, 0).starts(2).pins(1),
     // The ask; the answer's trash, then its window under the gain ask.
@@ -1260,13 +1268,36 @@ impl Kingdom {
     /// card whose own trigger acts on it, one for each other kind (`EngineFrame::WindowEach`), and
     /// the window that is open.
     fn trash_windows(&self) -> usize {
-        let own = |c: CardId| {
-            let imp = Impl::of(c);
-            let mut all = (0..).map_while(|i| imp.and_then(|imp| imp.trigger(i)));
-            all.any(|t| t.when == When::Trash && t.live == Live::Moved)
-        };
+        let own = |c: CardId| has_own_trigger(c, When::Trash);
         let frames = |&c: &CardId| if own(c) { kingdom_pile_size(c) as usize } else { 1 };
         self.kinds().iter().map(frames).sum::<usize>() + 1
+    }
+
+    /// The frames the windows of a moved card add. Watchtower trashes the card in its gain window,
+    /// so a trash window opens over that, and what gains when a card is trashed opens the next gain
+    /// window: once for each such kind, and once for each Market Square, which is spent. A level is
+    /// the two windows with their marks, Watchtower's frames and the trigger's. Cards with a
+    /// trigger of their own when discarded wait one window a copy where several are discarded at
+    /// once, over which the one that acts writes its frames and gains.
+    fn moved_bound(&self, table: &[Runs]) -> usize {
+        let kinds = self.kinds();
+        let rows = || kinds.iter().filter_map(|&c| find(table, c));
+        let mut add = 0;
+        if kinds.contains(&id::WATCHTOWER) {
+            let gaining = || rows().filter(|r| r.on_trash > 0);
+            let copies = |r: &Runs| if r.card == id::MARKET_SQUARE { kingdom_pile_size(r.card) as usize } else { 1 };
+            let levels: usize = gaining().map(copies).sum();
+            let deepest = gaining().map(|r| r.on_trash).max().unwrap_or(0);
+            let tower = find(table, id::WATCHTOWER).map_or(0, |r| r.on_gain);
+            add += levels * (4 + tower + deepest);
+        }
+        let waiting = kinds.iter().filter(|&&c| has_own_trigger(c, When::Discard));
+        let shown: usize = waiting.map(|&c| kingdom_pile_size(c) as usize).sum();
+        if shown > 0 {
+            let fired = rows().map(|r| r.fires).max().unwrap_or(0);
+            add += shown + fired + 2 + self.gain_bound(table);
+        }
+        add
     }
 
     /// The Ways of the kingdom: landscapes, so no kind of the game holds one.
@@ -1557,7 +1588,7 @@ impl Kingdom {
             Some(_) => card_players(piles, table, &plays) + 1,
         };
         let chain = deepest + levels + self.heir_levels(&plays) + self.again_levels(table, &plays);
-        let chain = chain + self.under_levels(table);
+        let chain = chain + self.under_levels(table) + self.moved_bound(table);
         chain.max(self.sea_trade_bound(table))
     }
 
@@ -2771,8 +2802,9 @@ mod tests {
         let chapel = k(&["Chapel", "Collection", "Village"]);
         assert_eq!(trash(&chapel, &RUNS), 0);
         assert_eq!(trash(&chapel, &table), 3 * 2 + 2 + 2, "four windows, the first in the row of Chapel");
-        // Setup refuses none of 20,000 kingdoms of pool 58, nor of all the cards it accepts.
-        for (n, pool) in [(58, &crate::selfcheck::LISTENER_POOL[..]), (0, &crate::selfcheck::EVERY_CARD)] {
+        // Setup refuses none of 20,000 kingdoms of pools 58 and 64, nor of all the cards it accepts.
+        let listening = &crate::selfcheck::LISTENER_POOL[..];
+        for (n, pool) in [(58, listening), (64, &crate::selfcheck::MOVED_POOL), (0, &crate::selfcheck::EVERY_CARD)] {
             let (mut rng, mut worst, mut heard) = (Rng::new(n), (0, 0, 0), 0);
             for _ in 0..20_000 {
                 let k = crate::selfcheck::random_kingdom_of(&mut rng, pool);
