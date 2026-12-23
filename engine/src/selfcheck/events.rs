@@ -3,6 +3,7 @@
 //! the piles Populate takes from, Enhance's cost limit, and Desperation's one purchase a turn.
 //! The Horses in their pile are `MenagerieRecord`'s, which this record tells what to take.
 
+use super::columns::{heading, heading_slot, left_in_pile};
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
@@ -60,7 +61,7 @@ impl EventRecord {
         let (Asker::Card(by), Choice::Card(card)) = (d.kind.asker, c) else { return };
         match (by, d.kind.step) {
             (id::POPULATE, 0) => {
-                let bit = s.slot_of(card).map_or(0, |k| 1u64 << k.index());
+                let bit = s.slot_of(card).map_or(0, |k| 1u64 << heading_slot(s, k).index());
                 if self.picked & bit != 0 {
                     self.wrong = Some("Populate took from one pile twice");
                 }
@@ -88,7 +89,7 @@ impl EventRecord {
         let buyer = before.turn.player;
         let possessed = before.turn.kind == TurnKind::Possessed;
         let gainer = if possessed { buyer.other() } else { buyer };
-        let same_turn = s.turn.number == before.turn.number && s.decision().is_some();
+        let same_turn = super::turn_goes_on(before, s);
         let left = |card: CardId| before.slot_of(card).map_or(0, |k| before.count(Loc::Supply, k));
         let gained: Vec<(Player, CardId)> = log
             .iter()
@@ -126,9 +127,10 @@ impl EventRecord {
                     let action = |k: &Slot| {
                         before.in_supply(*k)
                             && before.count(Loc::Supply, *k) > 0
-                            && info(before.id(*k)).types.has(Types::ACTION)
+                            && info(heading(before.id(*k))).types.has(Types::ACTION)
                     };
-                    self.piles = Some(before.kinds.slots().filter(action).fold(0, |m, k| m | 1 << k.index()));
+                    let piles = before.kinds.slots().filter(action).map(|k| heading_slot(before, k));
+                    self.piles = Some(piles.fold(0, |m, k| m | 1 << k.index()));
                 }
                 id::DESPERATION => {
                     if self.desperate.replace(before.turn.number) == Some(before.turn.number) {
@@ -176,7 +178,7 @@ impl EventRecord {
                     wrong = Some(format!("{:?} made {} gains, {} by its text", due.event, due.made, due.len));
                 }
                 // Horses onto the deck: they lie on top, unless a possessed turn took them.
-                if matches!(due.event, id::STAMPEDE | id::DEMAND) && !possessed {
+                if matches!(due.event, id::STAMPEDE | id::DEMAND) && !possessed && same_turn {
                     let on_top = |i| before.slot_of(id::HORSE) == s.known_top(buyer, i);
                     if !(0..due.len).all(on_top) {
                         wrong = Some(format!("{:?} left no Horses on top of the deck", due.event));
@@ -198,9 +200,15 @@ impl EventRecord {
         if let (Asker::Card(id::DEMAND), 0, Choice::Card(card), true) = (d.kind.asker, d.kind.step, c, same_turn) {
             // A gained Port brings a second one.
             let most = left(card).min(if card == id::PORT { 2 } else { 1 });
-            let counted = gained.len() >= usize::from(most.min(1)) && gained.len() <= usize::from(most);
-            let on_top = possessed || most == 0 || s.known_top(buyer, 0) == before.slot_of(card);
-            if !counted || gained.iter().any(|&g| g != (gainer, card)) || !on_top {
+            // A gained Crumbling Castle brings a Silver, which is not the card asked for.
+            let silver = card == id::CRUMBLING_CASTLE && gained.contains(&(gainer, id::SILVER));
+            let gains = gained.len() - usize::from(silver);
+            let counted = gains >= usize::from(most.min(1)) && gains <= usize::from(most);
+            // The Hex of a gained Cursed Village can move what lies on the deck after the gain.
+            let hexed = log.iter().any(|e| matches!(e, Entry::Received { player, .. } if *player == buyer));
+            let on_top = possessed || most == 0 || hexed || s.known_top(buyer, 0) == before.slot_of(card);
+            let other = |&g: &(Player, CardId)| g != (gainer, card) && !(silver && g == (gainer, id::SILVER));
+            if !counted || gained.iter().any(other) || !on_top {
                 wrong = Some(format!("Demand gained {gained:?}, not {card:?} onto the deck"));
             }
         }
@@ -210,7 +218,7 @@ impl EventRecord {
             let piles = self.piles.take().unwrap_or(0);
             let picked = std::mem::take(&mut self.picked);
             let skipped = |k: Slot| piles >> k.index() & 1 != 0 && picked >> k.index() & 1 == 0;
-            if picked & !piles != 0 || before.kinds.slots().any(|k| skipped(k) && s.count(Loc::Supply, k) > 0) {
+            if picked & !piles != 0 || before.kinds.slots().any(|k| skipped(k) && left_in_pile(s, s.id(k)) > 0) {
                 wrong = Some(format!("Populate took from {picked:#b}, the Action piles were {piles:#b}"));
             }
         }

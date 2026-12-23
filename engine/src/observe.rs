@@ -819,6 +819,21 @@ impl Observation {
         self.masked.obelisk_pile().map(|k| self.masked.id(k))
     }
 
+    /// The cards of the Supply pile that holds, or held, `card`, from the top down. Every player
+    /// may look through a pile of several kinds (Dominion-Empires-Rules p.5), so its order is
+    /// public all game; only the first can be bought, gained or named.
+    pub fn pile(&self, card: CardId) -> Vec<CardId> {
+        let s = &self.masked;
+        let Some(k) = s.slot_of(card).filter(|&k| s.zones.has_pile(k)) else { return Vec::new() };
+        let column = s.zones.column(k).map(|cards| cards.iter().rev().map(|&c| s.id(c)).collect());
+        column.unwrap_or_else(|| vec![card; usize::from(s.count(Loc::Supply, k))])
+    }
+
+    /// The card that names the first Supply pile of several kinds in an order, empty or not.
+    pub(crate) fn first_of_columns(&self) -> Option<CardId> {
+        self.masked.zones.column_names().next().map(|k| self.masked.id(k))
+    }
+
     /// The landscapes of the game (Events, Landmarks, Ways, Traits), in the order the kingdom named them:
     /// public to both players all game, as every landscape is.
     pub fn landscapes(&self) -> &[CardId] {
@@ -925,6 +940,8 @@ impl Observation {
         let (sa, sb) = (a.stack.as_slice(), b.stack.as_slice());
         let at = sa.iter().zip(sb).position(|(x, y)| x != y).unwrap_or(sa.len().min(sb.len()));
         parts.extend([
+            ("the order of a Supply pile".into(), !a.zones.columns().eq(b.zones.columns())),
+            ("the order of play".into(), !a.zones.play_order().eq(b.zones.play_order())),
             ("zones".into(), a.zones != b.zones),
             (format!("the frame stack at {at}: {:?} against {:?}", sa.get(at), sb.get(at)), a.stack != b.stack),
             ("pending".into(), a.pending != b.pending),
@@ -1557,6 +1574,37 @@ mod tests {
                 det.step(c, &mut rng).expect("the pick goes on");
             }
             assert_eq!(det.size(Loc::Hand(P1)), 3, "the sample's pick discards down to three");
+        }
+    }
+
+    /// The order of play is observed as the order alone, not by the indices of the records: a
+    /// Copper that left play before three cards of the Reckless pile were played, or between them,
+    /// leaves the records at other indices.
+    #[test]
+    fn the_order_of_play_is_observed_and_not_the_indices() {
+        use crate::selfcheck::kit::{id, Game};
+        let world = |before: usize| {
+            let mut g = Game::traits(&["Settlers"], &[], &[("Reckless", "Settlers")]);
+            let plays = [id::SETTLERS, id::BUSTLING_VILLAGE, id::SETTLERS];
+            g.arrange(P0, &[id::COPPER, plays[0], plays[1], plays[2]], &[id::SILVER; 6], &[], &[]);
+            let kinds = g.s.kinds;
+            let (copper, plays) = (g.slot(id::COPPER), plays.map(|c| g.slot(c)));
+            let enter = |g: &mut Game, k| {
+                g.s.zones.enter_play(&kinds, P0, k, Loc::Hand(P0), HostSet::EMPTY, &mut g.rng).expect("room")
+            };
+            let gone = enter(&mut g, copper);
+            for (i, k) in plays.into_iter().enumerate() {
+                if i == before {
+                    g.s.zones.apply(&kinds, P0, P0, Move::LeavePlay(gone, Loc::Trash), &mut g.rng);
+                }
+                enter(&mut g, k);
+            }
+            g.s
+        };
+        let (a, b) = (world(0), world(2));
+        assert_ne!(a.zones, b.zones, "the records sit at other indices");
+        for viewer in [P0, P1] {
+            assert_eq!(a.observe(viewer), b.observe(viewer));
         }
     }
 

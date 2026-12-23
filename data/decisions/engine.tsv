@@ -111,12 +111,18 @@ Advance	2	step:GainAction
 Archive	1	step:Take		
 Archive	2	step:Take		
 Banquet	1	step:Choose		
+Bustling Village	1	step:Find		
+Haunted Castle	1	step:PutBack		
 Legionary	1	step:ShowGold		
 Legionary	2	step:Discard		
+Opulent Castle	1	step:Discard		
 Overlord	1	step:Choose		
 Ritual	1	step:TrashOne		
 Sacrifice	1	step:TrashOne		
 Salt the Earth	1	step:Choose		
+Settlers	1	step:Find		
+Small Castle	1	step:Which,step:TrashOne		
+Sprawling Castle	1	step:Choose		
 Advisor	1	step:DiscardOne		
 Cartographer	1	step:DiscardLooked		
 Cartographer	2	step:Place		
@@ -192,16 +198,26 @@ Way of the Rat	1	turn:ChooseWay
 Way of the Rat	2	step:DiscardTreasure		
 Way of the Sheep	1	turn:ChooseWay		
 Way of the Squirrel	1	turn:ChooseWay		
+Cobbler	1	step:Gain		
+Conclave	1	step:Choose		
 Crypt	1	step:Hide		
 Crypt	2	step:Take		
 Cursed Gold	1	turn:Treasures		
 Druid	1	step:ChooseBoon		
 Famine	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Fear	1	step:DiscardOne		
+Fool	1	step:Next		
+Goat	1	step:TrashOne		
 Haunting	1	step:PutBack		
+Idol	1	turn:Treasures		
 Locusts	1	step:GainCheaper		
+Lost in the Woods	1	step:Discard		
+Lucky Coin	1	turn:Treasures		
+Pixie	1	step:Offer		
 Pooka	1	step:TrashTreasure		
 Poverty	1	step:DiscardDown		
+Raider	1	step:Discard		
+Shepherd	1	step:Discard		
 The Earth's Gift	1	step:DiscardTreasure		
 The Earth's Gift	2	step:GainUpTo		
 The Flame's Gift	1	step:TrashOne		
@@ -211,6 +227,7 @@ The Sky's Gift	2	step:DiscardThree
 The Sun's Gift	1	step:DiscardLooked		
 The Sun's Gift	2	step:Place		
 The Wind's Gift	1	step:DiscardTwo		
+Tragic Hero	1	step:GainTreasure		
 War	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Werewolf	1	turn:ActionPhase,turn:NightPhase		
 Crucible	1	step:TrashOne		
@@ -328,3 +345,4 @@ Tavern mat	1	window:StartOfTurn,window:ActionResolved,window:Gain
 Naming a card	1	Wishing Well:Name		
 Choosing at one time	1	-		not built: Masquerade
 Haven	forced	step:Return		cannot matter: one Haven holds one card
+Small Castle	forced	step:GainTop		cannot matter: one Castle lies on top of the pile

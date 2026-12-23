@@ -461,6 +461,11 @@ pub(crate) enum Step {
         card: Slot,
         n: u8,
     },
+    /// A card of the discard pile to hand, revealed (Settlers).
+    DiscardToHand {
+        player: Player,
+        card: Slot,
+    },
     /// Hand to the open set-aside group, face up (Library's skipped card).
     SetAside {
         player: Player,
@@ -531,6 +536,10 @@ pub(crate) enum Step {
     },
     /// Bulk moves: one step whatever the number of cards (B10).
     DiscardSelected {
+        from: Loc,
+    },
+    /// The selected cards to the discard pile, each shown; the windows open after all have moved.
+    DiscardShown {
         from: Loc,
     },
     TrashSelected {
@@ -633,12 +642,21 @@ pub(crate) enum Step {
     },
     SetFlag(Flag),
     CleanupDraw(u8),
-    /// `player` receives a Boon: one of Druid's three, which stays set aside for Druid whatever
-    /// its kind (Dominion-Nocturne-Rules p.6), or, with none named, the next Boon of the deck.
+    /// `player` receives a Boon: one named, which stays where it is, one of Druid's three
+    /// (Dominion-Nocturne-Rules p.6) or one a card turned over and holds, or, with none named, the
+    /// next Boon of the deck.
     /// Panics on a Boon kept until Clean-up when it is not `player`'s turn: not built.
     ReceiveBoon {
         player: Player,
-        druid: Option<Boon>,
+        held: Option<Boon>,
+    },
+    /// The next Boon of the deck, turned over and held by the card being played.
+    TurnBoon,
+    /// A held Boon to the discard pile, or, `received` and of the kind kept, to `player`.
+    SpendBoon {
+        player: Player,
+        boon: Boon,
+        received: bool,
     },
     /// A Boon from the deck, resolved, goes to the Boon discard pile. While it resolves it is in
     /// no pile, so a shuffle then leaves it out.
@@ -1054,6 +1072,11 @@ impl Decide<Engine> for NightPhase {
     }
 }
 
+/// The bit of `Window::used_landscapes`, above every landscape's and below `ARTIFACT_USED`, for
+/// Lost in the Woods, the one State that stays with its holder once its trigger has run.
+const STAYING_STATE: u8 = 1 << 6;
+const _: () = assert!(crate::setup::LANDSCAPES <= 7);
+
 /// A trigger window. Candidates are recomputed from the state each time the window is on top,
 /// so the window stores no list that could go stale. The player picks which source resolves
 /// next, even when some are mandatory (Dominion2nd p.9); same-kind sources are one choice.
@@ -1082,7 +1105,7 @@ pub(crate) struct Window {
     /// and is gone, and what an `EachTime` entry owes is in the frame below (`Marks`). A bit set
     /// cannot overflow.
     pub(crate) used: [u8; 8],
-    /// Landscape sources already used, a bit per landscape index, and `ARTIFACT_USED`.
+    /// Landscape sources already used, a bit per landscape index, `ARTIFACT_USED` and `STAYING_STATE`.
     pub(crate) used_landscapes: u8,
 }
 
@@ -1090,7 +1113,7 @@ pub(crate) struct Window {
 /// two Artifacts act at one time (Key at the start of the turn, Treasure Chest at the start of the
 /// Buy phase, Horn in Clean-up), which the test `no_two_artifacts_act_at_one_time` holds.
 const ARTIFACT_USED: u8 = 1 << 7;
-const _: () = assert!(crate::encode::MAX_LANDSCAPES <= 7, "a landscape's bit is not `ARTIFACT_USED`");
+const _: () = assert!(crate::encode::MAX_LANDSCAPES <= 6, "a landscape's bit is neither of the two above");
 
 impl Decide<Engine> for Window {
     type Answer = Option<Source>;
@@ -1120,7 +1143,8 @@ impl Decide<Engine> for Window {
             }
             Source::Landscape(i) => again.used_landscapes |= 1 << i,
             Source::Held(Held::Artifact(_)) => again.used_landscapes |= ARTIFACT_USED,
-            // A State's trigger returns the State.
+            Source::Held(Held::State(StateCard::LostInTheWoods)) => again.used_landscapes |= STAYING_STATE,
+            // Any other State's trigger returns the State.
             Source::Held(Held::State(_)) => {}
             Source::Moved(_) | Source::Pending(_) | Source::Group(_) | Source::PossessedTrash => {}
         }
@@ -1356,7 +1380,12 @@ impl Window {
         }
         if s.holds_any(p) {
             let artifact_used = self.used_landscapes & ARTIFACT_USED != 0;
-            for held in s.held(p).filter(|h| !(artifact_used && matches!(h, Held::Artifact(_)))) {
+            let state_used = self.used_landscapes & STAYING_STATE != 0;
+            let used = |h: &Held| match h {
+                Held::Artifact(_) => artifact_used,
+                Held::State(st) => state_used && *st == StateCard::LostInTheWoods,
+            };
+            for held in s.held(p).filter(|h| !used(h)) {
                 if let Some((_, _, t)) = self.held_trigger(held) {
                     f(Source::Held(held), t.optional);
                 }
@@ -2014,7 +2043,14 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     let traits = s.landscapes.traits;
     for &(pile, _) in traits.as_slice() {
         if s.traits_of(pile).any(|t| t.return_from_play) {
-            steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, pile), chance).moved);
+            if s.zones.column(pile).is_none() {
+                steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, pile), chance).moved);
+            }
+            // Of a pile of several kinds one at a time in the order of play, so that the last
+            // played lies on top. Nobody is asked (Q-0420).
+            while let Some(k) = s.zones.first_to_return(p, hosts) {
+                steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, k), chance).moved);
+            }
         }
     }
     apply(s, p, Move::Cleanup(hosts), chance);
@@ -2409,6 +2445,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::RevealTopdeck { player, card } => apply(s, player, Move::RevealTopdeck(card), chance),
         Step::DiscardToDeck { player, card } => apply(s, player, Move::DiscardToDeck(card), chance),
         Step::DiscardToDeckShown { player, card, n } => apply(s, player, Move::DiscardToDeckShown(card, n), chance),
+        Step::DiscardToHand { player, card } => apply(s, player, Move::DiscardToHand(card), chance),
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::HandToTavern { player, card } => apply(s, player, Move::ToTavern(card), chance),
         Step::AsideToHand { player, card } => apply(s, player, Move::AsideToHand(card), chance),
@@ -2604,8 +2641,39 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             plan_play(s, steps, Me::new(me.owner, me.host, This::Aside, card), card, 0, true, true);
             none
         }
-        Step::ReceiveBoon { player, druid } => {
-            let Some(boon) = druid.or_else(|| next_boon(s, chance)) else { return Some(none) };
+        Step::TurnBoon => {
+            if let Some(boon) = next_boon(s, chance) {
+                s.fate.turned |= boon.bit();
+            }
+            none
+        }
+        Step::SpendBoon { player, boon, received } => {
+            s.fate.turned &= !boon.bit();
+            if received && Impl::of(boon.id()).is_some_and(Impl::keep_until_cleanup) {
+                s.tokens[player.index()].kept_boons |= boon.bit();
+            } else {
+                s.fate.boons_discard |= boon.bit();
+            }
+            none
+        }
+        // Each goes by the move of one card, which is public; the windows open after all have gone.
+        Step::DiscardShown { from } => {
+            let Some(p) = from.owner() else { return Some(none) };
+            let picked = *s.zones.selected(p);
+            s.zones.clear_selected(p);
+            let mut moved = none;
+            for k in s.kinds.slots() {
+                for _ in 0..picked.get(k) {
+                    moved.moved += apply(s, p, Move::Discard(k, from), chance).moved;
+                }
+            }
+            if moved.moved > 0 {
+                open_each(s, steps, p, When::Discard, &picked);
+            }
+            moved
+        }
+        Step::ReceiveBoon { player, held } => {
+            let Some(boon) = held.or_else(|| next_boon(s, chance)) else { return Some(none) };
             let imp = Impl::of(boon.id()).expect("every Boon has a card file");
             // The Boons kept until Clean-up are also the ones that give Actions, Buys or coins, or
             // draw at the end of the turn, and those steps act on the turn in progress.
@@ -2618,7 +2686,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 j.received(player, boon.id());
             }
             imp.receive(&*s, steps, player);
-            if druid.is_none() {
+            if held.is_none() {
                 if imp.keep_until_cleanup() {
                     s.tokens[player.index()].kept_boons |= boon.bit();
                 } else {
@@ -3604,7 +3672,7 @@ mod rules {
         {
             let mut k = Kingdom::EMPTY;
             for &c in piles {
-                k.piles.push(c);
+                k.add_pile(c, piles.len()).expect("room");
             }
             let mut rng = Capped::test(8);
             let s = k.build(Rules { auto_single: false }, &mut rng).expect("built");
@@ -4103,15 +4171,15 @@ mod play_in_place {
     }
 }
 
-/// The Boon deck's way of receiving a Boon, which no card setup accepts uses yet: the step is run
-/// as a hook would plan it.
+/// The Boon deck's way of receiving a Boon, the step run here by itself, as a card's hook plans
+/// it.
 #[cfg(test)]
 mod boon_tests {
     use super::Step;
     use crate::selfcheck::kit::*;
     use crate::view::{Entry, Watched};
 
-    const NEXT: Step = Step::ReceiveBoon { player: P0, druid: None };
+    const NEXT: Step = Step::ReceiveBoon { player: P0, held: None };
 
     /// Twelve Boons: Druid's three, `deck`, `discard`, and the rest kept in front of P1.
     fn game(deck: &[CardId], discard: &[CardId]) -> Game {
@@ -4178,7 +4246,7 @@ mod boon_tests {
     /// progress stop the engine by name; another Boon is followed by its receiver.
     #[test]
     fn a_boon_that_acts_on_the_turn_stops_the_engine_out_of_the_receiver_s_turn() {
-        const THEIRS: Step = Step::ReceiveBoon { player: P1, druid: None };
+        const THEIRS: Step = Step::ReceiveBoon { player: P1, held: None };
         for boon in [id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::THE_RIVERS_GIFT] {
             let mut g = game(&[boon], &[]);
             let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.run_steps(&[THEIRS])));

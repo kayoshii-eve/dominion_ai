@@ -8,7 +8,7 @@ use crate::card::{Fired, Me, This};
 use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
-use crate::ids::{CardId, Cost, Player, Slot, Types};
+use crate::ids::{Boon, CardId, Cost, Player, Slot, Types};
 use crate::state::{GroupEffect, Inline, Life, Pending, Policy, State, STACK_CAP};
 use crate::turn::{
     offers_coffers, offers_debt, pay_off_debt, spend_coffers, spend_villager, About, ActionPhase, Buys, ChooseWay,
@@ -519,6 +519,9 @@ impl Public for Group {}
 
 impl Public for bool {}
 
+/// A Boon is turned over face up.
+impl Public for Boon {}
+
 impl<T: Public> Public for Option<T> {
     fn records(&mut self, v: &mut dyn Hidden) {
         if let Some(x) = self {
@@ -588,12 +591,14 @@ impl Holds for EngineFrame {
             // a discard of one card, which every player sees, or a discard of several cards at
             // once, whose cards are hidden; those windows open only when a card listens to
             // discards, and none that setup accepts does.
-            EngineFrame::Window(Window { when, player: _, about, used: _, used_landscapes: _ }) => match about {
-                About::Moved(_) if *when == When::Discard => v.unreached("the card of a discard window"),
-                About::Play(r) => v.record(r),
-                // A card played where it lies is a Supply pile's top card, which every player sees.
-                About::Moved(_) | About::InPlace(_) | About::Nothing => {}
-            },
+            EngineFrame::Window(Window { when, player: _, about, used: _, used_landscapes: _ }) => {
+                match about {
+                    About::Moved(_) if *when == When::Discard => v.unreached("the card of a discard window"),
+                    About::Play(r) => v.record(r),
+                    // A card played where it lies is a Supply pile's top card, which every player sees.
+                    About::Moved(_) | About::InPlace(_) | About::Nothing => {}
+                }
+            }
             EngineFrame::WindowEach { when, player: _, card: _, n: _, more: _ } => {
                 if *when == When::Discard {
                     v.unreached("the card of a discard window")
@@ -640,13 +645,16 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::SwapLooked { player: _ }
         | Step::DiscardSelected { from: _ }
         | Step::TrashSelected { from: _ }
+        | Step::DiscardShown { from: _ }
         | Step::DiscardAside { player: _, only: _ }
         | Step::ShuffleAsideIntoDeck { player: _ }
         | Step::DeckToDiscard { player: _ }
         | Step::ExtraTurn { player: _, kind: _ }
         | Step::SetFlag(_)
         | Step::CleanupDraw(_)
-        | Step::ReceiveBoon { player: _, druid: _ }
+        | Step::ReceiveBoon { player: _, held: _ }
+        | Step::TurnBoon
+        | Step::SpendBoon { player: _, boon: _, received: _ }
         | Step::DiscardBoon(_)
         | Step::TopToVillage { player: _ }
         | Step::VillageToHand { player: _ }
@@ -678,6 +686,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::RevealTopdeck { player: _, card: _ }
         | Step::DiscardToDeck { player: _, card: _ }
         | Step::DiscardToDeckShown { player: _, card: _, n: _ }
+        | Step::DiscardToHand { player: _, card: _ }
         | Step::SetAside { player: _, card: _ }
         | Step::HandToTavern { player: _, card: _ }
         | Step::AsideToHand { player: _, card: _ }
@@ -1433,7 +1442,7 @@ mod paths {
     fn game(cards: &[CardId], hand: &[(CardId, u8)]) -> (State, Capped) {
         let mut k = Kingdom::EMPTY;
         for &c in cards {
-            k.piles.push(c);
+            k.add_pile(c, cards.len()).expect("room");
         }
         let mut rng = Capped::test(21);
         let mut s = k.build(Rules::default(), &mut rng).expect("built");
