@@ -50,6 +50,8 @@ use prosperity::ProsperityRecord;
 use triggers::TriggerRecord;
 pub use triggers::Triggers;
 
+#[path = "selfcheck/events.rs"]
+mod events;
 #[path = "selfcheck/menagerie.rs"]
 mod menagerie;
 
@@ -273,8 +275,28 @@ const EMPIRES: [&str; 13] = [
 ];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 8] =
-    ["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth", "Advance", "Banquet"];
+const EVENTS: [&str; 19] = joined(
+    &["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth", "Advance", "Banquet"],
+    &MENAGERIE_EVENTS,
+);
+
+/// `INTRIGUE_POOL` and the Menagerie Events that needed next to nothing new of the kernel: pool
+/// 61.
+pub const MENAGERIE_EVENTS_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &MENAGERIE_EVENTS);
+
+const MENAGERIE_EVENTS: [&str; 11] = [
+    "Ride",
+    "Stampede",
+    "Bargain",
+    "Alliance",
+    "Toil",
+    "Demand",
+    "Gamble",
+    "Desperation",
+    "March",
+    "Enhance",
+    "Populate",
+];
 
 /// `DRUID_POOL` and the six Alchemy cards that needed nothing new of the kernel: pool 41.
 pub const ALCHEMY_POOL: [&str; 46] = with_alchemy();
@@ -322,7 +344,9 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 199] = joined(
+pub const EVERY_CARD: [&str; 210] = joined(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS);
+
+const EVERY_CARD_BUT_EVENTS: [&str; 199] = joined(
     &joined::<196>(
         &joined::<185>(
             &joined::<174>(
@@ -533,7 +557,8 @@ pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIG
 /// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), the Hinterlands cards
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
 /// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54,
-/// `CORNUCOPIA_POOL`), those of 52 and the scoring Landmarks (57, `LANDMARK_POOL`), or those of
+/// `CORNUCOPIA_POOL`), those of 52 and the Menagerie Events (61,
+/// `MENAGERIE_EVENTS_POOL`), those of 52 and the scoring Landmarks (57, `LANDMARK_POOL`), or those of
 /// 52, the nine of 44 and the cards that act on each gain (58, `LISTENER_POOL`). Each draws, seed
 /// for seed, the kingdoms the self-check drew when its last card was the newest one the engine ran,
 /// so the
@@ -566,6 +591,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         54 => Some(&CORNUCOPIA_POOL),
         57 => Some(&LANDMARK_POOL),
         58 => Some(&LISTENER_POOL),
+        61 => Some(&MENAGERIE_EVENTS_POOL),
         _ => None,
     }
 }
@@ -1273,7 +1299,8 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 41] = [
+const TRASHING: [(CardId, u8); 42] = [
+    (id::ENHANCE, 0),
     (id::ALTAR, 0),
     (id::FORAGER, 0),
     (id::JUNK_DEALER, 0),
@@ -1585,7 +1612,8 @@ impl TurnCounts {
         if let Some(want) = actions.filter(|&want| want != s.turn.actions) {
             return Some(format!("{} Actions after a Crossroads, {want} by the plays", s.turn.actions));
         }
-        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) {
+        // A Way choice asked in the Buy phase comes before the play's instructions.
+        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) || chooses_way(s).is_some() {
             return None;
         }
         let (has, want) = (s.turn.cheaper, self.highways);
@@ -3047,6 +3075,8 @@ pub struct Reserve {
 pub(crate) fn plays_picked(by: CardId, step: u8) -> Option<u8> {
     match (by, step) {
         (id::FIRST_MATE, 0 | 1) | (id::SHOP, 0) => Some(1),
+        // Events: Toil from the hand, March from the discard pile, Gamble the card just put there.
+        (id::TOIL | id::MARCH, 0) | (id::GAMBLE, 1) => Some(1),
         (id::KINGS_CACHE | id::KINGS_COURT, 0) => Some(3),
         _ => None,
     }
@@ -3288,6 +3318,14 @@ impl Resolving {
                 _ => None,
             };
         };
+        // An Event has no record: the card it plays is a play of its own, as from the turn's
+        // decision.
+        if info(by).types.has(Types::EVENT) {
+            if let (Some(_), Choice::Card(card)) = (plays_picked(by, d.kind.step), c) {
+                self.fresh_play(card, 1);
+            }
+            return None;
+        }
         let times = match (by, d.kind.step) {
             (b, 0) if b == id::THRONE_ROOM => 2,
             (b, 0) if b == id::KINGS_COURT => 3,
@@ -5082,6 +5120,7 @@ impl Game {
             || OwedRecord::reads_moves(s)
             || NameRecord::reads_moves(s)
             || ProsperityRecord::reads_moves(s)
+            || events::reads_moves(s)
             || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
@@ -7895,6 +7934,111 @@ mod tests {
         }
         assert_eq!((script.next(), &game.failure), (None, &None), "the whole script was played");
         (game.trash_differs(&g.s), next_turn)
+    }
+
+    /// A Paddock or a Groom played by Toil after a Collection: the window of a Horse, or of the
+    /// card gained, asks while Horses, Actions or a Reckless Paddock's second coins are still to
+    /// come. Village is empty, so a Paddock owes an Action.
+    #[test]
+    fn the_menagerie_record_counts_what_a_gain_window_holds_back() {
+        use kit::*;
+        let (paddock, groom) = (id::PADDOCK, id::GROOM);
+        let cases = [
+            (paddock, false, vec![]),
+            (paddock, true, vec![]),
+            (groom, false, vec![id::VILLAGE]),
+            (groom, false, vec![id::MILL]),
+        ];
+        for (played, reckless, gains) in cases {
+            let on: &[(&str, &str)] = if reckless { &[("Reckless", "Paddock")] } else { &[] };
+            let landscapes: &[&str] = if reckless { &["Toil", "Reckless"] } else { &["Toil"] };
+            let mut g = Game::traits(&["Paddock", "Groom", "Village", "Mill", "Collection"], landscapes, on);
+            g.ask_everything();
+            g.drain(id::VILLAGE, if gains == [id::VILLAGE] { 0 } else { 10 });
+            g.arrange(P0, &[id::GOLD, id::COLLECTION, played], &[id::COPPER; 8], &[], &[]);
+            let script = [vec![id::GOLD, id::COLLECTION, id::TOIL, played], gains].concat();
+            let script: Vec<Choice> = script.into_iter().map(card).collect();
+            choices_under_the_records(g, &script);
+        }
+    }
+
+    /// The step that calls a Coin of the Realm between a Throne Room's two plays runs the second
+    /// Paddock too, and a Reckless Scrap can trash two Provinces in the step of its play.
+    #[test]
+    fn the_menagerie_record_counts_two_effects_of_one_step() {
+        use kit::*;
+        let mut g = Game::new(&["Throne Room", "Paddock", "Coin of the Realm"]);
+        g.arrange(P0, &[id::THRONE_ROOM, id::PADDOCK], &[id::COPPER; 8], &[], &[]);
+        g.to_mat(P0, id::COIN_OF_THE_REALM);
+        choices_under_the_records(g, &[id::THRONE_ROOM, id::PADDOCK, id::COIN_OF_THE_REALM].map(card));
+        let mut g = Game::traits(&["Scrap"], &["Reckless"], &[("Reckless", "Scrap")]);
+        // The card benefit draws the second Province, so neither trash is asked.
+        g.arrange(P0, &[id::SCRAP, id::PROVINCE], &[id::PROVINCE], &[], &[]);
+        choices_under_the_records(g, &[card(id::SCRAP)]);
+    }
+
+    /// Toil plays a Highway in the Buy phase, where the Way of the Ox is asked before the Highway's
+    /// instructions: the costs are lowered only once the Way is refused.
+    #[test]
+    fn the_highway_record_waits_for_a_way_asked_in_the_buy_phase() {
+        use kit::*;
+        for way in [card(id::WAY_OF_THE_OX), Choice::Stop] {
+            let mut g = Game::traits(&["Highway"], &["Toil", "Way of the Ox"], &[]);
+            g.arrange(P0, &[id::GOLD, id::HIGHWAY], &[id::COPPER; 8], &[], &[]);
+            // The Action phase is stopped first: the Highway stays in hand for Toil.
+            let script = [Choice::Stop, card(id::GOLD), card(id::TOIL), card(id::HIGHWAY), way];
+            choices_under_the_records(g, &script);
+        }
+    }
+
+    /// Desperation is bought once a turn, and the turn Outpost gives is another one.
+    #[test]
+    fn desperation_is_on_offer_again_in_an_outpost_turn() {
+        use kit::*;
+        let mut g = Game::traits(&["Outpost"], &["Desperation"], &[]);
+        g.arrange(P0, &[id::OUTPOST], &[id::COPPER; 8], &[], &[]);
+        let buy = [id::DESPERATION, id::CURSE];
+        let script = [vec![id::OUTPOST], buy.to_vec(), buy.to_vec()].concat();
+        let script: Vec<Choice> = script.into_iter().map(card).collect();
+        choices_under_the_records(g, &script);
+    }
+
+    /// Each Menagerie Event bought under the records: they find nothing, and the Horses and Curses
+    /// that left the Supply are those its text gains.
+    #[test]
+    fn the_records_agree_with_each_menagerie_event() {
+        use kit::*;
+        let gold = |n: usize| vec![id::GOLD; n];
+        for (event, more, script, horses) in [
+            (id::RIDE, vec![], vec![], 1),
+            (id::STAMPEDE, vec![], vec![], 5),
+            (id::BARGAIN, vec![], vec![id::SILVER], 1),
+            // The Port's own gain is asked for before the other player's Horse.
+            (id::BARGAIN, vec![], vec![id::PORT], 1),
+            (id::ALLIANCE, vec![], vec![], 0),
+            (id::TOIL, vec![id::SMITHY], vec![id::SMITHY], 0),
+            (id::DEMAND, vec![], vec![id::SILVER], 1),
+            (id::GAMBLE, vec![], vec![id::VILLAGE], 0),
+            (id::DESPERATION, vec![], vec![id::CURSE], 0),
+            (id::MARCH, vec![], vec![id::SMITHY], 0),
+            (id::ENHANCE, vec![id::COPPER], vec![id::COPPER, id::MOAT], 0),
+            // The last pile is the only answer left, taken without a decision.
+            (id::POPULATE, vec![], vec![id::SMITHY, id::VILLAGE], 0),
+        ] {
+            let golds = usize::from(crate::ids::info(event).cost.map_or(0, |c| c.coins)).div_ceil(3);
+            let third = if script.contains(&id::PORT) { "Port" } else { "Moat" };
+            let mut g = Game::traits(&["Smithy", "Village", third], &[event.name()], &[]);
+            let hand = [gold(golds), more].concat();
+            g.arrange(P0, &hand, &[id::VILLAGE, id::COPPER, id::COPPER, id::COPPER], &[], &[id::SMITHY]);
+            // With no Action in hand the game starts in the Buy phase.
+            let stop = hand.contains(&id::SMITHY).then_some(Choice::Stop);
+            let chosen = [gold(golds), vec![event], script].concat().into_iter().map(card);
+            let script: Vec<Choice> = stop.into_iter().chain(chosen).collect();
+            let had = g.s.slot_of(id::HORSE).map_or(0, |k| g.s.count(Loc::Supply, k));
+            let (found, next_turn) = choices_under_the_records(g, &script);
+            let left = next_turn.s.slot_of(id::HORSE).map_or(0, |k| next_turn.s.count(Loc::Supply, k));
+            assert_eq!((found, had - left), (None, horses), "{}", event.name());
+        }
     }
 
     /// Cards of two units in one step, each game played by hand first: the records find nothing, and

@@ -774,7 +774,8 @@ pub(crate) struct Tokens {
     pub(crate) kept_boons: u16,
     /// Inheritance: whether this player bought it, and what lies under their Estate token.
     pub(crate) inherited: Heir,
-    /// Once-per-game Events used, a bit per landscape index.
+    /// Events used up, a bit per landscape index: once-per-game ones for good, once-per-turn
+    /// ones until the turn ends.
     pub(crate) events_used: u8,
     /// Turns taken that count for the tie-breaker: extra turns do not
     /// (Dominion2nd p.6, Dominion-Alchemy-Rules p.6).

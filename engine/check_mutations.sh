@@ -701,7 +701,7 @@ expect drawn_under_possession_kept_through_the_shuffle "test result: FAILED" \
 # card left out of its owner's cards; the Event offered with Debt outstanding; the self-check's
 # record missing an Estate's play of its card.
 expect event_bought_twice "test result: FAILED" \
-  "edit src/turn.rs 's/\.is_some_and\(\|e\| e\.once_per_game\(\)\) && tokens\.events_used >> i & 1 != 0/.is_some_and(|e| e.once_per_game()) \&\& false/'" \
+  "edit src/turn.rs 's/&& tokens\.events_used >> i & 1 != 0;/\&\& false;/'" \
   "the_event_is_offered_only_when_it_can_be_bought"
 expect estates_actions_in_another_player_s_turn "test result: FAILED" \
   "edit src/state.rs 's/self\.tokens\[self\.turn\.player\.index\(\)\]\.inherited != Heir::NotBought/self.tokens.iter().any(|t| t.inherited != Heir::NotBought)/'" \
@@ -1771,8 +1771,49 @@ expect way_record_counts_one_port_of_two "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(2 \* taken\)\.min\(pile\)/taken.min(pile)/'" \
   "the_way_record_counts_both_ports_of_a_rat"
 expect groom_record_takes_the_horse_before_the_gain_is_over "test result: FAILED" \
-  "edit src/selfcheck/menagerie.rs 's/if !open\(When::Gain\)/if true || !open(When::Gain)/'" \
+  "edit src/selfcheck/menagerie.rs 's/if !groom_waits\(s\)/if true || !groom_waits(s)/'" \
   "a_groom_s_horse_waits_for_the_window_of_the_card_it_gained"
+
+# Menagerie's Events (pool 61): the cards, and the self-check's record of them.
+expect ride_gains_no_horse "test result: FAILED" \
+  "edit src/cards/menagerie/ride.rs 's/p\.gain\(buyer, pile, GainTo::Discard\)|h\.plan\(\)\.gain\(buyer, pile, GainTo::Discard\);/let _ = (pile, buyer);/'" \
+  "cards::menagerie::ride::"
+expect stampede_counts_six_in_play "test result: FAILED" \
+  "edit src/cards/menagerie/stampede.rs 's/> 5 \{/> 6 {/'" \
+  "cards::menagerie::stampede::"
+expect bargain_keeps_its_horse "test result: FAILED" \
+  "edit src/cards/menagerie/bargain.rs 's/p\.gain\(buyer\.other\(\), pile/p.gain(buyer, pile/'" \
+  "cards::menagerie::bargain::"
+expect alliance_takes_five_piles "test result: FAILED" \
+  "edit src/cards/menagerie/alliance.rs 's/for pile in piles \{/for pile in piles.into_iter().take(5) {/'" \
+  "cards::menagerie::alliance::"
+expect toil_gives_no_buy "test result: FAILED" \
+  "edit src/cards/menagerie/toil.rs 's/p\.add_buys\(1\);/p.add_buys(0);/'" \
+  "cards::menagerie::toil::"
+expect demand_gains_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/menagerie/demand.rs 's/gain\(self\.buyer, card, GainTo::DeckTop\)/gain(self.buyer, card, GainTo::Discard)/'" \
+  "cards::menagerie::demand::"
+expect gamble_plays_no_treasure "test result: FAILED" \
+  "edit src/cards/menagerie/gamble.rs 's/ \|\| t\.has\(Types::TREASURE\)//'" \
+  "cards::menagerie::gamble::"
+expect desperation_twice_a_turn "test result: FAILED" \
+  "edit src/cards/menagerie/desperation.rs 's/const ONCE_PER_TURN: bool = true;/const ONCE_PER_TURN: bool = false;/'" \
+  "cards::menagerie::desperation::"
+expect march_plays_a_treasure "test result: FAILED" \
+  "edit src/cards/menagerie/march.rs 's/has\(Types::ACTION\)/has(Types::ACTION) || s.types_of(c).has(Types::TREASURE)/'" \
+  "cards::menagerie::march::"
+expect enhance_gains_one_more "test result: FAILED" \
+  "edit src/cards/menagerie/enhance.rs 's/\.plus\(2\);/.plus(3);/'" \
+  "cards::menagerie::enhance::"
+expect populate_takes_any_pile "test result: FAILED" \
+  "edit src/cards/menagerie/populate.rs 's/ \&\& info\(s\.id\(card\)\)\.types\.has\(Types::ACTION\)//'" \
+  "cards::menagerie::populate::"
+expect event_record_takes_no_horse_for_stampede "test result: FAILED" \
+  "edit src/selfcheck/events.rs 's/took = 5,/took = 0,/'" \
+  "the_records_agree_with_each_menagerie_event"
+expect event_record_gives_gamble_no_buy "test result: FAILED" \
+  "edit src/selfcheck/events.rs 's/id::TOIL \| id::GAMBLE\)\)/id::TOIL))/'" \
+  "the_records_agree_with_each_menagerie_event"
 
 expect report_tells_two_games_of_one_failure_apart "test result: FAILED" \
   "edit src/selfcheck.rs 's/words\(a\) == words\(b\)/a == b/'" \
@@ -1807,6 +1848,30 @@ expect plain_play_record_reads_the_hand_after_the_games_end "test result: FAILED
 expect menagerie_record_without_the_coin_of_the_realms_actions "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/self\.called \+= 2,/self.called += 0,/'" \
   "a_coin_of_the_realm_called_before_a_hunting_lodge_adds_its_actions"
+
+expect menagerie_record_leaves_out_a_paddocks_second_coins "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/to_come\.coins \+= 2 \* u16::from\(follow\);/to_come.coins += 0;/'" \
+  "the_menagerie_record_counts_what_a_gain_window_holds_back"
+
+expect menagerie_record_leaves_out_the_planned_actions "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/to_come\.actions \+= n,/to_come.actions += 0 * n,/'" \
+  "the_menagerie_record_counts_what_a_gain_window_holds_back"
+
+expect menagerie_record_holds_a_groom_back_for_its_horses_window "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/if !groom_waits\(s\) \{/if !open(When::Gain) {/'" \
+  "the_menagerie_record_counts_what_a_gain_window_holds_back"
+
+expect menagerie_record_gives_one_of_two_trashes_of_a_step "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/self\.all_six \+= 1,/self.all_six = 1,/'" \
+  "the_menagerie_record_counts_two_effects_of_one_step"
+
+expect highway_record_does_not_wait_for_a_way "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \|\| chooses_way\(s\)\.is_some\(\) \{/ {/'" \
+  "the_highway_record_waits_for_a_way_asked_in_the_buy_phase"
+
+expect desperation_stays_bought_for_the_next_turn "test result: FAILED" \
+  "edit src/turn.rs 's/tokens\[p\.index\(\)\]\.events_used &= /tokens[p.other().index()].events_used \&= /'" \
+  "desperation_is_on_offer_again_in_an_outpost_turn"
 
 expect prosperity_record_keeps_only_the_last_pick "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/self\.chosen\.push\(card\);/self.chosen = vec![card];/'" \

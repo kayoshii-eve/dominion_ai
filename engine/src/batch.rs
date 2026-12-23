@@ -1783,6 +1783,7 @@ mod tests {
             "Bishop",
             "Chariot Race",
             "Collection",
+            "Desperation",
             "Dominate",
             "Druid",
             "Haggler",
