@@ -1781,6 +1781,10 @@ expect horse_record_leaves_no_planned_gain "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/u8::from\(Some\(\*card\) == horse\)/u8::from(Some(*card) != horse)/'" \
   "horses_still_to_gain_are_left_out_while_a_window_asks"
 
+expect empires_record_reads_the_next_turns_gain_as_the_events "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if i < own \{/if i < own + log.len() {/'" \
+  "a_gain_of_the_next_turn_is_not_the_events"
+
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).
 expect own_trigger_for_the_turn_player "test result: FAILED" \

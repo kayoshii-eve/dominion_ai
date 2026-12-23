@@ -2404,7 +2404,16 @@ impl EmpiresRecord {
 
     /// The first difference after the choice `c` of `d`, made in `before`, led to `s` by the
     /// public acts `log`.
-    fn differs(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+    /// `own`: how many entries of `log` came before the turn that began in the step, if one did.
+    fn differs(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        log: &[Entry],
+        own: usize,
+    ) -> Option<String> {
         let chosen = match c {
             Choice::Card(card) => Some(card),
             _ => None,
@@ -2449,7 +2458,7 @@ impl EmpiresRecord {
         let (mut drawn, mut coppers, mut discarded) = (0, None, 0i64);
         let (mut gained, mut gains) = (Vec::new(), Vec::new());
         let mut buyer = None;
-        for e in log {
+        for (i, e) in log.iter().enumerate() {
             if let (Some(cut), Entry::Moved { player, verb, count, .. }) = (&mut self.attack, e) {
                 if let Some(wrong) = cut.see(*player, *verb, *count) {
                     return Some(wrong);
@@ -2496,7 +2505,9 @@ impl EmpiresRecord {
                         }
                     }
                     (Verb::Gain, _) => {
-                        gained.extend_from_slice(cards);
+                        if i < own {
+                            gained.extend_from_slice(cards);
+                        }
                         if cards.contains(&id::PROVINCE) && buyer == Some((*player, id::DOMINATE)) {
                             self.tokens[player.index()] += 9;
                         }
@@ -5177,7 +5188,9 @@ impl Game {
             self.failure = r.differs(&before, s, &log, &self.trashes).map(|e| (Failure::Invariant, e));
         }
         if let Some(r) = &mut self.empires {
-            let wrong = r.differs(&before, s, d, c, &log);
+            let began = s.turn.number != before.turn.number;
+            let next = if began { watched.journal.latest_turn_seen_by(Player::P0).len() } else { 0 };
+            let wrong = r.differs(&before, s, d, c, &log, log.len() - next);
             if self.failure.is_none() && c != Choice::PAY_DEBT {
                 self.failure = wrong.map(|e| (Failure::Invariant, e));
             }
@@ -5573,7 +5586,7 @@ mod tests {
         g.play(id::LEGIONARY);
         let d = g.s.decision().expect("the ask for the Gold");
         let mut record = EmpiresRecord::of(&g.s).expect("Legionary is in the kingdom");
-        let silent = record.differs(&g.s, &g.s, d, Choice::Card(id::GOLD), &[]);
+        let silent = record.differs(&g.s, &g.s, d, Choice::Card(id::GOLD), &[], 0);
         assert!(silent.is_some_and(|w| w.contains("showed no Gold")));
         let victim = Player::P1;
         let mut cut = Cut { victim, due: 3, discarded: 0, draws: 1, drawn: 0 };
@@ -6853,7 +6866,7 @@ mod tests {
             let mut record = EmpiresRecord::of(&before).expect("Sacrifice is in the kingdom");
             let rats = before.slot_of(id::RATS).expect("a card of the game");
             record.see(d, Some((before.types_of(rats), before.cost_of(rats))));
-            record.differs(&before, s, d, c, &log)
+            record.differs(&before, s, d, c, &log, log.len())
         };
         assert_eq!(differs(&g.s), None);
         let mut wrong = g.s;
@@ -7093,6 +7106,23 @@ mod tests {
         run(supplies, true);
         run(paddock, false);
         run(paddock, true);
+    }
+
+    /// The turn that begins in the step of a purchase acts in it too: what its Enlarge gains is
+    /// not the Event's, here an Advance that found no Action to trash.
+    #[test]
+    fn a_gain_of_the_next_turn_is_not_the_events() {
+        use crate::selfcheck::kit::*;
+        let c = id::COPPER;
+        let mut g = Game::traits(&["Enlarge"], &["Advance"], &[]);
+        g.arrange(P0, &[id::ENLARGE, c], &[c; 8], &[], &[]);
+        g.arrange(P1, &[], &[c; 8], &[], &[]);
+        g.action_phase();
+        // Copper is the one card Enlarge can gain for a Copper, so it gains without asking.
+        g.drain(id::CURSE, 10);
+        g.drain(id::ESTATE, 8);
+        let (game, _) = checked(g, &[card(id::ENLARGE), Choice::Stop, card(id::ADVANCE)], 2);
+        assert_eq!(game.failure.map(|f| f.1), None);
     }
 
     /// Expand and Forge, whose gain is measured by costs, each in the last step of a turn with a Highway in play:
