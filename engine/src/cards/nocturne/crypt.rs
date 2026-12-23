@@ -230,6 +230,19 @@ mod tests {
         alike(P1, w, 3, playing(&[id::COPPER]));
     }
 
+    /// Three Golds went under in public: whichever comes back, the other player knows a Gold.
+    #[test]
+    fn of_one_seen_kind_the_card_that_comes_back_stays_known() {
+        let mut g = night(&[id::CRYPT, id::GOLD, id::GOLD, id::GOLD]);
+        g.play(id::CRYPT);
+        for _ in 0..3 {
+            g.play(id::GOLD);
+        }
+        g.close(id::CRYPT);
+        to_p0(&mut g);
+        assert_eq!((g.groups(P0), g.seen(P1, Loc::Hand(P0), id::GOLD)), (vec![vec![id::GOLD; 2]], 1));
+    }
+
     /// In a possessed turn the possessor picks, and the cards are the possessed player's.
     #[test]
     fn a_possessed_player_s_crypt_is_the_possessed_player_s() {

@@ -1202,7 +1202,9 @@ impl Zones {
             Move::SetAsideDown(card, to) => self.mv(Loc::Hand(p), card, to, l, pick),
             Move::Return(card, group) => {
                 let at = Loc::Waiting(group);
-                if !l.by(p.other()) && self.size(at) > 1 && self.count(at, card) > 0 {
+                // When every card there is of this kind and seen, the one that leaves is known.
+                let told = self.waiting_in(group).all(|(k, seen)| k == card && seen.by(p.other()));
+                if !l.by(p.other()) && !told && self.count(at, card) > 0 {
                     self.forget_waiting(group, p.other());
                 }
                 self.mv(at, card, Loc::Hand(p), l, pick)
