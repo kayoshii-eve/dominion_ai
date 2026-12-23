@@ -6,22 +6,18 @@ Banish	1	player	own	buy	set	hand	0	all	yes	all chosen share one name	Exile conte
 Banish	2	player	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
 Bargain	1	player	own	buy	pile	supply	1	1		non-Victory, costs up to 5; the other player then gains a Horse	cost as it stands this turn		Menagerie rulebook 2025 p.11	
 Barge	1	player	own	play	mode	draw 3 and +1 Buy now, or at the start of next turn	1	1		chosen at each play	phase; deck and discard size		Menagerie rulebook 2025 p.7	
-Barge	2	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	only when a play was saved	effects still waiting		Menagerie rulebook 2025 p.7	
 Black Cat	1	player	any	gain	react	Black Cat in hand, on the other player's Victory gain	0	1		plays it; on a turn not yours the other player gains a Curse; a Way may be used	whose turn; other reactions waiting		Menagerie rulebook 2025 p.4; p7	
-Black Cat	2	player	any	gain	turn-order	effects due on the other player's gain	1	1	yes	several Cats one at a time; Cats drawn meanwhile may follow	what is waiting		Menagerie rulebook 2025 p.4	
 Bounty Hunter	1	player	own	play	one	hand	1	1		mandatory Exile; 3 coins only if no copy was in Exile	Exile contents		Menagerie rulebook 2025 p.7	
 Bounty Hunter	2	player	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
 Camel Train	1	player	own	play	pile	supply	1	1		non-Victory card, to Exile	Exile contents; what later gains will free		Menagerie rulebook 2025 p.7	
-Camel Train	2	player	any	gain	turn-order	effects due on this gain	1	1	yes	exiling a Gold against other on-gain effects	Exile contents		Menagerie rulebook 2025 p.7	
-Camel Train	3	player	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
+Camel Train	2	player	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
 Cardinal	1	other	others	play	one	the 2 revealed cards	1	1		only those costing 3 to 6 can be exiled; choice only if both qualify	own Exile contents		Menagerie rulebook 2025 p.7	
 Cardinal	2	other	others	play	order	revealed cards to discard	0	2	yes	only when none qualifies are there two	draws to come		Menagerie rulebook 2025 p.7	
 Cardinal	3	other	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
-Cavalry	1	player	any	gain	turn-order	effects due on this gain	1	1	yes	draw, Buy and return to Action phase against other on-gain effects	phase; whose turn; gained card and where it lies		Menagerie rulebook 2025 p.7	
+Cavalry	1				none								Menagerie rulebook 2025 p.7	
 Commerce	1				none								Menagerie rulebook 2025 p.11	
 Coven	1	other	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
 Delay	1	player	own	buy	one	Action cards in hand	0	1		set aside, played next turn	hand; next turn		Menagerie rulebook 2025 p.11	
-Delay	2	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	the delayed card is mandatory to play	effects still waiting		Menagerie rulebook 2025 p.11	
 Demand	1	player	own	buy	pile	supply	1	1		costs up to 4; onto the deck after the Horse	the Horse already lies under it; phase		Menagerie rulebook 2025 p.11	
 Desperation	1	player	own	buy	may	gain a Curse for +1 Buy and +2 coins	0	1		once per turn; nothing if the Curse pile is empty	coins and buys left; whether used this turn		Menagerie rulebook 2025 p.11	
 Destrier	1				none								Menagerie rulebook 2025 p.8	
@@ -33,43 +29,35 @@ Enhance	1	player	own	buy	one	non-Victory cards in hand	0	1		optional trash	hand	
 Enhance	2	player	own	buy	pile	supply	1	1		costs up to 2 more than the trashed card; only after a trash	which card was trashed; on-trash effects done		Menagerie rulebook 2025 p.12	
 Falconer	1	player	any	play	pile	supply	1	1		to hand; costs less than Falconer as it stands	phase; whose turn		Menagerie rulebook 2025 p.8	
 Falconer	2	player	any	gain	react	Falconer in hand, on any player's gain of a card with 2 or more types	0	1		a Way may be used	gained card; other reactions waiting		Menagerie rulebook 2025 p.4; p8	
-Falconer	3	player	any	gain	turn-order	effects due on this gain	1	1	yes	several Falconers and other reactions	what is waiting		Menagerie rulebook 2025 p.4	
 Fisherman	1				none								Menagerie rulebook 2025 p.8	
 Gamble	1	player	own	buy	may	play the revealed Treasure or Action	0	1		else discarded; uses no Action	the revealed card; no more Treasures from hand after a buy		Menagerie rulebook 2025 p.12	
-Gatekeeper	1	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	+3 coins	effects still waiting		Menagerie rulebook 2025 p.8	
-Gatekeeper	2	other	any	gain	turn-order	effects due on this gain, the forced Exile among them	1	1	yes	moving the card first stops the Exile	where the gained card lies		Menagerie rulebook 2025 p.8	
-Gatekeeper	3	other	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
+Gatekeeper	1	other	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
 Goatherd	1	player	own	play	one	hand	0	1		optional trash; draws count the other player's last turn	how many the other player trashed		Menagerie rulebook 2025 p.8	
 Groom	1	player	own	play	pile	supply	1	1		costs up to 4; bonuses by type follow in fixed order	types of the candidates		Menagerie rulebook 2025 p.8	
 Horse	1				none								Menagerie rulebook 2025 p.4	
 Hostelry	1	player	any	gain	set	Treasures in hand	0	all	yes	revealed and discarded, a Horse each	Horse pile stock; phase		Menagerie rulebook 2025 p.8	
-Hostelry	2	player	any	gain	turn-order	effects due on this gain	1	1	yes	only when 2+ due	gained card and where it lies		Menagerie rulebook 2025 p.8	
 Hunting Lodge	1	player	own	play	may	discard the hand to draw 5	0	1		after drawing 1	hand with the card just drawn; deck size		Menagerie rulebook 2025 p.9	
 Hunting Lodge	2	player	own	play	order	hand being discarded	0	all	yes	only when discarding	reshuffle may include these		Menagerie rulebook 2025 p.9	
 Invest	1	player	own	buy	pile	Action cards in the supply	1	1		to Exile	what the other player is likely to gain		Menagerie rulebook 2025 p.12	
-Invest	2	player	any	gain	turn-order	effects due on the other player's gain	1	1	yes	the draws are mandatory	draws to come		Menagerie rulebook 2025 p.12	
-Invest	3	player	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
+Invest	2	player	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
 Kiln	1	player	own	play	may	gain a copy of the card about to be played	0	1		only the next card played; copy must be in the supply	the card being played; before reactions and before the Way choice		Menagerie rulebook 2025 p.9	
-Livery	1	player	own	gain	turn-order	effects due on this gain	1	1	yes	Horse per gain costing 4 or more	Horse stock; gained card and where it lies		Menagerie rulebook 2025 p.9	
+Livery	1				none								Menagerie rulebook 2025 p.9	
 March	1	player	own	buy	play	Action cards in the discard pile, or none	0	1		uses no Action	discard contents, seen only after buying		Menagerie rulebook 2025 p.12	
 Mastermind	1	player	own	start-of-turn	play	Action cards in hand, or none	0	1		played 3 times; a Way may be chosen at each play	effects still waiting; which play this is		Menagerie rulebook 2025 p.9	
-Mastermind	2	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes		effects still waiting		Menagerie rulebook 2025 p.9	
 Paddock	1				none								Menagerie rulebook 2025 p.9	
 Populate	1	player	own	buy	order	top cards of the Action supply piles	all	all	yes	all gained; choose the next one after each	gains so far; phase; on-gain effects		Menagerie rulebook 2025 p.12	
 Pursue	1	player	own	buy	name	card names	1	1		any name, also one not in the game	deck and discard contents		Menagerie rulebook 2025 p.12	
 Pursue	2	player	own	buy	order	revealed non-matches to discard	0	all	yes	matches go back onto the deck	draws to come		Menagerie rulebook 2025 p.12	
-Reap	1	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	the set-aside Gold is mandatory to play	effects still waiting		Menagerie rulebook 2025 p.12	
+Reap	1				none								Menagerie rulebook 2025 p.12	
 Ride	1				none								Menagerie rulebook 2025 p.12	
 Sanctuary	1	player	own	play	one	hand	0	1		optional Exile	Exile contents		Menagerie rulebook 2025 p.9	
 Sanctuary	2	player	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
 Scrap	1	player	own	play	one	hand	1	1		mandatory trash	cost as it stands decides how many things		Menagerie rulebook 2025 p.9	
 Scrap	2	player	own	play	mode	+1 Card, +1 Action, +1 Buy, +1 coin, a Silver, a Horse	X	X		different ones; X is the trashed cost, at most 6; done in listed order, chosen all at once	cost of the trashed card; on-trash effects done		Menagerie rulebook 2025 p.9	
-Seize the Day	1	player	own	between-turns	turn-order	extra turns waiting	1	1	yes	once per game; only when 2+ extra turns wait	which extra turns are waiting		Menagerie rulebook 2025 p.13	
+Seize the Day	1				none								Menagerie rulebook 2025 p.13	
 Sheepdog	1	player	any	gain	react	Sheepdog in hand, on own gain	0	1		plays it; a Way may be used	gained card; Treasures can no longer follow after a buy		Menagerie rulebook 2025 p.4; p10	
-Sheepdog	2	player	any	gain	turn-order	effects due on this gain	1	1	yes	several Sheepdogs and other effects	what is waiting; draws it will cause		Menagerie rulebook 2025 p.4; p10	
 Sleigh	1	player	any	gain	react	Sleigh in hand, on own gain	0	1		discard it to move the gained card	gained card and where it lies		Menagerie rulebook 2025 p.10	
 Sleigh	2	player	any	gain	where	hand, or top of deck	1	1		only after discarding Sleigh	draws to come; phase		Menagerie rulebook 2025 p.10	
-Sleigh	3	player	any	gain	turn-order	effects due on this gain	1	1	yes	Sleigh against other on-gain effects	whether the card has already moved		Menagerie rulebook 2025 p.10	
 Snowy Village	1				none							before further Actions start to be ignored: a Villager spent earlier counts, one spent later is wasted	Menagerie rulebook 2025 p.10	the same result is reached by spending before the play
 Stampede	1				none								Menagerie rulebook 2025 p.13	
 Stockpile	1	player	own	buy	play	play it now, later or not at all among Treasures	0	1	yes	playing exiles it	coins and buys needed; Exile contents		Menagerie rulebook 2025 p.10	
@@ -81,8 +69,6 @@ Transport	2	player	own	buy	one	Action cards of the supply, or own Exiled Actions
 Transport	3	player	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
 Village Green	1	player	any	play	mode	+1 Card +2 Actions now, or at the start of next turn	1	1		chosen at each play	whose turn and which phase		Menagerie rulebook 2025 p.10	
 Village Green	2	player	any	discard	react	this discarded card	0	1		play it; not in Clean-up; a Way may be used	what caused the discard		Menagerie rulebook 2025 p.10	
-Village Green	3	player	any	discard	turn-order	effects due on this discard	1	1	yes	several discarded together	order of the discard		Menagerie rulebook 2025 p.10	
-Village Green	4	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	only when a play was saved	effects still waiting		Menagerie rulebook 2025 p.10	
 Way of the Butterfly	1	player	any	play	mode	the card's own text, or this Way	1	1		chosen at each play of an Action, after first-effects such as Kiln	the card being played; Actions left		Menagerie rulebook 2025 p.3	
 Way of the Butterfly	2	player	any	play	may	return the card to its pile to gain one costing exactly 1 more	0	1		the card must be able to return	piles; cost as it stands		Menagerie rulebook 2025 p.13	
 Way of the Butterfly	3	player	any	play	pile	supply	1	1		exactly 1 more than the returned card	which card was returned		Menagerie rulebook 2025 p.13	
@@ -107,12 +93,9 @@ Way of the Rat	1	player	any	play	mode	the card's own text, or this Way	1	1		chos
 Way of the Rat	2	player	any	play	one	Treasures in hand	0	1		discard to gain a copy of the card	supply stock of this card		Menagerie rulebook 2025 p.14	
 Way of the Seal	1	player	any	play	mode	the card's own text, or this Way	1	1		chosen at each play of an Action	buys and gains still to come		Menagerie rulebook 2025 p.3	
 Way of the Seal	2	player	any	gain	may	put the gained card onto the deck	0	1		each later gain this turn	where it was gained to; draws to come		Menagerie rulebook 2025 p.14	
-Way of the Seal	3	player	any	gain	turn-order	effects due on this gain	1	1	yes	against Sleigh and other on-gain effects	whether the card has already moved		Menagerie rulebook 2025 p.14	
 Way of the Sheep	1	player	any	play	mode	the card's own text, or this Way	1	1		chosen at each play of an Action	the card being played		Menagerie rulebook 2025 p.3	face not at hand; effect from the rules text on Ways
 Way of the Squirrel	1	player	any	play	mode	the card's own text, or this Way	1	1		chosen at each play of an Action	draws come after the new hand		Menagerie rulebook 2025 p.3; p14	
-Way of the Squirrel	2	player	any	end-of-turn	turn-order	end-of-turn effects	1	1	yes		other end-of-turn effects		Menagerie rulebook 2025 p.14	
 Way of the Turtle	1	player	any	play	mode	the card's own text, or this Way	1	1		chosen at each play, also at the delayed play	the card must be able to be set aside		Menagerie rulebook 2025 p.14	
-Way of the Turtle	2	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	the set-aside card is mandatory to play	effects still waiting		Menagerie rulebook 2025 p.14	
 Way of the Worm	1	player	any	play	mode	the card's own text, or this Way	1	1		chosen at each play of an Action	Exile contents		Menagerie rulebook 2025 p.3	face not at hand; effect from docs/rules/cards/menagerie.md
 Way of the Worm	2	player	any	gain	may	discard from Exile all copies of the gained card	0	1		the cards this sent to Exile return only this way (or by their own card); all copies or none	Exile contents; gained card; other effects of the same gain		Menagerie rulebook 2025 p.3	
 Wayfarer	1	player	own	play	may	gain a Silver	0	1		after drawing 3; changes what Wayfarer costs	hand; Silver stock; cost effects		Menagerie rulebook 2025 p.11	

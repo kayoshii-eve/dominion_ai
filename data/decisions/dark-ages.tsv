@@ -9,19 +9,15 @@ Beggar	1	player	others	attack-reaction	react	hand	0	all	yes	each copy, when anot
 Catacombs	1	player	own	play	mode	modes	1	1		into hand, or discard the three and draw three	the three looked-at cards; deck size and discard (shuffle)		DarkAges2020 p5	
 Catacombs	2	player	own	play	order	looked-at	3	3	yes	only when discarding: order of the three onto discard	whether the following draw will shuffle them back		DarkAges2020 p5	
 Catacombs	3	player	any	trash	one	supply	1	1		cost less than this card at that moment; gain is forced	what is being resolved; current costs; other effects due from the same trash		DarkAges2020 p5	
-Catacombs	4	player	any	trash	turn-order	effects due together	1	all	yes	gain versus other on-trash effects	cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw		DarkAges2020 p5	
 Count	1	player	own	play	mode	modes	1	1		discard 2 / topdeck 1 / gain a Copper; may pick one that cannot be done	the second choice still to come (hand trash)		DarkAges2020 p5-6	
 Count	2	player	own	play	set	hand	2	2	yes	discard mode: fewer only if hand is smaller	second choice still to come; top of discard is public		DarkAges2020 p5	
 Count	3	player	own	play	one	hand	1	1		topdeck mode	second choice still to come		DarkAges2020 p5	
 Count	4	player	own	play	mode	modes	1	1		+3 coins / trash hand / gain a Duchy	what the first choice did		DarkAges2020 p5-6	
-Count	5	player	own	trash	turn-order	effects due together	1	all	yes	after trashing the whole hand: order of on-trash effects and reactions	the full set trashed		DarkAges2020 p6	
 Counterfeit	1	player	own	play	one	hand	0	1		a Treasure that is not Duration; played twice, then trashed	which Treasures remain to play; effects of the Treasure		DarkAges2020 p6; errata 2022	
 Cultist	1	player	own	play	may	hand	0	1		play another Cultist from hand, after the Ruins are given	cards just drawn; no Action used		DarkAges2020 p6	
-Cultist	2	player	any	trash	turn-order	effects due together	1	all	yes	draw 3 versus other on-trash effects	cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw, revealed cards about to be discarded are not drawn		DarkAges2020 p6	
 Dame Anna	1	player	own	play	set	hand	0	2		trash up to 2, before the Knight attack	on-trash effects of the chosen cards; the attack still to come		DarkAges2020 p8	
-Dame Anna	2	player	own	trash	turn-order	effects due together	1	all	yes	two cards trashed together	both cards trashed		DarkAges2020 p3	
-Dame Anna	3	other	others	play	one	revealed	1	1		which to trash; a choice only if both cost 3 to 6 (no potion or debt)	trashing a Knight also trashes the attacking Knight; on-trash effects of each card		DarkAges2020 p7	
-Dame Anna	4	other	others	play	order	revealed	2	2	yes	when neither is trashed: order of the two discards	top of discard is public		DarkAges2020 p7	
+Dame Anna	2	other	others	play	one	revealed	1	1		which to trash; a choice only if both cost 3 to 6 (no potion or debt)	trashing a Knight also trashes the attacking Knight; on-trash effects of each card		DarkAges2020 p7	
+Dame Anna	3	other	others	play	order	revealed	2	2	yes	when neither is trashed: order of the two discards	top of discard is public		DarkAges2020 p7	
 Dame Josephine	1	other	others	play	one	revealed	1	1		which to trash; a choice only if both cost 3 to 6 (no potion or debt)	trashing a Knight also trashes the attacking Knight; on-trash effects of each card		DarkAges2020 p7	
 Dame Josephine	2	other	others	play	order	revealed	2	2	yes	when neither is trashed: order of the two discards	top of discard is public		DarkAges2020 p7	
 Dame Molly	1	other	others	play	one	revealed	1	1		which to trash; a choice only if both cost 3 to 6 (no potion or debt)	trashing a Knight also trashes the attacking Knight; on-trash effects of each card		DarkAges2020 p7	
@@ -32,40 +28,33 @@ Dame Natalie	3	other	others	play	order	revealed	2	2	yes	when neither is trashed:
 Dame Sylvia	1	other	others	play	one	revealed	1	1		which to trash; a choice only if both cost 3 to 6 (no potion or debt)	trashing a Knight also trashes the attacking Knight; on-trash effects of each card		DarkAges2020 p7	
 Dame Sylvia	2	other	others	play	order	revealed	2	2	yes	when neither is trashed: order of the two discards	top of discard is public		DarkAges2020 p7	
 Death Cart	1	player	own	play	one	this card and Actions in hand	0	1		trash one for +5 coins, or nothing	whether this card can still be trashed (played twice, or not in play)		DarkAges2020 p6; errata 2019	
-Death Cart	2	player	any	gain	turn-order	effects due together	1	all	yes	the 2 Ruins on gain versus other on-gain effects and reactions	top Ruins is public; where the card was gained to		DarkAges2020 p6	
-Feodum	1	player	any	trash	turn-order	effects due together	1	all	yes	gain 3 Silvers versus other on-trash effects	cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw		DarkAges2020 p6	
+Feodum	1				none								DarkAges2020 p6	
 Forager	1	player	own	play	one	hand	1	1		forced if hand not empty	Treasure names already in the trash (coins come after the trash)		DarkAges2020 p6	
-Fortress	1	player	any	trash	turn-order	effects due together	1	all	yes	return to hand versus other on-trash effects (e.g. draws)	cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw		DarkAges2020 p6	
+Fortress	1				none								DarkAges2020 p6	
 Graverobber	1	player	own	play	mode	modes	1	1		gain from trash, or trash an Action and gain; may pick one that cannot be done	contents of the trash		DarkAges2020 p7	
 Graverobber	2	player	own	play	one	trash	1	1		cost 3 to 6, no potion or debt; goes onto deck	draws still to come		DarkAges2020 p7	
 Graverobber	3	player	own	play	one	hand	1	1		trash mode: an Action card	cost of the card (limits the gain); on-trash effects		DarkAges2020 p7	
 Graverobber	4	player	own	play	one	supply	1	1		trash mode: cost up to 3 more than the trashed card	cost of the trashed card; on-trash effects already resolved		DarkAges2020 p7	
 Hermit	1	player	own	play	one	discard and hand	0	1		non-Treasure; may decline	whole discard pile is looked through; gain still to come		DarkAges2020 p7	
 Hermit	2	player	own	play	one	supply	1	1		cost up to 3; forced	what was just trashed		DarkAges2020 p7	
-Hermit	3	player	own	end-of-buy	turn-order	effects due together	1	all	yes	exchange for Madman (forced, if no card gained in this Buy phase) versus other end-of-Buy effects	whether any card was gained in this Buy phase		errata 2022	no case found where this order changes the outcome
 Hovel	1	player	any	gain	react	hand	0	all		may trash each Hovel when you gain a Victory card	which card was gained; other on-gain and on-trash effects		errata 2022	
-Hovel	2	player	any	gain	turn-order	effects due together	1	all	yes	Hovel versus other on-gain reactions	effects waiting from the same gain		errata 2022	
 Hunting Grounds	1	player	any	trash	mode	modes	1	1		one Duchy or three Estates	piles left; what else is being resolved		DarkAges2020 p7	
-Hunting Grounds	2	player	any	trash	turn-order	effects due together	1	all	yes	gain versus other on-trash effects	cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw		DarkAges2020 p7	
 Ironmonger	1	player	own	play	may	revealed	0	1		discard the revealed top card, else it returns on top	the revealed card; bonuses (a draw may take it)		DarkAges2020 p7	
 Junk Dealer	1	player	own	play	one	hand	1	1		forced; after the draw	the drawn card; on-trash effects		DarkAges2020 p7	
 Madman	1				none								DarkAges2020 p11	
 Marauder	1				none								DarkAges2020 p8	
 Market Square	1	player	any	trash	react	hand	0	all		discard each copy to gain a Gold, when one of your cards is trashed	which card was trashed; copies drawn by on-trash effects first		DarkAges2020 p8	
-Market Square	2	player	any	trash	turn-order	effects due together	1	all	yes	versus the trashed card's own ability and other reactions	a draw from on-trash can add a Market Square before this is used		DarkAges2020 p3	
 Mercenary	1	player	own	play	may	hand	0	1		trash 2 cards (1 if hand has 1, then no bonus)	attack reactions are answered before this		DarkAges2020 p11	
 Mercenary	2	player	own	play	set	hand	1	2		exactly 2 when possible	the draws, coins and attack that follow only if 2 are trashed		DarkAges2020 p11	
-Mercenary	3	player	own	trash	turn-order	effects due together	1	all	yes	both trashed first, then order of their effects	both cards; the draw of this card still to come		DarkAges2020 p11	
-Mercenary	4	other	others	play	set	hand	0	X	yes	discard down to 3; order onto discard	the attacker trashed 2; top of discard is public		DarkAges2020 p11	
+Mercenary	3	other	others	play	set	hand	0	X	yes	discard down to 3; order onto discard	the attacker trashed 2; top of discard is public		DarkAges2020 p11	
 Mystic	1	player	own	play	name	names	1	1		any card name	known deck contents and order		DarkAges2020 p8	
 Necropolis	1				none								DarkAges2020 p11	
-Overgrown Estate	1	player	any	trash	turn-order	effects due together	1	all	yes	draw 1 versus other on-trash effects	cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw		DarkAges2020 p11	
+Overgrown Estate	1				none								DarkAges2020 p11	
 Pillage	1	player	own	play	one	revealed hand of other	1	1		one card the other player must discard; only if they hold 5 or more	whole revealed hand; Spoils are gained too		DarkAges2020 p8; errata 2019	
 Poor House	1				none							between +4 coins and the reveal that takes 1 coin per Treasure: Debt may be repaid with coins that would otherwise be lost (and Coffers should be held back until after)	DarkAges2020 p8	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
 Procession	1	player	own	play	play	hand	0	1		an Action card, not Duration; played twice, then trashed	whether a card exists costing exactly 1 more; other Procession still resolving		DarkAges2020 p8-9; errata 2019	
 Procession	2	player	own	play	one	supply	1	1		Action costing exactly 1 more than the trashed card; forced if one exists	on-trash effects resolve first		DarkAges2020 p8	
 Rats	1	player	own	play	one	hand	1	1		forced; not a Rats	the draw and the gained Rats come first		DarkAges2020 p9	
-Rats	2	player	any	trash	turn-order	effects due together	1	all	yes	draw 1 versus other on-trash effects	cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw		DarkAges2020 p9	
 Rebuild	1	player	own	play	name	names	1	1		any card name	known deck contents and order; Victory piles left		DarkAges2020 p9	
 Rebuild	2	player	own	play	order	revealed	0	all	yes	order of discarding the revealed cards that are not the Victory card	top of discard is public		DarkAges2020 p9-10	
 Rebuild	3	player	own	play	one	supply	1	1		Victory card costing up to 3 more than the trashed one	what was trashed		DarkAges2020 p10	
@@ -89,11 +78,9 @@ Sir Michael	2	other	others	play	one	revealed	1	1		which to trash; a choice only 
 Sir Michael	3	other	others	play	order	revealed	2	2	yes	when neither is trashed: order of the two discards	top of discard is public		DarkAges2020 p7	
 Sir Vander	1	other	others	play	one	revealed	1	1		which to trash; a choice only if both cost 3 to 6 (no potion or debt)	trashing a Knight also trashes the attacking Knight; on-trash effects of each card		DarkAges2020 p7	
 Sir Vander	2	other	others	play	order	revealed	2	2	yes	when neither is trashed: order of the two discards	top of discard is public		DarkAges2020 p7	
-Sir Vander	3	player	any	trash	turn-order	effects due together	1	all	yes	gain a Gold versus other on-trash effects	who trashed it does not matter		DarkAges2020 p8	
 Spoils	1				none								DarkAges2020 p11	
 Squire	1	player	own	play	mode	modes	1	1		+2 Actions, +2 Buys, or a Silver	hand and plays still to make		DarkAges2020 p10	
 Squire	2	player	any	trash	one	supply	1	1		any Attack card in the Supply; forced if one exists	what is being resolved; other on-trash effects		DarkAges2020 p10	
-Squire	3	player	any	trash	turn-order	effects due together	1	all	yes	gain versus other on-trash effects	cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw		DarkAges2020 p10	
 Storeroom	1	player	own	play	set	hand	0	all	yes	discard, then draw as many	second discard still to come; top of discard is public; a shuffle may bring them back		DarkAges2020 p10	
 Storeroom	2	player	own	play	set	hand	0	all	yes	discard for 1 coin each, may include cards just drawn	which cards were just drawn		DarkAges2020 p10	
 Survivors	1	player	own	play	mode	looked-at	1	1		discard both, or put both back	the two cards; draws still to come		DarkAges2020 p10	

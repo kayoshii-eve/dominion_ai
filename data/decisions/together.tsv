@@ -1,0 +1,365 @@
+moment	card	turn	matters	source	doubt
+start-of-turn	Amulet	own	when to resolve each waiting Amulet; other start-of-turn effects and calls waiting (draws, discards, trashes)	Adventures2022 p6	
+start-of-turn	Bridge Troll	own		docs/rules/cards/adventures.md	
+start-of-turn	Caravan Guard	own		docs/rules/cards/adventures.md	
+start-of-turn	Dungeon	own	when to resolve each waiting Dungeon; other start-of-turn effects and calls waiting (draws, discards, trashes)	Adventures2022 p7	
+start-of-turn	Gear	own	taking the set-aside cards back, before or after effects that discard or count the hand (e.g. Guide); other start-of-turn effects and calls waiting (draws, discards, trashes)	Adventures2022 p7	
+start-of-turn	Guide	own	call before or after other start-of-turn draws and calls; other start-of-turn effects and calls waiting (draws, discards, trashes)	Adventures2022 p7	
+start-of-turn	Haunted Woods	own	the +3 cards versus other start-of-turn effects; other start-of-turn effects and calls waiting (draws, discards, trashes)	Adventures2022 p7	
+start-of-turn	Hireling	own	the extra draw before or after calls and discards; other start-of-turn effects and calls waiting (draws, discards, trashes)	Adventures2022 p8	
+start-of-turn	Ratcatcher	own	call before or after draws; other start-of-turn effects and calls waiting (draws, discards, trashes)	Adventures2022 p9	
+start-of-turn	Swamp Hag	own		docs/rules/cards/adventures.md	
+start-of-turn	Teacher	own	call before or after other start-of-turn effects; other start-of-turn effects and calls waiting (draws, discards, trashes)	Adventures2022 p14-15	
+start-of-turn	Transmogrify	own	call before or after draws; other start-of-turn effects and calls waiting (draws, discards, trashes)	Adventures2022 p10	
+start-of-turn	Cave Dwellers	own		Allies rulebook p.9	
+start-of-turn	Conjurer	own		docs/rules/cards/allies.md	
+start-of-turn	Contract	own		docs/rules/cards/allies.md	
+start-of-turn	Crafters' Guild	own		Allies rulebook p.9	
+start-of-turn	Desert Guides	own		Allies rulebook p.10	
+start-of-turn	Forest Dwellers	own		Allies rulebook p.10	
+start-of-turn	Gang of Pickpockets	own		Allies rulebook p.10	
+start-of-turn	Garrison	own		docs/rules/cards/allies.md	
+start-of-turn	Highwayman	own		docs/rules/cards/allies.md	
+start-of-turn	Importer	own		Allies rulebook p.5	
+start-of-turn	Mountain Folk	own		Allies rulebook p.10	
+start-of-turn	Royal Galley	own		docs/rules/cards/allies.md	
+start-of-turn	Stronghold	own		docs/rules/cards/allies.md	
+start-of-turn	Farmhands	own	playing the set-aside card among other start-of-turn effects; other effects due; hand	Cornucopia & Guilds rulebook 2024 p4 (face and note)	
+start-of-turn	Archive	own	when to take each Archive card versus draws, discards and calls; other start-of-turn effects waiting	Empires2021 p7	
+start-of-turn	Donate	own		errata 2022	
+start-of-turn	Enchantress	own	the +2 cards versus other start-of-turn effects; other effects waiting	Empires2021 p8	
+start-of-turn	Barge	own	only when a play was saved; effects still waiting	Menagerie rulebook 2025 p.7	
+start-of-turn	Delay	own	the delayed card is mandatory to play; effects still waiting	Menagerie rulebook 2025 p.11	
+start-of-turn	Gatekeeper	own	+3 coins; effects still waiting	Menagerie rulebook 2025 p.8	
+start-of-turn	Mastermind	own	effects still waiting	Menagerie rulebook 2025 p.9	
+start-of-turn	Reap	own	the set-aside Gold is mandatory to play; effects still waiting	Menagerie rulebook 2025 p.12	
+start-of-turn	Village Green	own	only when a play was saved; effects still waiting	Menagerie rulebook 2025 p.10	
+start-of-turn	Way of the Turtle	own	the set-aside card is mandatory to play; effects still waiting	Menagerie rulebook 2025 p.14	
+start-of-turn	Blessed Village	own	only when the Boon was kept; the kept Boon; other start-of-turn effects waiting	Nocturne rulebook 2021 p.5	
+start-of-turn	Cobbler	own	effects still waiting	Nocturne rulebook 2021 p.5	
+start-of-turn	Crypt	own	effects still waiting	Nocturne rulebook 2021 p.5	
+start-of-turn	Den of Sin	own	draws 2; what drawing first or last would change (reshuffle, discards)	Nocturne rulebook 2021 p.6	
+start-of-turn	Ghost	own	once chosen both plays happen with nothing between; the set-aside Action; second play happens even if the card left play	Nocturne rulebook 2021 p.9	
+start-of-turn	Ghost Town	own	+1 Card +1 Action; effects still waiting	Nocturne rulebook 2021 p.6	
+start-of-turn	Guardian	own	+1 coin; effects still waiting	Nocturne rulebook 2021 p.7	
+start-of-turn	Lost in the Woods	own	effects still waiting; draws to come	Nocturne rulebook 2021 p.10	
+start-of-turn	Raider	own	+3 coins; effects still waiting	Nocturne rulebook 2021 p.7	
+start-of-turn	Secret Cave	own	+3 coins, only if 3 were discarded; effects still waiting	Nocturne rulebook 2021 p.8	
+start-of-turn	Amphora	own		docs/rules/cards/plunder.md	
+start-of-turn	Buried Treasure	own		docs/rules/cards/plunder.md	
+start-of-turn	Cabin Boy	own		Plunder rulebook p.4	
+start-of-turn	Crew	own		docs/rules/cards/plunder.md	
+start-of-turn	Endless Chalice	own		docs/rules/cards/plunder.md	
+start-of-turn	Enlarge	own		Plunder rulebook p.4	
+start-of-turn	Figurehead	own		docs/rules/cards/plunder.md	
+start-of-turn	Frigate	own		docs/rules/cards/plunder.md	
+start-of-turn	Gondola	own		docs/rules/cards/plunder.md	
+start-of-turn	Grotto	own		Plunder rulebook p.5	
+start-of-turn	Hasty	own		Plunder rulebook p.8	
+start-of-turn	Jewels	own		docs/rules/cards/plunder.md	
+start-of-turn	Landing Party	own		docs/rules/cards/plunder.md	
+start-of-turn	Longship	own		docs/rules/cards/plunder.md	
+start-of-turn	Patient	own		Plunder rulebook p.8	
+start-of-turn	Prepare	own		Plunder rulebook p.11	
+start-of-turn	Quartermaster	own		Plunder rulebook p.6	
+start-of-turn	Rope	own		Plunder rulebook p.6	
+start-of-turn	Secluded Shrine	own		docs/rules/cards/plunder.md	
+start-of-turn	Shaman	own		Plunder rulebook p.6; Plunder rulebook p.7	
+start-of-turn	Shy	own		Plunder rulebook p.9	
+start-of-turn	Siren	own		docs/rules/cards/plunder.md	
+start-of-turn	Stowaway	own		docs/rules/cards/plunder.md	
+start-of-turn	Taskmaster	own		docs/rules/cards/plunder.md	
+start-of-turn	Captain	own		errata 2019 page	
+start-of-turn	Church	own		none at hand	
+start-of-turn	Clerk	own		Prosperity rulebook 2022 p4 (face and note)	
+start-of-turn	Barracks	own	+1 Action; effects still waiting	Renaissance rulebook 2021 p.8	
+start-of-turn	Cargo Ship	own	only when a card was set aside; effects still waiting	Renaissance rulebook 2021 p.5	
+start-of-turn	Cathedral	own	effects still waiting; hand may change after	Renaissance rulebook 2021 p.8	
+start-of-turn	City Gate	own	effects still waiting	Renaissance rulebook 2021 p.8	
+start-of-turn	Crop Rotation	own	effects still waiting	Renaissance rulebook 2021 p.8	
+start-of-turn	Fair	own	+1 Buy; effects still waiting	Renaissance rulebook 2021 p.8	
+start-of-turn	Key	own	+1 coin; effects still waiting	Renaissance rulebook 2021 p.7	
+start-of-turn	Piazza	own	the revealed Action is then played; hand; effects still waiting	Renaissance rulebook 2021 p.9	
+start-of-turn	Research	own	the set-aside cards go to hand; effects still waiting; which cards are set aside (owner may look)	Renaissance rulebook 2021 p.6	
+start-of-turn	Silos	own	effects still waiting	Renaissance rulebook 2021 p.9	
+start-of-turn	Sinister Plot	own	effects still waiting	Renaissance rulebook 2021 p.9	
+start-of-turn	Biding Time	own		docs/rules/cards/rising_sun.md	
+start-of-turn	Kind Emperor	own		Rising Sun rulebook p.9	
+start-of-turn	Rapid Expansion	own		Rising Sun rulebook p.9	
+start-of-turn	Riverboat	own		docs/rules/cards/rising_sun.md	
+start-of-turn	Samurai	own		docs/rules/cards/rising_sun.md	
+start-of-turn	Sickness	own		Rising Sun rulebook p.9	
+start-of-turn	Astrolabe	own	its +$1 and +1 Buy among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p4 (face and note)	
+start-of-turn	Blockade	own	taking the set-aside card among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p4 (face and note)	
+start-of-turn	Caravan	own	its +1 Card among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p4 (face and note)	
+start-of-turn	Corsair	own	its +1 Card among the start-of-turn effects; other effects due; the Silver or Gold trash of the other player changes which Treasure that player plays first	Seaside rulebook 2026 p4 (face and note)	
+start-of-turn	Fishing Village	own	its +1 Action and +$1 among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p4 (face and note)	
+start-of-turn	Haven	own	the set-aside card returning among the start-of-turn effects; other effects due (a discard would see the returned card); what was set aside	Seaside rulebook 2026 p4 (face and note)	
+start-of-turn	Lighthouse	own	its +$1 among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p4 (face and note)	
+start-of-turn	Merchant Ship	own	its +$2 among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p5 (face and note)	
+start-of-turn	Monkey	own	its +1 Card among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p5 (face and note)	
+start-of-turn	Pirate	own	its gain among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p5 (face and note)	
+start-of-turn	Sailor	own	its +$2 and trash among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p5 (face and note)	
+start-of-turn	Sea Witch	own	its draw 2 and discard 2 among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p6 (face and note)	
+start-of-turn	Tactician	own	its +5 Cards among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p6 (face and note)	
+start-of-turn	Tide Pools	own	its discard among the start-of-turn effects (before or after draws); other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p6 (face and note)	
+start-of-turn	Wharf	own	its +2 Cards and +1 Buy among the start-of-turn effects; other effects due at the same moment (draws, discards, gains), hand and deck now	Seaside rulebook 2026 p6 (face and note)	
+attack-reaction	Caravan Guard	others		Adventures2022 p6	
+attack-reaction	Beggar	others		DarkAges2020 p5	
+attack-reaction	Moat	any		Base rulebook 2021 p13 (face and note)	
+attack-reaction	Guard Dog	any		Hinterlands rulebook 2022 p4 (face and note)	
+attack-reaction	Diplomat	any		Intrigue rulebook 2022 p4 (face and note)	
+attack-reaction	Shield	others		Plunder rulebook p.10	
+before-play	Champion	any		docs/rules/cards/adventures.md	
+before-play	Lost Arts	any		docs/rules/cards/adventures.md	
+before-play	Pathfinding	any		docs/rules/cards/adventures.md	
+before-play	Seaway	any		docs/rules/cards/adventures.md	
+before-play	Teacher	any		docs/rules/cards/adventures.md	
+before-play	Training	any		docs/rules/cards/adventures.md	
+before-play	Highwayman	any		docs/rules/cards/allies.md	
+before-play	League of Shopkeepers	any		docs/rules/cards/allies.md	
+before-play	Urchin	any		docs/rules/cards/dark_ages.md	
+before-play	Merchant	any		docs/rules/cards/dominion.md	
+before-play	Enchantress	any		docs/rules/cards/empires.md	
+before-play	Kiln	any		docs/rules/cards/menagerie.md	
+before-play	Landing Party	any		docs/rules/cards/plunder.md	
+before-play	Sauna	any		docs/rules/cards/dominion.md	
+before-play	Enlightenment	any		docs/rules/cards/rising_sun.md	
+before-play	Good Harvest	any		docs/rules/cards/rising_sun.md	
+before-play	Panic	any		docs/rules/cards/rising_sun.md	
+after-play	Coin of the Realm	any	versus Royal Carriage and other after-play effects; which Action was just played	Adventures2022 p6	
+after-play	Royal Carriage	any	versus Coin of the Realm and other after-play effects	Adventures2022 p9	
+after-play	Circle of Witches	any		docs/rules/cards/allies.md	
+after-play	Fellowship of Scribes	any		docs/rules/cards/allies.md	
+after-play	Flagship	any		docs/rules/cards/plunder.md	
+after-play	Frigate	any		docs/rules/cards/plunder.md	
+after-play	Harbor Village	any		docs/rules/cards/plunder.md	
+after-play	Inspiring	any		docs/rules/cards/plunder.md	
+after-play	Citadel	any		docs/rules/cards/renaissance.md	
+after-play	Daimyo	any		docs/rules/cards/rising_sun.md	
+after-play	Great Leader	any		docs/rules/cards/rising_sun.md	
+after-play	Corsair	any	the trash of the first Silver or Gold among other effects after that play; what else answers the play of this Treasure	Seaside rulebook 2026 p4 (face and note)	order among after-play effects taken from docs/rules/cards/seaside.md (wiki), not from the card face
+start-of-buy	Family of Inventors	own		Allies rulebook p.10	
+start-of-buy	Market Towns	own		Allies rulebook p.10	
+start-of-buy	Peaceful Cult	own		Allies rulebook p.11	
+start-of-buy	Woodworkers' Guild	own		Allies rulebook p.11	
+start-of-buy	Arena	own	versus other start-of-Buy effects	Empires2021 p12	
+start-of-buy	Envious / Deluded	own	the State returns itself then; which side is up	Nocturne rulebook 2021 p.10	
+start-of-buy	Treasure Chest	own	the Gold is mandatory; effects still waiting; Gold stock	Renaissance rulebook 2021 p.7	
+gain	Duplicate	any	the call versus other on-gain effects; where the gained card is now	Adventures2022 p7	
+gain	Haunted Woods	own	versus their own on-gain effects and reactions; an effect may draw, discard or trash from hand first	Adventures2022 p7-8; errata 2022	
+gain	Lost City	any		docs/rules/cards/adventures.md	
+gain	Messenger	own	versus other on-gain effects	Adventures2022 p8; errata 2022	
+gain	Plan	any	versus other on-gain effects	Adventures2022 p12	
+gain	Port	any	the second Port versus other on-gain effects; Ports left	Adventures2022 p9; errata 2022	
+gain	Swamp Hag	own	the Curse gain on a bought card versus their own on-gain effects; Curses left	Adventures2022 p10; errata 2022	
+gain	Travelling Fair	own	versus other on-gain effects; an effect may move the card first	Adventures2022 p13	
+gain	Architects' Guild	any		Allies rulebook p.9	
+gain	Band of Nomads	any		Allies rulebook p.9	
+gain	Bauble	own		Allies rulebook p.4	
+gain	City-state	own		Allies rulebook p.9	
+gain	Galleria	any		docs/rules/cards/allies.md	
+gain	Garrison	any		docs/rules/cards/allies.md	
+gain	Guildmaster	any		docs/rules/cards/allies.md	
+gain	Skirmisher	others		Allies rulebook p.6	
+gain	Sycophant	any		docs/rules/cards/allies.md	
+gain	Trappers' Lodge	any		Allies rulebook p.11	
+gain	Farmhands	any	setting aside among other effects on this gain (a card drawn first can be set aside); other effects on the gain	Cornucopia & Guilds rulebook 2024 p4 (face and note)	
+gain	Ferryman	any	gaining the set-aside pile card among other effects on this gain; other effects on the gain; which card is on that pile	Cornucopia & Guilds rulebook 2024 p5 (face and note)	the pile itself is a set-up choice made at random, not by a player
+gain	Death Cart	any	the 2 Ruins on gain versus other on-gain effects and reactions; top Ruins is public; where the card was gained to	DarkAges2020 p6	
+gain	Hovel	any	Hovel versus other on-gain reactions; effects waiting from the same gain	errata 2022	
+gain	Aqueduct	any	for a Treasure-Victory card: move a coin-pile VP or take the VP first; VP on the pile and on the landmark	Empires2021 p12	
+gain	Basilica	own	versus other effects of the same gain; coins unspent; Debt	errata 2022	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
+gain	Charm	own	each waiting Charm versus other effects of the same gain; the original card may be moved by another effect	Empires2021 p7; errata 2022	
+gain	Crumbling Castle	any	VP and Silver versus other effects of the gain; draw then gain or gain then draw	Empires2021 p7	
+gain	Grand Castle	any	versus effects that change the hand (the VP counts Victory cards in hand and in play); hand and in-play Victory cards	Empires2021 p7	
+gain	Haunted Castle	any	Gold and attack versus other effects of the gain; attack reactions are not allowed (not a played Attack)	Empires2021 p7	
+gain	Mountain Pass	any	the auction versus other effects of the first Province gain; Debt and VP the auction may change	Empires2021 p6; errata 2022	
+gain	Rocks	any	the Silver versus other effects of the gain; in Buy phase to deck, else to hand; draw then gain or gain then draw	Empires2021 p10; errata 2021	
+gain	Sprawling Castle	any	versus other effects of the gain	Empires2021 p7	
+gain	Tax	own	taking the pile's Debt (gain in own Buy phase) versus other effects of the gain; coins left; Debt blocks further buys	errata 2022	
+gain	Villa	any	to hand, +1 Action and back to the Action phase, versus other effects of the gain; another effect may move the card first; leaving the Buy phase	Empires2021 p10	
+gain	Footpad	any	in games with Footpad: the +1 card on an Action-phase gain among other effects on the gain; other effects on the gain (topdeck or trash before or after drawing)	Cornucopia & Guilds rulebook 2024 p5 (face and note)	
+gain	Herald	own	the overpay ability among other effects on this gain; other effects on the gain (moving Herald first lets it stay out of the discard)	Cornucopia & Guilds rulebook 2024 p5 (face and note)	
+gain	Infirmary	own	the overpay plays among other effects on this gain; other effects on the gain (topdeck or trash of this card)	Cornucopia & Guilds rulebook 2024 p6 (face and note)	
+gain	Stonemason	own	the overpay gains among other effects on this gain; other effects on the gain	Cornucopia & Guilds rulebook 2024 p8 (face and note)	
+gain	Berserker	any	playing this on gain (with an Action in play) among other gain effects; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p3 (face and note)	
+gain	Border Village	any	its extra gain among other gain effects; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p3 (face and note)	
+gain	Cauldron	own	the Curse on the third Action gain among other gain effects; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p4 (face and note)	
+gain	Farmland	any	its trash and gain among other gain effects; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p4 (face and note)	
+gain	Fool's Gold	others		Hinterlands rulebook 2022 p4 (face and note)	
+gain	Haggler	own	its extra gain among other effects on the bought card; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p5 (face and note)	
+gain	Inn	any	its shuffle among other gain effects; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p5 (face and note)	
+gain	Souk	any	its trash among other gain effects; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p6 (face and note)	
+gain	Trader	any		Hinterlands rulebook 2022 p6 (face and note)	
+gain	Trail	any	order among triggers of the same event, when several are due; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p6 (face and note)	
+gain	Banish	any		Menagerie rulebook 2025 p.3	
+gain	Black Cat	any	several Cats one at a time; Cats drawn meanwhile may follow; what is waiting	Menagerie rulebook 2025 p.4; p7	
+gain	Bounty Hunter	any		Menagerie rulebook 2025 p.3	
+gain	Camel Train	any	exiling a Gold against other on-gain effects; Exile contents	Menagerie rulebook 2025 p.7	
+gain	Cardinal	any		Menagerie rulebook 2025 p.3	
+gain	Cavalry	any	draw, Buy and return to Action phase against other on-gain effects; phase; whose turn; gained card and where it lies	Menagerie rulebook 2025 p.7	
+gain	Coven	any		Menagerie rulebook 2025 p.3	
+gain	Displace	any		Menagerie rulebook 2025 p.3	
+gain	Enclave	any		Menagerie rulebook 2025 p.3	
+gain	Falconer	any	several Falconers and other reactions; what is waiting	Menagerie rulebook 2025 p.4; p8	
+gain	Gatekeeper	any	moving the card first stops the Exile; where the gained card lies	Menagerie rulebook 2025 p.8	
+gain	Hostelry	any	only when 2+ due; gained card and where it lies	Menagerie rulebook 2025 p.8	
+gain	Invest	any	the draws are mandatory; draws to come	Menagerie rulebook 2025 p.12	
+gain	Livery	own	Horse per gain costing 4 or more; Horse stock; gained card and where it lies	Menagerie rulebook 2025 p.9	
+gain	Sanctuary	any		Menagerie rulebook 2025 p.3	
+gain	Sheepdog	any	several Sheepdogs and other effects; what is waiting; draws it will cause	Menagerie rulebook 2025 p.4; p10	
+gain	Sleigh	any	Sleigh against other on-gain effects; whether the card has already moved	Menagerie rulebook 2025 p.10	
+gain	Stockpile	any		Menagerie rulebook 2025 p.3	
+gain	Transport	any		Menagerie rulebook 2025 p.3	
+gain	Way of the Camel	any		Menagerie rulebook 2025 p.3	
+gain	Way of the Seal	any	against Sleigh and other on-gain effects; whether the card has already moved	Menagerie rulebook 2025 p.14	
+gain	Way of the Worm	any		Menagerie rulebook 2025 p.3	
+gain	Blessed Village	any	only when 2+ due (Tracker, Changeling, ...); gained card and where it lies	Nocturne rulebook 2021 p.5	
+gain	Cemetery	any	Changeling exchange, Tracker and others; whether exchanging still leaves the trash to happen	Nocturne rulebook 2021 p.5	
+gain	Changeling	any	the exchange against Tracker, Blessed Village and others; where the gained card lies; what stops being movable after the exchange	Nocturne rulebook 2021 p.5	
+gain	Cursed Village	any	own Hex against other on-gain effects; the Hex is not seen until turned over	Nocturne rulebook 2021 p.6	
+gain	Skulk	any	Gold gain against other on-gain effects (Changeling, Tracker); Gold stock	Nocturne rulebook 2021 p.8	
+gain	Tracker	any	topdecking against Changeling and other on-gain effects; gained card and where it lies	Nocturne rulebook 2021 p.8; errata 2022	
+gain	Abundance	any		docs/rules/cards/plunder.md	
+gain	Buried Treasure	any		docs/rules/cards/plunder.md	
+gain	Cage	any		docs/rules/cards/plunder.md	
+gain	Cursed	any		docs/rules/cards/plunder.md	
+gain	Cutthroat	any		docs/rules/cards/plunder.md	
+gain	Deliver	any		docs/rules/cards/plunder.md	
+gain	Doubloons	any		docs/rules/cards/plunder.md	
+gain	Fawning	any		docs/rules/cards/plunder.md	
+gain	Gondola	any		Plunder rulebook p.5	
+gain	Hasty	any		docs/rules/cards/plunder.md	
+gain	Insignia	own		Plunder rulebook p.9	
+gain	Jewelled Egg	any		docs/rules/cards/plunder.md	
+gain	Mapmaker	any		Plunder rulebook p.6	
+gain	Mining Road	own		Plunder rulebook p.6	
+gain	Mirror	any		docs/rules/cards/plunder.md	
+gain	Nearby	any		docs/rules/cards/plunder.md	
+gain	Pious	any		Plunder rulebook p.8	
+gain	Rich	any		docs/rules/cards/plunder.md	
+gain	Rush	any		docs/rules/cards/plunder.md	
+gain	Search	any		docs/rules/cards/plunder.md	
+gain	Secluded Shrine	any		Plunder rulebook p.6	
+gain	Siren	any		Plunder rulebook p.7	
+gain	Stowaway	any		Plunder rulebook p.7	
+gain	Taskmaster	any		docs/rules/cards/plunder.md	
+gain	Wealthy Village	any		docs/rules/cards/plunder.md	
+gain	Marchland	any		none at hand	
+gain	Collection	any		docs/rules/cards/prosperity.md	
+gain	Hoard	own	its Gold gain among other effects on the same bought Victory card; what was bought; other gain effects waiting; Gold pile count	Prosperity rulebook 2022 p5 (face and note)	
+gain	Mint	own	trashing the Treasures in play among other effects on this gain; other effects on the gain; trash triggers of those Treasures	Prosperity rulebook 2022 p6 (face and note)	
+gain	Tiara	own	order with other effects on the same gain; other effects waiting on the gain	Prosperity rulebook 2022 p6 (face and note)	
+gain	Watchtower	any		Prosperity rulebook 2022 p7 (face and note)	
+gain	Academy	any	only when 2+ due; gained card and where it lies	Renaissance rulebook 2021 p.8	
+gain	Cargo Ship	own	which of several Ships or other effects takes the card; what stops being movable after each	Renaissance rulebook 2021 p.5	
+gain	Ducat	any	only when 2+ due; gained card and where it lies	Renaissance rulebook 2021 p.5	
+gain	Experiment	any	the second Experiment does not bring another; Experiment pile stock	Renaissance rulebook 2021 p.5	
+gain	Flag Bearer	any	only when 2+ due; who holds the Flag	Renaissance rulebook 2021 p.5	
+gain	Guildhall	any	only when 2+ due; gained card and where it lies	Renaissance rulebook 2021 p.9	
+gain	Innovation	own	playing before or after other on-gain effects; gained card and where it lies	Renaissance rulebook 2021 p.9; errata 2022	
+gain	Lackeys	any	only when 2+ due; gained card and where it lies	Renaissance rulebook 2021 p.6	
+gain	Road Network	any	only when 2+ due for the owner; draws to come	Renaissance rulebook 2021 p.9	
+gain	Silk Merchant	any	only when 2+ due; gained card and where it lies	Renaissance rulebook 2021 p.7	
+gain	Spices	any	only when 2+ due; gained card and where it lies	Renaissance rulebook 2021 p.7	
+gain	Bureaucracy	any		docs/rules/cards/rising_sun.md	
+gain	Growth	any		Rising Sun rulebook p.9	
+gain	Harsh Winter	any		docs/rules/cards/rising_sun.md	
+gain	Progress	any		docs/rules/cards/rising_sun.md	
+gain	Blockade	own	the Curse for gaining a copy among other effects on that gain (the gainer orders); what was gained; reactions to the gain and to the Curse	Seaside rulebook 2026 p4 (face and note)	
+gain	Monkey	others	its +1 Card among what else answers the same gain; what was gained; other effects waiting on that gain	Seaside rulebook 2026 p5 (face and note)	
+gain	Pirate	any		Seaside rulebook 2026 p5 (face and note)	
+gain	Sailor	own		Seaside rulebook 2026 p5 (face and note)	
+trash	Lich	any		Allies rulebook p.7	
+trash	Sycophant	any		docs/rules/cards/allies.md	
+trash	Catacombs	any	gain versus other on-trash effects; cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw	DarkAges2020 p5	
+trash	Cultist	any	draw 3 versus other on-trash effects; cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw, revealed cards about to be discarded are not drawn	DarkAges2020 p6	
+trash	Dame Anna	own	two cards trashed together; both cards trashed	DarkAges2020 p3	
+trash	Feodum	any	gain 3 Silvers versus other on-trash effects; cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw	DarkAges2020 p6	
+trash	Fortress	any	return to hand versus other on-trash effects (e.g. draws); cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw	DarkAges2020 p6	
+trash	Hunting Grounds	any	gain versus other on-trash effects; cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw	DarkAges2020 p7	
+trash	Market Square	any	versus the trashed card's own ability and other reactions; a draw from on-trash can add a Market Square before this is used	DarkAges2020 p8	
+trash	Mercenary	own	both trashed first, then order of their effects; both cards; the draw of this card still to come	DarkAges2020 p11	
+trash	Overgrown Estate	any	draw 1 versus other on-trash effects; cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw	DarkAges2020 p11	
+trash	Rats	any	draw 1 versus other on-trash effects; cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw	DarkAges2020 p9	
+trash	Sir Vander	any	gain a Gold versus other on-trash effects; who trashed it does not matter	DarkAges2020 p8	
+trash	Squire	any	gain versus other on-trash effects; cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw	DarkAges2020 p10	
+trash	Crumbling Castle	any	VP and Silver versus other on-trash effects and reactions; draw then gain or gain then draw	Empires2021 p7	
+trash	Donate	own	on-trash effects of the trashed cards, all before the shuffle; all cards trashed together; gains go to discard or hand before or after the shuffle	Empires2021 p11	
+trash	Rocks	any	the Silver versus other on-trash effects; in Buy phase to deck, else to hand	Empires2021 p10; errata 2021	
+trash	Temple	own	the on-trash effects of the trashed cards; all trashed together first	Empires2021 p10	
+trash	Tomb	own		docs/rules/cards/empires.md	
+trash	Trail	any	order among triggers of the same event, when several are due; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p6 (face and note)	
+trash	Haunted Mirror	any	only when 2+ due (Priest, Sewers, Market Square); what is still being resolved	Nocturne rulebook 2021 p.9	
+trash	Cage	any		docs/rules/cards/plunder.md	
+trash	Jewelled Egg	any		docs/rules/cards/plunder.md	
+trash	Flag Bearer	any	only when 2+ due (Sewers, Priest); who holds the Flag	Renaissance rulebook 2021 p.5	
+trash	Sewers	any	against Priest, Silk Merchant and others; whether a Priest bonus has started	Renaissance rulebook 2021 p.9	
+trash	Silk Merchant	any	only when 2+ due (Sewers); what is being resolved	Renaissance rulebook 2021 p.7	
+discard	Trail	any	order among triggers of the same event, when several are due; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p6 (face and note)	
+discard	Tunnel	any	order among triggers of the same discard; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p3 (face and note)	
+discard	Weaver	any	order among triggers of the same discard; other effects waiting on the same event; what each moves or gains	Hinterlands rulebook 2022 p7 (face and note)	
+discard	Village Green	any	several discarded together; order of the discard	Menagerie rulebook 2025 p.10	
+discard	Faithful Hound	any	several Hounds or other on-discard reactions discarded together; order of the discard	Nocturne rulebook 2021 p.6	
+shuffle	Order of Astrologers	any		Allies rulebook p.11	
+shuffle	Order of Masons	any		Allies rulebook p.11	
+shuffle	Avoid	own		Plunder rulebook p.10	
+shuffle	Fated	any		Plunder rulebook p.8	
+shuffle	Stash	any		none at hand	
+shuffle	Star Chart	any		Renaissance rulebook 2021 p.9	
+cleanup	Disciple	own	exchange versus other discard-from-play effects (other Travellers: a freed card can be taken); piles left	Adventures2022 p14	
+cleanup	Fugitive	own	exchange versus other discard-from-play effects (other Travellers: a freed card can be taken); piles left	Adventures2022 p14	
+cleanup	Hero	own	exchange versus other discard-from-play effects (other Travellers: a freed card can be taken); piles left	Adventures2022 p14	
+cleanup	Page	own	exchange versus other discard-from-play effects (other Travellers: a freed card can be taken); piles left	Adventures2022 p8	
+cleanup	Peasant	own	exchange versus other discard-from-play effects (other Travellers: a freed card can be taken); piles left	Adventures2022 p8	
+cleanup	Soldier	own	exchange versus other discard-from-play effects (other Travellers: a freed card can be taken); piles left	Adventures2022 p14	
+cleanup	Treasure Hunter	own	exchange versus other discard-from-play effects (other Travellers: a freed card can be taken); piles left	Adventures2022 p14	
+cleanup	Warrior	own	exchange versus other discard-from-play effects (other Travellers: a freed card can be taken); piles left	Adventures2022 p14	
+cleanup	Alchemist	own	the order of discarding from play: Alchemist can go before the Potion; Potion still in play; Herbalist; other discard-from-play effects	Alchemy rulebook 2021 p4 (face and note)	
+cleanup	Herbalist	own	order among discards from play (Treasure must still be in play); Alchemist needs Potion still in play	Alchemy rulebook 2021 p5 (face and note)	
+cleanup	Coastal Haven	own		Allies rulebook p.9	
+cleanup	Merchant Camp	own		Allies rulebook p.5	
+cleanup	Tent	own		Allies rulebook p.8	
+cleanup	Capital	own	versus other discard-from-play effects; coins left	Empires2021 p7; errata 2025-02	
+cleanup	Scheme	own	order of discarding from play (what lies on top); other effects at this discard	Hinterlands rulebook 2022 p5 (face and note)	
+cleanup	Way of the Frog	any		Menagerie rulebook 2025 p.3	
+cleanup	Friendly	own		Plunder rulebook p.8	
+cleanup	Patient	own		Plunder rulebook p.8	
+cleanup	Reckless	own		docs/rules/cards/plunder.md	
+cleanup	Tireless	own		docs/rules/cards/plunder.md	
+cleanup	Trickster	own		Plunder rulebook p.7	
+cleanup	Walled Village	own		none at hand	
+cleanup	Horn	own	order with other discard-from-play effects; what else goes onto the deck	Renaissance rulebook 2021 p.5	
+cleanup	Improve	own	several Improves and other effects; effects still waiting	Renaissance rulebook 2021 p.5	
+cleanup	Biding Time	own		docs/rules/cards/rising_sun.md	
+cleanup	Panic	own		docs/rules/cards/rising_sun.md	
+cleanup	River Shrine	own		Rising Sun rulebook p.6	
+cleanup	Treasury	own	order among effects of cards discarded from play at this Clean-up; which ends up on top of the deck	Seaside rulebook 2026 p6 (face and note)	
+end-of-turn	Save	own		docs/rules/cards/adventures.md	
+end-of-turn	Possession	others	return of the set-aside trashed cards among other end-of-turn effects (chooser is the possessor); other effects due at end of that turn	Alchemy rulebook 2021 p6 (face and note)	rulebook gives the timing; the free order comes from the Japanese wiki via docs/rules/turn-structure.md step 11
+end-of-turn	Island Folk	own		Allies rulebook p.10; extra-turn errata 2023	
+end-of-turn	Farrier	own	the extra draw among end-of-turn effects; next hand; other effects due	Cornucopia & Guilds rulebook 2024 p5 (face and note)	
+end-of-turn	Way of the Squirrel	any	other end-of-turn effects	Menagerie rulebook 2025 p.14	
+end-of-turn	Faithful Hound	any	River's Gift draw and others waiting	Nocturne rulebook 2021 p.6	
+end-of-turn	The River's Gift	any	the draw comes after the new hand; other end-of-turn effects	Nocturne rulebook 2021 p.11	
+end-of-turn	Cage	own		docs/rules/cards/plunder.md	
+end-of-turn	Deliver	own		docs/rules/cards/plunder.md	
+end-of-turn	Puzzle Box	own		docs/rules/cards/plunder.md	
+end-of-turn	Tireless	own		docs/rules/cards/plunder.md	
+end-of-turn	Trickster	own		docs/rules/cards/plunder.md	
+end-of-turn	Foresight	own		docs/rules/cards/rising_sun.md	
+end-of-buy	Wine Merchant	own	versus other end-of-Buy effects	Adventures2022 p10	
+end-of-buy	Hermit	own	exchange for Madman (forced, if no card gained in this Buy phase) versus other end-of-Buy effects; whether any card was gained in this Buy phase	errata 2022	no case found where this order changes the outcome
+end-of-buy	Merchant Guild	own	the Coffers gain among other end-of-Buy effects; cards gained this Buy phase; other effects due	Cornucopia & Guilds rulebook 2024 p7 (face and note)	
+end-of-buy	Exploration	own	condition is no card gained in the Buy phase; gains in this Buy phase	Renaissance rulebook 2021 p.8; errata 2022	
+end-of-buy	Pageant	own	effects still waiting; coins left	Renaissance rulebook 2021 p.9; open-questions Q-0200	
+between-turns	Mission	any		docs/rules/cards/adventures.md	
+between-turns	Possession	any	only when several extra turns wait; which extra turns wait	Alchemy rulebook 2021 p6 (face and note)	Outpost goes first; order with extra turns of other sets follows the 2023 errata; the decisions of the possessed turn are the possessor's and belong to every card row
+between-turns	Island Folk	any	two extra turns waiting of which only one may be taken (no third turn in a row): which one happens; whether that turn would limit plays (Voyage: 3 cards from hand) or keeps cards in play	Allies rulebook p.10; extra-turn errata 2023	
+between-turns	Lich	any		docs/rules/cards/allies.md	
+between-turns	Voyage	any	two extra turns waiting of which only one may be taken (no third turn in a row): which one happens; whether that turn would limit plays (Voyage: 3 cards from hand) or keeps cards in play	Allies rulebook p.8; extra-turn errata 2023	
+between-turns	Seize the Day	any	once per game; only when 2+ extra turns wait; which extra turns are waiting	Menagerie rulebook 2025 p.13	
+between-turns	Journey	any	two extra turns waiting of which only one may be taken (no third turn in a row): which one happens; whether that turn would limit plays (Voyage: 3 cards from hand) or keeps cards in play	Plunder rulebook p.11; extra-turn errata 2023	
+between-turns	Fleet	any		docs/rules/cards/renaissance.md	
+between-turns	Outpost	any	only when other extra turns wait at the same time; which extra turns wait; the 3-card hand	Seaside rulebook 2026 p5 (face and note)	order against other extra-turn sources depends on the 2023 errata; Possession comes after Outpost
