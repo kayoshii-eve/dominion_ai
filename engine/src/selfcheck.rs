@@ -7402,6 +7402,41 @@ mod tests {
         (game.trash_differs(&g.s), next_turn)
     }
 
+    /// Each Menagerie Event bought under the records: they find nothing, and the Horses and Curses
+    /// that left the Supply are those its text gains.
+    #[test]
+    fn the_records_agree_with_each_menagerie_event() {
+        use kit::*;
+        let gold = |n: usize| vec![id::GOLD; n];
+        for (event, more, script, horses) in [
+            (id::RIDE, vec![], vec![], 1),
+            (id::STAMPEDE, vec![], vec![], 5),
+            (id::BARGAIN, vec![], vec![id::SILVER], 1),
+            (id::ALLIANCE, vec![], vec![], 0),
+            (id::TOIL, vec![id::SMITHY], vec![id::SMITHY], 0),
+            (id::DEMAND, vec![], vec![id::SILVER], 1),
+            (id::GAMBLE, vec![], vec![id::VILLAGE], 0),
+            (id::DESPERATION, vec![], vec![id::CURSE], 0),
+            (id::MARCH, vec![], vec![id::SMITHY], 0),
+            (id::ENHANCE, vec![id::COPPER], vec![id::COPPER, id::MOAT], 0),
+            // The last pile is the only answer left, taken without a decision.
+            (id::POPULATE, vec![], vec![id::SMITHY, id::VILLAGE], 0),
+        ] {
+            let golds = usize::from(crate::ids::info(event).cost.map_or(0, |c| c.coins)).div_ceil(3);
+            let mut g = Game::traits(&["Smithy", "Village", "Moat"], &[event.name()], &[]);
+            let hand = [gold(golds), more].concat();
+            g.arrange(P0, &hand, &[id::VILLAGE, id::COPPER, id::COPPER, id::COPPER], &[], &[id::SMITHY]);
+            // With no Action in hand the game starts in the Buy phase.
+            let stop = hand.contains(&id::SMITHY).then_some(Choice::Stop);
+            let chosen = [gold(golds), vec![event], script].concat().into_iter().map(card);
+            let script: Vec<Choice> = stop.into_iter().chain(chosen).collect();
+            let had = g.s.slot_of(id::HORSE).map_or(0, |k| g.s.count(Loc::Supply, k));
+            let (found, next_turn) = choices_under_the_records(g, &script);
+            let left = next_turn.s.slot_of(id::HORSE).map_or(0, |k| next_turn.s.count(Loc::Supply, k));
+            assert_eq!((found, had - left), (None, horses), "{}", event.name());
+        }
+    }
+
     /// Cards of two units in one step, each game played by hand first: the records find nothing, and
     /// the Supply lost and the trash took what the rules say.
     #[test]

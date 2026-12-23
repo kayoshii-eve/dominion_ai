@@ -1768,6 +1768,47 @@ expect groom_record_takes_the_horse_before_the_gain_is_over "test result: FAILED
   "edit src/selfcheck/menagerie.rs 's/if !open\(When::Gain\)/if true || !open(When::Gain)/'" \
   "a_groom_s_horse_waits_for_the_window_of_the_card_it_gained"
 
+# Menagerie's Events (pool 61): the cards, and the self-check's record of them.
+expect ride_gains_no_horse "test result: FAILED" \
+  "edit src/cards/menagerie/ride.rs 's/p\.gain\(buyer, pile, GainTo::Discard\)|h\.plan\(\)\.gain\(buyer, pile, GainTo::Discard\);/let _ = (pile, buyer);/'" \
+  "cards::menagerie::ride::"
+expect stampede_counts_six_in_play "test result: FAILED" \
+  "edit src/cards/menagerie/stampede.rs 's/> 5 \{/> 6 {/'" \
+  "cards::menagerie::stampede::"
+expect bargain_keeps_its_horse "test result: FAILED" \
+  "edit src/cards/menagerie/bargain.rs 's/p\.gain\(buyer\.other\(\), pile/p.gain(buyer, pile/'" \
+  "cards::menagerie::bargain::"
+expect alliance_takes_five_piles "test result: FAILED" \
+  "edit src/cards/menagerie/alliance.rs 's/for pile in piles \{/for pile in piles.into_iter().take(5) {/'" \
+  "cards::menagerie::alliance::"
+expect toil_gives_no_buy "test result: FAILED" \
+  "edit src/cards/menagerie/toil.rs 's/p\.add_buys\(1\);/p.add_buys(0);/'" \
+  "cards::menagerie::toil::"
+expect demand_gains_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/menagerie/demand.rs 's/gain\(self\.buyer, card, GainTo::DeckTop\)/gain(self.buyer, card, GainTo::Discard)/'" \
+  "cards::menagerie::demand::"
+expect gamble_plays_no_treasure "test result: FAILED" \
+  "edit src/cards/menagerie/gamble.rs 's/ \|\| t\.has\(Types::TREASURE\)//'" \
+  "cards::menagerie::gamble::"
+expect desperation_twice_a_turn "test result: FAILED" \
+  "edit src/cards/menagerie/desperation.rs 's/const ONCE_PER_TURN: bool = true;/const ONCE_PER_TURN: bool = false;/'" \
+  "cards::menagerie::desperation::"
+expect march_plays_a_treasure "test result: FAILED" \
+  "edit src/cards/menagerie/march.rs 's/has\(Types::ACTION\)/has(Types::ACTION) || s.types_of(c).has(Types::TREASURE)/'" \
+  "cards::menagerie::march::"
+expect enhance_gains_one_more "test result: FAILED" \
+  "edit src/cards/menagerie/enhance.rs 's/\.plus\(2\);/.plus(3);/'" \
+  "cards::menagerie::enhance::"
+expect populate_takes_any_pile "test result: FAILED" \
+  "edit src/cards/menagerie/populate.rs 's/ \&\& info\(s\.id\(card\)\)\.types\.has\(Types::ACTION\)//'" \
+  "cards::menagerie::populate::"
+expect event_record_takes_no_horse_for_stampede "test result: FAILED" \
+  "edit src/selfcheck/events.rs 's/took = 5,/took = 0,/'" \
+  "the_records_agree_with_each_menagerie_event"
+expect event_record_gives_gamble_no_buy "test result: FAILED" \
+  "edit src/selfcheck/events.rs 's/id::TOIL \| id::GAMBLE\)\)/id::TOIL))/'" \
+  "the_records_agree_with_each_menagerie_event"
+
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).
 expect own_trigger_for_the_turn_player "test result: FAILED" \
