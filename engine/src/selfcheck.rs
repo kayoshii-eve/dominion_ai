@@ -702,6 +702,8 @@ impl Druids {
 /// the engine's Boon decks or pending effects, which it is compared with after every step.
 #[derive(Clone, Copy, Debug)]
 struct DruidRecord {
+    /// 1 when the turn's next hand is one card short for the -1 Card token.
+    short: u16,
     /// The three Boons dealt for Druid, read from the first state.
     three: [CardId; 3],
     counts: Druids,
@@ -723,6 +725,7 @@ impl DruidRecord {
         let three = s.fate.druid?.map(|b| b.id());
         let counts = Druids { games: 1, ..Druids::default() };
         Some(DruidRecord {
+            short: 0,
             three,
             counts,
             chosen: None,
@@ -752,7 +755,7 @@ impl DruidRecord {
             }
             (Asker::Turn(_), 1) if card == id::THE_RIVERS_GIFT => {
                 if let Some(s) = s {
-                    let full = u16::from(s.turn.cleanup_draw) + u16::from(self.drawn[p]);
+                    let full = u16::from(s.turn.cleanup_draw) - self.short + u16::from(self.drawn[p]);
                     let with: Vec<u16> = (0..=self.squirrels).map(|n| full + 2 * n).collect();
                     if !self.holds(s, d.subject, &with, trashes) {
                         self.wrong = Some("The River's Gift drew before the hand for the next turn was drawn");
@@ -851,7 +854,7 @@ impl DruidRecord {
         // Outpost may have been played in this very step.
         let outpost = s.slot_of(id::OUTPOST).map_or(before.turn.cleanup_draw, |_| 3);
         let gifts = u16::from(self.rivers[p.index()]) + 2 * self.squirrels;
-        let full = [before.turn.cleanup_draw, outpost].map(|n| u16::from(n) + gifts);
+        let full = [before.turn.cleanup_draw, outpost].map(|n| u16::from(n) - self.short + gifts);
         let wrong = if let Some(wrong) = self.wrong {
             Some(wrong.to_string())
         } else if s.fate.druid.map(|three| three.map(|b| b.id())) != Some(self.three) {
@@ -1224,7 +1227,8 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 41] = [
+const TRASHING: [(CardId, u8); 42] = [
+    (id::DUCAT, 0),
     (id::ALTAR, 0),
     (id::FORAGER, 0),
     (id::JUNK_DEALER, 0),
@@ -2811,6 +2815,8 @@ impl Ways {
 /// and the cards Way of the Squirrel adds to the next hand.
 #[derive(Clone, Copy, Debug, Default)]
 struct WayRecord {
+    /// As `DruidRecord::short`.
+    short: u16,
     due: Option<WayDue>,
     /// The kind the latest Way of the Rat was used on.
     copy: Option<Slot>,
@@ -2936,7 +2942,7 @@ impl WayRecord {
         // Outpost may have been played in this very step. A possessed player's trashed cards
         // reach the discard pile after the draws.
         let outpost = s.slot_of(id::OUTPOST).map_or(before.turn.cleanup_draw, |_| 3);
-        let full = [before.turn.cleanup_draw, outpost].map(|n| u16::from(n) + 2 * squirrels + rivers);
+        let full = [before.turn.cleanup_draw, outpost].map(|n| u16::from(n) - self.short + 2 * squirrels + rivers);
         let short = before.turn.kind == TurnKind::Possessed && hand < full[0];
         let drawn = short || full.iter().any(|&n| hand == n.min(all));
         (!drawn).then(|| format!("{hand} cards in the next hand, {full:?} drawn with {squirrels} Squirrels"))
@@ -4970,6 +4976,15 @@ impl Game {
             self.inherited[d.subject.index()] += 1;
         }
         let before = *s;
+        // The -1 Card token held before Clean-up shortens the next hand, also at the picks
+        // Clean-up asks after its draw.
+        if before.turn.phase != Phase::Cleanup {
+            let short = u16::from(before.has_minus_card(before.turn.player));
+            self.way_gifts.short = short;
+            if let Some(r) = &mut self.druid {
+                r.short = short;
+            }
+        }
         let window = !self.owed.due.is_empty();
         let actions = self.counts.actions_after(s, d, c);
         // The log keeps the moves only where a record reads them: they cost time.
@@ -5122,7 +5137,8 @@ impl Game {
             self.failure = self.prosperity.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
         }
         if self.failure.is_none() {
-            self.failure = self.tokens.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
+            self.failure =
+                self.tokens.differs(&before, s, d, c, &log, &mut self.trashes).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.mats) {
             let logs = [log, watched.journal.in_order_seen_by(Player::P1)];
@@ -5170,7 +5186,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = (checks.end)(&s, &game.measure, bounds.2);
     }
     if game.failure.is_none() {
-        let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone) + game.trashes.reckless_horns(&s);
+        let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone)
+            + game.trashes.reckless_horns(&s)
+            + game.tokens.reckless_gone;
         let e = game.traits.differs(&s, &game.measure, &game.plays, gone);
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
@@ -6715,7 +6733,9 @@ mod tests {
         }
         game.measure = steps.measured().unwrap_or_default();
         if game.failure.is_none() {
-            let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone) + game.trashes.reckless_horns(&g.s);
+            let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone)
+                + game.trashes.reckless_horns(&g.s)
+                + game.tokens.reckless_gone;
             let e = game.traits.differs(&g.s, &game.measure, &game.plays, gone);
             game.failure = e.map(|e| (Failure::Invariant, e));
         }

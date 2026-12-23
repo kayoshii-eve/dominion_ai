@@ -9,14 +9,16 @@
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, Player};
 use crate::state::State;
-use crate::turn::Phase;
+use crate::turn::{Phase, TurnKind};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::{has_landscape, reckless_pile};
+use super::{has_landscape, reckless_pile, TrashRecord};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct TokenRecord {
+    /// Acting Troupes of the Reckless pile that trashed themselves.
+    pub(super) reckless_gone: u64,
     coffers: [i64; Player::COUNT],
     villagers: [i64; Player::COUNT],
     /// Who holds the -1 Card token.
@@ -54,9 +56,12 @@ impl TokenRecord {
         d: Decision,
         c: Choice,
         log: &[Entry],
+        trashes: &mut TrashRecord,
     ) -> Option<String> {
         let turn = before.turn.player;
         let t = turn.index();
+        let (had_card, had_coin) = (self.card, self.coin);
+        // A token move can leave nothing else to choose, and the step then ends the turn (A1).
         if c.is_token_move(d.kind) && c != Choice::PAY_DEBT {
             let less = u16::from(self.coin[t] && c == Choice::SPEND_COFFERS);
             let (coins, actions) = (before.turn.coins, before.turn.actions);
@@ -67,7 +72,7 @@ impl TokenRecord {
                 self.villagers[t] -= 1;
                 ((s.turn.coins, s.turn.actions), (coins, actions + 1))
             };
-            if got != want {
+            if s.decision() == Some(d) && got != want {
                 return Some(format!("{c:?} left {got:?} coins and Actions, {want:?} due"));
             }
         }
@@ -109,6 +114,13 @@ impl TokenRecord {
                     }
                 }
                 Entry::Moved { player, verb: Verb::Draw, count, .. } if count > 0 => drew[player.index()] = true,
+                // Acting Troupe's trash is no choice.
+                Entry::Moved { player, verb: Verb::TrashThis, ref cards, .. } if cards.contains(&id::ACTING_TROUPE) => {
+                    trashes.by[player.index()] += 1;
+                    self.reckless_gone += u64::from(reckless_pile(s) == Some(id::ACTING_TROUPE));
+                    let possessed = before.turn.kind == TurnKind::Possessed && before.turn.player == player;
+                    trashes.possessed += u64::from(possessed);
+                }
                 _ => {}
             }
         }
@@ -122,7 +134,9 @@ impl TokenRecord {
             let due = u16::from(before.turn.cleanup_draw - u8::from(self.card[t]));
             let hand = s.size(Loc::Hand(turn));
             let enough = held(s, [Loc::Deck(turn), Loc::Discard(turn)]) > 0;
-            if hand > due || (enough && hand != due) {
+            // The River's Gift and Way of the Squirrel draw after the next hand.
+            let more = s.slot_of(id::DRUID).is_some() || has_landscape(s, id::WAY_OF_THE_SQUIRREL);
+            if (hand > due && !more) || (enough && hand < due) {
                 return Some(format!("{turn:?} drew a next hand of {hand} cards, {due} due"));
             }
         }
@@ -140,10 +154,21 @@ impl TokenRecord {
                 self.attacked = None;
             }
         }
-        // Coins also come from cards and waiting effects this record does not count: the token
-        // may go at any other step of its holder's turn but a purchase.
-        if coins_got || (!buys && !s.has_minus_coin(turn)) {
+        // Coins also come from cards and waiting effects this record does not count, and a draw of
+        // one card under the -1 Card token draws nothing the log shows: a token held before the
+        // step may go at any step but a purchase.
+        if coins_got || (had_coin[t] && !buys && !s.has_minus_coin(turn)) {
             self.coin[t] = false;
+        }
+        for p in [Player::P0, Player::P1] {
+            if had_card[p.index()] && !buys && !s.has_minus_card(p) {
+                self.card[p.index()] = false;
+            }
+        }
+        // A play that has not run out (a Way still asked, a second time to follow) has not given
+        // all it gives.
+        if s.decision().is_some_and(|d| !matches!(d.kind.asker, Asker::Turn(_)) || d.kind.step != 0) {
+            return None;
         }
         for p in [Player::P0, Player::P1] {
             let i = p.index();
@@ -157,6 +182,7 @@ impl TokenRecord {
     }
 
     fn take_back(&mut self) {
+        self.attacked = None;
         if let Some((p, coffers, villagers)) = self.latest.take() {
             self.coffers[p.index()] -= coffers;
             self.villagers[p.index()] -= villagers;
