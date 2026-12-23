@@ -22,7 +22,11 @@ use crate::zones::Loc;
 use super::{has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 40] = [
+const DRAWS_ONE: [CardId; 44] = [
+    id::SETTLERS,
+    id::BUSTLING_VILLAGE,
+    id::PATRICIAN,
+    id::EMPORIUM,
     id::ARTIFICER,
     id::BAKER,
     id::BAZAAR,
@@ -90,7 +94,9 @@ const MAY_DRAW_ONE: [CardId; 17] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 64] = [
+const GIVES_COINS: [CardId; 66] = [
+    id::EMPORIUM,
+    id::HUMBLE_CASTLE,
     id::AMULET,
     id::ANVIL,
     id::ARISTOCRAT,

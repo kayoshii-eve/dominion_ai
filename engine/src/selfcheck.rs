@@ -1593,8 +1593,8 @@ fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: 
 }
 
 /// The cards each player of one game trashed, counted from the choices, never from the engine's
-/// windows, moves or tokens: an answer of `TRASHING`, Sentry's fate `Trash`, or Count's mode that
-/// trashes the hand, which is as many cards as the hand then holds. Two sources ask nothing and come
+/// windows, moves or tokens: an answer of `TRASHING`, Sentry's fate `Trash`, Small Castle's mode that
+/// trashes itself, or Count's mode that trashes the hand, which is as many cards as the hand then holds. Two sources ask nothing and come
 /// from the public log: the cards of Locusts and War (`HexRecord::trashes`), and what Treasure Map
 /// trashed (`MatRecord`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -1659,7 +1659,8 @@ impl TrashRecord {
                 first
             }
             Choice::Card(_) => TRASHING.contains(&(by, d.kind.step)),
-            Choice::Mode(m) => (by, d.kind.step, m) == (id::SENTRY, 0, 0),
+            // Sentry's fate, and Small Castle's own card.
+            Choice::Mode(m) => [(id::SENTRY, 0, 0), (id::SMALL_CASTLE, 0, 0)].contains(&(by, d.kind.step, m)),
             _ => false,
         };
         if !trashes {
@@ -2218,8 +2219,10 @@ struct AdventureRecord {
     /// Once Trade's picks are over, until its gains have run: the Silvers owed and the pile's
     /// size then. What a trashed card triggers (Tomb, Squire, Hunting Grounds) can ask between.
     silver: Option<(u64, u64)>,
-    /// Silvers a Catacombs that Trade trashed gained, out of the same pile.
-    catacombs: u64,
+    /// Silvers a Catacombs or a Crumbling Castle that Trade trashed gained, out of the same pile.
+    brought: u64,
+    /// Silvers the Crumbling Castles of the step in progress bring, by its log.
+    crumbled: u64,
 }
 
 impl AdventureRecord {
@@ -2230,7 +2233,7 @@ impl AdventureRecord {
         let cost = named.map(|(_, cost)| cost);
         match (by, d.kind.step, c) {
             (id::TRADE, 0, Choice::Card(_)) => self.traded += 1,
-            (id::CATACOMBS, 1, Choice::Card(id::SILVER)) => self.catacombs += 1,
+            (id::CATACOMBS, 1, Choice::Card(id::SILVER)) => self.brought += 1,
             (id::ARTIFICER, 0, Choice::Card(_)) => self.discarded += 1,
             (id::ARTIFICER, 1, Choice::Card(_) | Choice::Stop) => {
                 let n = std::mem::take(&mut self.discarded);
@@ -2291,6 +2294,9 @@ impl AdventureRecord {
         if d.kind.asker == Asker::Card(id::TRADE) && !asks_trade {
             self.silver = Some((std::mem::take(&mut self.traded).into(), supply(before, id::SILVER)));
         }
+        if self.silver.is_some() {
+            self.brought += self.crumbled;
+        }
         // The trash, with all it triggers, comes before the gains: until the turn asks a question of
         // its own again, a window or a card asks.
         let waits = same_turn
@@ -2300,13 +2306,13 @@ impl AdventureRecord {
             });
         if let (false, Some((n, had))) = (waits, self.silver) {
             self.silver = None;
-            let (has, taken) = (supply(s, id::SILVER), n + self.catacombs);
+            let (has, taken) = (supply(s, id::SILVER), n + self.brought);
             if had - taken.min(had) != has {
                 wrong = Some(format!("Silver Supply went from {had} to {has}, {n} trashed by Trade"));
             }
         }
         if self.silver.is_none() {
-            self.catacombs = 0;
+            self.brought = 0;
         }
         match (d.kind.asker, d.kind.step, c) {
             // In a start-of-turn window other effects follow in the same step (`OwedRecord`).
@@ -5558,6 +5564,7 @@ impl Game {
         let started = before.turn.played.total();
         asks.iter_mut().for_each(|n| *n = n.saturating_sub(started));
         let names = offered.or_else(|| self.names.differs(&before, s, d, &log, &asks));
+        self.adventures.crumbled = columns::crumbling_silvers(&log).into();
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
             .or_else(|| {

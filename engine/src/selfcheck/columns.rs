@@ -43,12 +43,30 @@ pub(super) fn left_in_pile(s: &State, heading: CardId) -> u16 {
     kinds.into_iter().filter_map(|c| s.slot_of(c)).map(|k| u16::from(s.count(Loc::Supply, k))).sum()
 }
 
+/// Whether the act gains or trashes its cards.
+fn acts(verb: Verb) -> bool {
+    matches!(verb, Verb::Gain | Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck)
+}
+
+/// The Silvers that the Crumbling Castles gained and trashed in `log` bring.
+pub(super) fn crumbling_silvers(log: &[Entry]) -> u8 {
+    let crumbling = |e: &Entry| match e {
+        Entry::Moved { verb, cards, .. } if acts(*verb) => {
+            cards.iter().filter(|&&c| c == id::CRUMBLING_CASTLE).count() as u8
+        }
+        _ => 0,
+    };
+    log.iter().map(crumbling).sum()
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct ColumnRecord {
     /// The piles of the game, each from the bottom up, with the card that names it.
     piles: Vec<(CardId, Vec<CardId>)>,
     /// Salt the Earth was bought and has not trashed: the next card trashed is the Supply's.
     salted: bool,
+    /// The gainer of a Grand Castle whose hand is still to be shown.
+    grand: Option<Player>,
     /// Victory tokens the gains and trashes gave.
     pub(super) tokens: [i64; Player::COUNT],
 }
@@ -84,22 +102,32 @@ impl ColumnRecord {
         if (d.kind.asker, d.kind.step) != (Asker::Turn(Phase::Buy), 0) {
             return None;
         }
-        let covered = |c: &Choice| match c {
-            Choice::Card(c) => self.piles.iter().any(|(h, pile)| *h == heading(*c) && pile.last() != Some(c)),
-            _ => false,
+        let covered = |c: &Choice| match *c {
+            Choice::Card(c) => {
+                self.piles.iter().any(|(h, pile)| *h == heading(c) && pile.last() != Some(&c)).then_some(c)
+            }
+            _ => None,
         };
-        legal.as_slice().iter().find(|c| covered(c)).map(|c| format!("{c:?} is offered from under another card"))
+        let card = legal.as_slice().iter().find_map(covered)?;
+        Some(format!("{} is offered from under another card", card.name()))
     }
 
     /// The first difference after the step from `before` to `s`, whose acts are `log`.
     pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
-        // Actions in play at each act: those before the step, those the step played or took out.
-        let is_action = |c: CardId| before.slot_of(c).is_some_and(|k| before.types_of(k).has(Types::ACTION));
-        let mut actions = [Player::P0, Player::P1].map(|p| i64::from(before.count_of(Loc::InPlay(p), Types::ACTION)));
+        // Actions and Victory cards in play at each act: those before the step, those the step
+        // played or took out.
+        let counted = [Types::ACTION, Types::VICTORY];
+        let is = |c: CardId, t: Types| i64::from(before.slot_of(c).is_some_and(|k| before.types_of(k).has(t)));
+        let mut in_play =
+            counted.map(|t| [Player::P0, Player::P1].map(|p| i64::from(before.count_of(Loc::InPlay(p), t))));
         let mut wrong = None;
-        for (i, e) in log.iter().enumerate() {
+        for e in log {
             match e {
-                Entry::Played { player, card, how: Play::Entered } if is_action(*card) => actions[player.index()] += 1,
+                Entry::Played { player, card, how: Play::Entered } => {
+                    for (n, t) in in_play.iter_mut().zip(counted) {
+                        n[player.index()] += is(*card, t);
+                    }
+                }
                 Entry::Bought { event: id::SALT_THE_EARTH, .. } => self.salted = true,
                 Entry::Moved { player, verb, cards, .. } => {
                     let p = player.index();
@@ -124,17 +152,26 @@ impl ColumnRecord {
                         _ => {}
                     }
                     if matches!(verb, Verb::LeavePlay | Verb::TrashThis) {
-                        actions[p] -= cards.iter().filter(|&&c| is_action(c)).count() as i64;
+                        for (n, t) in in_play.iter_mut().zip(counted) {
+                            n[p] -= cards.iter().map(|&c| is(c, t)).sum::<i64>();
+                        }
                     }
-                    let trashed =
-                        matches!(verb, Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck);
                     for &c in cards {
                         self.tokens[p] += match c {
-                            id::CRUMBLING_CASTLE if trashed || *verb == Verb::Gain => 1,
-                            id::EMPORIUM if *verb == Verb::Gain && actions[p] >= 5 => 2,
-                            id::GRAND_CASTLE if *verb == Verb::Gain => shown_victories(before, *player, &log[i..]),
+                            id::CRUMBLING_CASTLE if acts(*verb) => 1,
+                            id::EMPORIUM if *verb == Verb::Gain && in_play[0][p] >= 5 => 2,
+                            id::GRAND_CASTLE if *verb == Verb::Gain => {
+                                // An empty hand is not shown.
+                                self.grand = Some(*player).filter(|&p| before.size(Loc::Hand(p)) > 0);
+                                in_play[1][p]
+                            }
                             _ => 0,
                         };
+                    }
+                    if *verb == Verb::RevealHand && self.grand == Some(*player) {
+                        self.grand = None;
+                        let shown = cards.iter().filter(|&&c| info(c).types.has(Types::VICTORY));
+                        self.tokens[p] += shown.count() as i64;
                     }
                 }
                 _ => {}
@@ -161,13 +198,93 @@ impl ColumnRecord {
     }
 }
 
-/// The Victory cards a Grand Castle counts: those of the hand its gainer shows next, and those in
-/// play, which no step changes with the gain.
-fn shown_victories(before: &State, p: Player, log: &[Entry]) -> i64 {
-    let shown = log.iter().find_map(|e| match e {
-        Entry::Moved { player, verb: Verb::RevealHand, cards, .. } if *player == p => Some(cards),
-        _ => None,
-    });
-    let hand = shown.map_or(0, |cards| cards.iter().filter(|&&c| info(c).types.has(Types::VICTORY)).count() as i64);
-    hand + i64::from(before.count_of(Loc::InPlay(p), Types::VICTORY))
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::selfcheck::kit::*;
+
+    fn moved(verb: Verb, c: CardId) -> Entry {
+        Entry::Moved { player: P0, verb, count: 1, cards: vec![c], top: Some(c) }
+    }
+
+    /// Settlers over Bustling Village, and the Castles.
+    fn piles() -> Game {
+        Game::new(&["Settlers", "Humble Castle"])
+    }
+
+    /// What the record says of a step that ended in `after` and said `log`, `before` being `piles`.
+    fn says(after: &Game, log: &[Entry]) -> String {
+        let before = piles();
+        let mut r = ColumnRecord::of(&before.s).expect("two such piles");
+        r.differs(&before.s, &after.s, log).unwrap_or_default()
+    }
+
+    /// A gain that the log shows and the pile did not lose, one that the pile lost twice, and one of
+    /// a card under another.
+    #[test]
+    fn a_gain_leaves_the_pile_once_and_from_the_top() {
+        let gone = |c: CardId, n: u8| {
+            let mut g = piles();
+            g.drain(c, n);
+            g
+        };
+        let log = [moved(Verb::Gain, id::SETTLERS)];
+        assert_eq!(says(&gone(id::SETTLERS, 1), &log), "");
+        for n in [0, 2] {
+            assert!(says(&gone(id::SETTLERS, n), &log).contains("from the bottom up"), "{n}");
+        }
+        assert!(says(&gone(id::BUSTLING_VILLAGE, 1), &[moved(Verb::Gain, id::BUSTLING_VILLAGE)]).contains("from under"));
+        assert!(says(&gone(id::SETTLERS, 1), &[]).contains("from the bottom up"), "a card gone unsaid");
+    }
+
+    /// A card sent back lies on top: in another order, unsaid, or not there.
+    #[test]
+    fn a_return_puts_the_card_on_top_once() {
+        // Each card leaves the pile for the trash and comes back.
+        let back = |cards: &[CardId]| {
+            let mut g = piles();
+            for &c in cards {
+                g.drain(c, 1);
+                let k = g.slot(c);
+                g.s.zones.trash_to_supply(k);
+            }
+            g
+        };
+        let log = [moved(Verb::Gain, id::SETTLERS), moved(Verb::ReturnFromPlay, id::SETTLERS)];
+        assert_eq!(says(&back(&[id::SETTLERS]), &log), "");
+        assert!(says(&back(&[id::BUSTLING_VILLAGE]), &log).contains("from the bottom up"), "another order");
+        assert!(says(&back(&[id::SETTLERS]), &log[..1]).contains("from the bottom up"), "back unsaid");
+        let mut none = piles();
+        none.drain(id::SETTLERS, 1);
+        assert!(says(&none, &log).contains("from the bottom up"), "not back");
+    }
+
+    /// The offer of a purchase holds no card that lies under another.
+    #[test]
+    fn a_covered_card_is_no_purchase() {
+        let mut g = piles();
+        g.buy_phase(P0, &[id::GOLD; 4]);
+        let d = g.s.decision().expect("the Buy decision");
+        let r = ColumnRecord::of(&piles().s).expect("two such piles");
+        assert_eq!(r.offered(d, &g.s.legal()), None);
+        g.drain(id::SETTLERS, 5);
+        assert!(r.offered(d, &g.s.legal()).is_some_and(|e| e.contains("Bustling Village")));
+    }
+
+    /// The tokens of a Crumbling Castle gained and trashed, of an Emporium, and of a Grand Castle
+    /// whose gainer shows an Estate.
+    #[test]
+    fn the_tokens_are_counted_from_the_log() {
+        let g = Game::new(&["Patrician", "Humble Castle"]);
+        let tokens = |log: &[Entry]| {
+            let mut r = ColumnRecord::of(&g.s).expect("two such piles");
+            r.differs(&g.s, &g.s, log);
+            r.tokens
+        };
+        let crumbling = [moved(Verb::Gain, id::CRUMBLING_CASTLE), moved(Verb::Trash, id::CRUMBLING_CASTLE)];
+        assert_eq!((tokens(&crumbling), crumbling_silvers(&crumbling)), ([2, 0], 2));
+        assert_eq!(tokens(&[moved(Verb::Gain, id::EMPORIUM)]), [0, 0]);
+        let grand = [moved(Verb::Gain, id::GRAND_CASTLE), moved(Verb::RevealHand, id::ESTATE)];
+        assert_eq!(tokens(&grand), [1, 0]);
+    }
 }

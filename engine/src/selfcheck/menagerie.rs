@@ -56,6 +56,9 @@ pub(super) struct MenagerieRecord {
     /// Something counted was still to come when the last step stopped: the next one is compared
     /// too, though it may give nothing new.
     owing: bool,
+    /// Silvers that Crumbling Castles gained or trashed in a step judged here have still to bring: a
+    /// window can ask before their triggers fire.
+    unbrought: u8,
     wrong: Option<&'static str>,
 }
 
@@ -262,6 +265,7 @@ impl MenagerieRecord {
         }
         let called = std::mem::take(&mut self.called);
         let gives = self.gives.take();
+        let unbrought = std::mem::take(&mut self.unbrought) + super::columns::crumbling_silvers(log);
         if !std::mem::take(&mut self.owing) && gives.is_none() {
             return None;
         }
@@ -279,19 +283,26 @@ impl MenagerieRecord {
         let coffers = u16::from(c == Choice::SPEND_COFFERS);
         let villager = u8::from(c.is_token_move(d.kind) && c == Choice::SPEND_VILLAGER);
         let (was, is) = (counters_to_come(before), counters_to_come(s));
-        self.owing = is != Gives::default();
+        // What the pile lost beside the rest is what the Crumbling Castles brought by now.
+        let rest = silvers(before).saturating_sub(was.silvers + gives.silvers);
+        let left = silvers(s).saturating_sub(is.silvers);
+        let brought = rest.saturating_sub(left).min(unbrought);
+        let asks_first = open(When::Trash) || open(When::Gain);
+        self.unbrought = if asks_first { unbrought - brought } else { 0 };
+        let brings = if asks_first { brought } else { unbrought };
+        self.owing = is != Gives::default() || self.unbrought > 0;
         // The coins still to come count less the -1 coin token if it still lies there.
         let has = (
             s.turn.actions + spent + is.actions,
             s.turn.buys,
             s.turn.coins + paid + super::coins_due(s, is.coins),
-            silvers(s).saturating_sub(is.silvers),
+            left,
         );
         let due = (
             before.turn.actions + was.actions + gives.actions + called + villager,
             before.turn.buys + gives.buys,
             before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers),
-            silvers(before).saturating_sub(was.silvers + gives.silvers),
+            rest.saturating_sub(brings),
         );
         let player = s.turn.player;
         (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))

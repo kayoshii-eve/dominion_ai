@@ -617,7 +617,7 @@ expect aside_card_moves_itself "test result: FAILED" \
   "edit src/turn.rs 's/This::Supply\(_\) \| This::Aside => none,/This::Supply(_) => none, This::Aside => apply(s, me.owner, Move::LeavePlay(me.host, Loc::Tavern(me.owner)), chance),/'" \
   "a_set_aside_ratcatcher_does_not_go_to_the_mat"
 expect mouse_in_the_kingdom_accepted "test result: FAILED" \
-  "edit src/setup.rs 's/\} else if self\.piles\.as_slice\(\)\.contains\(&c\) \{/} else if false {/'" \
+  "edit src/setup.rs 's/\} else if self\.has\(c\) \{/} else if false {/'" \
   "setup_refuses_a_mouse_card_the_way_cannot_take"
 # The set-aside card's play inside a Royal Carriage replay left out of the turn's play count:
 # the Way kit's random turns compare every step's plays with an independent record.
@@ -761,13 +761,13 @@ expect the_way_followed_twice "test result: FAILED" \
   "edit src/card.rs 's/(let ran = crate::cards::Impl::of\(way\)\.is_some_and\(\|w\| w\.way\(self\.s, self\.steps, me\)\);)/\$1 if crate::turn::follow(self.s, me.card()) > 1 { let _ = crate::cards::Impl::of(way).map(|w| w.way(self.s, self.steps, me)); }/'" \
   "the_way_is_followed_once_and_the_card_returns"
 expect returned_card_also_in_the_discard_pile "test result: FAILED" \
-  "edit src/zones.rs 's/(self\.supply\.counts = self\.supply\.counts\.with\(card, self\.supply\.counts\.get\(card\) \+ n\);)/\$1 let o = \&mut self.own[p.index()]; o.discard = o.discard.with(card, o.discard.get(card) + n);/'" \
+  "edit src/zones.rs 's/(for _ in 0\.\.n \{\s*self\.supply\.put\(card\);\s*\})/\$1 let o = \&mut self.own[p.index()]; o.discard = o.discard.with(card, o.discard.get(card) + n);/'" \
   "row_return_from_play selfcheck_runs_clean_with_the_traits"
 expect a_staying_card_returned "test result: FAILED" \
-  "edit src/turn.rs 's/Move::ReturnFromPlay\(hosts, pile\)/Move::ReturnFromPlay(Default::default(), pile)/'" \
+  "edit src/turn.rs 's/Move::ReturnFromPlay\(hosts, k\)/Move::ReturnFromPlay(Default::default(), k)/'" \
   "caravan_draws_twice_now_and_twice_next_turn_then_returns"
 expect cheap_lowers_every_pile "test result: FAILED" \
-  "edit src/state.rs 's/filter\(move \|&&\(pile, _\)\| pile == s\)/filter(move |\&\&(pile, _)| pile == s || true)/'" \
+  "edit src/state.rs 's/filter\(move \|&&\(pile, _\)\| pile == self\.pile_of\(s\)\)/filter(move |\&\&(pile, _)| pile == self.pile_of(s) || true)/'" \
   "the_cards_of_the_pile_cost_one_less_and_never_below_zero"
 expect trait_on_a_victory_pile_accepted "test result: FAILED" \
   "edit src/setup.rs 's/self\.piles\.as_slice\(\)\.contains\(&c\) && \(t\.has\(Types::ACTION\) \|\| t\.has\(Types::TREASURE\)\)/self.piles.as_slice().contains(\&c) \&\& t.0 != 0/'" \
@@ -1351,7 +1351,7 @@ expect river_s_gift_before_the_next_hand "test result: FAILED" \
   "edit src/turn.rs 's/(    steps\.push\(step\(Step::Draw \{ player: p, left: s\.turn\.cleanup_draw, kind: Drawing::Cards \}\)\);\n)(    steps\.push\(Frame::Engine\(window\(When::TurnEnd, p, About::Nothing\)\)\);\n)/\$2\$1/'" \
   "the_river_s_gift_draws_after_the_next_hand_once_for_each_receipt selfcheck_runs_clean_with_druid"
 expect empty_wisp_pile_ends_the_game "test result: FAILED" \
-  "edit src/zones.rs 's/p\.in_supply \&\& self\.emptied\(p\)/self.emptied(p)/'" \
+  "edit src/zones.rs 's/p\.in_supply \&\& self\.supply\.emptied\(p\)/self.supply.emptied(p)/'" \
   "will_o_wisps_come_from_the_swamp_s_gift_only_and_their_empty_pile_ends_nothing"
 expect wisps_offered_as_a_supply_card "test result: FAILED" \
   "edit src/decision.rs 's/if s\.in_supply\(k\) \{/if s.count(Loc::Supply, k) > 0 {/'" \
@@ -1814,7 +1814,7 @@ expect trade_record_reads_before_the_trashed_card_answered "test result: FAILED"
   "edit src/selfcheck.rs 's/Asker::Card\(_\) => true,/Asker::Card(_) => false,/'" \
   "trade_s_silvers_wait_for_what_the_trashed_card_asks"
 expect trade_record_leaves_out_a_catacombs_silver "test result: FAILED" \
-  "edit src/selfcheck.rs 's/=> self\.catacombs \+= 1/=> self.catacombs += 0/'" \
+  "edit src/selfcheck.rs 's/=> self\.brought \+= 1/=> self.brought += 0/'" \
   "trade_s_silvers_wait_for_what_the_trashed_card_asks"
 expect maroon_record_leaves_out_the_rats_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/i64::from\(before\.id\(k\) == id::RATS\)/i64::from(before.id(k) == id::RATS \&\& false)/'" \
@@ -1870,7 +1870,7 @@ expect enhance_gains_one_more "test result: FAILED" \
   "edit src/cards/menagerie/enhance.rs 's/\.plus\(2\);/.plus(3);/'" \
   "cards::menagerie::enhance::"
 expect populate_takes_any_pile "test result: FAILED" \
-  "edit src/cards/menagerie/populate.rs 's/ \&\& info\(s\.id\(card\)\)\.types\.has\(Types::ACTION\)//'" \
+  "edit src/cards/menagerie/populate.rs 's/ \&\& s\.pile_types\(card\)\.has\(Types::ACTION\)//'" \
   "cards::menagerie::populate::"
 expect event_record_takes_no_horse_for_stampede "test result: FAILED" \
   "edit src/selfcheck/events.rs 's/took = 5,/took = 0,/'" \
@@ -2608,7 +2608,7 @@ expect museum_counts_cards_not_names "test result: FAILED" \
   "edit src/cards/empires/museum.rs 's/s\.owned_names\(p\)/s.owned(p)/'" \
   "cards::empires::museum::"
 expect obelisk_chooses_a_pile_that_is_no_action "test result: FAILED" \
-  "edit src/setup.rs 's/\&\(usize, \&CardId\)\| info\(c\)/\&(usize, \&CardId)| !info(c)/'" \
+  "edit src/setup.rs 's/\&\(usize, \&CardId\)\| pile_types\(c\)/\&(usize, \&CardId)| !pile_types(c)/'" \
   "cards::empires::obelisk::"
 expect obelisk_one_point_a_card "test result: FAILED" \
   "edit src/cards/empires/obelisk.rs 's/2 \* s\.owned_of/s.owned_of/'" \
@@ -2632,7 +2632,7 @@ expect tower_counts_piles_with_cards_left "test result: FAILED" \
   "edit src/cards/empires/tower.rs 's/ \&\& s\.from_empty_pile\(k\)//'" \
   "cards::empires::tower::"
 expect tower_counts_piles_beside_the_supply "test result: FAILED" \
-  "edit src/zones.rs 's/\.filter\(\|p\| p\.in_supply\)\.find\(holds\)/.find(holds)/'" \
+  "edit src/zones.rs 's/(let mut piles = self\.supply\.piles\.as_slice\(\)\.iter\(\))\.filter\(\|p\| p\.in_supply\);/\$1;/'" \
   "cards::empires::tower::"
 expect triumphal_arch_scores_the_first "test result: FAILED" \
   "edit src/cards/empires/triumphal_arch.rs 's/i16::from\(second\)/i16::from(most)/'" \

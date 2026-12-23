@@ -290,6 +290,50 @@ mod tests {
         assert_eq!((g.asks(), g.actions(), g.size(Loc::Hand(P0))), (TAKE, 1, 1), "a Settlers' play");
     }
 
+    /// Royal Carriage has the card in play followed again, whatever its pile shows then.
+    #[test]
+    fn royal_carriage_plays_it_again() {
+        let mut g = ready(&[id::SETTLERS], &[id::COPPER, id::COPPER]);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.play(id::SETTLERS);
+        g.step(card(id::COPPER));
+        g.step(card(id::ROYAL_CARRIAGE));
+        assert_eq!(g.asks(), TAKE);
+        g.step(card(id::COPPER));
+        assert_eq!((g.count(Loc::Hand(P0), id::COPPER), g.actions()), (2, 2));
+    }
+
+    /// Populate takes one card of the pile, the one on top, though both kinds are Actions.
+    #[test]
+    fn populate_takes_one_card_of_the_pile() {
+        let k = Kingdom::from_names(&["Settlers"], &["Populate"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.buy_phase(P0, &[id::GOLD; 4]);
+        g.drain(id::SETTLERS, 4);
+        g.set_buys(2);
+        g.step(card(id::POPULATE));
+        let got = [id::SETTLERS, id::BUSTLING_VILLAGE].map(|c| g.count(Loc::Discard(P0), c));
+        assert_eq!((got, pile(&g)), ([1, 0], vec![id::BUSTLING_VILLAGE; 5]));
+    }
+
+    /// Way of the Butterfly puts the Settlers onto the pile before it reads what can be gained.
+    #[test]
+    fn way_of_the_butterfly_puts_it_on_top_of_the_pile() {
+        let k = Kingdom::from_names(&["Settlers", "Workshop"], &["Way of the Butterfly"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::SETTLERS], &[id::SILVER; 6], &[], &[]);
+        g.drain(id::SETTLERS, 4);
+        g.action_phase();
+        g.play(id::SETTLERS);
+        g.step(card(id::WAY_OF_THE_BUTTERFLY));
+        g.step(Choice::Mode(0));
+        if g.asks().is_some_and(|(_, by, _)| by == Asker::Card(id::WAY_OF_THE_BUTTERFLY)) {
+            g.step(card(id::WORKSHOP));
+        }
+        assert_eq!(g.count(Loc::Discard(P0), id::WORKSHOP), 1);
+        assert_eq!(pile(&g), [&[id::SETTLERS][..], &[id::BUSTLING_VILLAGE; 5]].concat());
+    }
+
     /// Way of the Mouse's Settlers has no pile, and brings none.
     #[test]
     fn as_the_mouse_s_card_it_is_alone() {
