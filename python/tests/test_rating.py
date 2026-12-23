@@ -188,11 +188,24 @@ def test_growth_that_stopped_shows_in_the_recent_slope_and_growth_owed_in_the_la
     stopped = ladder(100, 200, noise=5, rng=np.random.default_rng(8))
     stopped.elo[:, :, 3:] = stopped.elo[:, :, 2:3]
     j = rating.judge(stopped)
-    assert j.play.low > 50 and j.recent.high < 50
+    assert rating.says(j.play) == rating.says(j.compute) == "holds" and j.recent.high < 50
+    assert judged(stopped).verdict == "cannot tell"
     owed = ladder(100, 100, noise=5, rng=np.random.default_rng(9))
     assert rating.judge(owed).late.low < 0 < rating.judge(owed).late.high
     owed.elo[:, :, -1] += 100 * np.log10(WEIGHTS / WEIGHTS[0])[:, None]
     assert rating.judge(owed).late.low > 50
+
+
+def test_too_few_checkpoints_to_see_recent_growth_never_hold():
+    runs = ladder(150, 150, noise=1, rng=np.random.default_rng(10))
+    short = rating.Ladder(WEIGHTS, DECISIONS[:2], SECONDS[:, :2], runs.elo[:, :, :2])
+    young = rating.Ladder(WEIGHTS, DECISIONS, SECONDS, runs.elo.copy())
+    young.elo[:, :, :3] = np.nan
+    for few in (short, young):
+        j = judged(few)
+        assert rating.says(j.play) == rating.says(j.compute) == "holds" and np.isnan(j.recent.mean)
+        assert j.verdict == "cannot tell"
+    assert judged(runs).verdict == "holds"
 
 
 def test_the_quantiles_are_those_of_the_published_table():

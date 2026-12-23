@@ -172,7 +172,8 @@ def ladder(args: argparse.Namespace) -> None:
     five amounts of play a factor 2 apart, rated by ``--games`` games a checkpoint and put through
     ``rating.forecast`` and ``rating.judge``. ``--noise`` is the spread between seeds of one size in Elo,
     and half of it between the checkpoints of one run (both assumed, not measured). The planted slope is that
-    of the size and of the play; the slope over compute follows from both and from what a size costs."""
+    of the size and of the play; the slope over compute follows from both and from what a size costs.
+    ``--play-slope`` plants another slope of the play, and ``--stop-after`` ends its growth after so many doublings."""
     rng = np.random.default_rng(args.seed)
     names = args.sizes.split(",")
     weights, decisions = np.array([MOVING[z] for z in names], float), DECISIONS[args.way]
@@ -182,8 +183,10 @@ def ladder(args: argparse.Namespace) -> None:
     print(f"way {args.way}, sizes {args.sizes}: {shape[0] * shape[1]} runs, {np.prod(shape)} checkpoints, "
           f"{args.games} games each, seed spread {args.noise} Elo")  # fmt: skip
     for truth in args.slopes:
-        plan = np.broadcast_to(truth * x[:, None, None] + truth * y, shape)
-        planted = {"size": truth, "play": truth, "compute": rating.judge(rating.Ladder(weights, decisions, seconds, plan)).compute.mean}
+        grown = np.minimum(y, y[args.stop_after]) * (truth if args.play_slope is None else args.play_slope)
+        plan = np.broadcast_to(truth * x[:, None, None] + grown, shape)
+        exact = rating.judge(rating.Ladder(weights, decisions, seconds, plan))
+        planted = {k: getattr(exact, k).mean for k in ("size", "play", "recent", "compute")}
         said = {k: dict.fromkeys(("holds", "flat", "cannot tell"), 0) for k in (*planted, "verdict")}
         error, halves, means, covered = [], [], [], []
         for _ in range(args.trials):
@@ -429,6 +432,8 @@ def main() -> None:
     parser.add_argument("--rough", type=float, default=0, help="error in Elo of the ratings that ladder matches players by")
     parser.add_argument("--kingdom-spread", type=float, default=100)
     parser.add_argument("--slopes", type=float, nargs="+", default=(0, 50, 100, 200))
+    parser.add_argument("--play-slope", type=float)
+    parser.add_argument("--stop-after", type=int, choices=range(1, 5), default=4)
     parser.add_argument("--way", choices=("A", "B"), default="A")
     parser.add_argument("--trials", type=int, default=200)
     parser.add_argument("--seconds", type=float, default=10)

@@ -184,11 +184,12 @@ class Forecast:
 
 @dataclass(frozen=True)
 class Judgement:
-    """``verdict`` is of ``play`` and ``compute`` and the forecast; the others help to read why. Slopes are in
-    Elo per tenfold. ``recent`` is ``play`` over the last three checkpoints alone: a method that grew early
-    and has stopped still has a steep ``play``, and only ``recent`` shows it. ``late`` is the size slope at the last amount of play less the one at
-    a quarter of it: above 0, the large sizes have not had their play yet. ``largest`` is what the forecast
-    was of. ``left_out`` are the runs, by size and seed, that never took off."""
+    """``verdict`` is of ``play``, ``compute``, ``recent`` and the forecast; the others help to read why. Slopes
+    are in Elo per tenfold. ``recent`` is ``play`` over the last three checkpoints alone, of the runs that
+    have all three: a method that grew early and has stopped still has a steep ``play``. ``late`` is the size
+    slope at the last amount of play less the one at a quarter of it: above 0, the large sizes have not had
+    their play yet. ``largest`` is what the forecast was of. ``left_out`` are the runs, by size and seed, that
+    never took off."""
 
     verdict: Verdict
     play: Interval
@@ -215,20 +216,28 @@ def forecast(smaller: Ladder, weights: float, seeds: int) -> Forecast:
 def judge(ladder: Ladder, forecast: Forecast | None = None, plateau: int | None = None) -> Judgement:
     """The verdict of section 8.4. ``forecast`` is of the ladder's largest size, by the others; without it
     no method holds. ``plateau`` is the checkpoint from which the smallest size is flat because it is too
-    small, shown by copying a stronger network into it: those points leave the play slope. A size other than
-    the smallest with a run that never took off keeps the verdict from "holds"."""
+    small, shown by copying a stronger network into it: those points leave the play slopes. A ``recent`` that
+    is flat or unknown, or a run that never took off at a size other than the smallest, keeps the verdict
+    from "holds"."""
     gone = ~np.isfinite(ladder.elo).any(2)
     elo = ladder.elo.copy()
     if plateau is not None:
         elo[0, :, plateau:] = np.nan
     doublings = np.log10(ladder.decisions)
-    play, recent = _play_slope(doublings, elo), _play_slope(doublings[-3:], elo[:, :, -3:])
+    play, recent = _play_slope(doublings, elo), _play_slope(doublings[-3:], elo[:, :, -3:], least=3)
     compute = _compute_slope(ladder)
     largest = float(ladder.elo[-1][:, forecast.points].mean()) if forecast and forecast.points else float("nan")
     slopes = {says(play), says(compute)}
     if "flat" in slopes or (forecast and largest < forecast.level.low):
         verdict: Verdict = "flat"
-    elif slopes == {"holds"} and forecast and largest >= forecast.level.low > -np.inf and not gone[1:].any():
+    elif (
+        slopes == {"holds"}
+        and np.isfinite(recent.mean)
+        and says(recent) != "flat"
+        and forecast
+        and largest >= forecast.level.low > -np.inf
+        and not gone[1:].any()
+    ):
         verdict = "holds"
     else:
         verdict = "cannot tell"
@@ -237,12 +246,12 @@ def judge(ladder: Ladder, forecast: Forecast | None = None, plateau: int | None 
     return Judgement(verdict, play, _slope_over_runs(x, level), compute, recent, _late(ladder), largest, left_out)
 
 
-def _play_slope(x: np.ndarray, elo: np.ndarray) -> Interval:
-    """The mean over the runs of each run's own slope over ``x``."""
+def _play_slope(x: np.ndarray, elo: np.ndarray, least: int = 2) -> Interval:
+    """The mean over the runs of each run's own slope over ``x``, of those with ``least`` points."""
     slopes = []
     for run in elo.reshape(-1, len(x)):
         at = np.isfinite(run)
-        if at.sum() > 1:
+        if at.sum() >= least:
             slopes.append(_line(x[at], run[at])[0])
     n = len(slopes)
     return _student(np.mean(slopes), np.std(slopes, ddof=1) / n**0.5, n - 1) if n > 1 else UNKNOWN
