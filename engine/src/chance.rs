@@ -21,8 +21,8 @@ pub trait Chance {
     /// Picks the next card out of a set whose order nobody knows.
     fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick;
 
-    /// Picks the next Boon or Hex out of `remaining`, a set of indices 0..12. The engine asks
-    /// only with a set that is not empty.
+    /// Picks the next Boon or Hex, or Obelisk's pile, out of `remaining`, a set of indices 0..12.
+    /// The engine asks only with a set that is not empty.
     fn fate(&mut self, deck: FateDeck, remaining: u16) -> u8;
 
     /// Where the engine reports each act it performs (a card moved, looked at, shown or played),
@@ -108,6 +108,8 @@ impl DrawEvent<'_> {
 pub enum FateDeck {
     Boons,
     Hexes,
+    /// Obelisk's pile, drawn at setup: an index is a kingdom pile's place in the kingdom.
+    ObeliskPiles,
 }
 
 /// SplitMix64 (Steele, Lea and Flood, "Fast splittable pseudorandom number generators",

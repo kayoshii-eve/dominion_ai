@@ -1929,10 +1929,10 @@ fn next_hex(s: &mut State, chance: &mut dyn Chance) -> Option<Hex> {
     (fate.hexes != 0).then(|| Hex::take(&mut fate.hexes, chance))
 }
 
-/// Victory points of every card a player has, wherever it is, plus tokens and the States held,
-/// each State card once (Dominion2nd p.6, Dominion-Nocturne-Rules p.11). On a tie the player
-/// with fewer turns wins, counting no extra turn (Dominion2nd p.6, Dominion-Alchemy-Rules
-/// p.6); equal turns share the win.
+/// Victory points of every card a player has, wherever it is, plus tokens, the States held, each
+/// State card once (Dominion2nd p.6, Dominion-Nocturne-Rules p.11), and the game's Landmarks. On
+/// a tie the player with fewer turns wins, counting no extra turn (Dominion2nd p.6,
+/// Dominion-Alchemy-Rules p.6); equal turns share the win.
 pub(crate) fn score(s: &State) -> GameResult {
     let mut vp = [0i16; Player::COUNT];
     for p in [Player::P0, Player::P1] {
@@ -1951,6 +1951,11 @@ pub(crate) fn score(s: &State) -> GameResult {
                 if let Some(f) = Impl::of(st.card()).and_then(Impl::score) {
                     total = total.saturating_add(f(s, p));
                 }
+            }
+        }
+        for &l in s.landscapes.ids.as_slice() {
+            if let Some(f) = Impl::of(l).and_then(Impl::score) {
+                total = total.saturating_add(f(s, p));
             }
         }
         vp[p.index()] = total;

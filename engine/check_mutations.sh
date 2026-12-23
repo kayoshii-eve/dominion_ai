@@ -1290,7 +1290,7 @@ expect river_s_gift_before_the_next_hand "test result: FAILED" \
   "edit src/turn.rs 's/(    steps\.push\(step\(Step::Draw \{ player: p, left: s\.turn\.cleanup_draw \}\)\);\n)(    steps\.push\(Frame::Engine\(window\(When::TurnEnd, p, About::Nothing\)\)\);\n)/\$2\$1/'" \
   "the_river_s_gift_draws_after_the_next_hand_once_for_each_receipt selfcheck_runs_clean_with_druid"
 expect empty_wisp_pile_ends_the_game "test result: FAILED" \
-  "edit src/zones.rs 's/\.filter\(\|p\| p\.in_supply\)\.filter\(empty\)/.filter(empty)/'" \
+  "edit src/zones.rs 's/p\.in_supply \&\& self\.emptied\(p\)/self.emptied(p)/'" \
   "will_o_wisps_come_from_the_swamp_s_gift_only_and_their_empty_pile_ends_nothing"
 expect wisps_offered_as_a_supply_card "test result: FAILED" \
   "edit src/decision.rs 's/if s\.in_supply\(k\) \{/if s.count(Loc::Supply, k) > 0 {/'" \
@@ -1755,6 +1755,9 @@ expect trade_record_leaves_out_a_catacombs_silver "test result: FAILED" \
 expect maroon_record_leaves_out_the_rats_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/i64::from\(before\.id\(k\) == id::RATS\)/i64::from(before.id(k) == id::RATS \&\& false)/'" \
   "the_hand_after_a_maroon_holds_the_card_a_trashed_rats_draws"
+expect count_record_counts_over_a_card_under_it "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \|\| !all_done \|\| / || /'" \
+  "a_count_is_not_made_while_a_reckless_shop_has_its_second_time_left"
 expect owed_record_keeps_a_market_square_in_hand "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(hand - 1, left \+ 1\)/(hand, left)/'" \
   "a_trash_after_a_guide_changes_the_new_hand"
@@ -1998,8 +2001,11 @@ expect prosperity_record_counts_a_play_by_a_plain_way "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/if way != id::WAY_OF_THE_MOUSE \{/if false \&\& way != id::WAY_OF_THE_MOUSE {/'" \
   "the_records_agree_on_the_newer_cards_played_by_a_way"
 expect prosperity_record_deaf_to_first_mate "test result: FAILED" \
-  "edit src/selfcheck/prosperity.rs 's/if mate_waits\(before\) \{/if false \&\& mate_waits(before) {/'" \
+  "edit src/selfcheck/prosperity.rs 's/if drew_up \{/if false \&\& drew_up {/'" \
   "a_first_mate_that_draws_up_is_not_a_wrong_count"
+expect prosperity_record_allows_six_without_a_first_mate_leaving "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/if drew_up \{/if true {/'" \
+  "six_cards_are_allowed_only_when_a_first_mate_left"
 expect rabble_record_blind_to_the_discard "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/\(discarded != want\)\.then/(false \&\& discarded != want).then/'" \
   "the_rabble_record_reports_a_wrong_discard"
@@ -2153,7 +2159,7 @@ expect names_record_reads_no_log "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/if s\.has_way\(\) \{/if true {/'" \
   "selfcheck::names::"
 expect names_record_skips_menagerie "test result: FAILED" \
-  "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, \(asks, drew_up\)\)/None/'" \
+  "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, \(asks, six\)\)/None/'" \
   "selfcheck::names::"
 expect names_record_counts_a_later_shop_s_draw "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/\(own\.\.=last\)\.contains\(n\)/(own..=last + 9).contains(n)/'" \
@@ -2164,6 +2170,12 @@ expect names_record_counts_an_earlier_shop_s_draw "test result: FAILED" \
 expect names_record_reads_first_mate_s_draw "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/drawn > want && !drew_up/drawn > want/'" \
   "a_first_mate_s_draw_is_not_the_menagerie_s"
+expect names_record_silent_on_any_hand_after_a_draw_up "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/drew_up \&\& s\.size\(Loc::Hand\(\*player\)\) <= 6/drew_up/'" \
+  "a_draw_up_hides_the_menagerie_s_count_only_up_to_six_cards"
+expect druid_record_follows_no_two_cards_of_a_minstrel "test result: FAILED" \
+  "edit src/selfcheck.rs 's/cards\.windows\(2\)\.any\(\|w\| w\[0\] != w\[1\]\)/cards.len() > 1/'" \
+  "minstrel_s_cards_of_one_name_are_followed"
 expect horn_of_plenty_played_by_king_s_cache_trashed_before "test result: FAILED" \
   "edit src/selfcheck.rs 's/Asker::Card\(by\) => plays_picked\(by, d\.kind\.step\)\.is_some\(\),/Asker::Card(_) => false,/'" \
   "the_records_agree_where_the_cards_of_two_units_meet"
@@ -2188,6 +2200,63 @@ expect carnival_leaves_the_shown_cards_apart "test result: FAILED" \
 expect hunting_party_leaves_the_shown_card_apart "test result: FAILED" \
   "edit src/cards/cornucopia/hunting_party.rs 's/p\.put_back\(owner\);//'" \
   "cards::cornucopia::hunting_party::"
+
+# Landmarks that only score (m2-landmarks): no Landmark scored; each one's count wrong; Obelisk's
+# pile drawn from the wrong piles, or a game with it encoded; the self-check's own count wrong.
+expect landmarks_left_out_of_the_score "test result: FAILED" \
+  "edit src/turn.rs 's/for \&l in s\.landscapes\.ids\.as_slice\(\) \{/for \&l in \&s.landscapes.ids.as_slice()[..0] {/'" \
+  "cards::empires::wall::"
+expect bandit_fort_spares_the_gold "test result: FAILED" \
+  "edit src/cards/empires/bandit_fort.rs 's/ \+ s\.owned_named\(p, id::GOLD\)//'" \
+  "cards::empires::bandit_fort::"
+expect fountain_from_nine_coppers "test result: FAILED" \
+  "edit src/cards/empires/fountain.rs 's/10\.\. => 15/9.. => 15/'" \
+  "cards::empires::fountain::"
+expect keep_wants_more_than_a_tie "test result: FAILED" \
+  "edit src/cards/empires/keep.rs 's/>= s\.owned_of/> s.owned_of/'" \
+  "cards::empires::keep::"
+expect museum_counts_cards_not_names "test result: FAILED" \
+  "edit src/cards/empires/museum.rs 's/s\.owned_names\(p\)/s.owned(p)/'" \
+  "cards::empires::museum::"
+expect obelisk_chooses_a_pile_that_is_no_action "test result: FAILED" \
+  "edit src/setup.rs 's/\&\(usize, \&CardId\)\| info\(c\)/\&(usize, \&CardId)| !info(c)/'" \
+  "cards::empires::obelisk::"
+expect obelisk_one_point_a_card "test result: FAILED" \
+  "edit src/cards/empires/obelisk.rs 's/2 \* s\.owned_of/s.owned_of/'" \
+  "cards::empires::obelisk::"
+expect obelisk_draw_left_out_of_the_logs "test result: FAILED" \
+  "edit src/view.rs 's/(self\.acts\.push\(Act::Fate \{ deck, index \}\);)/if deck != FateDeck::ObeliskPiles { \$1 }/'" \
+  "obelisks_draw_is_in_both_players_logs"
+expect obelisk_game_encoded "test result: FAILED" \
+  "edit src/encode.rs 's/if in_game\(\&id::OBELISK\)/if false/'" \
+  "the_encoding_refuses_obelisk_for_its_pile"
+expect orchard_from_two_copies "test result: FAILED" \
+  "edit src/cards/empires/orchard.rs 's/n >= 3/n >= 2/'" \
+  "cards::empires::orchard::"
+expect palace_counts_by_the_most "test result: FAILED" \
+  "edit src/cards/empires/palace.rs 's/\.min\(\)/.max()/'" \
+  "cards::empires::palace::"
+expect tower_counts_victory_piles "test result: FAILED" \
+  "edit src/cards/empires/tower.rs 's/!types\.has\(Types::VICTORY\) \&\& //'" \
+  "cards::empires::tower::"
+expect tower_counts_piles_with_cards_left "test result: FAILED" \
+  "edit src/cards/empires/tower.rs 's/ \&\& s\.from_empty_pile\(k\)//'" \
+  "cards::empires::tower::"
+expect tower_counts_piles_beside_the_supply "test result: FAILED" \
+  "edit src/zones.rs 's/\.filter\(\|p\| p\.in_supply\)\.find\(holds\)/.find(holds)/'" \
+  "cards::empires::tower::"
+expect triumphal_arch_scores_the_first "test result: FAILED" \
+  "edit src/cards/empires/triumphal_arch.rs 's/i16::from\(second\)/i16::from(most)/'" \
+  "cards::empires::triumphal_arch::"
+expect wall_from_the_fifteenth_card "test result: FAILED" \
+  "edit src/cards/empires/wall.rs 's/saturating_sub\(15\)/saturating_sub(14)/'" \
+  "cards::empires::wall::"
+expect wolf_den_counts_pairs "test result: FAILED" \
+  "edit src/cards/empires/wolf_den.rs 's/n == 1/n <= 2/'" \
+  "cards::empires::wolf_den::"
+expect landmark_record_wall_from_the_fifteenth "test result: FAILED" \
+  "edit src/selfcheck/landmarks.rs 's/- 15\)\.max\(0\)/- 14).max(0)/'" \
+  "selfcheck_runs_clean_with_the_scoring_landmarks"
 
 if [[ $list == yes ]]; then
   exit 0

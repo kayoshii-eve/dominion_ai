@@ -78,7 +78,7 @@ mod sizes {
         println!("Observation {}", size_of::<crate::observe::Observation>());
         println!("Legal {}", size_of::<crate::decision::Legal>());
         assert!(frame <= crate::frame::FRAME_MAX);
-        // 17,240 bytes, with 512 frames, 256 in-play records, a deck of 1,024, 340 cards waiting and
+        // 17,242 bytes, with 512 frames, 256 in-play records, a deck of 1,024, 340 cards waiting and
         // 120 groups. The time of a copy follows the bytes; the design document has it measured at each
         // size (the capacity of the frame stack).
         assert!(state <= 18 * 1024, "State grew past 18 KiB: revisit the capacity table");
