@@ -1,0 +1,284 @@
+//! What comes in a step beside the card another record counts: the moves and counters of the Boons
+//! and Hexes received, the Gold a gained Skulk brings, and Conclave's Action. The records that
+//! count a hand, the counters of the turn, trashes or gains take it from here, each step once, and
+//! read the public log without these moves (`docs/rules/cards/nocturne.md`).
+
+use crate::decision::{Asker, Choice, Decision};
+use crate::frame::Frame;
+use crate::ids::{id, info, CardId, Player, Types};
+use crate::state::State;
+use crate::turn::{Counter, EngineFrame, Step};
+use crate::view::{Entry, Verb};
+use crate::zones::Loc;
+
+/// One kind of move a Boon or Hex makes, in the order it makes them.
+#[derive(Clone, Copy, Debug)]
+struct Moves {
+    verb: Verb,
+    most: u16,
+    /// The one card it can be of.
+    card: Option<CardId>,
+    /// What each card moved adds to the hand, and to deck and discard pile together.
+    hand: i64,
+    left: i64,
+    /// It is made whenever there is a card to move.
+    required: bool,
+}
+
+const fn moves(verb: Verb, most: u16, hand: i64, left: i64) -> Moves {
+    Moves { verb, most, card: None, hand, left, required: false }
+}
+
+const fn gain(card: CardId) -> Moves {
+    Moves { card: Some(card), required: true, ..moves(Verb::Gain, 1, 0, 1) }
+}
+
+const fn draw(n: u16) -> Moves {
+    Moves { required: true, ..moves(Verb::Draw, n, 1, -1) }
+}
+
+const ANY_NUMBER: u16 = u16::MAX;
+
+/// The moves of each Boon and Hex that takes a card out of or into a hand, a deck, a discard pile
+/// or the trash. The others show or shuffle cards, or move them between deck and discard pile.
+const MOVES: [(CardId, &[Moves]); 14] = [
+    (id::THE_EARTHS_GIFT, &[moves(Verb::Discard, 1, -1, 1), moves(Verb::Gain, 1, 0, 1)]),
+    (id::THE_FLAMES_GIFT, &[moves(Verb::Trash, 1, -1, 0)]),
+    (id::THE_MOUNTAINS_GIFT, &[gain(id::SILVER)]),
+    (id::THE_SEAS_GIFT, &[draw(1)]),
+    (id::THE_SKYS_GIFT, &[moves(Verb::DiscardTogether, 3, -1, 1), Moves { required: false, ..gain(id::GOLD) }]),
+    (id::THE_SWAMPS_GIFT, &[gain(id::WILL_O_WISP)]),
+    (id::THE_WINDS_GIFT, &[draw(2), moves(Verb::DiscardTogether, 2, -1, 1)]),
+    (id::FEAR, &[moves(Verb::Discard, 1, -1, 1)]),
+    (id::GREED, &[gain(id::COPPER)]),
+    (id::HAUNTING, &[moves(Verb::Topdeck, 1, -1, 1)]),
+    (id::LOCUSTS, &[moves(Verb::TrashFromDeck, 1, 0, -1), moves(Verb::Gain, 1, 0, 1)]),
+    (id::PLAGUE, &[Moves { hand: 1, left: 0, ..gain(id::CURSE) }]),
+    (id::POVERTY, &[moves(Verb::DiscardTogether, ANY_NUMBER, -1, 1)]),
+    (id::WAR, &[moves(Verb::Trash, 1, 0, -1)]),
+];
+
+/// What was added to a player's hand, to deck and discard pile together, and to the counters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Added {
+    pub(super) actions: i64,
+    pub(super) buys: i64,
+    pub(super) coins: i64,
+    pub(super) hand: i64,
+    pub(super) left: i64,
+}
+
+/// A Boon or Hex received, or a card gained that brings another, with the moves it has still to
+/// make.
+#[derive(Clone, Debug)]
+struct Open {
+    by: CardId,
+    player: Player,
+    to_come: Vec<Moves>,
+    /// Its place in `Beside::of_turn`; `None` for a card no Boon or Hex gained.
+    place: Option<usize>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Beside {
+    /// What came in the step in progress, by player; the cards gained; and the cards Locusts and
+    /// War trashed.
+    pub(super) added: [Added; Player::COUNT],
+    pub(super) gained: Vec<CardId>,
+    pub(super) trashed: [u64; Player::COUNT],
+    /// The River's Gifts received in the turn the step began in.
+    pub(super) rivers: [u16; Player::COUNT],
+    /// What each Boon and Hex of the turn in progress has added so far, in the order received.
+    pub(super) of_turn: Vec<(Player, Added)>,
+    /// The same for the turn before.
+    pub(super) of_last_turn: Vec<(Player, Added)>,
+    open: Vec<Open>,
+    /// The River's Gifts of the turn in progress when the step ended the one before.
+    next_rivers: Option<[u16; Player::COUNT]>,
+    /// Conclave's Actions to come: where each waits on the stack.
+    conclaves: Vec<usize>,
+}
+
+impl Beside {
+    /// A choice, made in `s`.
+    pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        if let (Asker::Card(by), Choice::Stop) = (d.kind.asker, c) {
+            self.open.retain(|o| o.by != by);
+        }
+        if let (Asker::Card(id::CONCLAVE), 0, Choice::Card(_)) = (d.kind.asker, d.kind.step, c) {
+            self.conclaves.push(s.stack.as_slice().len() - 1);
+        }
+    }
+
+    /// Reads the step from `before` to `s`, of whose acts `log` the last `of_latest` belong to the
+    /// turn in progress in `s`. The log without the moves read here, when there was one; or what is
+    /// wrong.
+    pub(super) fn read(
+        &mut self,
+        before: &State,
+        s: &State,
+        log: &[Entry],
+        of_latest: usize,
+    ) -> Result<Option<Vec<Entry>>, String> {
+        (self.added, self.trashed) = Default::default();
+        self.gained.clear();
+        if let Some(rivers) = self.next_rivers.take() {
+            self.rivers = rivers;
+        }
+        let ended = s.turn.number != before.turn.number;
+        let begins = if ended { log.len() - of_latest } else { log.len() };
+        let mut taken = Vec::new();
+        for (i, e) in log.iter().enumerate() {
+            if i == begins {
+                self.begin_turn();
+            }
+            match e {
+                Entry::Received { player, fate } => self.received(*player, *fate),
+                Entry::Played { .. } | Entry::Bought { .. } | Entry::Moved { verb: Verb::Cleanup, .. } => {
+                    self.close(s, false)?;
+                }
+                Entry::Moved { player, verb, count, cards, .. } => {
+                    if self.takes(before, *player, *verb, *count, cards) {
+                        taken.push(i);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if ended && begins == log.len() {
+            self.begin_turn();
+        }
+        let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
+        if ended || matches!(asks, None | Some((Asker::Turn(_), 0))) {
+            self.close(s, !ended && s.result.is_none())?;
+        } else {
+            // A Boon or Hex with more to do waits on the stack.
+            let waits = |by| s.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(c) if c.card_id() == by));
+            self.open.retain(|o| matches!(o.by, id::SKULK | id::PORT) || waits(o.by));
+        }
+        // The Action comes once the card picked has resolved.
+        let action = Frame::Engine(EngineFrame::Step(Step::Counter(Counter::Actions(1))));
+        let waited = self.conclaves.len();
+        self.conclaves.retain(|&at| s.stack.as_slice().get(at) == Some(&action));
+        self.added[before.turn.player.index()].actions += (waited - self.conclaves.len()) as i64;
+        let mut at = 0..;
+        let rest = || log.iter().filter(|_| !taken.contains(&at.next().expect("endless"))).cloned().collect();
+        Ok((!taken.is_empty()).then(rest))
+    }
+
+    fn begin_turn(&mut self) {
+        self.next_rivers = Some([0; Player::COUNT]);
+        self.of_last_turn = std::mem::take(&mut self.of_turn);
+        self.open.clear();
+    }
+
+    fn received(&mut self, player: Player, fate: CardId) {
+        let mut now = Added::default();
+        // A Boon comes while nothing else resolves; a Hex can come of a card another gained.
+        if info(fate).types.has(Types::BOON) {
+            self.open.clear();
+        }
+        match fate {
+            id::THE_FIELDS_GIFT => (now.actions, now.coins) = (1, 1),
+            id::THE_FORESTS_GIFT => (now.buys, now.coins) = (1, 1),
+            id::THE_RIVERS_GIFT => {
+                self.next_rivers.as_mut().unwrap_or(&mut self.rivers)[player.index()] += 1;
+            }
+            _ => {}
+        }
+        self.of_turn.push((player, Added::default()));
+        let place = Some(self.of_turn.len() - 1);
+        self.add(player, place, now);
+        if let Some(&(by, to_come)) = MOVES.iter().find(|m| m.0 == fate) {
+            self.open.push(Open { by, player, to_come: to_come.to_vec(), place });
+        }
+    }
+
+    fn add(&mut self, player: Player, place: Option<usize>, more: Added) {
+        let to = |a: &mut Added| {
+            a.actions += more.actions;
+            a.buys += more.buys;
+            a.coins += more.coins;
+            a.hand += more.hand;
+            a.left += more.left;
+        };
+        to(&mut self.added[player.index()]);
+        if let Some(i) = place {
+            to(&mut self.of_turn[i].1);
+        }
+    }
+
+    /// Whether the move belongs to what is open, the latest first.
+    fn takes(&mut self, before: &State, player: Player, verb: Verb, count: u16, cards: &[CardId]) -> bool {
+        // What a possessed player would gain goes to the possessor.
+        let owner = |o: &Open| {
+            let possessed = verb == Verb::Gain && o.player == before.turn.player;
+            if possessed {
+                before.turn.controller
+            } else {
+                o.player
+            }
+        };
+        let fits =
+            |m: &Moves| m.verb == verb && count <= m.most && m.card.is_none_or(|c| cards.iter().all(|&x| x == c));
+        let found = self.open.iter().enumerate().rev().find_map(|(i, o)| {
+            let at = o.to_come.iter().position(fits).filter(|_| owner(o) == player)?;
+            Some((i, at))
+        });
+        let mut second_port = false;
+        let of_fate = found.is_some_and(|(i, _)| self.open[i].place.is_some());
+        let place = found.and_then(|(i, at)| {
+            let o = &mut self.open[i];
+            o.to_come.drain(..at);
+            let m = o.to_come[0];
+            // Two cards are drawn one by one; any other move is one act.
+            if verb == Verb::Draw && count < m.most {
+                o.to_come[0].most -= count;
+            } else {
+                o.to_come.remove(0);
+            }
+            let (by, n) = (o.by, i64::from(count));
+            second_port = by == id::PORT;
+            // What the possessor gains is no card of the receiver's.
+            let place = o.place.filter(|_| o.player == player);
+            self.add(player, place, Added { hand: n * m.hand, left: n * m.left, ..Added::default() });
+            if verb == Verb::Gain {
+                self.gained.extend_from_slice(cards);
+            } else if matches!(by, id::LOCUSTS | id::WAR) {
+                self.trashed[player.index()] += u64::from(count);
+            }
+            place
+        });
+        if verb == Verb::Gain {
+            for &c in cards {
+                match c {
+                    id::SKULK => self.open.push(Open { by: c, player, to_come: vec![gain(id::GOLD)], place }),
+                    // The other records count the second Port of one gained in any other way.
+                    id::PORT if of_fate && !second_port => {
+                        self.open.push(Open { by: c, player, to_come: vec![gain(id::PORT)], place });
+                    }
+                    _ => {}
+                }
+            }
+        }
+        found.is_some()
+    }
+
+    /// Nothing open can move any more. `quiet`: nothing has moved since but what the log shows, so
+    /// a player with cards to draw had them.
+    fn close(&mut self, s: &State, quiet: bool) -> Result<(), String> {
+        for o in std::mem::take(&mut self.open) {
+            let missing = o.to_come.iter().find(|m| {
+                let there = match m.card {
+                    Some(c) => s.slot_of(c).is_some_and(|k| s.count(Loc::Supply, k) > 0),
+                    None => quiet && s.size(Loc::Deck(o.player)) + s.size(Loc::Discard(o.player)) > 0,
+                };
+                m.required && there
+            });
+            if let Some(m) = missing {
+                return Err(format!("{} made no {:?} for {:?}", o.by.name(), m.verb, o.player));
+            }
+        }
+        Ok(())
+    }
+}

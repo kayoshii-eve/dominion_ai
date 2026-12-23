@@ -121,8 +121,10 @@ impl ListenerRecord {
         self.made != [0; 3] || log.iter().any(plays)
     }
 
-    /// The first difference after the step from `before` to `s`, whose acts are `log`.
-    pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
+    /// The first difference after the step from `before` to `s`, whose acts are `log`, and `plain`
+    /// without what a Boon, a Hex or a gained Skulk did: the effects hear those gains too, but the
+    /// purchase does not owe them.
+    pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry], plain: &[Entry]) -> Option<String> {
         let player = before.turn.player;
         for e in log {
             match e {
@@ -134,7 +136,7 @@ impl ListenerRecord {
                         self.latest = Some((i, n));
                     }
                 }
-                Entry::Moved { player: p, verb: Verb::Gain, cards, top, .. } => {
+                Entry::Moved { player: p, verb: Verb::Gain, cards, .. } => {
                     for card in cards {
                         let bought = self.paid == Some(*card);
                         if bought {
@@ -142,10 +144,17 @@ impl ListenerRecord {
                         }
                         // What the possessor gains in the turn is not its player's gain.
                         if *p == player {
-                            self.gains.push((*card, *top == Some(*card)));
                             self.gained(before, *card, bought);
                         }
                     }
+                }
+                _ => {}
+            }
+        }
+        for e in plain {
+            match e {
+                Entry::Moved { player: p, verb: Verb::Gain, cards, top, .. } if *p == player => {
+                    self.gains.extend(cards.iter().map(|&card| (card, *top == Some(card))));
                 }
                 _ => {}
             }

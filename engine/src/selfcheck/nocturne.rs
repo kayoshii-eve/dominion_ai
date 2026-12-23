@@ -3,7 +3,7 @@
 //! turned over and received, Idol's side, Fool's three, Pixie's two, the hand after Cursed
 //! Village, Tragic Hero's eight, and Shepherd's two cards for each one discarded.
 
-use super::{reckless_pile, Entry, Verb};
+use super::{prosperity::mates, reckless_pile, Entry, Verb};
 use crate::chance::FateDeck;
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Player, StateCard, Types};
@@ -25,6 +25,8 @@ pub(super) struct NocturneRecord {
     /// A Cursed Village or a Tragic Hero played, until the next decision of the turn.
     village: Option<Player>,
     hero: Option<Player>,
+    /// Cards that left its player's hand since the Tragic Hero was trashed, for a Market Square.
+    reacted: u16,
     /// Cards Shepherd's discards owe in the step in progress.
     shepherd: Option<(Player, u32)>,
     wrong: Option<&'static str>,
@@ -72,7 +74,7 @@ impl NocturneRecord {
                 self.received[0] += 1;
             }
             (Asker::Card(id::TRAGIC_HERO), _, _) => {
-                if s.is_some_and(|s| s.size(Loc::Hand(p)) < 8) {
+                if s.is_some_and(|s| s.size(Loc::Hand(p)) + self.reacted < 8) {
                     self.wrong = Some("Tragic Hero gained with fewer than eight cards");
                 }
                 self.hero = None;
@@ -117,6 +119,7 @@ impl NocturneRecord {
                         self.village = Some(*player);
                     }
                     if *card == id::TRAGIC_HERO {
+                        self.reacted = 0;
                         self.hero = Some(*player);
                     }
                 }
@@ -124,6 +127,9 @@ impl NocturneRecord {
                     if pixie && cards.contains(&id::PIXIE) =>
                 {
                     self.received[0] += 2;
+                }
+                Entry::Moved { player, verb: Verb::Discard, count, .. } if self.hero == Some(*player) => {
+                    self.reacted += count;
                 }
                 Entry::State { player, state: StateCard::LostInTheWoods, taken } => {
                     self.lost = taken.then_some(*player);
@@ -149,7 +155,10 @@ impl NocturneRecord {
                     })
                     .sum();
                 let spent = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0;
-                if drawn != owed && !(drawn < owed && spent) && s.turn.number == before.turn.number {
+                // A First Mate that leaves the stack in the step draws up to six after it.
+                let drew_up = drawn > owed && mates(s) < mates(before) && (spent || s.size(Loc::Hand(p)) == 6);
+                let right = drawn == owed || drawn < owed && spent || drew_up;
+                if !right && s.turn.number == before.turn.number {
                     return Some(format!("Shepherd drew {drawn}, {owed} owed by its discards"));
                 }
             }

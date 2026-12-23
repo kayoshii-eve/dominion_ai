@@ -163,6 +163,7 @@ impl MenagerieRecord {
         c: Choice,
         log: &[Entry],
         way_waits: bool,
+        beside: &super::Beside,
     ) -> Option<String> {
         // A card put into play is there to go back. One played again may have gone back the first
         // time; only a Way can have kept it, and then each play asks for the Way and the question
@@ -203,7 +204,7 @@ impl MenagerieRecord {
                 if s.turn.number == before.turn.number
                     && !more_from_outside(before)
                     && !mate_waits(before)
-                    && has != due
+                    && i64::from(has) != i64::from(due) + beside.added[before.turn.player.index()].hand
                 {
                     self.wrong = Some("the hand after a Hunting Lodge's new hand");
                 }
@@ -235,11 +236,13 @@ impl MenagerieRecord {
         // Paying off Debt takes a coin, and the step can run on to what was being asked.
         let paid = u16::from(c == Choice::PAY_DEBT);
         let has = (s.turn.actions + spent, s.turn.buys, s.turn.coins + paid, silvers(s));
+        let more = beside.added[before.turn.player.index()];
+        let given = beside.gained.iter().filter(|&&c| c == id::SILVER).count() as u8;
         let due = (
-            before.turn.actions + gives.actions,
-            before.turn.buys + gives.buys,
-            before.turn.coins + gives.coins,
-            silvers(before).saturating_sub(gives.silvers),
+            before.turn.actions + gives.actions + more.actions as u8,
+            before.turn.buys + gives.buys + more.buys as u8,
+            before.turn.coins + gives.coins + more.coins as u16,
+            silvers(before).saturating_sub(gives.silvers + given),
         );
         let player = s.turn.player;
         (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))
