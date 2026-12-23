@@ -63,7 +63,7 @@ impl GroupRecord {
     /// that started in it.
     pub(super) fn differs(&mut self, s: &State, log: &[Entry], started: &[Started]) -> Option<String> {
         for e in log {
-            if let Some(wrong) = self.read(e) {
+            if let Some(wrong) = self.read(s, e) {
                 return Some(wrong);
             }
         }
@@ -89,8 +89,9 @@ impl GroupRecord {
     }
 
     /// Reads one act. The first of them that sets aside what its card may not: more than three cards
-    /// (Archive) or two (Gear), or a card in play that is no Treasure or is a Duration (Crypt).
-    fn read(&mut self, e: &Entry) -> Option<String> {
+    /// (Archive) or two (Gear), or a card in play that is no Treasure or is a Duration (Crypt); or
+    /// that a group lost its effect with its card in play.
+    fn read(&mut self, s: &State, e: &Entry) -> Option<String> {
         match *e {
             Entry::Played { player, card, .. } => {
                 let latest = Latest { card, group: None, open: false };
@@ -133,7 +134,10 @@ impl GroupRecord {
             }
             // The play has lost its later effect: its group stays aside for good.
             Entry::Moved { player, verb: Verb::Stranded, .. } => {
-                if let Some(Latest { group: Some(i), .. }) = self.play[player.index()] {
+                if let Some(Latest { card, group: Some(i), .. }) = self.play[player.index()] {
+                    if s.slot_of(card).is_some_and(|k| s.count(Loc::InPlay(player), k) > 0) {
+                        return Some(format!("{}'s group lost its effect with the card in play", card.name()));
+                    }
                     self.groups[player.index()][i].taken = self.groups[player.index()][i].placed;
                 }
             }
