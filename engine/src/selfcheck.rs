@@ -24,6 +24,8 @@ use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Group, Loc, PlayRef, DECK_CAP};
 
+#[path = "selfcheck/alone.rs"]
+mod alone;
 #[path = "selfcheck/listeners.rs"]
 mod listeners;
 #[path = "selfcheck/mats.rs"]
@@ -35,6 +37,7 @@ mod prosperity;
 #[path = "selfcheck/triggers.rs"]
 mod triggers;
 
+pub use alone::game_alone;
 use listeners::ListenerRecord;
 pub use listeners::Listeners;
 use mats::MatRecord;
@@ -577,6 +580,23 @@ pub struct Maxima {
     pub extra_turn_queue: usize,
 }
 
+/// The most distinct failures a report names.
+const DISTINCT: usize = 20;
+
+#[derive(Clone, Debug)]
+pub struct Distinct {
+    pub game: u64,
+    pub message: String,
+}
+
+impl Distinct {
+    /// Whether `a` and `b` are one failure: the same message once every number is left out.
+    fn alike(a: &str, b: &str) -> bool {
+        let words = |m: &str| m.replace(|c: char| c.is_ascii_digit(), "");
+        words(a) == words(b)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     pub agent: Option<Agent>,
@@ -593,6 +613,8 @@ pub struct Report {
     pub census_failures: u64,
     pub invariant_failures: u64,
     pub first_failure: Option<String>,
+    /// Each distinct failure once, in the order of the first game with it.
+    pub distinct: Vec<Distinct>,
     /// Plays per card, counted from the choices that play cards.
     pub plays: BTreeMap<CardId, u64>,
     /// Steps per decision kind: the asker (a phase or a card) and the pause's position.
@@ -3733,6 +3755,7 @@ impl Report {
             census_failures,
             invariant_failures,
             first_failure,
+            distinct,
             plays,
             kinds,
             wins,
@@ -3766,6 +3789,7 @@ impl Report {
         if self.first_failure.is_none() {
             self.first_failure = first_failure;
         }
+        distinct.into_iter().for_each(|d| self.keep_distinct(d));
         for (c, n) in plays {
             *self.plays.entry(c).or_default() += n;
         }
@@ -3797,6 +3821,18 @@ impl Report {
         self.mats.absorb(&mats);
         self.triggers.absorb(&triggers);
         self.listeners.absorb(&listeners);
+    }
+
+    /// Records game `game`'s failure; games come here in their order.
+    fn failed(&mut self, game: u64, message: String) {
+        self.first_failure.get_or_insert_with(|| format!("game {game}: {message}"));
+        self.keep_distinct(Distinct { game, message });
+    }
+
+    fn keep_distinct(&mut self, new: Distinct) {
+        if self.distinct.len() < DISTINCT && !self.distinct.iter().any(|d| Distinct::alike(&d.message, &new.message)) {
+            self.distinct.push(new);
+        }
     }
 
     pub fn failures(&self) -> u64 {
@@ -4012,6 +4048,9 @@ impl fmt::Display for Report {
         )?;
         if let Some(e) = &self.first_failure {
             write!(f, "\nfirst_failure {e}")?;
+        }
+        for d in &self.distinct {
+            write!(f, "\nfailure game {}: {}", d.game, d.message)?;
         }
         Ok(())
     }
@@ -5102,7 +5141,9 @@ impl Game {
     }
 }
 
-fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
+/// Plays game `g` of `cfg`'s run; `watch` sees each state, the choice about to be taken in it
+/// and the generator, before the step.
+fn play_one(cfg: &Config, g: u64, checks: Checks, watch: &mut dyn FnMut(&State, Choice, &Capped)) -> Game {
     let (chance_seed, agent_seed) = seeds(cfg.seed, g);
     let mut chance = Capped::for_turns(chance_seed, cfg.turn_cap);
     let mut agent = Rng::new(agent_seed);
@@ -5123,6 +5164,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
             break;
         }
         let c = choose(cfg.agent, d, &s.legal(), &mut agent);
+        watch(&s, c, &chance);
         game.step(&mut s, c, &mut chance, &mut steps);
     }
     #[cfg(test)]
@@ -5178,13 +5220,13 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
     let mut r = Report { agent: Some(cfg.agent), ..Report::default() };
     for g in range {
         r.games += 1;
-        let game = match catch_unwind(AssertUnwindSafe(|| play_one(cfg, g, checks))) {
+        let game = match catch_unwind(AssertUnwindSafe(|| play_one(cfg, g, checks, &mut |_, _, _| {}))) {
             Ok(game) => game,
             Err(e) => {
                 r.panics += 1;
                 let msg =
                     e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|m| m.to_string()));
-                r.first_failure.get_or_insert_with(|| format!("game {g}: panic {}", msg.unwrap_or_default()));
+                r.failed(g, format!("panic {}", msg.unwrap_or_default()));
                 continue;
             }
         };
@@ -5196,7 +5238,7 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
                 Failure::Census => r.census_failures += 1,
                 Failure::Invariant => r.invariant_failures += 1,
             }
-            r.first_failure.get_or_insert_with(|| format!("game {g}: {e}"));
+            r.failed(g, e);
         }
         let reserve_played = game.plays.iter().any(|(&c, &n)| n > 0 && on_the_mat(c));
         r.reserve.absorb(&game.reserve, reserve_played);
@@ -6255,7 +6297,7 @@ mod tests {
                 par::map(&ranges, par::threads(), |range| {
                     range
                         .map(|g| {
-                            let game = play_one(&cfg, g, checks);
+                            let game = play_one(&cfg, g, checks, &mut |_, _, _| {});
                             (game.digest, game.failure.map(|(_, e)| format!("game {g}: {e}")), game.measure.records)
                         })
                         .collect::<Vec<_>>()
@@ -8222,6 +8264,32 @@ mod tests {
         assert_eq!((r.census_failures, r.invariant_failures), (0, 3), "{r}");
         assert!(r.first_failure.as_deref().is_some_and(|e| e.contains("planted end")), "{r}");
         assert_eq!(run_with(&cfg, CHECKS, 3).failures(), 0);
+    }
+
+    /// A report names the first game of each distinct failure, whatever the numbers and card ids
+    /// in its message, at most twenty, across the parts its threads played.
+    #[test]
+    fn a_report_names_the_first_game_of_each_distinct_failure() {
+        let part = |games: &[(u64, &str)]| {
+            let mut r = Report::default();
+            games.iter().for_each(|&(g, message)| r.failed(g, message.to_string()));
+            r
+        };
+        let mut r = part(&[(3, "CardId(7) gained 1 times"), (4, "Port left"), (5, "CardId(12) gained 2 times")]);
+        r.absorb(part(&[(9, "Port left"), (10, "Forge gained nothing")]));
+        let text = r.to_string();
+        let named: Vec<&str> = text.lines().filter(|l| l.contains("failure game")).collect();
+        assert_eq!(
+            named,
+            [
+                "first_failure game 3: CardId(7) gained 1 times",
+                "failure game 3: CardId(7) gained 1 times",
+                "failure game 4: Port left",
+                "failure game 10: Forge gained nothing",
+            ]
+        );
+        (1..30).for_each(|n| r.failed(10 + n, "x".repeat(n as usize)));
+        assert_eq!(r.distinct.len(), 20);
     }
 
     /// Fails some games and not others: of the 23 games of the test below, 11 fail with more than

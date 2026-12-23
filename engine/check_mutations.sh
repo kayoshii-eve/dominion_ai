@@ -1768,6 +1768,10 @@ expect groom_record_takes_the_horse_before_the_gain_is_over "test result: FAILED
   "edit src/selfcheck/menagerie.rs 's/if !open\(When::Gain\)/if true || !open(When::Gain)/'" \
   "a_groom_s_horse_waits_for_the_window_of_the_card_it_gained"
 
+expect report_tells_two_games_of_one_failure_apart "test result: FAILED" \
+  "edit src/selfcheck.rs 's/words\(a\) == words\(b\)/a == b/'" \
+  "a_report_names_the_first_game_of_each_distinct_failure"
+
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).
 expect own_trigger_for_the_turn_player "test result: FAILED" \
