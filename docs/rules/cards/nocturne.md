@@ -682,7 +682,7 @@ Trait は Action か Treasure の王国の山に付く（PL p.3、p.4）。Cemet
 
 ## エンジンのテスト
 
-エンジンは、この文書の札のうち Pooka、Cursed Gold、Druid、Will-o'-Wisp、Werewolf、12 枚の Boon、12 枚の Hex と、Hex が与える State（Deluded、Envious、Miserable、Twice Miserable）を動かす。テストは `engine/src/cards/nocturne/` の `pooka.rs`、`cursed_gold.rs`、`druid.rs`（Boon を含む）、`will_o_wisp.rs`、`werewolf.rs`（Hex と State を含む）にあり、Boon の山のテストは `engine/src/turn.rs` にある。
+エンジンは、この文書の札のうち Pooka、Cursed Gold、Druid、Will-o'-Wisp、Werewolf、12 枚の Boon、12 枚の Hex と、Hex が与える State（Deluded、Envious、Miserable、Twice Miserable）、Den of Sin を動かす。Den of Sin のテストは `den_of_sin.rs` にある。テストは `engine/src/cards/nocturne/` の `pooka.rs`、`cursed_gold.rs`、`druid.rs`（Boon を含む）、`will_o_wisp.rs`、`werewolf.rs`（Hex と State を含む）にあり、Boon の山のテストは `engine/src/turn.rs` にある。
 
 | 規則 | テスト |
 |---|---|

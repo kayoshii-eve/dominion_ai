@@ -1,6 +1,6 @@
 # Hinterlands の王国カード（第2版、全26種）
 
-`data/cards/hinterlands/` の 26 種の裁定を、カードごとに書く。全部が王国カードで、ランドスケープと Supply の外の札はない。第1版にだけある札はこのデータになく、この文書も扱わない。エンジンが動かすのは Crossroads、Margrave、Oasis、Stables、Spice Merchant、Wheelwright、Witch's Hut、Jack of All Trades、Develop、Cartographer、Highway の 11 種で、ほかは準備が拒む。
+`data/cards/hinterlands/` の 26 種の裁定を、カードごとに書く。全部が王国カードで、ランドスケープと Supply の外の札はない。第1版にだけある札はこのデータになく、この文書も扱わない。エンジンが動かすのは Crossroads、Margrave、Oasis、Stables、Spice Merchant、Wheelwright、Witch's Hut、Jack of All Trades、Develop、Cartographer、Highway、Tunnel の 12 種で、ほかは準備が拒む。
 
 出典の記号は次のとおりで、ページは PDF のページ順（紙面の番号と同じ）である。
 
