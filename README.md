@@ -49,7 +49,7 @@ for _ in range(200):
     wins_a = (batch.agent_outcome[batch.done & ~batch.ended_limit, 0] == 1).sum()
 ```
 
-A policy is `policy(obs, mask) -> actions`. `obs` is the deciding player's encoded observation (`int16`, one row per game), `mask` its legal entries of the 792-entry action space; the answer is one action index per row. Read fields of `obs` by name with `dm.layout.get(obs, "known")`, never by a fixed position: the layout belongs to `dm.ENCODING_VERSION` (4 today), and a later version moves fields.
+A policy is `policy(obs, mask) -> actions`. `obs` is the deciding player's encoded observation (`int16`, one row per game), `mask` its legal entries of the 792-entry action space; the answer is one action index per row. Read fields of `obs` by name with `dm.layout.get(obs, "known")`, never by a fixed position: the layout belongs to `dm.ENCODING_VERSION` (5 today), and a later version moves fields.
 
 What these arrays mean, and how not to corrupt a training signal with them:
 
@@ -148,7 +148,7 @@ What was measured, not promised. In the repository's tests, a second thread wrot
 
 These tests need a second thread to run at the right moment, so each decides from what it measured in its own run. It passes when it saw the situation it tests and the code behaved, fails when it saw the situation and the code misbehaved, and is skipped, with the reason printed by `pytest -rs`, when the machine did not give it the situation (a stalled process, a thread that never ran). A skipped run proves nothing about the code. The design document says what each decides from.
 
-### What encoding version 4 does not carry
+### What encoding version 5 does not carry
 
 The row holds what the observation's public readers return (the table in the design document): each player's Debt, the game's landscapes, the card Way of the Mouse sets aside, whether each player bought Inheritance and the card under that player's Estate token, the two zones that hold the cards a possessed player trashed, the Trait on each pile, and the turn in progress (Actions, Buys, coins and Potions left, the plays made, and whether it is an ordinary turn, Outpost's extra turn or a turn under Possession). The engine's observation holds more than those readers give, and the row does not carry it. A policy without memory cannot know any of the following from the row alone; a policy with memory can only rebuild some of it from the rows it saw. Each group names the engine's own types in brackets.
 

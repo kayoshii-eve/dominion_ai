@@ -185,10 +185,12 @@ impl EventRecord {
             }
         }
         let asker = s.decision().map(|d| (d.kind.asker, d.kind.step));
-        if let (Asker::Card(id::DESPERATION), 0, true) = (d.kind.asker, d.kind.step, same_turn) {
+        let answered = same_turn && !c.is_token_move(d.kind);
+        if let (Asker::Card(id::DESPERATION), 0, true) = (d.kind.asker, d.kind.step, answered) {
             let got = c == Choice::Card(id::CURSE) && !possessed && left(id::CURSE) > 0;
             let has = (s.turn.buys, s.turn.coins);
-            let want = (before.turn.buys + u8::from(got), before.turn.coins + 2 * u16::from(got));
+            let want =
+                (before.turn.buys + u8::from(got), before.turn.coins + super::coins_due(before, 2 * u16::from(got)));
             if has != want {
                 wrong = Some(format!("Desperation left {has:?} Buys and coins, {want:?} by its text"));
             }

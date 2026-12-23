@@ -81,7 +81,9 @@ impl NameRecord {
         if s.has_way() {
             return None;
         }
-        let mut owed = [0i32; Player::COUNT];
+        // The Curses each player gained, from which entry on, and the cards they drew after.
+        let (mut curses, mut drew) = ([0u16; Player::COUNT], [0u16; Player::COUNT]);
+        let mut first = [log.len(); Player::COUNT];
         let mut counted = false;
         for (i, e) in log.iter().enumerate() {
             match e {
@@ -111,10 +113,11 @@ impl NameRecord {
                     }
                     let attacked = self.latest.is_some_and(|(p, c)| c == id::SOOTHSAYER && p != *player);
                     if attacked && *verb == Verb::Gain && cards.contains(&id::CURSE) {
-                        owed[player.index()] += i32::from(*count);
+                        curses[player.index()] += count;
+                        first[player.index()] = first[player.index()].min(i);
                     }
                     if attacked && *verb == Verb::Draw {
-                        owed[player.index()] -= i32::from(*count);
+                        drew[player.index()] += count;
                     }
                 }
                 _ => {}
@@ -124,10 +127,12 @@ impl NameRecord {
             (self.turn, self.latest) = (s.turn.number, None);
         }
         [Player::P0, Player::P1].into_iter().find_map(|p| {
-            let left = owed[p.index()];
+            let i = p.index();
+            let due = super::cards_due(before, p, &log[..first[i]], curses[i]);
+            let left = i32::from(due) - i32::from(drew[i]);
             let spent = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0;
             (left < 0 || left > 0 && !spent)
-                .then(|| format!("Soothsayer: {p:?} drew {left} fewer than it gained Curses"))
+                .then(|| format!("Soothsayer: {p:?} drew {left} fewer than due for its Curses"))
         })
     }
 }
@@ -185,6 +190,7 @@ fn menagerie(
     }
     want += 3 * follows.saturating_sub(shown);
     want += asks.iter().filter(|&n| (own..=last).contains(n)).count() as u16;
+    want = super::cards_due(before, p, &log[..first], want);
     // Vassal's Menagerie was in the discard pile as the step began.
     let taken = u16::from(d.kind.asker == Asker::Card(id::VASSAL));
     let left = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)) - taken;

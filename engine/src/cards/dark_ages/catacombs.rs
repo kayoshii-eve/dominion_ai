@@ -56,7 +56,7 @@ impl Decide<Catacombs> for Choose {
         match a {
             Three::Take => {
                 p.put_back(self.owner);
-                p.draw(self.owner, there)
+                p.take_looked(self.owner, there)
             }
             Three::Discard => {
                 p.discard_top(self.owner, there);
@@ -127,6 +127,20 @@ mod tests {
         assert_eq!([id::GOLD, id::SILVER, id::ESTATE].map(|c| take.count(Loc::Hand(P0), c)), [1, 1, 1]);
         g.step(Choice::Mode(1));
         assert_eq!((g.count(Loc::Hand(P0), id::DUCHY), g.size(Loc::Discard(P0))), (3, 3));
+    }
+
+    /// Taking the cards looked at is no draw: the -1 Card token stays. The three drawn after a
+    /// discard are one fewer (Dominion-Adventures-Rules p.7).
+    #[test]
+    fn the_minus_card_token_acts_on_the_draw_alone() {
+        const CARD: u8 = crate::state::Tokens::MINUS_CARD;
+        for (mode, after) in [(0, (3, CARD)), (1, (2, 0))] {
+            let mut g = ready(&[id::CATACOMBS], &TOP);
+            g.set_tokens(P0, 0, 0, CARD);
+            g.play(id::CATACOMBS);
+            g.step(Choice::Mode(mode));
+            assert_eq!((g.size(Loc::Hand(P0)), g.tokens(P0).2), after, "mode {mode}");
+        }
     }
 
     /// The player who looks learns the three cards; the other player learns none.

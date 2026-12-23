@@ -12,7 +12,7 @@ use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
 use crate::state::{Heir, State};
 use crate::turn::{Counter, EngineFrame, Phase, Step, TurnKind, When};
-use crate::view::{Entry, Play};
+use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
 /// Scrap's benefits as bits, in the order of its picks. Bit 0, a card, adds nothing compared here.
@@ -219,7 +219,15 @@ impl MenagerieRecord {
         // Read as soon as the Lodge asks nothing more: what runs after it moves the hand again.
         if !matches!(next, Some((Asker::Card(id::HUNTING_LODGE), _))) {
             if let Some(due) = self.new_hand.take() {
-                let has = s.size(Loc::Hand(before.turn.player));
+                let p = before.turn.player;
+                let has = s.size(Loc::Hand(p));
+                // The hand is discarded before its five cards are drawn.
+                let of = |v: Verb| {
+                    log.iter()
+                        .position(|e| matches!(e, Entry::Moved { player, verb, .. } if (*player, *verb) == (p, v)))
+                };
+                let earlier = of(Verb::DiscardTogether).or(of(Verb::Draw)).unwrap_or(log.len());
+                let due = due.min(super::cards_due(before, p, &log[..earlier], 5));
                 if s.turn.number == before.turn.number
                     && !more_from_outside(before)
                     && !mate_waits(before)
@@ -266,20 +274,24 @@ impl MenagerieRecord {
         let spent =
             u8::from(matches!((d.kind.asker, d.kind.step, c), (Asker::Turn(Phase::Action), 0, Choice::Card(_))));
         let silvers = |s: &State| s.slot_of(id::SILVER).map_or(0, |k| s.count(Loc::Supply, k));
-        // Paying off Debt takes a coin, and the step can run on to what was being asked.
+        // A token move changes a counter, and the step can run on to what was being asked.
         let paid = u16::from(c == Choice::PAY_DEBT);
+        let coffers = u16::from(c == Choice::SPEND_COFFERS);
+        let villager = u8::from(c.is_token_move(d.kind) && c == Choice::SPEND_VILLAGER);
         let (was, is) = (counters_to_come(before), counters_to_come(s));
         self.owing = is != Gives::default();
+        // The coins still to come count less the -1 coin token if it still lies there.
         let has = (
             s.turn.actions + spent + is.actions,
             s.turn.buys,
-            i64::from(s.turn.coins + paid + is.coins),
+            s.turn.coins + paid + super::coins_due(s, is.coins),
             silvers(s).saturating_sub(is.silvers),
         );
+        let gave = super::villages::gave(before, s, log);
         let due = (
-            before.turn.actions + was.actions + gives.actions + called,
+            before.turn.actions + was.actions + gives.actions + called + villager,
             before.turn.buys + gives.buys,
-            i64::from(before.turn.coins + was.coins + gives.coins) + super::villages::gave(before, s, log),
+            before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers + gave),
             silvers(before).saturating_sub(was.silvers + gives.silvers),
         );
         let player = s.turn.player;

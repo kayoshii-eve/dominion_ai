@@ -39,7 +39,7 @@ use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
 use crate::state::{GroupEffect, Policy, State};
-use crate::turn::{Counter, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
+use crate::turn::{Counter, Drawing, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
 
 pub(crate) type PlayFn<C> = for<'a> fn(Hook<'a, C>, Me);
@@ -537,6 +537,46 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::VpTokens(p, n)))
     }
 
+    /// `p` gets `n` Coffers ("+n Coffers"). Spending them is the engine's: no card asks for it.
+    pub(crate) fn add_coffers(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::Coffers(p, n)))
+    }
+
+    /// `p` gets `n` Villagers ("+n Villagers"). Spending them is the engine's.
+    pub(crate) fn add_villagers(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::Villagers(p, n)))
+    }
+
+    /// `p` returns `n` Coffers for no coin (Butcher). The card asks how many, at most
+    /// `State::coffers`.
+    #[allow(dead_code, reason = "a verb for the card units that wait for the tokens")]
+    pub(crate) fn remove_coffers(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::RemoveCoffers(p, n)))
+    }
+
+    /// `p` gets their -1 Card token (Relic, Borrow, Raid). `State::has_minus_card` says whether it
+    /// is on the deck already (Borrow). The draw steps take it off.
+    pub(crate) fn give_minus_card(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::MinusCard(p)))
+    }
+
+    /// `p` gets their -1 coin token (Ball, Bridge Troll). The next coins take it off.
+    pub(crate) fn give_minus_coin(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::MinusCoin(p)))
+    }
+
+    /// `p` gets coins in the other player's turn: they only take the -1 coin token.
+    pub(crate) fn coins_out_of_turn(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::NoMinusCoin(p)))
+    }
+
+    /// Turns `p`'s Journey token over (Ranger, Giant, Pilgrimage). Plan a `then` after it and read
+    /// `State::journey_face_down` there for the face it shows.
+    #[allow(dead_code, reason = "a verb for the card units that wait for the tokens")]
+    pub(crate) fn flip_journey(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::FlipJourney(p)))
+    }
+
     // --- Moves. The verb fixes who sees the card (`zones::Move`, B1). Each verb that takes
     // cards from a deck that is too short first fixes every card left in it, then puts the
     // shuffled discard pile beneath them (Dominion2nd p.8). ----------------------------------
@@ -544,7 +584,20 @@ impl<'a, C> Plan<'a, C> {
     /// One step for `n` cards, seen by the owner. It can pause in the middle: a shuffle is a
     /// point other cards can react to (G1). `after` receives the last card drawn.
     pub(crate) fn draw(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
-        self.step(Step::Draw { player: p, left: n })
+        self.step(Step::Draw { player: p, left: n, kind: Drawing::Cards })
+    }
+
+    /// The draws of an instruction to draw until the hand holds a number of cards (Library, Jack
+    /// of All Trades): all `n` are drawn, and the -1 Card token is lost on the way. Every such
+    /// card uses this verb, not `draw`.
+    pub(crate) fn draw_up(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Draw { player: p, left: n, kind: Drawing::UpTo })
+    }
+
+    /// The top `n` cards of the deck, which `p` looked at and put back, into the hand, seen by `p`
+    /// alone (Catacombs). No draw: the -1 Card token stays.
+    pub(crate) fn take_looked(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Draw { player: p, left: n, kind: Drawing::Take })
     }
 
     /// Looks at the top `n` cards of `p`'s deck: they are known to `p`, and keep their positions.

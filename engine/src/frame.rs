@@ -11,8 +11,8 @@ use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Sel
 use crate::ids::{CardId, Cost, Player, Slot, Types};
 use crate::state::{GroupEffect, Inline, Life, Pending, Policy, State, STACK_CAP};
 use crate::turn::{
-    offers_debt, pay_off_debt, About, ActionPhase, Buys, ChooseWay, EngineFrame, NightPhase, Outcome, Source, Step,
-    Treasures, TurnKind, When, WhichFirst, Window,
+    offers_coffers, offers_debt, pay_off_debt, spend_coffers, spend_villager, About, ActionPhase, Buys, ChooseWay,
+    EngineFrame, NightPhase, Outcome, Source, Step, Treasures, TurnKind, When, WhichFirst, Window,
 };
 use crate::zones::{Counts, Group, Loc, PlayRef};
 
@@ -85,6 +85,10 @@ pub(crate) struct Counters {
     pub buys: i64,
     pub coins: i64,
     pub debt: i64,
+    pub coffers: i64,
+    pub villagers: i64,
+    pub minus_card: bool,
+    pub minus_coin: bool,
     pub hand: i64,
     /// Deck and discard pile together: what the player can draw.
     pub to_draw: i64,
@@ -100,6 +104,10 @@ impl Counters {
             buys: t.buys.into(),
             coins: t.coins.into(),
             debt: s.tokens[p.index()].debt.into(),
+            coffers: s.tokens[p.index()].coffers.into(),
+            villagers: s.tokens[p.index()].villagers.into(),
+            minus_card: s.has_minus_card(p),
+            minus_coin: s.has_minus_coin(p),
             hand: size(Loc::Hand(p)),
             to_draw: size(Loc::Deck(p)) + size(Loc::Discard(p)),
             tavern: size(Loc::Tavern(p)),
@@ -610,7 +618,7 @@ impl Holds for EngineFrame {
 fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
     match st {
         Step::Counter(_)
-        | Step::Draw { player: _, left: _ }
+        | Step::Draw { player: _, left: _, kind: _ }
         | Step::Look { player: _, n: _ }
         | Step::RevealHand { player: _ }
         | Step::RevealTop { player: _, n: _ }
@@ -784,27 +792,41 @@ impl Paused for Frame {
         }
     }
 
-    /// A decision's own answers, then paying off Debt when `offers_debt` allows it. A decision
-    /// with no answer of its own still ends (or completes its pick) without asking, so paying
-    /// never turns an effect with nothing to choose into a decision.
+    /// A decision's own answers, then the token moves allowed now: a Villagers, a Coffers, paying
+    /// off Debt. A decision with no answer of its own still ends (or completes its pick) without
+    /// asking, so a token never turns an effect with nothing to choose into a decision.
     fn legal(&self, s: &State, out: &mut Legal) {
         match self {
             Frame::Engine(f) => f.legal(s, out),
             Frame::Card(f) => f.legal(s, out),
         }
-        if !out.is_empty() && self.asking(s).is_some_and(|a| offers_debt(s, a.subject)) {
+        if out.is_empty() {
+            return;
+        }
+        let Some(a) = self.asking(s) else { return };
+        if matches!(self, Frame::Engine(EngineFrame::ActionPhase(_))) && s.tokens[a.subject.index()].villagers > 0 {
+            out.push(Choice::SPEND_VILLAGER);
+        }
+        if offers_coffers(s, a.subject) {
+            out.push(Choice::SPEND_COFFERS);
+        }
+        if offers_debt(s, a.subject) {
             out.push(Choice::PAY_DEBT);
         }
     }
 
     fn answer(self, s: &mut State, steps: &mut Steps, c: Choice) -> Result<Answered, Illegal> {
-        if c == Choice::PAY_DEBT {
+        if self.asking(s).is_some_and(|a| c.is_token_move(a.kind)) {
             let mut legal = Legal::EMPTY;
             self.legal(s, &mut legal);
             if !legal.contains(c) {
                 return Err(Illegal::NotOffered(c));
             }
-            pay_off_debt(s);
+            match c {
+                Choice::SPEND_COFFERS => spend_coffers(s),
+                Choice::SPEND_VILLAGER => spend_villager(s),
+                _ => pay_off_debt(s),
+            }
             return Ok(Answered::Stays);
         }
         match self {

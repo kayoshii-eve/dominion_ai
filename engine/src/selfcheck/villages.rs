@@ -17,7 +17,7 @@ use crate::turn::{About, EngineFrame, Phase, Step, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
-use super::{chooses_way, mate_left, ran_on, reckless_pile};
+use super::{cards_due, chooses_way, mate_left, ran_on, reckless_pile};
 
 /// Cards whose questions end in no coins but those of the card gained or trashed.
 const COINLESS: [CardId; 8] =
@@ -92,7 +92,7 @@ impl VillageRecord {
         }
         // A turn that ends the game keeps its number after its Clean-up.
         let same_turn = s.turn.number == before.turn.number && s.turn.phase != Phase::Cleanup;
-        if same_turn && s.status().over().is_none() && c != Choice::PAY_DEBT {
+        if same_turn && s.status().over().is_none() && !c.is_token_move(d.kind) {
             if let Some(wrong) = counters(before, s, d, c, log) {
                 return Some(wrong);
             }
@@ -148,7 +148,7 @@ fn inn_discards(before: &State, d: Decision, log: &[Entry]) -> Option<String> {
 
 /// Inn's answer after its gain: the Action picked goes onto the deck, shown, and the stop shuffles.
 fn inn_shuffles(s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
-    if (d.kind.asker, d.kind.step) != (Asker::Card(id::INN), 1) || c == Choice::PAY_DEBT {
+    if (d.kind.asker, d.kind.step) != (Asker::Card(id::INN), 1) || c.is_token_move(d.kind) {
         return None;
     }
     // The shuffle takes in the cards its player has set aside.
@@ -172,8 +172,9 @@ fn inn_shuffles(s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<Stri
 
 /// The coins the step from `before` to `s` owes the turn's player for Nomads gained or trashed and
 /// for a Mining Village its own offer trashed, wherever the step stopped: those of the cards that
-/// `log` shows moved, less what a window still holds back, and what one held back before.
-pub(super) fn gave(before: &State, s: &State, log: &[Entry]) -> i64 {
+/// `log` shows moved, less what a window still holds back, and what one held back before. The -1
+/// coin token takes one of them (`coins_due`).
+pub(super) fn gave(before: &State, s: &State, log: &[Entry]) -> u16 {
     let moved: usize = log
         .iter()
         .map(|e| match e {
@@ -188,11 +189,11 @@ pub(super) fn gave(before: &State, s: &State, log: &[Entry]) -> i64 {
             _ => 0,
         })
         .sum();
-    2 * moved as i64 + held_back(before) - held_back(s)
+    (2 * moved as u16 + held_back(before)).saturating_sub(held_back(s))
 }
 
 /// The coins of `gave` whose card has moved and whose window still asks something first.
-fn held_back(s: &State) -> i64 {
+fn held_back(s: &State) -> u16 {
     let asking = s.decision().map(|d| d.kind.asker);
     let stack = s.stack.as_slice();
     let waits = |(i, f): (usize, &Frame)| match f {
@@ -206,7 +207,7 @@ fn held_back(s: &State) -> i64 {
         }
         _ => false,
     };
-    2 * stack.iter().enumerate().filter(|&f| waits(f)).count() as i64
+    2 * stack.iter().enumerate().filter(|&f| waits(f)).count() as u16
 }
 
 /// The Debt of both players.
@@ -215,12 +216,12 @@ fn debt(s: &State) -> i64 {
 }
 
 /// What one pass of a card's instructions gives before it asks anything: Actions, Buys, coins and
-/// cards drawn, by its text. `held`: the hand it counts. `None` for a card not written out here.
-fn play_gives(card: CardId, held: i64, coins: i64) -> Option<[i64; 4]> {
+/// cards drawn, by its text; Souk then loses a coin a card in hand. `None` for a card not written out here.
+fn play_gives(card: CardId) -> Option<[u16; 4]> {
     Some(match card {
         id::BRIDGE => [0, 1, 1, 0],
         id::NOMADS => [0, 1, 2, 0],
-        id::SOUK => [0, 1, (coins + 7 - held).max(0) - coins, 0],
+        id::SOUK => [0, 1, 7, 0],
         id::MINING_VILLAGE | id::BORDER_VILLAGE => [2, 0, 0, 1],
         id::INN => [2, 0, 0, 2],
         id::THRONE_ROOM | id::KINGS_COURT => [0; 4],
@@ -305,7 +306,10 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     }
     let mut held = i64::from(before.size(Loc::Hand(p)));
     let mut coins = i64::from(before.turn.coins) - i64::from(paid.coins);
-    let [mut actions, mut buys, mut draws] = [0; 3];
+    let ([mut actions, mut buys], mut draws) = ([0i64; 2], 0);
+    // The -1 coin token takes a coin of the first ones.
+    let mut token = before.has_minus_coin(p);
+    let mut earn = |n: u16| i64::from(n) - i64::from(n > 0 && std::mem::take(&mut token));
     for &(card, entered) in &run {
         held -= i64::from(entered);
         let again = reckless_pile(before) == Some(card);
@@ -314,13 +318,17 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
             return None;
         }
         for _ in 0..1 + u8::from(again) {
-            let [a, b, gives, drawn] = play_gives(card, held, coins)?;
-            (actions, buys, coins, draws) = (actions + a, buys + b, coins + gives, draws + drawn);
+            let [a, b, gives, drawn] = play_gives(card)?;
+            (actions, buys, draws) = (actions + i64::from(a), buys + i64::from(b), draws + drawn);
+            coins += earn(gives);
+            if card == id::SOUK {
+                coins = (coins - held).max(0);
+            }
         }
     }
     // Debt is paid off a coin at a time, by the run loop where nothing else is legal.
     let paid_off = debt(before) + i64::from(paid.debt) - debt(s);
-    coins += gave(before, s, log) - paid_off;
+    coins += earn(gave(before, s, log)) - paid_off;
     let got = i64::from(s.turn.coins);
     if got != coins {
         return Some(format!("{got} coins after {c:?} of {:?}, {coins} due", d.kind.asker));
@@ -332,15 +340,15 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     let spent = i64::from(own);
     let want = [i64::from(before.turn.actions) - spent + actions, i64::from(before.turn.buys) + buys];
     let has = [i64::from(s.turn.actions), i64::from(s.turn.buys)];
-    let drawn: i64 = log
+    let drawn: u16 = log
         .iter()
         .map(|e| match e {
-            Entry::Moved { player, verb: Verb::Draw, count, .. } if *player == p => i64::from(*count),
+            Entry::Moved { player, verb: Verb::Draw, count, .. } if *player == p => *count,
             _ => 0,
         })
         .sum();
-    let can = i64::from(before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)));
-    (has != want || drawn != draws.min(can))
+    let can = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p));
+    (has != want || drawn != cards_due(before, p, &[], draws).min(can))
         .then(|| format!("{c:?} left {has:?} Actions and Buys and drew {drawn}, {want:?} and {draws} by {run:?}"))
 }
 

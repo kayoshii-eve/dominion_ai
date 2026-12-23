@@ -32,7 +32,7 @@ impl Then<Library> for Next {
         if full {
             p.discard_aside(self.owner);
         } else {
-            p.draw(self.owner, 1).after(Drew { owner: self.owner });
+            p.draw_up(self.owner, 1).after(Drew { owner: self.owner });
         }
     }
 }

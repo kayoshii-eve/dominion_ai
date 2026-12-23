@@ -13,7 +13,7 @@ impl Behavior for WayOfTheOwl {
 fn way(h: Hook<'_, WayOfTheOwl>, me: Me) {
     let short = 6u16.saturating_sub(h.hand_size(me.owner()).into());
     if short > 0 {
-        h.plan().draw(me.owner(), short as u8);
+        h.plan().draw_up(me.owner(), short as u8);
     }
 }
 

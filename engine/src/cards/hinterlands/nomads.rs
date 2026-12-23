@@ -1,5 +1,6 @@
 //! A Buy and two coins; gained or trashed, two coins more (Hinterlands-2022 p.5). Only the coins
-//! of the player whose turn it is are counted: the other player cannot spend them.
+//! of the player whose turn it is are counted: the other player cannot spend them, and they only
+//! take that player's -1 coin token.
 
 use crate::card::prelude::*;
 
@@ -23,6 +24,8 @@ fn play(h: Hook<'_, Nomads>, _me: Me) {
 fn paid(h: Hook<'_, Nomads>, f: Fired) {
     if f.player == h.state().turn_player() {
         h.plan().add_coins(2);
+    } else {
+        h.plan().coins_out_of_turn(f.player);
     }
 }
 
@@ -81,6 +84,27 @@ mod tests {
             }
             assert_eq!(g.coins(), 2, "{top:?}");
         }
+    }
+
+    /// The -1 coin token takes one of the two coins; in the other player's turn it goes too.
+    #[test]
+    fn its_coins_take_the_minus_coin_token() {
+        use crate::state::Tokens;
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::CHAPEL, id::NOMADS, id::ESTATE], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.set_tokens(P0, 0, 0, Tokens::MINUS_COIN);
+        g.play(id::CHAPEL);
+        g.step(card(id::NOMADS));
+        g.close(id::CHAPEL);
+        assert_eq!((g.coins(), g.tokens(P0).2), (1, 0));
+        let mut g = Game::new(&PILES);
+        g.arrange(P0, &[id::SWINDLER], &[id::COPPER; 5], &[], &[]);
+        g.arrange(P1, &[], &[id::NOMADS; 2], &[], &[]);
+        g.action_phase();
+        g.set_tokens(P1, 0, 0, Tokens::MINUS_COIN);
+        g.play(id::SWINDLER);
+        assert_eq!((g.coins(), g.tokens(P1).2), (2, 0));
     }
 
     /// Possession gives the gain to the possessor, so the possessed turn has no coins from it.

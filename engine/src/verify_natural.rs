@@ -169,10 +169,10 @@ impl Tracker {
 
     /// The cards a choice plays: an Action from hand, a card Throne Room plays twice
     /// (Dominion2nd p.14), the card Vassal turned up, the Supply card Band of Misfits or Overlord
-    /// plays, the card a Royal Carriage call replays. Paying off Debt plays nothing and asks again.
+    /// plays, the card a Royal Carriage call replays. A token move plays nothing and asks again.
     /// `before`: the state an agent's choice was made in. Returns what `Resolving` says of a call.
     fn record(&mut self, before: Option<&State>, d: Decision, c: Choice) -> Option<Call> {
-        if c == Choice::PAY_DEBT {
+        if c.is_token_move(d.kind) {
             return None;
         }
         let call = self.resolving.see(before, d, c);
