@@ -456,6 +456,11 @@ mod tests {
         assert!(under(GainTo::Discard), "covered in the discard pile");
         assert!(!under(GainTo::DeckTop), "covered on the deck");
         assert!(after(ready(GainTo::DeckTop), cover(GainTo::Discard)));
+        let mut g = ready(GainTo::DeckTop);
+        // The cover is gone again before the window below asks.
+        g.run_steps(&[cover(GainTo::DeckTop), Step::DiscardFromDeck { player: P0, i: 0 }]);
+        g.step(Choice::Stop);
+        assert!(!g.legal().contains(&TOWER), "covered on the deck and uncovered again");
         let g = ready(GainTo::Discard);
         let draw = Step::Draw { player: P0, left: 10, kind: crate::turn::Drawing::UpTo };
         assert!(!after(g, draw), "shuffled into the deck");
