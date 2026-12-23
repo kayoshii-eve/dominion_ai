@@ -1667,6 +1667,20 @@ expect chariot_race_shows_the_hand "test result: FAILED" \
 expect chariot_race_draws_past_the_shown_card "test result: FAILED" \
   "edit src/cards/empires/chariot_race.rs 's/p\.put_back\(self\.owner\);/\n/'" \
   "the_card_shown_is_the_card_drawn"
+# Sea Trade's bound without the Will-o'-Wisps; the record of Hideout, Scholar and Old Witch against a
+# Scholar that draws six, an Old Witch with no Curse, a Hideout that curses for a Treasure.
+expect sea_trade_bound_without_wisps "test result: FAILED" \
+  "edit src/setup.rs 's/\.chain\(beside\)/.chain(beside.take(0))/'" \
+  "the_stack_bound_holds_the_will_o_wisps"
+expect followed_record_fails_a_short_scholar "test result: FAILED" \
+  "edit src/cards/renaissance/scholar.rs 's/p\.draw\(me\.owner\(\), 7\)/p.draw(me.owner(), 6)/'" \
+  "hideout_scholar_and_old_witch_are_followed"
+expect followed_record_fails_an_old_witch_without_a_curse "test result: FAILED" \
+  "edit src/cards/renaissance/old_witch.rs 's/p\.gain\(victim, curse, GainTo::Discard\);/let _ = curse;/'" \
+  "hideout_scholar_and_old_witch_are_followed"
+expect followed_record_fails_a_curse_for_a_treasure "test result: FAILED" \
+  "edit src/cards/renaissance/hideout.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
+  "hideout_scholar_and_old_witch_are_followed"
 if [[ $list == yes ]]; then
   exit 0
 fi

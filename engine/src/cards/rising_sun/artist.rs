@@ -117,5 +117,6 @@ mod tests {
     #[test]
     fn the_cards_it_draws_are_hidden() {
         alike(P1, drawing(&PILES, id::ARTIST, 1), 1, playing(&[id::ARTIST]));
+        unseen(P1, holding(&PILES, id::ARTIST, 1), &[card(id::ARTIST)]);
     }
 }

@@ -1100,14 +1100,20 @@ impl Kingdom {
     }
 
     /// Sea Trade trashes as many cards as there are Actions in play, each with its own window
-    /// when something listens: every Action card of the kingdom, and every Estate under
-    /// Inheritance, under the Buy decision. No play is in progress below it.
+    /// when something listens: every Action card of the kingdom, those of a pile beside the Supply
+    /// (Will-o'-Wisp) included, and every Estate under Inheritance, under the Buy decision. No play
+    /// is in progress below it.
     fn sea_trade_bound(&self, table: &[Runs]) -> usize {
         if !self.landscapes.as_slice().contains(&id::SEA_TRADE) {
             return 0;
         }
-        let actions = self.piles.as_slice().iter().filter(|&&c| info(c).types.has(Types::ACTION));
-        let actions = actions.map(|&c| kingdom_pile_size(c) as usize).sum::<usize>();
+        let is_action = |c: CardId| info(c).types.has(Types::ACTION);
+        let piles = self.piles.as_slice().iter().filter(|&&c| is_action(c));
+        let beside = self.companions().filter_map(|c| match c {
+            Companion::Pile(c) if is_action(c) => Some(beside_size(c)),
+            _ => None,
+        });
+        let actions = piles.map(|&c| kingdom_pile_size(c)).chain(beside).map(usize::from).sum::<usize>();
         let trashes = actions + if self.has_inheritance() { ESTATES } else { 0 };
         1 + self.trash_bound(table, &row(id::SEA_TRADE, 0, 0, 0).trashes(trashes))
     }

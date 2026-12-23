@@ -1,9 +1,13 @@
-//! What the cards that count something owe, worked out apart from the cards: Aristocrat,
-//! Artist and Rice by the cards in play, Rice Broker by the types of the card it trashed, Sea
-//! Trade by the Actions in play (`docs/rules/cards/rising_sun.md`). Each is judged when the
-//! choice that sets it off leads straight to the next decision of a turn, or of the same card;
-//! a play that stops on another question, any play in a game with a Way, and a Throne Room or
-//! Rice Broker that another card played, is not judged.
+//! What the cards that count something owe, worked out apart from the cards
+//! (`docs/rules/cards/rising_sun.md`, `renaissance.md`). Aristocrat, Artist and Rice by the
+//! cards in play, Rice Broker by the types of the card it trashed, Sea Trade by the Actions in
+//! play: each is judged when the choice that sets it off leads straight to the next decision of
+//! a turn, or of the same card. Not judged there: a play that stops on another question, a play
+//! in a game with a Way, a Throne Room or Rice Broker that another card played, a Reckless
+//! Throne Room or Rice Broker, and a Rice Broker that trashes a card with a trigger of its own.
+//!
+//! Hideout, Scholar and Old Witch are followed through the log of each step (`Followed`), except
+//! in a game with a Way and on a Reckless pile. Amass and Gather are held to what they may gain.
 
 use core::cell::Cell;
 
@@ -12,6 +16,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::state::{Heir, State};
 use crate::turn::Phase;
+use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
 /// The types of a card of kind `c` in the turn of `p`: the printed ones, and for an Estate under
@@ -44,6 +49,70 @@ pub(super) struct Tallies {
     /// The card whose question this is, when the turn's own Action decision played it: only
     /// then does nothing under it run on once it is answered.
     direct: Option<CardId>,
+    /// The play of Hideout, Scholar or Old Witch whose instructions are still running.
+    open: Option<Followed>,
+    /// The cost of the latest card gained by a Gather in progress.
+    gathered: u8,
+}
+
+/// One play of Hideout, Scholar or Old Witch, from its `Played` entry to the next play or the
+/// next decision of a turn.
+#[derive(Clone, Copy, Debug)]
+struct Followed {
+    card: CardId,
+    drawn: u16,
+    /// Cards were left to draw after the latest one.
+    left: bool,
+    /// The first entry after the draws ends them: a later one is another effect's.
+    drew_all: bool,
+    /// Scholar: the cards discarded, and those the hand held where that is known.
+    discarded: u16,
+    held: Option<u16>,
+    /// Hideout: whether its card was trashed, and whether that card was a Victory card.
+    trashed: bool,
+    victory: bool,
+    /// The Curse was gained: Hideout's by its player, Old Witch's by the other.
+    cursed: bool,
+    /// Old Witch: a Moat was revealed; the victim holds a Curse; the victim was asked.
+    moat: bool,
+    holds: bool,
+    asked: bool,
+}
+
+impl Followed {
+    /// `curses` is what the Supply holds at the end of the play.
+    fn close(self, curses: u8) -> Option<String> {
+        let n = match self.card {
+            id::HIDEOUT => 1,
+            id::SCHOLAR => 7,
+            _ => 3,
+        };
+        let name = self.card.name();
+        if self.drawn > n || (self.drawn < n && self.left) {
+            return Some(format!("{name} drew {} cards, {n} by its text", self.drawn));
+        }
+        match self.card {
+            id::SCHOLAR if self.held.is_some_and(|h| h != self.discarded) => {
+                Some(format!("Scholar discarded {} of {:?} cards held", self.discarded, self.held))
+            }
+            id::HIDEOUT if !self.trashed && (self.drawn > 0 || self.held.is_some_and(|h| h > 0)) => {
+                Some("Hideout trashed nothing".to_string())
+            }
+            id::HIDEOUT if self.victory && !self.cursed && curses > 0 => {
+                Some("Hideout trashed a Victory card and gained no Curse".to_string())
+            }
+            id::HIDEOUT if self.cursed && !self.victory => {
+                Some("Hideout gained a Curse for no Victory card".to_string())
+            }
+            id::OLD_WITCH if self.cursed == self.moat && (self.cursed || curses > 0) => {
+                Some(format!("Old Witch: a Curse gained {}, a Moat revealed {}", self.cursed, self.moat))
+            }
+            id::OLD_WITCH if self.holds && !self.moat && !self.asked => {
+                Some("Old Witch did not ask a player holding a Curse".to_string())
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The card a judged choice sets off, and how often it follows its instructions for it.
@@ -58,6 +127,12 @@ pub(super) struct Judged {
 }
 
 impl Tallies {
+    /// The step answering `d` is one `follow` or `may_gain` reads the log of.
+    pub(super) fn reads_moves(s: &State, d: Decision) -> bool {
+        [id::HIDEOUT, id::SCHOLAR, id::OLD_WITCH].iter().any(|&c| s.slot_of(c).is_some())
+            || matches!(d.kind.asker, Asker::Card(id::AMASS | id::GATHER))
+    }
+
     pub(super) fn judges(&self, s: &State, d: Decision, c: Choice) -> Option<Judged> {
         let Choice::Card(card) = c else { return None };
         let judged = |card, times, spent, trashed| Some(Judged { card, times, spent, trashed });
@@ -96,7 +171,189 @@ impl Tallies {
         s: &State,
         d: Decision,
         c: Choice,
+        log: &[Entry],
     ) -> Option<String> {
+        let followed = self.follow(before, s, d, c, log);
+        let gained = self.may_gain(before, d, c, log);
+        let counted = self.counted(judged, before, s, d, c);
+        followed.or(gained).or(counted)
+    }
+
+    /// Amass and Gather: what was picked may be gained, and it is what was gained.
+    fn may_gain(&mut self, before: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+        if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::GATHER) {
+            self.gathered = 0;
+        }
+        let (Asker::Card(by @ (id::AMASS | id::GATHER)), Choice::Card(card)) = (d.kind.asker, c) else {
+            return None;
+        };
+        let p = before.turn.player;
+        let cost = before.slot_of(card).map(|k| before.cost_of(k))?;
+        let coins_alone = !cost.potion && cost.debt == 0;
+        let may = if by == id::AMASS {
+            let in_play = in_play(before, p);
+            let no_action = !in_play.iter().any(|&(k, _)| types(before, p, k).has(Types::ACTION));
+            no_action && types(before, p, card).has(Types::ACTION) && coins_alone && cost.coins <= 5
+        } else {
+            let above = std::mem::replace(&mut self.gathered, cost.coins);
+            coins_alone && (3..=5).contains(&cost.coins) && cost.coins > above
+        };
+        let gained = log.iter().find_map(|e| match e {
+            Entry::Moved { verb: Verb::Gain, cards, .. } => Some(cards.as_slice()),
+            _ => None,
+        });
+        (!may || gained != Some(&[card][..]))
+            .then(|| format!("{} let {card:?} be picked and gained {gained:?}", by.name()))
+    }
+
+    /// Hideout, Scholar and Old Witch, from the log of the step and the state before it, so a
+    /// step that ends the turn is judged like any other.
+    fn follow(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+        if s.has_way() {
+            return None;
+        }
+        let p = before.turn.player;
+        let victim = p.other();
+        let curse = before.slot_of(id::CURSE);
+        let mut curses = curse.map_or(0, |k| before.count(Loc::Supply, k));
+        let mut their_curses = curse.map_or(0, |k| before.count(Loc::Hand(victim), k));
+        let mut left = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p));
+        // The hand held when a card of the choice itself starts, and after the latest Scholar.
+        let from_hand = match (d.kind.asker, d.kind.step, c) {
+            (Asker::Turn(Phase::Action) | Asker::Card(id::THRONE_ROOM), 0, Choice::Card(card)) => Some(card),
+            _ => None,
+        };
+        let mut after_scholar = None;
+        // Old Witch's answer: at most one card trashed, a Curse, by the player asked.
+        let mut answer = (d.kind.asker == Asker::Card(id::OLD_WITCH)).then_some(c);
+        let (mut hideouts, mut others) = (0, false);
+        for e in log {
+            match e {
+                Entry::Played { player, card, how } => {
+                    let done = self.open.take();
+                    if let Some(wrong) = done.and_then(|f| f.close(curses)) {
+                        return Some(wrong);
+                    }
+                    let held = match how {
+                        Play::Entered if from_hand == Some(*card) => Some(before.size(Loc::Hand(p)) - 1),
+                        Play::Again => after_scholar,
+                        _ => None,
+                    };
+                    // Not from the hand it may have come from the discard pile (Vassal).
+                    if *how == Play::Entered && from_hand != Some(*card) {
+                        left = left.saturating_sub(1);
+                    }
+                    let followed = *player == p
+                        && [id::HIDEOUT, id::SCHOLAR, id::OLD_WITCH].contains(card)
+                        && reckless_pile(s) != Some(*card);
+                    hideouts += u8::from(followed && *card == id::HIDEOUT);
+                    others |= !(followed && *card == id::HIDEOUT);
+                    after_scholar = None;
+                    answer = None;
+                    self.open = followed.then_some(Followed {
+                        card: *card,
+                        drawn: 0,
+                        left: left > 0,
+                        drew_all: false,
+                        discarded: 0,
+                        held,
+                        trashed: false,
+                        victory: false,
+                        cursed: false,
+                        moat: false,
+                        holds: their_curses > 0,
+                        asked: false,
+                    });
+                }
+                // A turn that ends in the step: nothing from its Clean-up on is the play's.
+                Entry::Moved { verb: Verb::Cleanup, .. } => {
+                    if let Some(wrong) = self.open.take().and_then(|f| f.close(curses)) {
+                        return Some(wrong);
+                    }
+                }
+                Entry::Moved { player, verb, count, cards, .. } => {
+                    let own = *player == p;
+                    let is_curse = cards.as_slice() == [id::CURSE];
+                    match verb {
+                        Verb::Draw | Verb::SetAside if own => left = left.saturating_sub(*count),
+                        Verb::Discard | Verb::DiscardTogether | Verb::Gain if own => left += count,
+                        _ => {}
+                    }
+                    if *verb == Verb::Gain && cards.contains(&id::CURSE) {
+                        curses = curses.saturating_sub(1);
+                    }
+                    if let Some(chosen) = answer.filter(|_| *verb != Verb::Shuffle) {
+                        let trash = *verb == Verb::Trash;
+                        let due = chosen != Choice::Stop;
+                        if due && !(trash && !own && *count == 1 && is_curse && chosen == Choice::Card(id::CURSE))
+                            || !due && trash
+                        {
+                            return Some(format!("Old Witch: {chosen:?} answered and {player:?} {verb:?} {cards:?}"));
+                        }
+                        answer = None;
+                    } else if d.kind.asker == Asker::Card(id::OLD_WITCH) && *verb == Verb::Trash && is_curse {
+                        return Some("Old Witch trashed a second Curse".to_string());
+                    }
+                    if *verb == Verb::Trash && !own && is_curse {
+                        their_curses = their_curses.saturating_sub(1);
+                    }
+                    let Some(f) = &mut self.open else { continue };
+                    match (f.card, verb) {
+                        (_, Verb::Shuffle) => {}
+                        (_, Verb::Draw) if own && !f.drew_all => {
+                            f.drawn += count;
+                            f.left = left > 0;
+                            f.holds = their_curses > 0;
+                        }
+                        (id::SCHOLAR, Verb::Discard | Verb::DiscardTogether) if own && f.drawn == 0 => {
+                            f.discarded += count;
+                            f.left = left > 0;
+                        }
+                        (id::HIDEOUT, Verb::Trash) if own && !f.trashed => {
+                            if *count != 1 {
+                                return Some(format!("Hideout trashed {count} cards"));
+                            }
+                            f.trashed = true;
+                            f.drew_all = true;
+                            f.victory = cards.iter().any(|&k| types(before, p, k).has(Types::VICTORY));
+                        }
+                        // In a possessed turn the possessor gains it.
+                        (id::HIDEOUT, Verb::Gain) if f.trashed && is_curse => f.cursed = true,
+                        (id::OLD_WITCH, Verb::Reveal) if !own && cards.contains(&id::MOAT) => f.moat = true,
+                        (id::OLD_WITCH, Verb::Gain) if !own && is_curse => {
+                            f.cursed = true;
+                            f.drew_all = true;
+                            f.holds = their_curses > 0;
+                        }
+                        _ => f.drew_all |= f.drawn > 0,
+                    }
+                }
+                _ => {}
+            }
+            if let Some(f) = self.open.filter(|f| f.card == id::SCHOLAR) {
+                after_scholar = Some(f.drawn);
+            }
+        }
+        if answer.is_some_and(|chosen| chosen != Choice::Stop) {
+            return Some("Old Witch: a Curse chosen and none trashed".to_string());
+        }
+        // Two Actions a play of Hideout, where the step holds no other play and ends in the turn.
+        if hideouts > 0 && !others && s.turn.number == before.turn.number {
+            let spent = u8::from(d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0);
+            let want = before.turn.actions - spent + 2 * hideouts;
+            if s.turn.actions != want {
+                return Some(format!("Hideout: {} Actions, {want} by the count", s.turn.actions));
+            }
+        }
+        let next = s.decision();
+        if let Some(f) = &mut self.open {
+            f.asked |= next.is_some_and(|n| n.kind.asker == Asker::Card(id::OLD_WITCH) && n.subject == victim);
+        }
+        let over = next.is_none_or(|n| matches!(n.kind.asker, Asker::Turn(_)) && n.kind.step == 0);
+        over.then(|| self.open.take()).flatten().and_then(|f| f.close(curses))
+    }
+
+    fn counted(&mut self, judged: Option<Judged>, before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         let trading = next == Some((Asker::Card(id::SEA_TRADE), 0));
         let played = match (d.kind.asker, c) {

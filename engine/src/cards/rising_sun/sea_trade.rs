@@ -48,6 +48,7 @@ holds!(Trash { buyer, n });
 
 #[cfg(test)]
 mod tests {
+    use crate::decision::Asker;
     use crate::selfcheck::kit::*;
     use crate::setup::Kingdom;
     use crate::turn::{Counter, Step};
@@ -162,15 +163,62 @@ mod tests {
         assert_eq!(g.count(Loc::PossessedTrash(P1), id::ESTATE), 1);
     }
 
+    /// Every Action card of a kingdom with Druid, the Will-o'-Wisps beside the Supply included, is
+    /// in play and as many cards are trashed at once, with Tomb listening.
+    #[test]
+    fn the_stack_bound_holds_the_will_o_wisps() {
+        let piles = ["Village", "Smithy", "Market", "Festival", "Laboratory", "Moat", "Militia", "Workshop", "Bazaar"];
+        let mut names = piles.to_vec();
+        names.push("Druid");
+        let k = Kingdom::from_names(&names, &["Sea Trade", "Tomb"]).expect("a kingdom");
+        let mut g = Game::of(k.clone(), Rules::default(), 17);
+        g.ask_everything();
+        let actions: u16 = names
+            .iter()
+            .map(|&n| CardId::by_name(n).expect("a card"))
+            .chain([id::WILL_O_WISP])
+            .map(|c| g.all_into_play(P0, c))
+            .sum();
+        let mut held = 0;
+        for c in [id::COPPER, id::SILVER, id::GOLD] {
+            while held < actions && g.count(Loc::Supply, c) > 0 {
+                g.to_hand(P0, c);
+                held += 1;
+            }
+        }
+        g.action_phase();
+        g.until(P0, Phase::Buy);
+        g.run_steps(&[Step::Counter(Counter::Coins(4))]);
+        g.step(EVENT);
+        let mut trashed = 0;
+        while g.asks().map(|a| a.1) == Some(Asker::Card(id::SEA_TRADE)) {
+            let pick = g.legal().into_iter().find(|c| matches!(c, Choice::Card(_))).expect("a card to trash");
+            g.step(pick);
+            trashed += 1;
+        }
+        assert_eq!(trashed, actions);
+        assert!(g.max.stack <= k.stack_bound(), "stack {} over {}", g.max.stack, k.stack_bound());
+    }
+
     #[test]
     fn the_cards_drawn_are_hidden() {
-        let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
-            let mut top = vec![y];
+        // One swapped card is drawn by the Event, and its partner is held, twice over.
+        let w = [(id::GOLD, id::SILVER), (id::SILVER, id::GOLD)].map(|(x, y)| {
+            let mut g = game();
+            let mut top = vec![id::COPPER, y];
             top.extend([id::COPPER; 12]);
-            g.arrange(P0, &[id::VILLAGE, x, id::COPPER], &top, &[], &[]);
+            top.push(y);
+            let hand = [id::VILLAGE, x, x, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+            g.arrange(P0, &hand, &top, &[], &[]);
             g.action_phase();
+            g.play(id::VILLAGE);
+            g.until(P0, Phase::Treasure);
+            for _ in 0..4 {
+                g.play(id::COPPER);
+            }
+            g.until(P0, Phase::Buy);
+            g
         });
-        let mut play = playing(&[id::VILLAGE]);
-        alike(P1, w, 1, move |g| play(g));
+        unseen(P1, w, &[EVENT]);
     }
 }

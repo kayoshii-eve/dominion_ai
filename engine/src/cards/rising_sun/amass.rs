@@ -51,13 +51,14 @@ holds!(GainAction { buyer });
 
 #[cfg(test)]
 mod tests {
+    use crate::decision::Asker;
     use crate::selfcheck::kit::*;
     use crate::setup::Kingdom;
     use crate::turn::{Counter, Step};
 
     const EVENT: Choice = Choice::Card(id::AMASS);
     fn game() -> Game {
-        let piles = ["Village", "Laboratory", "Caravan", "Gardens", "Market", "Rice"];
+        let piles = ["Village", "Laboratory", "Caravan", "Gardens", "Market", "Rice", "Nobles"];
         let k = Kingdom::from_names(&piles, &["Amass"]).expect("a kingdom");
         Game::of(k, Rules::default(), 17)
     }
@@ -84,6 +85,7 @@ mod tests {
         g.step(EVENT);
         assert_eq!(g.legal().len(), 4, "Village, Laboratory, Caravan, Market: {:?}", g.legal());
         g.refused(card(id::GARDENS));
+        g.refused(card(id::NOBLES));
         g.step(card(id::LABORATORY));
         assert_eq!((g.count(Loc::Discard(P0), id::LABORATORY), g.buys(), g.coins()), (1, 1, 0));
     }
@@ -92,6 +94,7 @@ mod tests {
     fn an_action_in_play_leaves_the_purchase_alone() {
         let mut g = buy_phase(&[id::VILLAGE], 2);
         g.step(EVENT);
+        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Turn(Phase::Buy)), "nothing is asked");
         assert_eq!((g.size(Loc::Discard(P0)), g.buys(), g.coins()), (0, 1, 1), "Village draws a Copper");
     }
 
@@ -130,6 +133,7 @@ mod tests {
         g.step(Choice::Mode(0));
         g.run_steps(&[Step::Counter(Counter::Buys(1))]);
         g.step(EVENT);
+        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Turn(Phase::Buy)), "nothing is asked");
         assert_eq!(g.size(Loc::Discard(P0)), 0);
     }
 

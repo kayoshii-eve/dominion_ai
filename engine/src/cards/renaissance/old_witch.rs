@@ -90,6 +90,7 @@ mod tests {
         g.play(id::OLD_WITCH);
         assert_eq!(g.asks(), Some((P1, Asker::Card(id::OLD_WITCH), 0)));
         assert_eq!(g.legal(), [Choice::Stop, card(id::CURSE)]);
+        assert_eq!(victim(&g), (1, 1), "the gain comes before the question");
         g.step(card(id::CURSE));
         assert_eq!((g.size(Loc::Hand(P0)), victim(&g)), (3, (1, 0)));
 
@@ -176,6 +177,7 @@ mod tests {
     #[test]
     fn the_draw_and_the_victims_hand_are_hidden() {
         alike(P1, drawing(&PILES, id::OLD_WITCH, 3), 1, playing(&[id::OLD_WITCH]));
+        unseen(P1, holding(&PILES, id::OLD_WITCH, 3), &[card(id::OLD_WITCH)]);
         let w = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
             let mut top = vec![y];
             top.extend([id::COPPER; 8]);

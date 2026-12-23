@@ -138,6 +138,18 @@ mod tests {
         assert_eq!((g.size(Loc::Hand(P0)), g.actions()), (7, 2));
     }
 
+    /// A Reckless pile: the instructions are followed twice, a trash and its draws each time.
+    #[test]
+    fn a_reckless_rice_broker_trashes_and_draws_twice() {
+        let mut g = Game::traits(&PILES, &["Reckless"], &[("Reckless", "Rice Broker")]);
+        g.ask_everything();
+        g.arrange(P0, &[id::RICE_BROKER, id::VILLAGE, id::COPPER], &DECK, &[], &[]);
+        g.action_phase();
+        assert_eq!(drawn(&mut g, id::VILLAGE), 1 + 5);
+        g.step(card(id::COPPER));
+        assert_eq!((g.size(Loc::Hand(P0)), g.actions()), (5 + 2, 2));
+    }
+
     #[test]
     fn in_a_possessed_turn() {
         let mut g = Game::new(&["Rice Broker", "Village", "Possession"]);
@@ -164,5 +176,19 @@ mod tests {
             Some((_, crate::decision::Asker::Card(id::RICE_BROKER), _)) => card(id::COPPER),
             _ => playing(&[id::RICE_BROKER])(g),
         });
+
+        // A card held that nothing draws: a Treasure's two draws, an Action's five.
+        for (trashed, n) in [(id::COPPER, 2), (id::VILLAGE, 5)] {
+            let held = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+                let mut top = vec![y; n];
+                top.extend([id::COPPER; 12]);
+                top.push(y);
+                let mut hand = vec![id::RICE_BROKER, trashed];
+                hand.extend(vec![x; n + 1]);
+                g.arrange(P0, &hand, &top, &[], &[]);
+                g.action_phase();
+            });
+            unseen(P1, held, &[card(id::RICE_BROKER), card(trashed)]);
+        }
     }
 }

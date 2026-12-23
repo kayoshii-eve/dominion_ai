@@ -3900,7 +3900,7 @@ impl Game {
             || self.empires.is_some()
             || self.mats.is_some()
             || self.triggers.is_some();
-        let moves = records || OwedRecord::reads_moves(s);
+        let moves = records || OwedRecord::reads_moves(s) || Tallies::reads_moves(s, d);
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
@@ -3949,7 +3949,7 @@ impl Game {
         self.owed.read(s, call.is_some(), &log);
         self.counts.read(s, &log);
         let counted = self.counts.differs(s, before.turn.number, actions);
-        let tallied = self.tallies.differs(judged, &before, s, d, c);
+        let tallied = self.tallies.differs(judged, &before, s, d, c, &log);
         let owed = steps.take_started().iter().find_map(|t| self.owed.started(s, t));
         let owed = owed.or_else(|| steps.take_opened().iter().find_map(|(n, has)| self.owed.opened(*n, has)));
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
@@ -5450,6 +5450,46 @@ mod tests {
             let (game, _) = checked(g, &[&[kit::card(id::HIGHWAY)], then].concat(), 1);
             assert_eq!(game.failure, None, "{held:?}");
         }
+    }
+
+    /// Hideout, Scholar and Old Witch are followed through the log: under Throne Room, after a
+    /// Debt was paid off, and where the turn ends in the step.
+    #[test]
+    fn hideout_scholar_and_old_witch_are_followed() {
+        let [throne, hideout, scholar, witch, estate, copper, curse] =
+            [id::THRONE_ROOM, id::HIDEOUT, id::SCHOLAR, id::OLD_WITCH, id::ESTATE, id::COPPER, id::CURSE];
+        let piles = ["Hideout", "Scholar", "Old Witch", "Throne Room", "Highway"];
+        let cases: [(&[CardId], &[CardId]); 3] = [
+            (&[throne, hideout, estate, copper], &[throne, hideout, estate, copper]),
+            (&[throne, scholar, copper], &[throne, scholar]),
+            (&[throne, witch], &[throne, witch, curse, curse]),
+        ];
+        for (held, then) in cases {
+            let mut g = kit::Game::with(&piles, Rules { auto_single: true }, 17);
+            g.arrange(Player::P0, held, &[copper; 12], &[], &[]);
+            g.arrange(Player::P1, &[curse, curse], &[copper; 5], &[], &[]);
+            g.action_phase();
+            let (game, _) = checked(g, &then.iter().map(|&c| kit::card(c)).collect::<Vec<_>>(), 1);
+            assert_eq!(game.failure, None, "{held:?}");
+        }
+        // A Debt paid off with a Copper, between the Scholar and the Buy.
+        let mut g = kit::Game::with(&piles, Rules::default(), 17);
+        g.arrange(Player::P0, &[scholar], &[copper; 12], &[], &[]);
+        g.action_phase();
+        g.set_debt(Player::P0, 1);
+        let paid = [kit::card(scholar), kit::card(copper), Choice::PAY_DEBT];
+        assert_eq!(checked(g, &paid, 1).0.failure, None);
+        // With Debt and no coins the Scholar's turn ends in its step: the hand after it is new.
+        let mut g = kit::Game::with(&piles, Rules { auto_single: true }, 17);
+        g.arrange(Player::P0, &[id::HIGHWAY, scholar], &[estate; 8], &[], &[]);
+        g.action_phase();
+        g.set_debt(Player::P0, 1);
+        let turn = g.s.turn.number;
+        let script = [kit::card(id::HIGHWAY), kit::card(scholar)];
+        let mut ran = g;
+        script.iter().for_each(|&c| ran.step(c));
+        assert!(ran.s.turn.number > turn, "the turn ends in the Scholar's step");
+        assert_eq!(checked(g, &script, 1).0.failure, None);
     }
 
     /// With Debt to pay off, Tomb's trigger is a choice, so a decision comes between the two
@@ -7041,6 +7081,25 @@ pub(crate) mod kit {
             self.keep(&steps);
         }
 
+        /// Moves a card of the pile of `c` to `p`'s hand, without the gain's triggers.
+        pub(crate) fn to_hand(&mut self, p: Player, c: CardId) {
+            let k = self.slot(c);
+            let gain = crate::zones::Move::Gain(k, crate::turn::GainTo::Hand);
+            self.s.zones.apply(&self.s.kinds, p, p, gain, &mut self.rng);
+        }
+
+        /// Puts every card of the pile of `c` into play for `p`, and counts them.
+        pub(crate) fn all_into_play(&mut self, p: Player, c: CardId) -> u16 {
+            let k = self.slot(c);
+            let n = self.s.count(Loc::Supply, k);
+            for _ in 0..n {
+                self.to_hand(p, c);
+                let s = &mut self.s;
+                s.zones.enter_play(&s.kinds, p, k, Loc::Hand(p), s.pending.hosts(), &mut self.rng).expect("room");
+            }
+            n.into()
+        }
+
         /// Runs `steps` in order at the decision in progress, as a hook would plan them, up to
         /// the next decision: for a step no running card plans yet (Famine's `DiscardAside`).
         pub(crate) fn run_steps(&mut self, steps: &[crate::turn::Step]) {
@@ -7396,6 +7455,32 @@ pub(crate) mod kit {
             g.arrange(P0, &hand, &top, &[], &[]);
             g.action_phase();
         })
+    }
+
+    /// `drawing` for a card that draws `n`, with one more swapped card held that nothing draws,
+    /// its partner deep in the deck: the hands stay apart after the draw.
+    pub(crate) fn holding(piles: &[&str], card: CardId, n: usize) -> [Game; 2] {
+        worlds(piles, id::GOLD, id::SILVER, |g, x, y| {
+            let mut hand = vec![card, id::COPPER];
+            hand.extend(vec![x; n + 1]);
+            let mut top = vec![y; n];
+            top.extend([id::COPPER; 16]);
+            top.push(y);
+            g.arrange(P0, &hand, &top, &[], &[]);
+            g.action_phase();
+        })
+    }
+
+    /// Steps both worlds with `choices` and compares `viewer`'s observations after each. The turn
+    /// must not end: its Clean-up shows a card of hands that differ.
+    pub(crate) fn unseen(viewer: Player, [mut a, mut b]: [Game; 2], choices: &[Choice]) {
+        let turn = a.s.turn.number;
+        for &c in choices {
+            a.step(c);
+            b.step(c);
+            assert_eq!(a.s.turn.number, turn, "the turn ended at {c:?}");
+            assert!(a.s.observe(viewer) == b.s.observe(viewer), "{viewer:?} told the worlds apart at {c:?}");
+        }
     }
 
     /// Plays the first card of `cards` offered, else Stop, else the first legal choice.

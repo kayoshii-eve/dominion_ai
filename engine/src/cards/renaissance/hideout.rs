@@ -168,5 +168,6 @@ mod tests {
     #[test]
     fn the_draw_is_hidden() {
         alike(P1, drawing(&PILES, id::HIDEOUT, 1), 1, playing(&[id::HIDEOUT]));
+        unseen(P1, holding(&PILES, id::HIDEOUT, 1), &[card(id::HIDEOUT), card(id::COPPER)]);
     }
 }

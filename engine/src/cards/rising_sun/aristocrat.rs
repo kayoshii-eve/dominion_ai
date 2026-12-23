@@ -55,14 +55,17 @@ mod tests {
 
     #[test]
     fn the_effect_follows_the_number_in_play() {
-        let mut g = ready(&[id::ARISTOCRAT; 5]);
+        let mut g = ready(&[id::ARISTOCRAT; 9]);
         g.run_steps(&[Step::Counter(Counter::Actions(9))]);
         let mut after = Vec::new();
-        for _ in 0..5 {
+        for _ in 0..9 {
             g.play(id::ARISTOCRAT);
             after.push(state(&g));
         }
-        assert_eq!(after, [(12, 4, 0, 1), (11, 6, 0, 1), (10, 5, 3, 1), (9, 4, 3, 4), (11, 3, 3, 4)]);
+        let first = [(12, 8, 0, 1), (11, 10, 0, 1), (10, 9, 3, 1), (9, 8, 3, 4), (11, 7, 3, 4)];
+        assert_eq!(after[..5], first);
+        // 6 to 8 give what 2 to 4 gave; 9 gives nothing.
+        assert_eq!(after[5..], [(10, 9, 3, 4), (9, 8, 6, 4), (8, 7, 6, 7), (7, 6, 6, 7)]);
     }
 
     #[test]
@@ -150,5 +153,14 @@ mod tests {
             g.action_phase();
         });
         alike(P1, w, 1, playing(&[id::ARISTOCRAT]));
+
+        let held = worlds(&PILES, id::GOLD, id::SILVER, |g, x, y| {
+            let mut top = vec![y; 3];
+            top.extend([id::COPPER; 12]);
+            top.push(y);
+            g.arrange(P0, &[id::ARISTOCRAT, id::ARISTOCRAT, x, x, x, x], &top, &[], &[]);
+            g.action_phase();
+        });
+        unseen(P1, held, &[card(id::ARISTOCRAT), card(id::ARISTOCRAT)]);
     }
 }
