@@ -216,6 +216,8 @@ def engine(root: Path) -> tuple[dict[str, str], dict[str, str]]:
     built = {slugs[str(f.relative_to(folder).with_suffix(""))]: code(f) for f in sorted(folder.glob("*/*.rs"))}
     turn = code(root / "engine/src/turn.rs")
     asks = {m[1]: m[0] for m in re.finditer(r"impl Decide<Engine> for (\w+) \{.*?\n\}", turn, re.S)}
+    if re.search(r"\bstruct MayAct\b", turn):  # answered by the frame itself, with no `Decide`
+        asks["MayAct"] = ""
     whens = re.search(r"enum When \{(.*?)\n\}", turn, re.S)
     for name in re.findall(r"^    (\w+),", whens[1] if whens else "", re.M):
         asks[f"window:{name}"] = ""
