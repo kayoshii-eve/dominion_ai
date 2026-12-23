@@ -15,7 +15,8 @@ accepts where the engine asks it:
            of another card's file), `window:When` (a window of turn.rs), `turn:Name` (a decision of
            the turn structure), `always` (an answer that stands beside every decision, as paying off
            Debt), or `-` when it is not asked
-    gap    for a row with a `gap`: `step:Name` or `turn:Name` that opens the place for it, else `-`
+    gap    for a row with a `gap`: `step:Name` or `turn:Name` that opens the place for it, else `-`;
+           `turn:MayAct` only when the card's own code opens it
     why    needed for each `-`: `not built: ...`, `cannot matter: ...`, or `recorded: Q-0000 ...`
            for a reading of docs/rules/open-questions.md; beside a place it says what that place leaves out
 
@@ -60,6 +61,8 @@ REASONS = re.compile(r"(not built|cannot matter): .|recorded: Q-\d{4} .")
 # Accepted cards whose gap waits for the engine. A unit that builds a card builds its gap, or says why
 # the gap cannot matter; it does not add a name here.
 OPEN_GAPS = {"Poor House"}
+# How a card's code opens `turn:MayAct`, the place between two instructions.
+MAY_ACT = re.compile(r"\bmay_act\(|\blose_coins\(")
 TOGETHER_COLUMNS = "moment card turn matters source doubt".split()
 # The moments at which effects of several cards can be due, and the window of turn.rs that lists them.
 MOMENTS = {
@@ -283,6 +286,11 @@ def engine_problems(
             out.append(f"{line['at']}: {key[0]} {key[1]}: `gap` must be filled exactly when the row has a gap")
         if (open_ends or line["why"]) and not REASONS.match(line["why"]):
             out.append(f"{line['at']}: {key[0]} {key[1]}: `why` holds no reason")
+        opens = "MayAct" in turn and MAY_ACT.search(built.get(key[0], "")) is not None
+        if key[0] in built and "turn:MayAct" in line["gap"] and not opens:
+            out.append(f"{line['at']}: {key[0]}: the card's code opens no turn:MayAct")
+        if line["gap"] == "-" and opens:
+            out.append(f"{line['at']}: {key[0]}: the card's code opens turn:MayAct and `gap` does not say so")
         if line["gap"] == "-" and line["why"].startswith("not built") and key[0] in built and key[0] not in OPEN_GAPS:
             out.append(f"{line['at']}: {key[0]} is accepted by the engine and its gap is not built")
     for card, moment in sorted(silent):

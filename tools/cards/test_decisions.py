@@ -44,6 +44,14 @@ class Accepting(unittest.TestCase):
             self.found({"Souk": NO_PAUSE}, [*self.lines, line]),
         )
 
+    def test_a_place_in_a_gap_is_one_the_card_opens(self):
+        line = {"card": "Souk", "n": "1", "asked": "-", "gap": "turn:MayAct", "why": "cannot matter: no question", "at": "engine.tsv:0"}
+        said = "engine.tsv:0: Souk: the card's code opens no turn:MayAct"
+        turn = self.turn | {"MayAct": ""}
+        run = lambda text: d.engine_problems(self.tables, self.together, [*self.lines, line], self.built | {"Souk": text}, turn)  # noqa: E731
+        self.assertIn(said, run(NO_PAUSE))
+        self.assertNotIn(said, run("p.lose_coins(n);" + NO_PAUSE))
+
     def test_a_card_accepted_with_a_choice_it_does_not_ask_fails(self):
         self.assertNotIn("Masquerade", self.built)
         self.assertTrue(any("Masquerade is accepted" in p for p in self.found({"Masquerade": NO_PAUSE})))
