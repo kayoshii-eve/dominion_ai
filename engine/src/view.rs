@@ -48,6 +48,7 @@ pub enum Verb {
     RevealTopdeck,
     DiscardToDeck,
     DiscardToDeckShown,
+    DiscardToHand,
     SetAside,
     /// A card of the open set-aside group to hand (Sage).
     AsideToHand,
@@ -126,6 +127,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::RevealTopdeck(_) => (Verb::RevealTopdeck, All),
         Move::DiscardToDeck(_) => (Verb::DiscardToDeck, Count),
         Move::DiscardToDeckShown(..) => (Verb::DiscardToDeckShown, All),
+        Move::DiscardToHand(_) => (Verb::DiscardToHand, All),
         Move::SetAside(_) => (Verb::SetAside, All),
         Move::ToTavern(_) => (Verb::ToTavern, All),
         Move::AsideToHand(_) => (Verb::AsideToHand, All),
@@ -527,6 +529,7 @@ fn rank(verb: Verb) -> u8 {
         Verb::Stranded => 40,
         Verb::GroupAside => 41,
         Verb::GroupReturn => 42,
+        Verb::DiscardToHand => 43,
     }
 }
 
@@ -753,7 +756,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 47;
+    const MOVES: usize = 48;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -807,6 +810,7 @@ mod tests {
             Move::ReturnGroup(_) => 44,
             Move::StrandGroup(_) => 45,
             Move::ShownToHand(..) => 46,
+            Move::DiscardToHand(_) => 47,
         }
     }
 
@@ -882,6 +886,7 @@ mod tests {
             Move::AsideToHand(k),
             Move::DiscardFromTop(1),
             Move::ShownToHand(k, 2),
+            Move::DiscardToHand(k),
         ];
         let mut seen = [false; MOVES];
         for m in moves {

@@ -745,6 +745,21 @@ impl Observation {
         self.masked.obelisk_pile().map(|k| self.masked.id(k))
     }
 
+    /// The cards of the Supply pile that holds, or held, `card`, from the top down. Every player
+    /// may look through a pile of several kinds (Dominion-Empires-Rules p.5), so its order is
+    /// public all game; only the first can be bought, gained or named.
+    pub fn pile(&self, card: CardId) -> Vec<CardId> {
+        let s = &self.masked;
+        let Some(k) = s.slot_of(card).filter(|&k| s.zones.has_pile(k)) else { return Vec::new() };
+        let column = s.zones.column(k).map(|cards| cards.iter().rev().map(|&c| s.id(c)).collect());
+        column.unwrap_or_else(|| vec![card; usize::from(s.count(Loc::Supply, k))])
+    }
+
+    /// The top card of the first Supply pile that holds several kinds in an order.
+    pub(crate) fn first_of_columns(&self) -> Option<CardId> {
+        self.masked.zones.columns().find_map(|cards| cards.last()).map(|&k| self.masked.id(k))
+    }
+
     /// The landscapes of the game (Events, Landmarks, Ways, Traits), in the order the kingdom named them:
     /// public to both players all game, as every landscape is.
     pub fn landscapes(&self) -> &[CardId] {
@@ -805,6 +820,7 @@ impl Observation {
         let (sa, sb) = (a.stack.as_slice(), b.stack.as_slice());
         let at = sa.iter().zip(sb).position(|(x, y)| x != y).unwrap_or(sa.len().min(sb.len()));
         parts.extend([
+            ("the order of a Supply pile".into(), !a.zones.columns().eq(b.zones.columns())),
             ("zones".into(), a.zones != b.zones),
             (format!("the frame stack at {at}: {:?} against {:?}", sa.get(at), sb.get(at)), a.stack != b.stack),
             ("pending".into(), a.pending != b.pending),

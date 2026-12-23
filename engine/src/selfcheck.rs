@@ -10747,6 +10747,7 @@ pub(crate) mod kit {
             if !self.s.in_supply(k) && self.s.count(Loc::Supply, k) == 0 {
                 self.s.zones.trash_to_supply(k);
             }
+            self.s.zones.bring_up(k);
             assert_eq!(self.mv(p, Move::Gain(k, to)).moved, 1, "the Supply has a {}", c.name());
         }
 
@@ -10851,6 +10852,7 @@ pub(crate) mod kit {
         pub(crate) fn drain(&mut self, c: CardId, n: u8) {
             let k = self.slot(c);
             for _ in 0..n {
+                self.s.zones.bring_up(k);
                 self.mv(P0, Move::Trash(k, Loc::Supply));
             }
         }
@@ -10880,9 +10882,11 @@ pub(crate) mod kit {
             self.keep(&steps);
         }
 
-        /// Moves a card of the pile of `c` to `p`'s hand, without the gain's triggers.
+        /// Moves a `c` of its pile, wherever it lies there, to `p`'s hand, without the gain's
+        /// triggers.
         pub(crate) fn to_hand(&mut self, p: Player, c: CardId) {
             let k = self.slot(c);
+            self.s.zones.bring_up(k);
             let gain = crate::zones::Move::Gain(k, crate::turn::GainTo::Hand);
             self.s.zones.apply(&self.s.kinds, p, p, gain, &mut self.rng);
         }

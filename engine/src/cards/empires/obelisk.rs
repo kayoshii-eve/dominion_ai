@@ -1,6 +1,6 @@
 //! A Landmark. At game end, 2 points for each card a player has from the pile chosen at setup,
-//! one of the Action Supply piles (Dominion-Empires-Rules p.13). The pile is a kind: no split
-//! pile runs yet.
+//! one of the Action Supply piles (Dominion-Empires-Rules p.13): of a split pile, for the cards of
+//! both kinds.
 
 use crate::card::prelude::*;
 
@@ -12,7 +12,7 @@ impl Behavior for Obelisk {
 }
 
 fn score(s: &State, p: Player) -> i16 {
-    s.obelisk_pile().map_or(0, |k| 2 * s.owned_of(p, k) as i16)
+    s.obelisk_pile().map_or(0, |pile| 2 * s.owned_of_pile(p, pile) as i16)
 }
 
 frames!(Obelisk => enum Frame {});

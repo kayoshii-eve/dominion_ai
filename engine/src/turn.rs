@@ -459,6 +459,11 @@ pub(crate) enum Step {
         card: Slot,
         n: u8,
     },
+    /// A card of the discard pile to hand, revealed (Settlers).
+    DiscardToHand {
+        player: Player,
+        card: Slot,
+    },
     /// Hand to the open set-aside group, face up (Library's skipped card).
     SetAside {
         player: Player,
@@ -1936,7 +1941,11 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     let traits = s.landscapes.traits;
     for &(pile, _) in traits.as_slice() {
         if s.traits_of(pile).any(|t| t.return_from_play) {
-            steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, pile), chance).moved);
+            // Of a pile of several kinds the ones that lay lower return first, so that the pile
+            // lies as it did at setup. Assumption (Q-0420).
+            for k in s.zones.kinds_of_pile(pile) {
+                steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, k), chance).moved);
+            }
         }
     }
     apply(s, p, Move::Cleanup(hosts), chance);
@@ -2324,6 +2333,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::RevealTopdeck { player, card } => apply(s, player, Move::RevealTopdeck(card), chance),
         Step::DiscardToDeck { player, card } => apply(s, player, Move::DiscardToDeck(card), chance),
         Step::DiscardToDeckShown { player, card, n } => apply(s, player, Move::DiscardToDeckShown(card, n), chance),
+        Step::DiscardToHand { player, card } => apply(s, player, Move::DiscardToHand(card), chance),
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::HandToTavern { player, card } => apply(s, player, Move::ToTavern(card), chance),
         Step::AsideToHand { player, card } => apply(s, player, Move::AsideToHand(card), chance),

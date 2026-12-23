@@ -549,6 +549,7 @@ fn visible(s: &State, viewer: Player) -> Visible {
     for at in [Loc::Supply, Loc::Trash] {
         public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
     }
+    public.extend(s.zones.columns().flatten().map(|k| k.index() as u8));
     let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer), Loc::VillageMat(viewer), Loc::Stranded(viewer)]
         .into_iter()
         .flat_map(|at| s.kinds.slots().map(move |k| s.zones.count(at, k)))
@@ -1156,7 +1157,10 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::RevealHand { player } => ("reveal the hand", player, all(Loc::Hand(player))),
         Step::RevealTopdeck { player, card } => ("reveal onto the deck", player, in_hand(player, card)),
         Step::RevealTop { player, .. } => (REVEALED, player, arrived(before, after, Loc::Aside(player))),
-        Step::TopToHand { player } | Step::ShownToHand { player, .. } | Step::AsideToHand { player, .. } => {
+        Step::TopToHand { player }
+        | Step::ShownToHand { player, .. }
+        | Step::AsideToHand { player, .. }
+        | Step::DiscardToHand { player, .. } => {
             ("reveal into the hand", player, arrived(before, after, Loc::Hand(player)))
         }
         Step::RevealDiscard { player } => ("reveal the discard pile", player, all(Loc::Discard(player))),
@@ -3069,6 +3073,7 @@ mod tests {
             EngineFrame::Step(Step::RevealTopdeck { player: p, card: k }),
             EngineFrame::Step(Step::DiscardToDeck { player: p, card: k }),
             EngineFrame::Step(Step::DiscardToDeckShown { player: p, card: k, n: 1 }),
+            EngineFrame::Step(Step::DiscardToHand { player: p, card: k }),
             EngineFrame::Step(Step::SetAside { player: p, card: k }),
             EngineFrame::Step(Step::HandToTavern { player: p, card: k }),
             EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0, end: 2 }),

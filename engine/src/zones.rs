@@ -362,14 +362,12 @@ impl Own {
     }
 }
 
-/// A supply pile. M1 piles are all `Uniform`; the other orders let split piles, Knights,
-/// Ruins and Castles extend this enum instead of replacing the supply.
+/// What a supply pile holds, and in which order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PileOrder {
     Uniform(Slot),
-    /// Split and rotating piles. Castles need 8 (later work, capacity table).
-    #[expect(dead_code, reason = "built for split and rotating piles: later work (the capacity table names Castles)")]
-    Runs(Inline<Slot, 4>),
+    /// Several kinds in a public order: the index of its `Column` in `Supply::columns`.
+    Column(u8),
     #[expect(dead_code, reason = "built for Knights and Ruins piles: later work")]
     Shuffled {
         top: Option<Slot>,
@@ -378,8 +376,83 @@ pub(crate) enum PileOrder {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Supply {
+    /// Every card of every pile by kind, those of the columns included.
     counts: Counts,
     piles: Inline<Pile, 24>,
+    /// One for each `PileOrder::Column`, at most one for each kingdom pile.
+    columns: Inline<Column, 11>,
+}
+
+/// The cards of a pile of several kinds, from the bottom up (split piles, Castles). A card put
+/// back lies on top, so equal kinds can lie apart. Both players may look through the pile
+/// (Dominion-Empires-Rules p.5); only its top card can be bought, gained or named.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Column {
+    /// The pile's kinds have neighbouring slots: `first`, the kind on top as the game starts and
+    /// the pile's name (`Zones::pile_of`), to `last`.
+    first: Slot,
+    last: Slot,
+    cards: Inline<Slot, COLUMN_CAP>,
+}
+
+/// Cards of a pile of several kinds: at most 16, four each of four kinds.
+const COLUMN_CAP: usize = 16;
+
+impl Column {
+    fn holds(&self, k: Slot) -> bool {
+        self.first <= k && k <= self.last
+    }
+}
+
+impl Supply {
+    /// The column that cards of kind `k` belong to, whether it holds one now or not.
+    fn column_of(&mut self, k: Slot) -> Option<&mut Column> {
+        self.columns.as_mut_slice().iter_mut().find(|c| c.holds(k))
+    }
+
+    /// Takes a card of kind `k` that can be had now: in a column, only the top one.
+    fn take(&mut self, k: Slot) -> bool {
+        if let Some(column) = self.column_of(k) {
+            if column.cards.last() != Some(&k) {
+                return false;
+            }
+            column.cards.pop();
+        }
+        self.counts.remove(k)
+    }
+
+    fn put(&mut self, k: Slot) {
+        if let Some(column) = self.column_of(k) {
+            column.cards.push(k);
+        }
+        self.counts.add(k);
+    }
+
+    /// Whether `p` is where a card of kind `k` goes back to.
+    fn holds(&self, p: &Pile, k: Slot) -> bool {
+        match p.order {
+            PileOrder::Uniform(u) => u == k,
+            PileOrder::Column(i) => self.columns.as_slice()[usize::from(i)].holds(k),
+            PileOrder::Shuffled { .. } => false,
+        }
+    }
+
+    /// Whether kind `k` is the one that can be had from `p` now.
+    fn offers(&self, p: &Pile, k: Slot) -> bool {
+        match p.order {
+            PileOrder::Uniform(u) => u == k,
+            PileOrder::Column(i) => self.columns.as_slice()[usize::from(i)].cards.last() == Some(&k),
+            PileOrder::Shuffled { top } => top == Some(k),
+        }
+    }
+
+    fn emptied(&self, p: &Pile) -> bool {
+        match p.order {
+            PileOrder::Uniform(k) => self.counts.get(k) == 0,
+            PileOrder::Column(i) => self.columns.as_slice()[usize::from(i)].cards.len() == 0,
+            PileOrder::Shuffled { top } => top.is_none(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -789,6 +862,8 @@ pub(crate) enum Move {
     /// Public. A new top, when the last of its kind went, is drawn once all have left: what lies on
     /// top in between is not shown.
     DiscardToDeckShown(Slot, u8),
+    /// Discard pile to hand, revealed (Settlers' Copper). Public.
+    DiscardToHand(Slot),
     /// Hand to the open set-aside group. Public.
     SetAside(Slot),
     /// Hand to the Tavern mat (Miser's Copper). Public.
@@ -920,6 +995,7 @@ impl Move {
             | Move::Discard(..)
             | Move::RevealTopdeck(_)
             | Move::DiscardToDeckShown(..)
+            | Move::DiscardToHand(_)
             | Move::SetAside(_)
             | Move::ToTavern(_)
             | Move::AsideToHand(_)
@@ -1041,7 +1117,7 @@ impl Zones {
         }
         let mut z = Zones {
             own: [Own::EMPTY; Player::COUNT],
-            supply: Supply { counts: supply, piles: Inline::default() },
+            supply: Supply { counts: supply, piles: Inline::default(), columns: Inline::default() },
             trash: Counts::default(),
             play: InPlay {
                 cards: [Played::EMPTY; IN_PLAY_CAP],
@@ -1155,6 +1231,7 @@ impl Zones {
             Move::Topdeck(card) | Move::RevealTopdeck(card) => self.mv(Loc::Hand(p), card, Loc::Deck(p), l, pick),
             Move::DiscardToDeck(card) => self.mv(Loc::Discard(p), card, Loc::Deck(p), l, pick),
             Move::DiscardToDeckShown(card, n) => self.discard_to_deck_shown(p, card, n, pick),
+            Move::DiscardToHand(card) => self.mv(Loc::Discard(p), card, Loc::Hand(p), l, pick),
             Move::SetAside(card) => self.mv(Loc::Hand(p), card, Loc::Aside(p), l, pick),
             Move::ToTavern(card) => self.mv(Loc::Hand(p), card, Loc::Tavern(p), l, pick),
             Move::AsideToHand(card) => self.mv(Loc::Aside(p), card, Loc::Hand(p), l, pick),
@@ -1539,6 +1616,56 @@ impl Zones {
         c
     }
 
+    /// Setup: a Supply pile of several kinds, whose cards `counts` holds already. `cards` is each
+    /// kind from the top down with its copies; the kinds have neighbouring slots.
+    pub(in crate::kernel) fn add_column(&mut self, cards: &[(Slot, u8)]) {
+        let (first, last) = (cards[0].0, cards[cards.len() - 1].0);
+        let mut column = Column { first, last, cards: Inline::default() };
+        for &(k, n) in cards.iter().rev() {
+            for _ in 0..n {
+                column.cards.push(k);
+            }
+        }
+        let order = PileOrder::Column(self.supply.columns.len() as u8);
+        self.supply.columns.push(column);
+        self.supply.piles.push(Pile { order, in_supply: true, tokens: [0; 2] });
+    }
+
+    /// The kind that names the pile of `k`: `k` itself, or in a pile of several kinds the one on
+    /// top as the game starts. What is on a pile (a Trait, Obelisk's choice) is kept by it.
+    pub(crate) fn pile_of(&self, k: Slot) -> Slot {
+        self.supply.columns.as_slice().iter().find(|c| c.holds(k)).map_or(k, |c| c.first)
+    }
+
+    /// The kinds of the pile that `pile` names, from the one lowest at setup up.
+    pub(crate) fn kinds_of_pile(&self, pile: Slot) -> impl Iterator<Item = Slot> {
+        let column = self.supply.columns.as_slice().iter().find(|c| c.holds(pile));
+        let (first, last) = column.map_or((pile, pile), |c| (c.first, c.last));
+        (first.index()..=last.index()).rev().filter_map(Slot::new)
+    }
+
+    /// The cards of each pile of several kinds, from the bottom up, in the order of the piles.
+    pub(crate) fn columns(&self) -> impl Iterator<Item = &[Slot]> {
+        self.supply.columns.as_slice().iter().map(|c| c.cards.as_slice())
+    }
+
+    /// The cards of the pile of several kinds that `k` belongs to, from the bottom up.
+    pub(crate) fn column(&self, k: Slot) -> Option<&[Slot]> {
+        self.supply.columns.as_slice().iter().find(|c| c.holds(k)).map(|c| c.cards.as_slice())
+    }
+
+    /// Test setup, not a game move: the uppermost `k` of its column comes to the top, so that it
+    /// can be taken. The other cards keep their order.
+    #[cfg(any(test, kani))]
+    pub(crate) fn bring_up(&mut self, k: Slot) {
+        if let Some(column) = self.supply.column_of(k) {
+            if let Some(i) = column.cards.as_slice().iter().rposition(|&c| c == k) {
+                let card = column.cards.remove(i);
+                column.cards.push(card);
+            }
+        }
+    }
+
     /// Test setup: the kind `k` is left with no pile, as a card that never had one (Necropolis).
     #[cfg(test)]
     pub(crate) fn remove_pile(&mut self, k: Slot) {
@@ -1551,46 +1678,25 @@ impl Zones {
 
     /// Whether some pile, of the Supply or beside it, is where a card of kind `k` goes back to.
     pub(crate) fn has_pile(&self, k: Slot) -> bool {
-        self.supply.piles.as_slice().iter().any(|p| match p.order {
-            PileOrder::Uniform(u) => u == k,
-            PileOrder::Runs(ks) => ks.as_slice().contains(&k),
-            PileOrder::Shuffled { .. } => false,
-        })
+        self.supply.piles.as_slice().iter().any(|p| self.supply.holds(p, k))
     }
 
-    /// Whether a pile of the Supply holds kind `k`: only those can be bought (Dominion2nd p.5).
+    /// Whether kind `k` is the one a pile of the Supply offers now: the kind of a pile of one kind,
+    /// empty or not, or the card on top of a pile of several. Only those can be bought, gained or
+    /// named (Dominion2nd p.5, Dominion-Empires-Rules p.5).
     pub(crate) fn in_supply(&self, k: Slot) -> bool {
-        self.supply.piles.as_slice().iter().any(|p| {
-            p.in_supply
-                && match p.order {
-                    PileOrder::Uniform(u) => u == k,
-                    PileOrder::Runs(ks) => ks.as_slice().contains(&k),
-                    PileOrder::Shuffled { .. } => false,
-                }
-        })
+        self.supply.piles.as_slice().iter().any(|p| p.in_supply && self.supply.offers(p, k))
     }
 
     /// Supply piles with no card left, each pile once however many kinds it holds.
     pub(crate) fn empty_supply_piles(&self) -> u8 {
-        self.supply.piles.as_slice().iter().filter(|p| p.in_supply && self.emptied(p)).count() as u8
+        self.supply.piles.as_slice().iter().filter(|p| p.in_supply && self.supply.emptied(p)).count() as u8
     }
 
     /// Whether kind `k` comes from a Supply pile with no card left.
     pub(crate) fn from_empty_supply_pile(&self, k: Slot) -> bool {
-        let holds = |p: &&Pile| match p.order {
-            PileOrder::Uniform(u) => u == k,
-            PileOrder::Runs(ks) => ks.as_slice().contains(&k),
-            PileOrder::Shuffled { .. } => false,
-        };
-        self.supply.piles.as_slice().iter().filter(|p| p.in_supply).find(holds).is_some_and(|p| self.emptied(p))
-    }
-
-    fn emptied(&self, p: &Pile) -> bool {
-        match p.order {
-            PileOrder::Uniform(k) => self.supply.counts.get(k) == 0,
-            PileOrder::Runs(ks) => ks.as_slice().iter().all(|&k| self.supply.counts.get(k) == 0),
-            PileOrder::Shuffled { top } => top.is_none(),
-        }
+        let mut piles = self.supply.piles.as_slice().iter().filter(|p| p.in_supply);
+        piles.find(|p| self.supply.holds(p, k)).is_some_and(|p| self.supply.emptied(p))
     }
 
     /// Every card `p` has: hand, deck, discard pile, in play, the mats, the open set-aside group,
@@ -1649,6 +1755,15 @@ impl Zones {
                 || o.discard_top.is_some_and(|t| o.discard.get(t) == 0)
             {
                 return Some(format!("P{p} discard top {:?} with {} cards", o.discard_top, o.discard.total()));
+            }
+        }
+        for column in self.supply.columns.as_slice() {
+            let lie = |k: Slot| column.cards.as_slice().iter().filter(|&&c| c == k).count();
+            let kinds = (column.first.index()..=column.last.index()).filter_map(Slot::new);
+            let counted: usize = kinds.map(|k| usize::from(self.supply.counts.get(k))).sum();
+            let differs = |&k: &Slot| !column.holds(k) || lie(k) != usize::from(self.supply.counts.get(k));
+            if column.cards.as_slice().iter().any(differs) || column.cards.len() != counted {
+                return Some(format!("the pile {:?} does not hold the cards the Supply counts", column.cards));
             }
         }
         let waiting = self.waiting.as_slice();
@@ -1836,7 +1951,7 @@ impl Zones {
             }
             Loc::Aside(p) => self.own[p.index()].aside.remove(card).then_some(Seen::BOTH),
             Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.remove(card).then_some(Seen::BOTH),
-            Loc::Supply => self.supply.counts.remove(card).then_some(Seen::BOTH),
+            Loc::Supply => self.supply.take(card).then_some(Seen::BOTH),
             Loc::Trash => self.trash.remove(card).then_some(Seen::BOTH),
         }
     }
@@ -1892,7 +2007,7 @@ impl Zones {
             }
             Loc::Aside(p) => self.own[p.index()].aside.add(card),
             Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.add(card),
-            Loc::Supply => self.supply.counts.add(card),
+            Loc::Supply => self.supply.put(card),
             Loc::Trash => self.trash.add(card),
         }
     }
@@ -1911,7 +2026,10 @@ impl Zones {
     pub(in crate::kernel) fn copy_live(&mut self, from: &Zones) {
         let Zones { own, supply, trash, play, kept_aside, waiting } = from;
         self.own = *own;
-        self.supply = *supply;
+        let Supply { counts, piles, columns } = supply;
+        self.supply.counts = *counts;
+        self.supply.piles = *piles;
+        self.supply.columns.copy_live(columns);
         self.trash = *trash;
         self.play = *play;
         self.kept_aside = *kept_aside;
@@ -2427,6 +2545,7 @@ impl Zones {
     /// Test setup for `verify_turns`, not a game move: the Supply count of `k` becomes `n`, so
     /// the cards its exploration hands out never run a pile out.
     pub(in crate::kernel) fn set_supply(&mut self, k: Slot, n: u8) {
+        assert!(self.supply.column_of(k).is_none(), "a pile of several kinds keeps an order");
         self.supply.counts = self.supply.counts.with(k, n);
     }
 
@@ -2434,7 +2553,7 @@ impl Zones {
     /// the kit hands it out.
     pub(in crate::kernel) fn trash_to_supply(&mut self, k: Slot) {
         assert!(self.trash.remove(k), "no copy in the trash");
-        self.supply.counts = self.supply.counts.with(k, self.supply.counts.get(k) + 1);
+        self.supply.put(k);
     }
 }
 
@@ -3245,6 +3364,22 @@ mod tests {
         assert_eq!(fx.o(P0).discard_seen, Counts::default());
     }
 
+    /// Row `discard_to_hand`: a card from the discard pile to hand, public. Taken from under the
+    /// top, it leaves the top where it is.
+    #[test]
+    fn row_discard_to_hand() {
+        let mut fx = Fx::new();
+        let hand = fx.o(P0).hand;
+        fx.om(P0).discard = counts(&[(COPPER, 1), (GOLD, 1)]);
+        fx.om(P0).discard_seen = counts(&[(GOLD, 1)]);
+        fx.om(P0).discard_top = Some(s(GOLD));
+        assert_eq!(fx.apply(P0, Move::DiscardToHand(s(COPPER))), outcome(1, Some(s(COPPER))));
+        assert_eq!(fx.o(P0).hand.get(s(COPPER)), hand.get(s(COPPER)) + 1);
+        assert_eq!(fx.o(P0).hand_seen.get(s(COPPER)), 1, "the other player saw it come");
+        assert_eq!((fx.o(P0).discard_top, fx.o(P0).discard.total()), (Some(s(GOLD)), 1));
+        assert_eq!(fx.apply(P0, Move::DiscardToHand(s(COPPER))), NOTHING, "none is left");
+    }
+
     /// Two copies that go in one move leave one new top, and the other player learns of no card
     /// that lay on top between them. More than there are moves those there are.
     #[test]
@@ -4033,6 +4168,7 @@ mod tests {
         RevealTopdeck,
         DiscardToDeck,
         DiscardToDeckShown,
+        DiscardToHand,
         SetAside,
         AsideToHand,
         AsideToDeck,
@@ -4215,6 +4351,10 @@ mod tests {
                         Move::DiscardToDeckShown(k, 1 + self.below(3) as u8)
                     }
                 }
+                "DiscardToHand" => match self.one_of(&self.present(Loc::Discard(p))) {
+                    Some(k) => Move::DiscardToHand(k),
+                    None => return false,
+                },
                 "AsideToHand" => match self.one_of(&self.present(Loc::Aside(p))) {
                     Some(k) => Move::AsideToHand(k),
                     None => return false,
@@ -4422,6 +4562,7 @@ mod tests {
                 }
                 "DiscardToDeck" => Move::DiscardToDeck(any(self, Loc::Discard(p))?),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(any(self, Loc::Discard(p))?, 1),
+                "DiscardToHand" => Move::DiscardToHand(any(self, Loc::Discard(p))?),
                 "PlaceKnown" => {
                     let at = self.below(3);
                     let seen = self.seen_from(p, at);
@@ -4664,7 +4805,7 @@ mod tests {
                 }
                 "Return" | "LookWaiting" => self.near(Loc::Waiting(Group::haven(p))),
                 "AsideToDeck" => self.near(Loc::Aside(p)),
-                "DiscardToDeck" | "DiscardToDeckShown" => self.near(Loc::Discard(p)),
+                "DiscardToDeck" | "DiscardToDeckShown" | "DiscardToHand" => self.near(Loc::Discard(p)),
                 "Gain" | "Inherit" => self.near(Loc::Supply),
                 "AsideToHand" => self.near(Loc::Aside(p)),
                 "Trash" | "Discard" => self.near(at),
@@ -4691,6 +4832,7 @@ mod tests {
                 "RevealTopdeck" => Move::RevealTopdeck(card),
                 "DiscardToDeck" => Move::DiscardToDeck(card),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(card, n),
+                "DiscardToHand" => Move::DiscardToHand(card),
                 "SetAside" => Move::SetAside(card),
                 "ToTavern" => Move::ToTavern(card),
                 "AsideToHand" => Move::AsideToHand(card),
@@ -4837,7 +4979,7 @@ mod tests {
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 40] = [
+    const TWO_WORLD_VERBS: [&str; 41] = [
         "TopToWaiting",
         "SelectAside",
         "ReturnGroup",
@@ -4858,6 +5000,7 @@ mod tests {
         "RevealTopdeck",
         "DiscardToDeck",
         "DiscardToDeckShown",
+        "DiscardToHand",
         "SetAside",
         "AsideToHand",
         "DiscardFromTop",
@@ -4882,7 +5025,7 @@ mod tests {
 
     /// Verbs that show the card they move: both worlds must make the same move, and a different
     /// card tells the worlds apart.
-    const SHOWS_ITS_CARD: [&str; 17] = [
+    const SHOWS_ITS_CARD: [&str; 18] = [
         "Reveal",
         "RevealTop",
         "RevealInPlace",
@@ -4893,6 +5036,7 @@ mod tests {
         "Discard",
         "RevealTopdeck",
         "DiscardToDeckShown",
+        "DiscardToHand",
         "SetAside",
         "AsideToHand",
         "DiscardFromTop",
@@ -4962,6 +5106,7 @@ mod tests {
                 "RevealTopdeck" => Move::RevealTopdeck(self.one_in(hand)?),
                 "DiscardToDeck" => Move::DiscardToDeck(self.one_in(Loc::Discard(P0))?),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(self.one_in(Loc::Discard(P0))?, 1),
+                "DiscardToHand" => Move::DiscardToHand(self.one_in(Loc::Discard(P0))?),
                 "SetAside" => Move::SetAside(self.one_in(hand)?),
                 "ToTavern" => Move::ToTavern(self.one_in(hand)?),
                 "AsideToHand" => Move::AsideToHand(self.one_in(Loc::Aside(P0))?),
@@ -5032,8 +5177,9 @@ mod tests {
     /// up to 40 moves, `Reveal` included; each verb is compared at least 300 times.
     #[test]
     fn marks_never_tell_apart_two_worlds_the_other_player_cannot() {
-        const WEIGHTED: [&str; 32] = [
+        const WEIGHTED: [&str; 33] = [
             "DiscardToDeckShown",
+            "DiscardToHand",
             "AsideToHand",
             "AsideToHand",
             "DiscardFromTop",
