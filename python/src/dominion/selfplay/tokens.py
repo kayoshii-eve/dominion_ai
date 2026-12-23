@@ -1,9 +1,10 @@
 """From engine rows to the tokens the network reads (docs/design/selfplay-base.md). NumPy only.
 
-A row becomes ``GLOBALS + k`` tokens: the turn, the deciding player, the other player and the
-decision, then one token a card kind of the game, ``k`` the most of any row of the batch. The
-landscapes of a game follow its kinds as card tokens. Everything is from the deciding player's own
-row, and "me" is that player whichever seat it takes.
+A row becomes ``GLOBALS + k + e`` tokens: the turn, the deciding player, the other player and the
+decision, then one token a card kind the deciding player knows to be in the game, then one token an
+effect in progress or waiting; ``k`` and ``e`` are the most of any row of the batch. The landscapes
+of a game follow its kinds as card tokens. Everything is from the deciding player's own row, and
+"me" is that player whichever seat it takes.
 
 A legal action names the token it points to, so a new kind of decision needs no new output.
 """
@@ -41,13 +42,15 @@ CARD_NUMBERS: tuple[str, ...] = (
     "played_this_turn",
     "asks",
     "picked",
+    "me_hand_shown",
 )
 """The columns of ``Tokens.card_numbers``. Cards are counted in tens. ``other_unknown`` is the other
 player's cards whose place the deciding player cannot tell; ``owned`` is every card of the player,
 those included. ``deck_i`` is 1 when the player knows this card is ``i`` from the top of that deck
 and ``deck_below`` counts the known ones deeper than ``LOOK``. ``picked`` is the cards already chosen
-in the decision in progress: encoding version 5 does not carry them, so it is 0 there and two
-decisions that differ only in it look the same (unit 1 of the design)."""
+in the decision in progress and ``me_hand_shown`` the player's own hand cards the other player knows
+of: encoding version 5 carries neither, so both are 0 there and two decisions that differ only in
+them look the same (unit 1b of the design)."""
 
 PLAYER_NUMBERS: tuple[str, ...] = ("hand", "deck", "discard", "in_play", "owned", "points", "seat", "debt")
 """The columns of ``Tokens.player_numbers``. ``points`` is of the cards the player owns, base set."""
@@ -60,6 +63,35 @@ cut and scored, in hundreds."""
 
 STEPS = 32
 """Values of a decision's ``step`` that have a vector of their own."""
+
+EFFECT_KINDS: tuple[str, ...] = (
+    "again",  # the card is played ``times`` more, after what is above it is done
+    "window",  # players may react to the event ``about`` at this moment
+    "rest",  # the card's own instructions go on after what is above it
+    "waits",  # it happens at a later moment, ``times`` times
+    "stays",  # it only keeps the card in play
+    "extra_turn",  # a turn that will be taken out of order
+    "hidden_pile",  # ``times`` cards of kinds the deciding player does not know
+    "more",  # ``times`` further effects for which there was no row
+)
+"""What ``Tokens.effect_kind`` numbers."""
+
+MOMENTS: tuple[str, ...] = (
+    "start_of_turn", "attack_played", "played", "action_resolved", "buy_phase_start", "gain", "trash", "discard",
+    "shuffle", "cleanup_start", "turn_end",
+)
+"""What ``Tokens.effect_moment`` numbers: the engine's timings (``turn::When``), in its order."""
+
+EFFECT_NUMBERS: tuple[str, ...] = ("mine", "times", "least", "most")
+"""The columns of ``Tokens.effect_numbers``. ``least`` and ``most`` bound the cards still to pick or
+draw. All but ``mine`` are in tens."""
+
+EFFECT_ROWS = 8
+"""Most effects of one row; when there are more, the last row is of kind ``more``. The order of the
+effects is told by ``Tokens.effect_depth`` alone, not by their place in the arrays."""
+
+SPLITS = 8
+"""Values of ``Tokens.split``."""
 
 
 _SCALE = np.float32(10)
@@ -80,14 +112,25 @@ class Tokens(NamedTuple):
     phase: Any  # (n,) int64, phase of the turn
     asker: Any  # (n,) int64, the card that asks; NO_CARD when the turn itself asks
     step: Any  # (n,) int64, which decision of the asker
+    given: Any  # (n,) int64, the mode the asker was just answered with, plus 1; 0 for none
     action: Any  # (n, a) int64, the legal actions as engine action indices, ascending; -1 past the last
-    target: Any  # (n, a) int64, the token each action points to: its card's, else DECISION
+    target: Any  # (n, a) int64, the token each action points to: its card's or effect's, else DECISION
+    effect_kind: Any  # (n, e) int64, of EFFECT_KINDS; -1 where absent
+    effect_card: Any  # (n, e) int64, the card or landscape whose effect it is; NO_CARD for none
+    effect_about: Any  # (n, e) int64, the card the event is about; NO_CARD for none
+    effect_moment: Any  # (n, e) int64, of MOMENTS; -1 when it only waits for its turn in the order
+    effect_depth: Any  # (n, e) int64, 0 for the effect that resolves next, 1 for the one under it; -1 when it waits
+    effect_numbers: Any  # (n, e, len(EFFECT_NUMBERS)) float32
+    split: Any  # (n,) int64, the coins in the player's first hand, plus 1; 0 when not known
 
 
 def tokenize(obs: np.ndarray, mask: np.ndarray, turn_cap: int) -> Tokens:
     """The tokens of rows ``obs`` ``(n, OBS_LEN)`` with legal entries ``mask`` ``(n, ACTIONS)``, in a
     game cut after ``turn_cap`` turns of both seats together. ``ValueError`` for a legal card that is
-    no token of its game."""
+    no token of its game.
+
+    Encoding version 5 carries no effects, no earlier answer and no mark on the own hand, so ``e`` and
+    ``given`` are 0. A row does not tell the first hand either: whoever plays the game fills in ``split``."""
     n = len(obs)
     rows = np.arange(n)
     me = layout.get(obs, "viewer").astype(np.intp)
@@ -170,7 +213,10 @@ def tokenize(obs: np.ndarray, mask: np.ndarray, turn_cap: int) -> Tokens:
 
     phase = layout.get(obs, "phase").astype(np.int64)
     step = np.minimum(layout.get(obs, "step"), STEPS - 1).astype(np.int64)
-    return Tokens(card, numbers, card != NO_CARD, player, turn, phase, asker, step, action, target)
+    none = np.zeros(n, np.int64)
+    empty = np.zeros((n, 0), np.int64)
+    effects = (empty, empty, empty, empty, empty, np.zeros((n, 0, len(EFFECT_NUMBERS)), np.float32))
+    return Tokens(card, numbers, card != NO_CARD, player, turn, phase, asker, step, none, action, target, *effects, none)
 
 
 def _slots(cards: np.ndarray, wanted: np.ndarray) -> np.ndarray:

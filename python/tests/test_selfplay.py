@@ -1,5 +1,7 @@
 """The shared base of the two self-play ways (dominion.selfplay): kingdoms, tokens and network."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -8,7 +10,7 @@ torch = pytest.importorskip("torch", reason="PyTorch is in the dependency group 
 import dominion  # noqa: E402
 from dominion import layout  # noqa: E402
 from dominion.selfplay import effects, kingdoms, net, tokens  # noqa: E402
-from dominion.selfplay.collect import TURN_CAP  # noqa: E402
+from dominion.selfplay.collect import CARD_PLANS, GAME_PLANS, LAP_PLANS, LAPS, TURN_CAP  # noqa: E402
 
 TINY = net.NetConfig(width=32, layers=2, heads=2, feed=64)
 
@@ -29,10 +31,36 @@ def rows():
     return np.concatenate(obs), np.concatenate(mask)
 
 
-def model():
+def model(**switches):
     torch.manual_seed(1)
     cards = np.array([dominion.card_number(c) for c in (*kingdoms.BASE, *kingdoms.BASICS)])
-    return net.EntityTransformer(TINY, cards, effects.rows(cards)).eval()
+    return net.EntityTransformer(dataclasses.replace(TINY, **switches), cards, effects.rows(cards)).eval()
+
+
+def loud(m):
+    """An untrained network answers nearly evenly; larger last weights show what its answer depends on."""
+    with torch.no_grad():
+        m.score[-1].weight *= 100
+    return m
+
+
+def with_effects(t, *effects_):
+    """``t`` with the same effects at every decision, each ``(kind, card, about, moment, depth)``."""
+    n, number = len(t.card), dominion.card_number
+
+    def each(values):
+        return np.tile(np.array(values, np.int64), (n, 1))
+
+    numbers = np.zeros((n, len(effects_), len(tokens.EFFECT_NUMBERS)), np.float32)
+    numbers[:, :, tokens.EFFECT_NUMBERS.index("times")] = 0.1
+    return t._replace(
+        effect_kind=each([tokens.EFFECT_KINDS.index(k) for k, *_ in effects_]),
+        effect_card=each([number(c) for _, c, *_ in effects_]),
+        effect_about=each([number(a) if a else tokens.NO_CARD for _, _, a, *_ in effects_]),
+        effect_moment=each([tokens.MOMENTS.index(m) if m else -1 for *_, m, _ in effects_]),
+        effect_depth=each([d for *_, d in effects_]),
+        effect_numbers=numbers,
+    )
 
 
 def test_the_split_keeps_its_kingdoms_out_of_training():
@@ -150,3 +178,77 @@ def test_the_opening_row_reads_as_the_opening_of_the_game():
     np.testing.assert_allclose(turn["own_turn"], 0.1)
     np.testing.assert_allclose(turn["turns_to_cap"], (TURN_CAP - 1) / 100)
     assert (turn["empty_piles"] == 0).all() and (turn["mine"] == 1).all()
+
+
+def test_the_effects_are_told_apart_by_their_depth_and_not_by_their_place_in_the_array(rows):
+    t = tokens.tokenize(*(a[:64] for a in rows), TURN_CAP)
+    again = ("again", "Village", None, None)
+    window = ("window", "Moat", "Witch", "attack_played")
+    m = loud(model())
+
+    def policy(*effects_):
+        with torch.no_grad():
+            return m(net.to_torch(with_effects(t, *effects_))).policy.exp().numpy()
+
+    first = policy((*window, 0), (*again, 1))
+    np.testing.assert_allclose(first, policy((*again, 1), (*window, 0)), atol=1e-4)
+    assert np.abs(first - policy((*window, 1), (*again, 0))).max() > 1e-3
+    assert np.abs(first - policy((*window, 0))).max() > 1e-3
+    more = with_effects(t, (*window, 0), (*again, 1), (*again, 2))
+    more.effect_kind[:, 2] = -1
+    with torch.no_grad():
+        np.testing.assert_allclose(first, m(net.to_torch(more)).policy.exp().numpy(), atol=1e-4)
+
+
+def test_an_action_can_point_to_an_effect_so_two_effects_of_one_card_are_two_answers(rows):
+    t = tokens.tokenize(*(a[:8] for a in rows), TURN_CAP)
+    t = with_effects(t, ("waits", "Merchant", None, "played", -1), ("waits", "Merchant", None, "turn_end", -1))
+    first = tokens.GLOBALS + t.card.shape[1]
+    merchant = dominion.FIRST_CARD + dominion.card_number("Merchant")
+    two = t._replace(action=np.full((8, 2), merchant), target=np.tile([first, first + 1], (8, 1)))
+    with torch.no_grad():
+        p = loud(model())(net.to_torch(two)).policy.exp().numpy()
+    assert np.abs(p[:, 0] - p[:, 1]).min() > 1e-3
+
+
+def test_the_switch_plan_adds_predictions_and_says_whether_they_move_the_rest_of_the_network(rows):
+    t = net.to_torch(tokens.tokenize(*(a[:64] for a in rows), TURN_CAP))
+    n, k = t.card.shape
+    assert model()(t).plan is None
+    for switch in ("read", "shape"):
+        m = model(plan=switch, memo=2, memo_layers=1)
+        out = m(t)
+        for plan in (out.plan, out.memo_plan):
+            assert {name: x.shape for name, x in plan.laps.items()} == {c: (n, LAPS, s) for c, s in LAP_PLANS.items()}
+            assert {name: x.shape for name, x in plan.game.items()} == {c: (n, s) for c, s in GAME_PLANS.items()}
+            assert {name: x.shape for name, x in plan.cards.items()} == {c: (n, k, s) for c, s in CARD_PLANS.items()}
+            m.zero_grad()
+            sum(x.square().mean() for part in plan for x in part.values()).backward(retain_graph=True)
+            moved = {name.split(".")[0] for name, p in m.named_parameters() if p.grad is not None and p.grad.any()}
+            assert moved & {"plan", "memo_plan"}
+            assert bool(moved - {"plan", "memo_plan"}) == (switch == "shape")
+    with pytest.raises(ValueError, match="none, read or shape"):
+        model(plan="on")
+
+
+def test_the_memo_is_one_view_of_the_start_and_later_decisions_read_it():
+    split = kingdoms.split()
+    m = loud(model(memo=3, memo_layers=2))
+    policy = dominion.policies.Uniform(5)
+    env = dominion.VecEnv(1, 1, kingdom=split.new_sets[0])
+    batch, memos = env.reset(), {0: [], 1: []}
+    with torch.no_grad():
+        for _ in range(60):
+            t = net.to_torch(tokens.tokenize(batch.obs, batch.mask, TURN_CAP))
+            memo = m.think(t)
+            memos[int(batch.seat[0])].append(memo.numpy())
+            np.testing.assert_array_equal(m(t).policy.numpy(), m(t, memo).policy.numpy())
+            batch = env.step(policy(batch.obs, batch.mask))
+        for seen in memos.values():
+            assert len(seen) > 5
+            for memo in seen[1:]:
+                np.testing.assert_allclose(memo, seen[0], atol=1e-5)
+        assert np.abs(memos[0][0] - memos[1][0]).max() > 1e-4
+        assert np.abs(m.think(t._replace(split=t.split + 3)).numpy() - m.think(t).numpy()).max() > 1e-4
+        other = m(t, torch.randn(1, 3, TINY.width)).policy.exp().numpy()
+        assert np.abs(other - m(t).policy.exp().numpy()).max() > 1e-3

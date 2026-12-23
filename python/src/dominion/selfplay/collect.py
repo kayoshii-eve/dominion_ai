@@ -21,6 +21,24 @@ from dominion.selfplay.tokens import Tokens
 TURN_CAP = 200
 """Turns of both seats together after which a training game is cut and the points decide it."""
 
+TURN_DECISIONS = 1000
+"""Decisions of both seats inside one turn after which a game is stopped: it is no result and teaches
+nothing, and it is kept to be looked at (``Stopped``)."""
+
+LAPS = 3
+"""Laps ahead that ``Plans`` tells: the next one, the one after it, and the third."""
+
+LAP_COINS = (3, 4, 5, 6, 7, 8, 9, 11, 13, 16)
+"""Where the classes of the coins of a turn begin, after the class below 3."""
+
+LAP_PLANS = {"reached": 3, "production": (len(LAP_COINS) + 1) * 9, "drawn": 6, "whole_deck": 2, "stuck": 4}
+GAME_PLANS = {"ends_by": 3, "turns_left": 10}
+CARD_PLANS = {"lap_gains": 3, "final": 8}
+"""The labels of ``Plans`` with the classes of each: one a lap ahead, one a decision, one a card token."""
+
+MARGINS = 13
+"""Classes of the points at the end less the other player's."""
+
 
 class Roots(Protocol):
     """What a search may ask of the rows it answers: ``dominion.VecEnv.sample_game``, which deals the
@@ -75,6 +93,31 @@ class Starts(Protocol):
         ...
 
 
+class Plans(NamedTuple):
+    """What came of ``n`` decisions, read off the record of their finished games (section 2.2 of the design
+    defines each class). The network predicts it as distributions; it is no reward, and nothing in it
+    says what is good. -1 where there is nothing to predict."""
+
+    reached: np.ndarray  # (n, LAPS) int64: the game ended before the lap, inside it, or after it
+    production: np.ndarray  # (n, LAPS) int64: coins, buys and gains by effects of its best turn, as one class
+    drawn: np.ndarray  # (n, LAPS) int64: most cards drawn in one of its turns
+    whole_deck: np.ndarray  # (n, LAPS) int64: 1 when a turn had the whole deck in hand and play
+    stuck: np.ndarray  # (n, LAPS) int64: most Action cards left in hand without an Action to play them
+    lap_gains: np.ndarray  # (n, k) int64: cards of the kind gained in the next lap
+    ends_by: np.ndarray  # (n,) int64: Provinces, three piles, or the turn cap
+    turns_left: np.ndarray  # (n,) int64: own turns from this decision to the end
+    final: np.ndarray  # (n, k) int64: own cards of the kind at the end
+
+
+@dataclass(frozen=True)
+class Stopped:
+    """A game that reached ``TURN_DECISIONS``: ``Start``, its seed and every action from there play it again."""
+
+    start: Start
+    seed: int
+    actions: tuple[int, ...]
+
+
 class Decisions(NamedTuple):
     """The learner's decisions of whole games, each game's in order, seat by seat. Both learners read
     this and nothing else."""
@@ -88,9 +131,12 @@ class Decisions(NamedTuple):
     result: np.ndarray  # (n,) float32, 1 win, 0 tie, -1 loss of the deciding player at the end
     margin: np.ndarray  # (n,) float32, own points less the other's at the end
     capped: np.ndarray  # (n,) bool, the game was cut at the turn cap and scored there
+    plans: Plans
 
 
 class Collector(Protocol):
+    stopped: list[Stopped]
+
     def collect(self, player: Player, decisions: int) -> Decisions:
         """Plays until at least ``decisions`` of the learner's decisions are in finished games. Games
         still running stay and are finished by the next call, so none is dropped for its length."""

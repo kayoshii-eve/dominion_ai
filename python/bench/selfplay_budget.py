@@ -5,7 +5,10 @@
     uv run python bench/selfplay_budget.py sizes
     uv run python bench/selfplay_budget.py ladder --sizes xxs,xs,s,m,l --seeds 3 --games 1000
     uv run python bench/selfplay_budget.py engine
+    uv run python bench/selfplay_budget.py laps --player uniform|money|smithy
+    uv run python bench/selfplay_budget.py opening
     uv run --group learn python bench/selfplay_budget.py speed --size s --device mps --seconds 2
+    uv run --group learn python bench/selfplay_budget.py speed --size xs --rows 30 --plan shape --memo 4
     uv run python bench/selfplay_budget.py cost
     uv run python bench/selfplay_budget.py search
 
@@ -15,6 +18,8 @@ Kingdoms are drawn from the training pool of ``dominion.selfplay.kingdoms``.
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import itertools
 import time
 
 import numpy as np
@@ -24,7 +29,7 @@ from dominion import layout
 from dominion.bots import BigMoneyGreening, BigSmithy
 from dominion.policies import Uniform
 from dominion.selfplay import kingdoms
-from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, PLAYER_NUMBERS, tokenize
+from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, GLOBALS, PLAYER_NUMBERS, tokenize
 
 CAPS = (40, 60, 80, 100, 150, 200, 300)
 LIMIT = 1000
@@ -40,7 +45,7 @@ def drawn(count: int, seed: int, card: str | None = None) -> list[kingdoms.Kingd
     return out
 
 
-def network(size: str, seed: int, device: str):
+def network(size: str, seed: int, device: str, **switches):
     """An untrained network of ``net.SIZES``."""
     import torch
 
@@ -48,7 +53,8 @@ def network(size: str, seed: int, device: str):
 
     torch.manual_seed(seed)
     cards = np.array([dominion.card_number(c) for c in (*kingdoms.BASE, *kingdoms.BASICS)])
-    return net.EntityTransformer(net.SIZES[size], cards, effects.rows(cards)).to(device)
+    config = dataclasses.replace(net.SIZES[size], **switches)
+    return net.EntityTransformer(config, cards, effects.rows(cards)).to(device)
 
 
 def untrained(seed: int, device: str, size: str):
@@ -85,6 +91,7 @@ def ends(args: argparse.Namespace) -> None:
     lead = {c: np.full(n, -99) for c in CAPS}
     points, known_top, seen, legal = PLAYER_NUMBERS.index("points"), CARD_NUMBERS.index("me_deck_0"), 0, 0
     before, same_row = None, 0
+    in_turn, most, last = np.zeros(n, int), np.zeros(n, int), np.zeros(n, int)
     start = time.perf_counter()
     while open_.any():
         obs, mask = np.concatenate([b.obs for b in batches]), np.concatenate([b.mask for b in batches])
@@ -99,6 +106,9 @@ def ends(args: argparse.Namespace) -> None:
             now = open_ & (turn > c) & (at == -99)
             at[now] = margin[now]
         turns[open_] = turn[open_]
+        in_turn = np.where(turn == last, in_turn + 1, 1)
+        most[open_] = np.maximum(most, in_turn)[open_]
+        last = turn
         decisions += open_
         seen += int(t.card_numbers[open_][:, :, known_top].sum())
         legal += int(mask[open_].sum())
@@ -117,6 +127,8 @@ def ends(args: argparse.Namespace) -> None:
     print(f"ended by the rules {ended.mean():.3f}; turns (both seats) p10 p50 p90 {q}; decisions a game {decisions.mean():.1f}")
     print(f"legal actions a decision {legal / decisions.sum():.2f}; own top card known {seen / decisions.sum():.4f}; "
           f"row equal to the one before it {same_row / decisions.sum():.4f}")  # fmt: skip
+    print(f"most decisions in one turn, of a game: median {np.median(most):.0f}, "
+          f"p99 {np.percentile(most, 99):.0f}, of all {most.max()}")  # fmt: skip
     gap = np.abs(score[ended, 0] - score[ended, 1])
     print(f"seat 0 won {(result[ended] == 1).mean():.3f}, tie {(result[ended] == 0).mean():.3f}; "
           f"margin mean {gap.mean():.1f}; Provinces bought {provinces.mean():.2f}, none {(provinces == 0).mean():.3f}; "
@@ -128,6 +140,74 @@ def ends(args: argparse.Namespace) -> None:
             same = (np.sign(at[both]) == result[both]).mean() if both.any() else float("nan")
             print(f"cap {c}: cut {cut.mean():.3f}; of the cut: level {(at[cut] == 0).mean():.3f}, "
                   f"margin sd {at[cut].std():.1f}, leader is the later winner {same:.3f}")  # fmt: skip
+
+
+def laps(args: argparse.Namespace) -> None:
+    """How far each decision is from the end of the next laps through the deck and from the end of the
+    game, in the player's own decisions and turns. A shuffle is read off the sizes of deck and discard
+    pile at the player's own decisions, which misses one where a lone card is shuffled."""
+    policy = {"uniform": Uniform, "money": BigMoneyGreening, "smithy": BigSmithy}[args.player](args.seed)
+    names = drawn(args.kingdoms, args.seed, "Smithy" if args.player == "smithy" else None)
+    rows = args.games // args.kingdoms
+    far: dict[str, list[tuple[float, float]]] = {f"lap {j}": [] for j in (1, 2, 3)} | {"the end": []}
+    asked = 0
+    for i, k in enumerate(names):
+        env = dominion.VecEnv(rows, args.seed + i, kingdom=k, turn_limit=LIMIT)
+        b, open_ = env.reset(), np.ones(rows, bool)
+        seen: dict[tuple[int, int], list[tuple[int, int, int, int]]] = {}
+        while open_.any():
+            size = layout.get(b.obs, "size").astype(int)
+            turn = layout.get(b.obs, "turn_number").astype(int)
+            for r in np.flatnonzero(open_):
+                p = int(b.seat[r])
+                own = [int(size[r, layout.ZONES.index(f"{z}{p}")]) for z in ("deck", "discard")]
+                seen.setdefault((r, p), []).append((int(turn[r]), *own, int(layout.get(b.obs, "turn_player")[r]) == p))
+            b = env.step(policy(b.obs, b.mask))
+            open_ &= ~b.done
+        for record in seen.values():
+            turn, deck, discard, mine = np.array(record).T
+            within = turn[1:] == turn[:-1]
+            shuffled = np.where(within, (np.diff(deck) > 1) | (np.diff(discard) < -1), deck[:-1] < 5)
+            lap = np.concatenate([[0], np.cumsum(shuffled)])
+            own_turn = np.concatenate([[0], np.cumsum(~within & (mine[1:] == 1))])
+            n = len(lap)
+            asked += n
+            for j in (1, 2, 3):
+                end = np.searchsorted(lap, lap + j, "right")
+                ok = end < n
+                far[f"lap {j}"] += [*zip((end - np.arange(n))[ok], own_turn[end[ok]] - own_turn[ok])]
+            far["the end"] += [*zip(n - np.arange(n), own_turn[-1] - own_turn)]
+    print(f"{args.player}: {args.games} games on {args.kingdoms} kingdoms, seed {args.seed}")
+    for name, all_ in far.items():
+        d, t = np.percentile(np.array(all_), (50, 90), 0).T
+        print(f"until {name} is over: {d[0]:.0f} own decisions (p90 {d[1]:.0f}), {t[0]:.0f} own turns (p90 {t[1]:.0f}); "
+              f"known for {len(all_) / asked:.2f} of the decisions")  # fmt: skip
+
+
+def opening(args: argparse.Namespace) -> None:
+    """The exact chances of the second lap, turns 3 and 4, when two cards were bought in the first: the 66
+    places of the two among the 12 cards, and for each every split of 7 Coppers over the rest."""
+    from math import comb
+
+    pairs_ = [*itertools.combinations(range(12), 2)]
+    same = sum(a // 5 == b // 5 < 2 for a, b in pairs_)
+    low = sum(b >= 10 for _, b in pairs_)
+    print(f"both in one hand {same}/66, in two hands {66 - same - low}/66, one or both in the bottom two {low}/66")
+    for name, coins in {"Silver and Silver": (2, 2), "Silver and a card without coins": (2, 0)}.items():
+        best = np.zeros(14)
+        for a, b in pairs_:
+            for values in (coins, coins[::-1]):
+                room, extra = [5, 5, 2], [0, 0, 0]
+                for at, value in zip((a, b), values):
+                    room[at // 5] -= 1
+                    extra[at // 5] += value
+                for x in range(room[0] + 1):
+                    for y in range(room[1] + 1):
+                        if 0 <= 7 - x - y <= room[2]:
+                            ways = comb(room[0], x) * comb(room[1], y) * comb(room[2], 7 - x - y)
+                            best[max(x + extra[0], y + extra[1])] += ways / comb(10, 7) / 132
+        print(f"{name}: best coins of the two turns " + ", ".join(f"{c}: {p:.3f}" for c, p in enumerate(best) if p)
+              + f"; mean {best @ np.arange(14):.2f}, 5 or more {best[5:].sum():.3f}")  # fmt: skip
 
 
 def pairs(args: argparse.Namespace) -> None:
@@ -294,20 +374,36 @@ def speed(args: argparse.Namespace) -> None:
             b = env.step(policy(b.obs, b.mask))
             kept.append((b.obs, b.mask))
     all_rows = tokenize(np.concatenate([o for o, _ in kept]), np.concatenate([m for _, m in kept]), LIMIT)
-    model = network(args.size, args.seed, args.device)
+    if args.rows:
+        more = np.arange(args.rows - GLOBALS - args.memo) % all_rows.card.shape[1]
+        all_rows = all_rows._replace(**{f: getattr(all_rows, f)[:, more] for f in ("card", "card_numbers", "present")})
+        all_rows = all_rows._replace(target=np.minimum(all_rows.target, GLOBALS + len(more) - 1))
+    model = network(args.size, args.seed, args.device, plan=args.plan, memo=args.memo)
     optimizer = torch.optim.AdamW(model.parameters(), 1e-4)
-    print(f"size {args.size}, {args.device}, {all_rows.card.shape[1]} card tokens, {all_rows.action.shape[1]} actions")
+    print(f"size {args.size}, {args.device}, plan {args.plan}, memo {args.memo}, "
+          f"{GLOBALS + all_rows.card.shape[1] + args.memo} rows, {all_rows.action.shape[1]} actions")  # fmt: skip
     for n in (64, 256, 1024, 4096):
         t = type(all_rows)(*(np.ascontiguousarray(a[:n]) for a in all_rows))
 
+        def memo(tokens):
+            """The memo of each of the games, of which there are ``args.memo_share`` a decision."""
+            if not args.memo:
+                return None
+            games = max(1, round(n * args.memo_share))
+            few = type(tokens)(*(a[:games] for a in tokens))
+            return model.think(few)[torch.arange(n, device=args.device) % games]
+
         def answer() -> None:
             with torch.no_grad():
-                out = model(net.to_torch(t, args.device))
+                tokens = net.to_torch(t, args.device)
+                out = model(tokens, memo(tokens))
                 torch.cat([out.policy.flatten(), out.value()]).cpu()
 
         def learn() -> None:
-            out = model(net.to_torch(t, args.device))
+            tokens = net.to_torch(t, args.device)
+            out = model(tokens, memo(tokens))
             loss = -out.policy[:, 0].mean() + out.value().square().mean() + out.margin.square().mean()
+            loss = loss + sum(x.square().mean() for p in (out.plan, out.memo_plan) if p for part in p for x in part.values())
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -401,9 +497,12 @@ def search(args: argparse.Namespace) -> None:
           f"root actions tried {reached / roots:.2f}")  # fmt: skip
 
 
+COMMANDS = {f.__name__: f for f in (ends, laps, opening, pairs, ladder, sizes, engine, speed, cost, search)}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("ends", "pairs", "ladder", "sizes", "engine", "speed", "cost", "search"))
+    parser.add_argument("what", choices=tuple(COMMANDS))
     parser.add_argument("--player", choices=("uniform", "untrained", "money", "smithy"), default="uniform")
     parser.add_argument("--games", type=int, default=512)
     parser.add_argument("--kingdoms", type=int, default=64)
@@ -416,8 +515,12 @@ def main() -> None:
     parser.add_argument("--simulations", type=int, default=32)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--size", default="xs")
+    parser.add_argument("--rows", type=int, default=0, help="rows of the network in all, for speed; 0 for those of the game")
+    parser.add_argument("--plan", default="none")
+    parser.add_argument("--memo", type=int, default=0)
+    parser.add_argument("--memo-share", type=float, default=0.25, help="games and players a decision, for speed")
     args = parser.parse_args()
-    {"ends": ends, "pairs": pairs, "ladder": ladder, "sizes": sizes, "engine": engine, "speed": speed, "cost": cost, "search": search}[args.what](args)
+    COMMANDS[args.what](args)
 
 
 if __name__ == "__main__":
