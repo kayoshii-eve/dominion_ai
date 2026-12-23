@@ -61,7 +61,7 @@ Mystic	1	player	own	play	name	names	1	1		any card name	known deck contents and o
 Necropolis	1				none								DarkAges2020 p11	
 Overgrown Estate	1	player	any	trash	turn-order	effects due together	1	all	yes	draw 1 versus other on-trash effects	cards trashed together are all in the trash first; other on-trash effects and reactions waiting; draw then gain or gain then draw		DarkAges2020 p11	
 Pillage	1	player	own	play	one	revealed hand of other	1	1		one card the other player must discard; only if they hold 5 or more	whole revealed hand; Spoils are gained too		DarkAges2020 p8; errata 2019	
-Poor House	1				none							between +4 coins and the reveal that takes 1 coin per Treasure: Debt may be repaid with coins that would otherwise be lost (and Coffers should be held back until after)	DarkAges2020 p8	
+Poor House	1				none							between +4 coins and the reveal that takes 1 coin per Treasure: Debt may be repaid with coins that would otherwise be lost (and Coffers should be held back until after)	DarkAges2020 p8	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
 Procession	1	player	own	play	play	hand	0	1		an Action card, not Duration; played twice, then trashed	whether a card exists costing exactly 1 more; other Procession still resolving		DarkAges2020 p8-9; errata 2019	
 Procession	2	player	own	play	one	supply	1	1		Action costing exactly 1 more than the trashed card; forced if one exists	on-trash effects resolve first		DarkAges2020 p8	
 Rats	1	player	own	play	one	hand	1	1		forced; not a Rats	the draw and the gained Rats come first		DarkAges2020 p9	
@@ -99,7 +99,7 @@ Storeroom	2	player	own	play	set	hand	0	all	yes	discard for 1 coin each, may incl
 Survivors	1	player	own	play	mode	looked-at	1	1		discard both, or put both back	the two cards; draws still to come		DarkAges2020 p10	
 Survivors	2	player	own	play	order	looked-at	2	2	yes	order on the deck, or order onto discard	next draws; top of discard is public		DarkAges2020 p10	
 Urchin	1	other	others	play	set	hand	0	X	yes	discard down to 4; order onto discard	top of discard is public		DarkAges2020 p10	
-Urchin	2	player	own	play	may	in-play	0	1		when you play another Attack: trash an Urchin in play first, for a Mercenary; which copy if several; not by the same Urchin replayed	which Attack is about to resolve; attack reactions; Mercenaries left		DarkAges2020 p10	
+Urchin	2	player	own	play	may	in-play	0	1		when you play another Attack: trash an Urchin in play first, for a Mercenary; which copy if several; not by the same Urchin replayed	which Attack is being played; comes before the opponents' reactions (Q-0083); Mercenaries left		DarkAges2020 p10	
 Vagrant	1				none								DarkAges2020 p10	
 Wandering Minstrel	1	player	own	play	order	revealed	0	3	yes	Actions go back on top in chosen order	draws still to come; Actions left		DarkAges2020 p10	
 Wandering Minstrel	2	player	own	play	order	revealed	0	3	yes	order of discarding the others	top of discard is public		DarkAges2020 p10	

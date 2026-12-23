@@ -83,7 +83,7 @@ Seaway	1	player	own	buy	one	supply	1	1		Action costing up to 4; the +1 Buy token
 Soldier	1	other	others	play	one	hand	1	1		discards 1 if 4 or more cards in hand	top of discard is public		Adventures2022 p14	
 Soldier	2	player	own	cleanup	may	in-play	0	1		on discard from play: exchange for Fugitive, if its pile has one	rest of the clean-up; next shuffle		Adventures2022 p14	
 Soldier	3	player	own	cleanup	turn-order	effects due together	1	all	yes	exchange versus other discard-from-play effects (other Travellers: a freed card can be taken)	piles left		Adventures2022 p3-4	
-Storyteller	1	player	own	play	play	hand	0	3	yes	play up to 3 Treasures, one at a time	coins become cards: draws possible	after the Treasures and the +1 Card, before all coins are paid for cards: repay Debt (those coins draw nothing) or spend Coffers (to draw more)	Adventures2022 p10	
+Storyteller	1	player	own	play	play	hand	0	3	yes	play up to 3 Treasures, one at a time	coins become cards: draws possible	after the Treasures and the +1 Card, before all coins are paid for cards: repay Debt (those coins draw nothing) or spend Coffers (to draw more)	Adventures2022 p10	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
 Swamp Hag	1	other	own	gain	turn-order	effects due together	1	all	yes	the Curse gain on a bought card versus their own on-gain effects	Curses left		Adventures2022 p10; errata 2022	
 Teacher	1	player	own	start-of-turn	may	Tavern mat	0	1		call	hand and piles		Adventures2022 p14-15	
 Teacher	2	player	own	start-of-turn	mode	modes	1	1		which token: +1 Action / Card / Buy / coin	where own tokens are now		Adventures2022 p15	
@@ -102,5 +102,5 @@ Treasure Hunter	2	player	own	cleanup	turn-order	effects due together	1	all	yes	e
 Treasure Trove	1				none								Adventures2022 p10	
 Warrior	1	player	own	cleanup	may	in-play	0	1		on discard from play: exchange for Hero, if its pile has one	rest of the clean-up; next shuffle		Adventures2022 p14	
 Warrior	2	player	own	cleanup	turn-order	effects due together	1	all	yes	exchange versus other discard-from-play effects (other Travellers: a freed card can be taken)	piles left		Adventures2022 p3-4	
-Wine Merchant	1	player	own	end-of-buy	may	Tavern mat	0	all		each copy, if at least 2 coins are unspent (2 in all, not per copy)	unspent coins; next shuffle	before the check of unspent coins: spend Coffers to reach 2, or keep coins rather than repay Debt first	Adventures2022 p10	
+Wine Merchant	1	player	own	end-of-buy	may	Tavern mat	0	all		each copy, if at least 2 coins are unspent (2 in all, not per copy)	unspent coins; next shuffle	before the check of unspent coins: spend Coffers to reach 2, or keep coins rather than repay Debt first	Adventures2022 p10	spending Coffers in the middle of a card is open (Q-0181); Debt repayment there is settled (Q-0021)
 Wine Merchant	2	player	own	end-of-buy	turn-order	effects due together	1	all	yes	versus other end-of-Buy effects			Adventures2022 p10	
