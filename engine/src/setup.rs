@@ -3435,6 +3435,43 @@ mod tests {
         assert_eq!(refused, 0);
     }
 
+    /// The kingdoms of pool 65, as drawn and with the three piles of several kinds put into each:
+    /// setup refuses none, and the eight Castles leave the kinds well under `MAX_KINDS`.
+    #[test]
+    fn column_bounds_and_the_kingdoms_setup_refuses() {
+        let three = [id::SETTLERS, id::PATRICIAN, id::HUMBLE_CASTLE];
+        for forced in [false, true] {
+            let mut rng = Rng::new(65);
+            let (mut refused, mut kinds, mut worst) = (0u32, 0, [0usize; 3]);
+            for _ in 0..20_000 {
+                let mut k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::COLUMN_POOL);
+                if forced {
+                    let plain: Vec<usize> = (0..k.piles.len())
+                        .filter(|&i| !three.contains(&k.piles.as_slice()[i]))
+                        .filter(|&i| k.traits.as_slice().iter().all(|&(_, p)| p != k.piles.as_slice()[i]))
+                        .collect();
+                    let missing = three.into_iter().filter(|c| !k.piles.as_slice().contains(c)).collect::<Vec<_>>();
+                    for (i, c) in plain.into_iter().zip(missing) {
+                        k.piles.as_mut_slice()[i] = c;
+                    }
+                }
+                match k.capacity() {
+                    Ok(()) => {
+                        kinds = kinds.max(k.kinds().len());
+                        let bounds = [k.stack_bound(), k.pending_bound(), k.waiting_bound()];
+                        worst = [0, 1, 2].map(|i| worst[i].max(bounds[i]));
+                    }
+                    Err(_) => refused += 1,
+                }
+            }
+            println!(
+                "20,000 kingdoms of pool 65, three such piles forced {forced}: refused {refused}; most kinds {kinds}; worst stack, pending, waiting {worst:?}"
+            );
+            assert_eq!(refused, 0);
+            assert!(kinds <= MAX_KINDS);
+        }
+    }
+
     /// King's Court is ten more cards that play a card; the count of the kingdoms it makes setup
     /// refuse is printed. Forge, whose set is of any size, is not refused with Tomb.
     #[test]
