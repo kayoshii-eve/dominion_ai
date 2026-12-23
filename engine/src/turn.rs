@@ -539,6 +539,10 @@ pub(crate) enum Step {
     TrashSelected {
         from: Loc,
     },
+    /// As `DiscardSelected`, every card shown.
+    DiscardShown {
+        from: Loc,
+    },
     /// The open set-aside group, or its cards that have either type whose bit index is in
     /// `only`, discarded at once.
     DiscardAside {
@@ -2381,6 +2385,22 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::SwapLooked { player } => {
             s.zones.swap_top(player);
             none
+        }
+        // Each goes by the move of one card, which is public; the windows open after all have gone.
+        Step::DiscardShown { from } => {
+            let Some(p) = from.owner() else { return Some(none) };
+            let picked = *s.zones.selected(p);
+            let mut o = none;
+            for (k, n) in picked.iter() {
+                for _ in 0..n {
+                    o.moved += apply(s, p, Move::Discard(k, from), chance).moved;
+                }
+            }
+            s.zones.clear_selected(p);
+            if o.moved > 0 {
+                open_each(s, steps, p, When::Discard, &picked);
+            }
+            o
         }
         Step::DiscardSelected { from } | Step::TrashSelected { from } => {
             let Some(p) = from.owner() else { return Some(none) };

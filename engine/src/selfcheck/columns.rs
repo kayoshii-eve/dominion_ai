@@ -12,7 +12,7 @@ use crate::zones::Loc;
 
 /// Each pile from the top down with two players, written out here apart from setup's table
 /// (Dominion-Empires-Rules p.4, p.5).
-const COLUMNS: [&[(CardId, u8)]; 3] = [
+pub(super) const COLUMNS: [&[(CardId, u8)]; 3] = [
     &[(id::SETTLERS, 5), (id::BUSTLING_VILLAGE, 5)],
     &[(id::PATRICIAN, 5), (id::EMPORIUM, 5)],
     &[
@@ -82,6 +82,15 @@ impl ColumnRecord {
         };
         let piles: Vec<_> = COLUMNS.iter().filter(there).map(up).collect();
         (!piles.is_empty()).then(|| ColumnRecord { piles, ..ColumnRecord::default() })
+    }
+
+    /// A hand-built game starts in the middle: its piles as they lie then.
+    #[cfg(test)]
+    pub(super) fn begin_at(&mut self, s: &State) {
+        for (heading, pile) in &mut self.piles {
+            let column = s.slot_of(*heading).and_then(|k| s.zones.column(k));
+            *pile = column.unwrap_or_default().iter().map(|&k| s.id(k)).collect();
+        }
     }
 
     fn pile(&mut self, c: CardId) -> Option<&mut Vec<CardId>> {

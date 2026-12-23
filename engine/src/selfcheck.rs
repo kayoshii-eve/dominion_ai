@@ -6394,6 +6394,25 @@ mod tests {
         }
     }
 
+    /// Games in which every kingdom has the three piles of several kinds, with cards that gain,
+    /// trash and send cards back: the order of each pile and the tokens of its cards, after every
+    /// step, by the record of the moves.
+    #[test]
+    fn selfcheck_runs_clean_with_the_columns() {
+        const PILES: [&str; 11] = [
+            "Settlers", "Patrician", "Humble Castle", "Village", "Workshop", "Remodel", "Haggler",
+            "Salvager", "Throne Room", "Festival", "Way of the Horse",
+        ];
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 65, agent, turn_cap: 400, pool: &PILES });
+            assert_eq!(r.failures(), 0, "{r}");
+            for name in ["Settlers", "Bustling Village", "Patrician", "Emporium", "Small Castle", "Opulent Castle"] {
+                let c = CardId::by_name(name).expect("a card");
+                assert!(r.plays.get(&c).is_some_and(|&n| n > 0), "{name} is played: {r}");
+            }
+        }
+    }
+
     /// Games of pool 44: every own trigger, counted from the public log, was fired once by the
     /// engine for the same player, and each of the nine cards does what it is there for.
     #[test]
@@ -8777,6 +8796,7 @@ mod tests {
         g.action_phase();
         let most = usize::MAX;
         let mut game = super::Game { failure: None, ..super::Game::of(&g.s, (most, most, most), CHECKS) };
+        game.columns.iter_mut().for_each(|c| c.begin_at(&g.s));
         let mut steps = Steps::measuring();
         let (mut script, mut next_turn) = (script.iter().peekable(), g);
         while game.failure.is_none() && g.s.turn.number < 3 {
@@ -8846,6 +8866,7 @@ mod tests {
             let most = usize::MAX;
             let mut game = super::Game { failure: None, ..super::Game::of(&g.s, (most, most, most), CHECKS) };
             game.tokens.hold(P0, 9);
+            game.columns.iter_mut().for_each(|c| c.begin_at(&g.s));
             let (mut g, mut steps, mut first) = (g, Steps::measuring(), first.iter().copied().peekable());
             let mut spent = false;
             while game.failure.is_none() && g.s.turn.number < 2 {
@@ -8866,12 +8887,18 @@ mod tests {
             game.failure
         };
         let both = Tokens::MINUS_COIN | Tokens::MINUS_CARD;
-        for name in ALLIES.iter().chain(&RENAISSANCE_RISING).chain(&WAYS_B) {
+        let in_columns = super::columns::COLUMNS.iter().flat_map(|p| p.iter().map(|&(c, _)| c.name()));
+        for name in ALLIES.iter().chain(&RENAISSANCE_RISING).chain(&WAYS_B).copied().chain(in_columns) {
             let c = CardId::by_name(name).expect("a card");
             let types = info(c).types;
             let event = types.has(Types::EVENT);
+            let column = super::columns::COLUMNS.iter().find(|p| p.iter().any(|&(k, _)| k == c));
+            // A card no play can be made of is bought instead, as an Event is.
+            let bought = event || column.is_some() && !types.has(Types::ACTION) && !types.has(Types::TREASURE);
             let (piles, lands): (Vec<&str>, Vec<&str>) = if types.has(Types::WAY) || event {
                 (vec!["Baker", "Festival", "Smithy"], vec![name])
+            } else if let Some(column) = column {
+                (vec!["Baker", "Festival", "Village", "Smithy", column[0].0.name()], vec![])
             } else {
                 (vec!["Baker", "Village", "Smithy", name], vec![])
             };
@@ -8879,8 +8906,8 @@ mod tests {
                 let marks = [0, Tokens::MINUS_COIN, Tokens::MINUS_CARD, both][n / 8];
                 let (spends, last, drained) = (n & 1 != 0, n & 2 != 0, n & 4 != 0);
                 let mut g = Game::of(Kingdom::from_names(&piles, &lands).expect("a kingdom"), Rules::default(), 17);
-                let own = if event || types.has(Types::WAY) { id::FESTIVAL } else { c };
-                let more = if event { id::GOLD } else { id::SILVER };
+                let own = if bought || types.has(Types::WAY) { id::FESTIVAL } else { c };
+                let more = if bought { id::GOLD } else { id::SILVER };
                 let hand = [own, more, id::GOLD, id::GOLD, id::ESTATE];
                 if drained {
                     g.drain(id::BAKER, 10);
@@ -8889,8 +8916,13 @@ mod tests {
                 g.arrange(P1, &[id::CURSE, id::ESTATE], &[id::DUCHY; 7], &[], &[]);
                 g.set_tokens(P0, 9, 0, marks);
                 g.set_tokens(P1, 1, 0, 0);
+                if bought {
+                    for &(above, n) in column.into_iter().flat_map(|p| p.iter().take_while(|&&(k, _)| k != c)) {
+                        g.drain(above, n);
+                    }
+                }
                 g.action_phase();
-                let first = if event {
+                let first = if bought {
                     vec![card(own), card(id::GOLD), card(id::GOLD), card(id::GOLD), Choice::Stop, card(c)]
                 } else if types.has(Types::WAY) {
                     vec![card(own), card(c)]

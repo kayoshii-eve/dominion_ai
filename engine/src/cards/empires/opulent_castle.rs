@@ -16,43 +16,40 @@ fn score(_s: &State, _p: Player) -> i16 {
 }
 
 fn play(h: Hook<'_, OpulentCastle>, me: Me) {
-    h.plan().ask(Discard { owner: me.owner() });
+    h.plan().pick(Discard { owner: me.owner() });
 }
 
-/// One card at a time, because a set discarded together shows only its top card and these are all
-/// shown. Stop ends it.
+/// Any number of them, chosen first and discarded together.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Discard {
     owner: Player,
 }
 
-impl Decide<OpulentCastle> for Discard {
-    type Answer = Option<Slot>;
-
+impl Selects<OpulentCastle> for Discard {
     fn subject(&self) -> Player {
         self.owner
     }
 
-    fn among(&self, _s: &State) -> Among {
-        Among::hand(self.owner)
+    fn set(&self, s: &State) -> SetSpec {
+        let held = s.size(Loc::Hand(self.owner)).min(u8::MAX as u16) as u8;
+        SetSpec { from: Loc::Hand(self.owner), min: 0, max: held }
     }
 
-    fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|card| s.types_of(card).has(Types::VICTORY))
+    fn allows(&self, s: &State, card: Slot) -> bool {
+        s.types_of(card).has(Types::VICTORY)
     }
 
-    fn resume(self, h: Hook<'_, OpulentCastle>, a: Option<Slot>) {
-        if let Some(card) = a {
-            let mut p = h.plan();
-            p.discard(self.owner, card, Loc::Hand(self.owner));
-            p.add_coins(2);
-            p.ask(self);
-        }
+    fn take(self, h: Hook<'_, OpulentCastle>, sel: Selection) -> Spent {
+        let n = sel.len();
+        let mut p = h.plan();
+        let spent = p.discard_selected_shown(sel);
+        p.add_coins(n.saturating_mul(2));
+        spent
     }
 }
 
 frames!(OpulentCastle => enum Frame {
-    ask Discard(Discard),
+    pick Discard(Discard),
 });
 holds!(Discard { owner });
 
@@ -71,8 +68,8 @@ mod tests {
         let mut none = g;
         none.step(Choice::Stop);
         assert_eq!((none.coins(), none.size(Loc::Discard(P0))), (0, 0));
-        g.step(card(id::DUCHY));
         g.step(card(id::ESTATE));
+        g.step(card(id::DUCHY));
         assert_eq!((g.coins(), g.size(Loc::Hand(P0)), g.known(P1, Loc::Discard(P0))), (4, 1, 2));
     }
 }

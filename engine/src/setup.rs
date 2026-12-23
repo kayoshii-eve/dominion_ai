@@ -599,8 +599,8 @@ const RUNS: [Runs; 294] = [
     row(id::SMALL_CASTLE, 1, 3, 0).trashes(1),
     // Gained: the Gold's window over the other player's part, then a card put back and the next ask.
     row(id::HAUNTED_CASTLE, 0, 0, 0).on_gain(2),
-    // The ask; the discard's window over the coins and the next ask.
-    row(id::OPULENT_CASTLE, 1, 3, 0),
+    // The pick; its discard, then the coins.
+    row(id::OPULENT_CASTLE, 1, 2, 0),
     // Gained: the choice; three gains, the first one's window over two.
     row(id::SPRAWLING_CASTLE, 0, 0, 0).on_gain(3),
     // Gained: the reveal, the tokens.

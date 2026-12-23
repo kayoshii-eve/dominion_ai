@@ -1197,7 +1197,8 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::Discard { player, .. }
         | Step::DiscardFromDeck { player, .. }
         | Step::DiscardFromTop { player, .. }
-        | Step::DiscardAside { player, .. } => {
+        | Step::DiscardAside { player, .. }
+        | Step::DiscardShown { from: Loc::Hand(player) } => {
             ("discard face up", player, arrived(before, after, Loc::Discard(player)))
         }
         Step::DeckToDiscard { player } => {

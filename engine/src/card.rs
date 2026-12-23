@@ -814,6 +814,13 @@ impl<'a, C> Plan<'a, C> {
         Spent::of(sel)
     }
 
+    /// `discard_selected` for cards that all are shown (Opulent Castle).
+    pub(crate) fn discard_selected_shown(&mut self, sel: Selection) -> Spent {
+        let from = sel.from;
+        self.step(Step::DiscardShown { from });
+        Spent::of(sel)
+    }
+
     pub(crate) fn trash_selected(&mut self, sel: Selection) -> Spent {
         let from = sel.from;
         self.step(Step::TrashSelected { from });
