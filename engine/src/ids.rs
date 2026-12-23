@@ -45,13 +45,6 @@ impl CardId {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub(crate) struct Slot(u8);
 
-/// The value of an unused entry of a list of slots.
-impl Default for Slot {
-    fn default() -> Slot {
-        Slot::FIRST
-    }
-}
-
 impl Slot {
     pub(in crate::kernel) const FIRST: Slot = Slot(0);
 

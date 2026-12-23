@@ -386,7 +386,7 @@ pub(crate) struct Supply {
 /// The cards of a pile of several kinds, from the bottom up (split piles, Castles). A card put
 /// back lies on top, so equal kinds can lie apart. Both players may look through the pile
 /// (Dominion-Empires-Rules p.5); only its top card can be bought, gained or named.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Column {
     /// The pile's kinds have neighbouring slots: `first`, the kind on top as the game starts and
     /// the pile's name (`Zones::pile_of`), to `last`.
@@ -397,6 +397,13 @@ pub(crate) struct Column {
 
 /// Cards of a pile of several kinds: at most 16, four each of four kinds.
 const COLUMN_CAP: usize = 16;
+
+/// The value of an unused column. `Slot` has no `Default`, so that card code cannot make one.
+impl Default for Column {
+    fn default() -> Column {
+        Column { first: Slot::FIRST, last: Slot::FIRST, cards: Inline::filled(Slot::FIRST) }
+    }
+}
 
 impl Column {
     fn holds(&self, k: Slot) -> bool {
@@ -416,7 +423,7 @@ impl Supply {
             if column.cards.last() != Some(&k) {
                 return false;
             }
-            column.cards.pop();
+            column.cards.pop_filled(Slot::FIRST);
         }
         self.counts.remove(k)
     }
@@ -1620,7 +1627,7 @@ impl Zones {
     /// kind from the top down with its copies; the kinds have neighbouring slots.
     pub(in crate::kernel) fn add_column(&mut self, cards: &[(Slot, u8)]) {
         let (first, last) = (cards[0].0, cards[cards.len() - 1].0);
-        let mut column = Column { first, last, cards: Inline::default() };
+        let mut column = Column { first, last, ..Column::default() };
         for &(k, n) in cards.iter().rev() {
             for _ in 0..n {
                 column.cards.push(k);
@@ -1660,8 +1667,7 @@ impl Zones {
     pub(crate) fn bring_up(&mut self, k: Slot) {
         if let Some(column) = self.supply.column_of(k) {
             if let Some(i) = column.cards.as_slice().iter().rposition(|&c| c == k) {
-                let card = column.cards.remove(i);
-                column.cards.push(card);
+                column.cards.as_mut_slice()[i..].rotate_left(1);
             }
         }
     }

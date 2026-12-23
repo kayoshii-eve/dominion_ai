@@ -2666,7 +2666,8 @@ expect followed_record_fails_an_old_witch_without_a_curse "test result: FAILED" 
   "hideout_scholar_and_old_witch_are_followed"
 expect followed_record_fails_a_curse_for_a_treasure "test result: FAILED" \
   "edit src/cards/renaissance/hideout.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
-  "hideout_scholar_and_old_witch_are_followed"# The record of the piles of several kinds: each of its effects not happening, and happening twice.
+  "hideout_scholar_and_old_witch_are_followed"
+# The record of the piles of several kinds: each of its effects not happening, and happening twice.
 expect column_card_back_not_on_the_pile "test result: FAILED" \
   "edit src/zones.rs 's/column\.cards\.push\(k\);\n(\s*\}\n\s*self\.counts\.add)/\1/'" \
   "selfcheck_runs_clean_with_the_columns"
@@ -2674,10 +2675,10 @@ expect column_card_back_on_the_pile_twice "test result: FAILED" \
   "edit src/zones.rs 's/(column\.cards\.push\(k\);)\n(\s*\}\n\s*self\.counts\.add)/\1 \1\n\2/'" \
   "selfcheck_runs_clean_with_the_columns"
 expect column_card_gained_stays_on_the_pile "test result: FAILED" \
-  "edit src/zones.rs 's/column\.cards\.pop\(\);\n/\n/'" \
+  "edit src/zones.rs 's/column\.cards\.pop_filled\(Slot::FIRST\);\n/\n/'" \
   "selfcheck_runs_clean_with_the_columns"
 expect column_card_gained_leaves_the_pile_twice "test result: FAILED" \
-  "edit src/zones.rs 's/column\.cards\.pop\(\);\n/column.cards.pop(); column.cards.pop();\n/'" \
+  "edit src/zones.rs 's/(column\.cards\.pop_filled\(Slot::FIRST\);)\n/\1 \1\n/'" \
   "selfcheck_runs_clean_with_the_columns"
 expect crumbling_castle_token_not_given "test result: FAILED" \
   "edit src/cards/empires/crumbling_castle.rs 's/p\.add_vp\(f\.player, 1\);/p.add_vp(f.player, 0);/'" \

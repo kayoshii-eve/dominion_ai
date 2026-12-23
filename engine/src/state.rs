@@ -1016,6 +1016,15 @@ impl<T: Copy, const N: usize> Inline<T, N> {
     pub(crate) fn last(&self) -> Option<&T> {
         self.as_slice().last()
     }
+
+    /// `pop` for item types without a `Default`: the freed item becomes `fill` again, the value
+    /// the list was `filled` with.
+    pub(crate) fn pop_filled(&mut self, fill: T) -> Option<T> {
+        let x = *self.last()?;
+        self.len -= 1;
+        self.items[self.len()] = fill;
+        Some(x)
+    }
 }
 
 impl<T: Copy + Default, const N: usize> Inline<T, N> {
