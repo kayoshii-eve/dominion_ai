@@ -51,7 +51,15 @@
 
 どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 17,926 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限 18 KiB（18,432 バイト）まで 506 バイトある。
 
-フレームの積みの上限は `STACK_CAP` = 512 である。今の受け入れる札には、これで足りない王国がある。局所探索で、Conclave、Cursed Village、Haggler、Catacombs、Band of Misfits、Overlord、First Mate、Rats、Count、Highway、Port と、Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、First Mate の Reckless の王国が見つかり、`stack_bound` は 552 である。準備はこの王国を拒む。同じ王国は、Sewers を外すと 476、Cursed Village を Ducat に替えると 490、Conclave を Ducat に替えると 488 になる（使い捨てのテストで測った）。テストが全部の項の最大を足して出す天井は 538 で、この王国の 552 より小さく、天井になっていない。テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` はここで落ちる（`cargo test --release --lib no_legal_kingdom_of_the_accepted -- --nocapture`）。上限を 552 にすると、フレームは 40 増え、`State` は 640 バイト増えて 18,566 バイトになり、`print_sizes` の上限を超える（計算値）。自己検査が届いた深さは、プール 0、50、65、66 の Uniform と Greedy の 20,000 局ずつ（シード 241201 から 241266）で最大 16 だった。
+フレームの積みの上限は `STACK_CAP` = 512 である。今の受け入れる札には、これで足りない王国があり、準備はそれを拒む。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
+
+| 王国の要 | `stack_bound` | Sewers なし（main） |
+|---|---|---|
+| Cursed Village と Catacombs | 504 | - |
+| Souk と Bridge | 568 | 510 |
+| 上の形に Cheap の Souk | 776 | 616 |
+
+Cheap の Souk の王国は、Sewers がなくても 512 を超える。テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が全部の項の最大を足して出す天井は 488 で、上の王国より小さい。廃棄と獲得の項をテストが選んだ王国から取るので、天井になっていない。テストは上の3つの王国を持ち、568 と 776 で落ちる（`cargo test --release --lib no_legal_kingdom_of_the_accepted -- --nocapture`）。上限を 776 にすると、フレームは 264 増え、`State` は 4,224 バイト増えて `print_sizes` の上限を超える（計算値）。
 
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
