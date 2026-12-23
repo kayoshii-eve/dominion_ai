@@ -2207,7 +2207,10 @@ expect trash_record_misses_a_horn_of_plenty_by_courier "test result: FAILED" \
   "edit src/selfcheck.rs 's/by == id::COURIER \|\| plays_picked/plays_picked/'" \
   "each_horn_of_plenty_a_courier_plays_is_counted"
 expect followed_record_counts_the_draw_of_a_shop_around "test result: FAILED" \
-  "edit src/selfcheck/tallies.rs 's/ \&\& goes_on_around\(before, f\.card\)/ \&\& false/'" \
+  "edit src/selfcheck/tallies.rs 's/mate \|\| goes_on_around\(before, f\.card\)/mate/'" \
+  "hideout_scholar_and_old_witch_are_followed"
+expect followed_record_counts_the_draw_of_a_first_mate "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/mate \|\| goes_on_around/goes_on_around/'" \
   "hideout_scholar_and_old_witch_are_followed"
 expect prosperity_record_deaf_to_first_mate "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/if mate_left\(before, s\) \{/if false \&\& mate_left(before, s) {/'" \

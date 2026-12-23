@@ -11,7 +11,7 @@
 
 use core::cell::Cell;
 
-use super::{goes_on_around, reckless_pile, TRIGGERS};
+use super::{goes_on_around, mate_left, reckless_pile, TRIGGERS};
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::state::{Heir, State};
@@ -234,6 +234,8 @@ impl Tallies {
         // Old Witch's answer: at most one card trashed, a Curse, by the player asked.
         let mut answer = (d.kind.asker == Asker::Card(id::OLD_WITCH)).then_some(c);
         let (mut hideouts, mut others) = (0, false);
+        // A First Mate around the play draws up to six in the step it leaves.
+        let mate = mate_left(before, s);
         for e in log {
             match e {
                 Entry::Played { player, card, how } => {
@@ -309,7 +311,7 @@ impl Tallies {
                     match (f.card, verb) {
                         (_, Verb::Shuffle) => {}
                         // Past its own cards, the draw is that of the card around it.
-                        (_, Verb::Draw) if own && f.drawn == f.draws() && goes_on_around(before, f.card) => {
+                        (_, Verb::Draw) if own && f.drawn == f.draws() && (mate || goes_on_around(before, f.card)) => {
                             f.drew_all = true;
                         }
                         (_, Verb::Draw) if own && !f.drew_all => {

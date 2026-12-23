@@ -8023,6 +8023,15 @@ mod tests {
             let (game, _) = checked(g, &script.into_iter().map(kit::card).collect::<Vec<_>>(), 1);
             assert_eq!(game.failure, None, "{}", card.name());
         }
+        // A First Mate that played an Old Witch, with no Curse left to give, draws up to six when it
+        // leaves.
+        let mut g = kit::Game::new(&["First Mate", "Old Witch"]);
+        g.arrange(Player::P0, &[id::FIRST_MATE, witch, witch], &[copper; 12], &[], &[]);
+        g.arrange(Player::P1, &[curse], &[copper; 5], &[], &[]);
+        g.action_phase();
+        g.drain(curse, g.count(Loc::Supply, curse));
+        let script = [kit::card(id::FIRST_MATE), kit::card(witch), Choice::Stop, Choice::Stop];
+        assert_eq!(checked(g, &script, 1).0.failure, None);
         // A Debt paid off with a Copper, between the Scholar and the Buy.
         let mut g = kit::Game::with(&piles, Rules::default(), 17);
         g.arrange(Player::P0, &[scholar], &[copper; 12], &[], &[]);
