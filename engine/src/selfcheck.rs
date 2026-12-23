@@ -3299,7 +3299,7 @@ impl Resolving {
             (b, 1) if b == id::VASSAL => 1,
             // King's Cache plays Treasures, which no Carriage replays: it needs no record.
             (b, 0 | 1) if b == id::FIRST_MATE => 1,
-            (b, 0) if b == id::SHOP => 1,
+            (b, 0) if b == id::SHOP || b == id::CONCLAVE => 1,
             _ => return None,
         };
         // First Mate's later picks belong to the play its first pick counted.
