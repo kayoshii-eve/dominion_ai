@@ -77,7 +77,7 @@ CLASSES: list[tuple[str, Callable[[dict[str, str], str], bool]]] = [
     ("possessor", lambda r, a: r["card"] == "Possessed turn"),
     ("way", lambda r, a: "this Way" in a or a == "replacing effects"),
     ("tokens", lambda r, a: r["card"] in ("Coffers", "Villagers")),
-    ("debt", lambda r, a: r["card"] == "Debt" or r["card"] == "Between turns"),
+    ("debt", lambda r, a: r["card"] == "Debt"),
     ("shuffle", lambda r, a: r["when"] == "shuffle"),
     ("boon-hex", lambda r, a: "Boon" in a or r["when"].startswith("other:boon") or r["when"].startswith("other:hex")),
     ("attack-reaction", lambda r, a: r["when"] == "attack-reaction"),
