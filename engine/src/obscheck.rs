@@ -3071,7 +3071,7 @@ mod tests {
             EngineFrame::Marks(Marks::NONE),
             window(When::AttackPlayed, About::Nothing),
             EngineFrame::Fire(Source::Pending(0)),
-            EngineFrame::Step(Step::Draw { player: p, left: 1, up_to: false }),
+            EngineFrame::Step(Step::Draw { player: p, left: 1, kind: crate::turn::Drawing::Cards }),
             EngineFrame::Step(Step::Gain { player: p, card: k, to: GainTo::Hand, own: true, bought: false }),
             EngineFrame::Pay(k),
         ];

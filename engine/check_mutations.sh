@@ -2105,8 +2105,26 @@ expect relic_gives_the_token_to_its_player "test result: FAILED" \
   "edit src/cards/adventures/relic.rs 's/give_minus_card\(victim\)/give_minus_card(victim.other())/'" \
   "cards::adventures::relic::"
 expect minus_card_token_takes_no_card "test result: FAILED" \
-  "edit src/turn.rs 's/let left = lose_minus_card\(s, player, left, up_to\);/lose_minus_card(s, player, left, up_to);/'" \
+  "edit src/turn.rs 's/let left = lose_minus_card\(s, player, left, kind\);/lose_minus_card(s, player, left, kind);/'" \
   "cards::adventures::relic::"
+expect cards_looked_at_are_drawn "test result: FAILED" \
+  "edit src/cards/dark_ages/catacombs.rs 's/p\.take_looked\(/p.draw(/'" \
+  "cards::dark_ages::catacombs::"
+expect chariot_race_shows_a_card_it_did_not_draw "test result: FAILED" \
+  "edit src/cards/empires/chariot_race.rs 's/if owes \{/if false {/'" \
+  "cards::empires::chariot_race::"
+expect token_record_lets_a_token_go_for_nothing "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/self == Lies::Maybe \|\| has == \(self == Lies::Yes\)/!has || self != Lies::No/'" \
+  "selfcheck::tokens::"
+expect token_record_lets_a_token_last "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/self == Lies::Maybe \|\| has == \(self == Lies::Yes\)/has || self != Lies::Yes/'" \
+  "selfcheck::tokens::"
+expect token_record_reads_no_next_hand "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/if !late \&\& /if false \&\& /'" \
+  "selfcheck::tokens::"
+expect token_record_counts_no_coffers "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/let counted = .*/let counted = true;/'" \
+  "selfcheck::tokens::"
 expect ducat_trashes_any_card "test result: FAILED" \
   "edit src/cards/renaissance/ducat.rs 's/s\.id\(c\) == id::COPPER/true/'" \
   "cards::renaissance::ducat::"

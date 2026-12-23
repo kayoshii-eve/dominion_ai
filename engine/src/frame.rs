@@ -86,6 +86,7 @@ pub(crate) struct Counters {
     pub coffers: i64,
     pub villagers: i64,
     pub minus_card: bool,
+    pub minus_coin: bool,
     pub hand: i64,
     /// Deck and discard pile together: what the player can draw.
     pub to_draw: i64,
@@ -104,6 +105,7 @@ impl Counters {
             coffers: s.tokens[p.index()].coffers.into(),
             villagers: s.tokens[p.index()].villagers.into(),
             minus_card: s.has_minus_card(p),
+            minus_coin: s.has_minus_coin(p),
             hand: size(Loc::Hand(p)),
             to_draw: size(Loc::Deck(p)) + size(Loc::Discard(p)),
             tavern: size(Loc::Tavern(p)),
@@ -597,7 +599,7 @@ impl Holds for EngineFrame {
 fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
     match st {
         Step::Counter(_)
-        | Step::Draw { player: _, left: _, up_to: _ }
+        | Step::Draw { player: _, left: _, kind: _ }
         | Step::Look { player: _, n: _ }
         | Step::RevealHand { player: _ }
         | Step::RevealTop { player: _, n: _ }

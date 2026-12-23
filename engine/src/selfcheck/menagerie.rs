@@ -11,7 +11,7 @@ use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Types};
 use crate::state::{Heir, State};
 use crate::turn::{EngineFrame, Phase, TurnKind, When};
-use crate::view::{Entry, Play};
+use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
 /// Scrap's benefits as bits, in the order of its picks. Bit 0, a card, adds nothing compared here.
@@ -199,7 +199,15 @@ impl MenagerieRecord {
         // Read as soon as the Lodge asks nothing more: what runs after it moves the hand again.
         if !matches!(next, Some((Asker::Card(id::HUNTING_LODGE), _))) {
             if let Some(due) = self.new_hand.take() {
-                let has = s.size(Loc::Hand(before.turn.player));
+                let p = before.turn.player;
+                let has = s.size(Loc::Hand(p));
+                // The hand is discarded before its five cards are drawn.
+                let of = |v: Verb| {
+                    log.iter()
+                        .position(|e| matches!(e, Entry::Moved { player, verb, .. } if (*player, *verb) == (p, v)))
+                };
+                let earlier = of(Verb::DiscardTogether).or(of(Verb::Draw)).unwrap_or(log.len());
+                let due = due.min(super::cards_due(before, p, &log[..earlier], 5));
                 if s.turn.number == before.turn.number
                     && !more_from_outside(before)
                     && !mate_waits(before)
@@ -240,7 +248,7 @@ impl MenagerieRecord {
         let due = (
             before.turn.actions + gives.actions,
             before.turn.buys + gives.buys,
-            before.turn.coins + gives.coins,
+            before.turn.coins + super::coins_due(before, gives.coins + coffers) - coffers,
             silvers(before).saturating_sub(gives.silvers),
         );
         let player = s.turn.player;

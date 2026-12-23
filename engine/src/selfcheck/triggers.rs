@@ -132,7 +132,7 @@ impl TriggerRecord {
         if let Some(e) = drew_a_card_looked_at(before, s, log) {
             return Some(e);
         }
-        for e in log {
+        for (i, e) in log.iter().enumerate() {
             let Entry::Moved { player, verb, cards, .. } = e else { continue };
             if *verb != Verb::Shuffle {
                 if *verb == Verb::Draw && self.city[player.index()] > 0 {
@@ -147,7 +147,10 @@ impl TriggerRecord {
                 Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether | Verb::TrashThis => {
                     self.trashed(before, *player, cards);
                 }
-                Verb::Gain => cards.iter().for_each(|&c| self.gained(*player, c)),
+                Verb::Gain => cards.iter().for_each(|&c| {
+                    let city = super::cards_due(before, player.other(), &log[..i], 1);
+                    self.gained(*player, c, city.into());
+                }),
                 _ => {}
             }
         }
@@ -205,7 +208,8 @@ impl TriggerRecord {
         self.counts.together += if acting > 1 { acting } else { 0 };
     }
 
-    fn gained(&mut self, p: Player, c: CardId) {
+    /// `city`: the cards a gained Lost City has the other player draw.
+    fn gained(&mut self, p: Player, c: CardId, city: u64) {
         // Ducat acts when gained too; the report counts the nine cards only.
         if c == id::DUCAT {
             self.due[1][p.index()] += 1;
@@ -220,7 +224,7 @@ impl TriggerRecord {
             }
             self.second_port[p.index()] = self.ports_left > 0;
         } else {
-            self.city[p.other().index()] += 1;
+            self.city[p.other().index()] += city;
         }
         self.counts.gained[i] += 1;
         self.due[1][p.index()] += 1;

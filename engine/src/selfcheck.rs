@@ -43,7 +43,7 @@ use mats::MatRecord;
 pub use mats::Mats;
 use names::NameRecord;
 use prosperity::ProsperityRecord;
-use tokens::TokenRecord;
+use tokens::{cards_due, coins_due, next_hand, Lies, TokenRecord};
 use triggers::TriggerRecord;
 pub use triggers::Triggers;
 
@@ -702,8 +702,8 @@ impl Druids {
 /// the engine's Boon decks or pending effects, which it is compared with after every step.
 #[derive(Clone, Copy, Debug)]
 struct DruidRecord {
-    /// 1 when the turn's next hand is one card short for the -1 Card token.
-    short: u16,
+    /// `TokenRecord::at_cleanup` after the latest step.
+    token: Lies,
     /// The three Boons dealt for Druid, read from the first state.
     three: [CardId; 3],
     counts: Druids,
@@ -725,7 +725,7 @@ impl DruidRecord {
         let three = s.fate.druid?.map(|b| b.id());
         let counts = Druids { games: 1, ..Druids::default() };
         Some(DruidRecord {
-            short: 0,
+            token: Lies::No,
             three,
             counts,
             chosen: None,
@@ -755,8 +755,9 @@ impl DruidRecord {
             }
             (Asker::Turn(_), 1) if card == id::THE_RIVERS_GIFT => {
                 if let Some(s) = s {
-                    let full = u16::from(s.turn.cleanup_draw) - self.short + u16::from(self.drawn[p]);
-                    let with: Vec<u16> = (0..=self.squirrels).map(|n| full + 2 * n).collect();
+                    let full = next_hand(s, self.token, u16::from(self.drawn[p]));
+                    let with: Vec<u16> =
+                        (0..=self.squirrels).flat_map(|n| full.iter().map(move |f| f + 2 * n)).collect();
                     if !self.holds(s, d.subject, &with, trashes) {
                         self.wrong = Some("The River's Gift drew before the hand for the next turn was drawn");
                     }
@@ -851,10 +852,7 @@ impl DruidRecord {
         let p = before.turn.player;
         let (over, next) = (s.result.is_some(), s.turn.number.wrapping_sub(before.turn.number));
         let ended = over || next > 0;
-        // Outpost may have been played in this very step.
-        let outpost = s.slot_of(id::OUTPOST).map_or(before.turn.cleanup_draw, |_| 3);
-        let gifts = u16::from(self.rivers[p.index()]) + 2 * self.squirrels;
-        let full = [before.turn.cleanup_draw, outpost].map(|n| u16::from(n) - self.short + gifts);
+        let full = next_hand(before, self.token, u16::from(self.rivers[p.index()]) + 2 * self.squirrels);
         let wrong = if let Some(wrong) = self.wrong {
             Some(wrong.to_string())
         } else if s.fate.druid.map(|three| three.map(|b| b.id())) != Some(self.three) {
@@ -1331,7 +1329,7 @@ fn forager_differs(before: &State, s: &State, d: Decision, c: Choice) -> Option<
         info(c_id).types.has(Types::TREASURE)
             && (before.count(Loc::Trash, *k) > 0 || (!aside && c == Choice::Card(c_id)))
     };
-    let want = before.kinds.slots().filter(counts).count() as u16;
+    let want = coins_due(before, before.kinds.slots().filter(counts).count() as u16);
     let got = s.turn.coins.checked_sub(before.turn.coins);
     (got != Some(want)).then(|| format!("Forager gave {got:?} coins, and the trash calls for {want}"))
 }
@@ -1354,13 +1352,12 @@ fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: 
     if before.rules.auto_single || !alone || c.is_token_move(d.kind) || s.turn.number != before.turn.number {
         return None;
     }
-    let had = u32::from(before.turn.coins);
-    let want = if (d.kind.asker, d.kind.step) == (Asker::Card(id::STOREROOM), 1) {
+    let (due, lost) = if (d.kind.asker, d.kind.step) == (Asker::Card(id::STOREROOM), 1) {
         let discarded = log.iter().map(|e| match *e {
-            Entry::Moved { player, verb: Verb::DiscardTogether, count, .. } if player == d.subject => u32::from(count),
+            Entry::Moved { player, verb: Verb::DiscardTogether, count, .. } if player == d.subject => count,
             _ => 0,
         });
-        had + discarded.sum::<u32>()
+        (discarded.sum(), 0)
     } else {
         let plays = |e: &Entry| if let Entry::Played { card, .. } = *e { Some(card) } else { None };
         let hands =
@@ -1369,9 +1366,9 @@ fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: 
         let (Some(id::POOR_HOUSE), None) = (played.next(), played.next()) else { return None };
         let (Some(hand), None) = (shown.next(), shown.next()) else { return None };
         let treasures = hand.iter().filter(|&&c| info(c).types.has(Types::TREASURE)).count();
-        (had + 4).saturating_sub(treasures as u32)
+        (4, treasures as u16)
     };
-    let got = u32::from(s.turn.coins);
+    let (got, want) = (s.turn.coins, (before.turn.coins + coins_due(before, due)).saturating_sub(lost));
     (got != want).then(|| format!("{got} coins, and the log calls for {want}: {log:?}"))
 }
 
@@ -1652,6 +1649,12 @@ impl OwedRecord {
         s.slot_of(id::TACTICIAN).is_some() || s.slot_of(id::HAVEN).is_some()
     }
 
+    /// Whether an effect of `card` is owed to `p`, or was as a start of turn still open began.
+    fn owes(&self, p: Player, card: CardId) -> bool {
+        let some = |owed: &BTreeMap<CardId, i64>| owed.get(&card).is_some_and(|&n| n > 0);
+        some(&self.by[p.index()]) || self.due.values().any(|(owed, _)| some(owed))
+    }
+
     /// A choice of turn `number`, `play` the play whose card asks it: Throne Room's, King's
     /// Court's and King's Cache's picks, Barge put off, and what a start-of-turn window does. A card gained in a
     /// possessed turn goes to the possessor, so it changes neither hand nor discard pile of the
@@ -1708,6 +1711,7 @@ impl OwedRecord {
             (Asker::Card(id::AMULET), 0, Choice::Mode(0)) => Act::Coin,
             (Asker::Card(id::AMULET), 0, Choice::Mode(1))
             | (Asker::Card(id::ROPE), 1, Choice::Card(_))
+            | (Asker::Card(id::DUCAT), 0, Choice::Card(_))
             | (Asker::Card(id::ENLARGE), 3, Choice::Card(_)) => Act::Trash,
             (Asker::Card(id::ENLARGE | id::CATACOMBS | id::SQUIRE), 1, Choice::Card(card)) if own => {
                 Act::ToDiscard(gained(card))
@@ -1878,8 +1882,10 @@ impl OwedRecord {
         let acts: Vec<Act> = self.acts.iter().filter(|&&(n, _)| n == number).map(|&(_, act)| act).collect();
         self.acts.retain(|&(n, _)| n > number);
         let coins = coins + acts.iter().filter(|&&act| act == Act::Coin).count() as i64;
-        let villagers = at.villagers - now.villagers;
-        let has = [now.actions - villagers, now.buys, now.coins + at.debt - now.debt - (at.coffers - now.coffers)];
+        let (villagers, coffers) = (at.villagers - now.villagers, at.coffers - now.coffers);
+        // The -1 coin token takes one of the first coins, a Coffers' too.
+        let coins = coins - i64::from(at.minus_coin && coins + coffers > 0);
+        let has = [now.actions - villagers, now.buys, now.coins + at.debt - now.debt - coffers];
         let due = [1 + actions, 1 + buys, coins];
         if has != due {
             return Some(format!("turn {number} opened with {has:?} Actions, Buys and coins, {due:?} by {owed:?}"));
@@ -2011,6 +2017,7 @@ impl AdventureRecord {
         let alone = same_turn && before.stack.len() == 3;
         let coins = |n: u16| {
             let got = i64::from(s.turn.coins) - i64::from(before.turn.coins);
+            let n = coins_due(before, n);
             (alone && got != i64::from(n)).then(|| format!("{:?} gave {got} coins, {n} counted", d.kind.asker))
         };
         let mut wrong = None;
@@ -2135,6 +2142,8 @@ impl CountRecord {
         let held = |s: &State| i64::from(s.size(Loc::Hand(p)));
         let coins = i64::from(s.turn.coins) - i64::from(before.turn.coins);
         let buys = i64::from(s.turn.buys) - i64::from(before.turn.buys);
+        let paid = |n: i64| i64::from(coins_due(before, n as u16));
+        let drawn = |n: i64| i64::from(cards_due(before, p, &[], n as u16));
         let left = i64::from(before.size(Loc::Deck(p))) + i64::from(before.size(Loc::Discard(p)));
         // A First Mate that draws up to six in the same step changes the hand too.
         let mate = before.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(f) if f.card_id() == id::FIRST_MATE));
@@ -2142,16 +2151,16 @@ impl CountRecord {
             |what: &str, got: i64, want: i64| (got != want).then(|| format!("{what}: {got}, {want} by the count"));
         match (asked.filter(|(by, _)| !self.again.contains(by)), card) {
             (Some((id::CRUCIBLE, 0)), Some((_, k))) => {
-                return wrong("Crucible's coins", coins, i64::from(before.cost_of(k).coins));
+                return wrong("Crucible's coins", coins, paid(before.cost_of(k).coins.into()));
             }
             (Some((id::FIGURINE, 0)), _) => {
                 let given = i64::from(card.is_some());
-                return wrong("Figurine's coins", coins, given).or_else(|| wrong("Figurine's Buys", buys, given));
+                return wrong("Figurine's coins", coins, paid(given)).or_else(|| wrong("Figurine's Buys", buys, given));
             }
             (Some((id::MAROON, 0)), Some((_, k))) if !mate => {
                 // A trashed Rats draws its trasher a card first (`cards/dark_ages.md`).
                 let rats = i64::from(before.id(k) == id::RATS);
-                let drawn = (2 * i64::from(before.types_of(k).0.count_ones()) + rats).min(left);
+                let drawn = drawn(2 * i64::from(before.types_of(k).0.count_ones()) + rats).min(left);
                 return wrong("the hand after Maroon", held(s), held(before) - 1 + drawn);
             }
             _ => {}
@@ -2177,7 +2186,7 @@ impl CountRecord {
             Some(id::PENDANT) => {
                 let treasure = |&k: &Slot| s.count(Loc::InPlay(p), k) > 0 && info(s.id(k)).types.has(Types::TREASURE);
                 let names = s.kinds.slots().filter(treasure).count() as i64;
-                wrong("Pendant's coins", coins, plays * twice(id::PENDANT) * names)
+                wrong("Pendant's coins", coins, paid(plays * twice(id::PENDANT) * names))
             }
             // With a Way the step may end at its choice, before the effect.
             Some(id::SWAMP_SHACKS) if !mate && !s.has_way() => {
@@ -2187,7 +2196,7 @@ impl CountRecord {
                 }
                 let n = plays * twice(id::SWAMP_SHACKS);
                 let actions = i64::from(s.turn.actions) - i64::from(before.turn.actions);
-                let drawn = (n * i64::from(s.size(Loc::InPlay(p)) / 3)).min(left);
+                let drawn = drawn(n * i64::from(s.size(Loc::InPlay(p)) / 3)).min(left);
                 wrong("Swamp Shacks' Actions", actions, 2 * n - i64::from(from_action))
                     .or_else(|| wrong("the hand after Swamp Shacks", held(s), held(before) - 1 + drawn))
             }
@@ -2386,7 +2395,8 @@ impl EmpiresRecord {
             let victim = d.subject.other();
             let held = before.size(Loc::Hand(victim));
             let due = held.saturating_sub(2);
-            let draws = u16::from(due + before.size(Loc::Deck(victim)) + before.size(Loc::Discard(victim)) > 0);
+            let any = due + before.size(Loc::Deck(victim)) + before.size(Loc::Discard(victim)) > 0;
+            let draws = cards_due(before, victim, &[], u16::from(any));
             self.attack = Some(Cut { victim, due, discarded: 0, draws, drawn: 0 });
         }
         let shows = |e: &Entry| {
@@ -2559,7 +2569,7 @@ impl EmpiresRecord {
         // Legionary's coins come before it asks for the Gold.
         let asks_gold = |d: Decision| d.kind.asker == Asker::Card(id::LEGIONARY) && d.kind.step == 0;
         if play == Some(id::LEGIONARY) && s.decision().is_some_and(asks_gold) {
-            let (has, want) = (s.turn.coins, before.turn.coins + 3);
+            let (has, want) = (s.turn.coins, before.turn.coins + coins_due(before, 3));
             if has != want {
                 return Some(format!("Legionary left {has} coins, {want} by its text"));
             }
@@ -2575,17 +2585,19 @@ impl EmpiresRecord {
         }
         self.counts.checked += 1;
         let (a, b, p) = (&before.turn, &s.turn, before.turn.player);
+        let coins = i64::from(coins_due(before, due.coins as u16));
+        let draws = i64::from(cards_due(before, p, &[], due.drawn as u16));
         let paid = event.and_then(|e| info(e).cost).map_or(0, |c| i64::from(c.coins));
         let has = [i64::from(b.actions), i64::from(b.buys), i64::from(b.coins)];
         let want = [
             i64::from(a.actions) - i64::from(play.is_some()) + due.actions,
             i64::from(a.buys) - i64::from(event.is_some()) + due.buys,
-            i64::from(a.coins) - paid + due.coins,
+            i64::from(a.coins) - paid + coins,
         ];
         // A draw takes what the deck and discard pile hold, at most. A Reckless Royal
         // Blacksmith's second draw can take back the Coppers its first discarded.
         let held = i64::from(before.size(Loc::Deck(p))) + i64::from(before.size(Loc::Discard(p)));
-        let can = due.drawn.min(held)..=due.drawn.min(held + discarded);
+        let can = draws.min(held)..=draws.min(held + discarded);
         if has != want {
             Some(format!("{c:?} left {has:?} Actions, Buys and coins, {want:?} by its text"))
         } else if !others && !can.contains(&drawn) {
@@ -2815,8 +2827,8 @@ impl Ways {
 /// and the cards Way of the Squirrel adds to the next hand.
 #[derive(Clone, Copy, Debug, Default)]
 struct WayRecord {
-    /// As `DruidRecord::short`.
-    short: u16,
+    /// As `DruidRecord::token`.
+    token: Lies,
     due: Option<WayDue>,
     /// The kind the latest Way of the Rat was used on.
     copy: Option<Slot>,
@@ -2869,7 +2881,7 @@ impl WayRecord {
             if let Some(due) = &mut self.due {
                 match c {
                     Choice::PAY_DEBT => due.has[1] = due.has[1].saturating_sub(1),
-                    Choice::SPEND_COFFERS => due.has[1] += 1,
+                    Choice::SPEND_COFFERS => due.has[1] += coins_due(s, 1),
                     _ => due.has[0] += 1,
                 }
             }
@@ -2891,13 +2903,13 @@ impl WayRecord {
                 let [actions, coins, hand, pile, buys] = WayRecord::now(s, p, self.copy);
                 let drawable = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
                 if way == id::WAY_OF_THE_MOLE {
-                    due(way, p, [actions + 1, coins, (hand + drawable).min(3), pile, buys]);
+                    due(way, p, [actions + 1, coins, cards_due(s, p, &[], 3).min(hand + drawable), pile, buys]);
                 } else if way == id::WAY_OF_THE_OWL {
                     due(way, p, [actions, coins, hand.max((hand + drawable).min(6)), pile, buys]);
                 } else if way == id::WAY_OF_THE_OX {
                     due(way, p, [actions + 2, coins, hand, pile, buys]);
                 } else if way == id::WAY_OF_THE_SHEEP {
-                    due(way, p, [actions, coins + 2, hand, pile, buys]);
+                    due(way, p, [actions, coins + coins_due(s, 2), hand, pile, buys]);
                 } else if way == id::WAY_OF_THE_SQUIRREL {
                     self.squirrels += 1;
                     due(way, p, [actions, coins, hand, pile, buys]);
@@ -2914,7 +2926,11 @@ impl WayRecord {
                     Some(_) => taken.min(pile),
                     None => 0,
                 };
-                let drawn = if copy == Some(id::LOST_CITY) && s.turn.kind == TurnKind::Possessed { gained } else { 0 };
+                let drawn = if copy == Some(id::LOST_CITY) && s.turn.kind == TurnKind::Possessed {
+                    cards_due(s, p, &[], gained)
+                } else {
+                    0
+                };
                 due(by, p, [actions, coins, hand - taken + drawn, pile - gained, buys]);
             }
             _ => {}
@@ -2939,10 +2955,8 @@ impl WayRecord {
         }
         let hand = s.size(Loc::Hand(p));
         let all = hand + s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
-        // Outpost may have been played in this very step. A possessed player's trashed cards
-        // reach the discard pile after the draws.
-        let outpost = s.slot_of(id::OUTPOST).map_or(before.turn.cleanup_draw, |_| 3);
-        let full = [before.turn.cleanup_draw, outpost].map(|n| u16::from(n) - self.short + 2 * squirrels + rivers);
+        // A possessed player's trashed cards reach the discard pile after the draws.
+        let full = next_hand(before, self.token, 2 * squirrels + rivers);
         let short = before.turn.kind == TurnKind::Possessed && hand < full[0];
         let drawn = short || full.iter().any(|&n| hand == n.min(all));
         (!drawn).then(|| format!("{hand} cards in the next hand, {full:?} drawn with {squirrels} Squirrels"))
@@ -4560,7 +4574,7 @@ fn stone_coins(before: &State, s: &State, d: Decision, c: Choice) -> Option<Stri
     }
     let fifth = (before.size(Loc::Deck(d.subject)) + before.size(Loc::Discard(d.subject))) / 5;
     let follows = 1 + u16::from(reckless_pile(before) == Some(id::PHILOSOPHERS_STONE));
-    let (got, want) = (s.turn.coins - before.turn.coins, follows * fifth);
+    let (got, want) = (s.turn.coins - before.turn.coins, coins_due(before, follows * fifth));
     (got != want).then(|| format!("Philosopher's Stone gave {got} coins, the pile sizes say {want}"))
 }
 
@@ -4976,15 +4990,6 @@ impl Game {
             self.inherited[d.subject.index()] += 1;
         }
         let before = *s;
-        // The -1 Card token held before Clean-up shortens the next hand, also at the picks
-        // Clean-up asks after its draw.
-        if before.turn.phase != Phase::Cleanup {
-            let short = u16::from(before.has_minus_card(before.turn.player));
-            self.way_gifts.short = short;
-            if let Some(r) = &mut self.druid {
-                r.short = short;
-            }
-        }
         let window = !self.owed.due.is_empty();
         let actions = self.counts.actions_after(s, d, c);
         // The log keeps the moves only where a record reads them: they cost time.
@@ -5007,6 +5012,12 @@ impl Game {
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
         *chance = watched.inner;
         let log = watched.journal.in_order_seen_by(Player::P0);
+        self.tokens.read(&before, s, d, c, &log, &mut self.trashes);
+        self.tokens.starts(&before, s, &log, &self.owed);
+        self.way_gifts.token = self.tokens.at_cleanup;
+        if let Some(r) = &mut self.druid {
+            r.token = self.tokens.at_cleanup;
+        }
         self.trashes.owe(&steps.take_hits());
         let mut unshown = None;
         if call == Some(Call::Unknown) {
@@ -5101,6 +5112,7 @@ impl Game {
             self.failure = self.failure.take().or(wrong.map(|e| (Failure::Invariant, e)));
         }
         let rivers = self.druid.as_ref().map_or(0, |r| u16::from(r.rivers[before.turn.player.index()]));
+        let gifts = rivers + 2 * self.way_gifts.squirrels;
         // The River's Gift record allows for the cards Way of the Squirrel drew in the same turn.
         if let Some(r) = &mut self.druid {
             r.squirrels = self.way_gifts.squirrels;
@@ -5137,8 +5149,7 @@ impl Game {
             self.failure = self.prosperity.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
         }
         if self.failure.is_none() {
-            self.failure =
-                self.tokens.differs(&before, s, d, c, &log, &mut self.trashes).map(|e| (Failure::Invariant, e));
+            self.failure = self.tokens.differs(&before, s, gifts).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.mats) {
             let logs = [log, watched.journal.in_order_seen_by(Player::P1)];
@@ -7397,6 +7408,7 @@ mod tests {
             coffers: 0,
             villagers: 0,
             minus_card: false,
+            minus_coin: false,
             hand: 5,
             to_draw: 9,
             tavern: 2,
@@ -7419,6 +7431,7 @@ mod tests {
             coffers: 0,
             villagers: 0,
             minus_card: false,
+            minus_coin: false,
             hand: 19,
             to_draw: 3,
             tavern: 1,

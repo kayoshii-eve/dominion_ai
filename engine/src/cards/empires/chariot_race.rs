@@ -13,8 +13,15 @@ impl Behavior for ChariotRace {
 
 fn play(h: Hook<'_, ChariotRace>, me: Me) {
     let owner = me.owner();
+    let owes = h.state().has_minus_card(owner);
     let mut p = h.plan();
     p.add_actions(1);
+    // Under the -1 Card token nothing is drawn, so its player has no card to show.
+    if owes {
+        p.draw(owner, 1);
+        p.reveal_in_place(owner.other(), 1).after(Shown { owner, mine: None });
+        return;
+    }
     // The card is drawn and shown (Empires rulebook p.8 as later changed). Shown where it lies
     // first, it keeps what each player learned of it in the hand; a reveal in the hand would
     // only say that one card of its kind is there.
@@ -127,6 +134,18 @@ mod tests {
             g.play(RACE);
             assert_eq!((g.actions(), g.coins(), g.vp_tokens()), (1, 0, [0, 0]));
         }
+    }
+
+    /// Under the -1 Card token nothing is drawn: its player shows no card and wins nothing, and
+    /// the other top card is still shown (Dominion-Adventures-Rules p.7).
+    #[test]
+    fn under_the_minus_card_token_there_is_no_card_to_compare() {
+        let mut g = ready(&[RACE], &[id::GOLD], &[id::SILVER]);
+        g.set_tokens(P0, 0, 0, crate::state::Tokens::MINUS_CARD);
+        g.play(RACE);
+        assert_eq!((g.actions(), g.coins(), g.vp_tokens(), g.tokens(P0).2), (1, 0, [0, 0], 0));
+        assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::DeckTop(P0, 1), id::GOLD)), (0, 1));
+        assert_eq!(g.seen(P0, Loc::DeckTop(P1, 1), id::SILVER), 1);
     }
 
     /// A deck or other deck that must be shuffled first.

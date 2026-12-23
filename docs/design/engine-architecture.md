@@ -1711,9 +1711,10 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 - 増やす、置く、裏返す: `Counter` の手順。カードの動詞は `add_coffers`、`add_villagers`、`remove_coffers`（コインを得ずに取り除く）、`give_minus_card`、`give_minus_coin`、`flip_journey`（`card.rs`）。読むのは `State::coffers`、`villagers`、`has_minus_card`、`has_minus_coin`、`journey_face_down`。
 - 使う手: `Frame::legal` が、決定自身の合法手の後に、Villagers（Action フェイズの決定だけ）、Coffers（`turn::offers_coffers`）、Debt の順で足す。`Choice::is_token_move(kind)` が、決定を進めずに状態を変える手かを言う。自己検査の記録は、この関数でこれらの手を飛ばすか数える。
 - コインを得る所は `turn::gain_coins` の1つで、-1 コインのトークンはそこが読む。
-- -1 Card のトークンは `Step::Draw` が読む。シャッフルを求める前に外すので、窓の下で手順がもう一度動いても2度は効かない。何枚かになるまで引くカードは `Plan::draw_up` を使う（Library、Jack of All Trades、First Mate、Way of the Owl）。
+- -1 Card のトークンは `Step::Draw` が読む。シャッフルを求める前に外すので、窓の下で手順がもう一度動いても2度は効かない。何枚かになるまで引くカードは `Plan::draw_up` を使う（Library、Jack of All Trades、First Mate、Way of the Owl）。見た札を手札に加えるのは引くことではないので `Plan::take_looked` を使い、トークンは残る（Catacombs）。3つの区別は `Drawing` にある。引いた札を公開するカードは、トークンの下では公開する札がない（Chariot Race）。
 - Villagers が出るのは Action フェイズの決定だけで、札の解決中の決定には出ない。解決中に未使用の Action の数を読む札は、受け付ける札にない。そういう札を受け付ける時に、この決まりを終わらせて、解決中の決定にも出す。
 - Baker のある対局は、準備で各プレイヤーが Coffers 1 を持つ（`setup.rs`）。
 - 合法手の上限: 種類 63、ランドスケープ 6、モード 8、Stop の 78 で、`Legal::MAX`（128）は変わらない。
-- 独立の記録（`selfcheck/tokens.rs` の `TokenRecord`）: 使う手と公開のログから、各プレイヤーの Coffers と Villagers（得た数から使った数を引く）と、-1 Card のトークン（Relic の後に置かれ、引いたら外れ、ターンの終わりの次の手札が1枚少ない）と、-1 コインのトークン（Ball の購入で置かれ、Coffers を使うか財宝のコピー、銀貨、金貨を出せば外れ、購入では外れない）を数え、1手ごとに状態と比べる。-1 コインはほかの札や待っている効果でも外れ、1枚だけ引く指示は -1 Card のトークンを外してもログに引きが出ないので、手の前から持っていたトークンが購入でない手で状態から消えた時は、記録も外す。
+- 独立の記録（`selfcheck/tokens.rs` の `TokenRecord`）: 使う手と公開のログから、各プレイヤーの Coffers と Villagers（得た数から使った数を引く）と、-1 Card のトークン（Relic の後に置かれ、引いたら外れる）と、-1 コインのトークン（Ball の購入で置かれ、コインを得たら外れる）を数え、1手ごとに状態と比べる。トークンの下で1枚だけ引く指示と1コインだけ得る指示は、ログに何も残さずにトークンを外す。そのため、それを行うカードを記録が自分の表に持ち（必ず引くもの、引くかもしれないもの、相手に引かせるもの、コインを与えるもの）、その手に引きもコインも表のカードもないのに消えたトークンと、外れるはずの手の後に残ったトークンを誤りとする。山札も捨て札も空のプレイヤーは、どの引きもログに出ないので、その間は消えても誤りとしない。
+- 手札とコインを数えるほかの記録は、`coins_due`（この手で得るはずのコイン）、`cards_due`（引くはずの枚数）、`next_hand`（次の手札の枚数）の3つで、手の前の状態とその手のログからトークンの分を引く。カードの単位が枚数やコインを数える記録を足す時も、これを通す。Way の数、始まりの窓の持ち越し、次の手札の Druid と Squirrel の分も同じである。
 

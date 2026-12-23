@@ -349,6 +349,17 @@ pub(crate) enum Counter {
     FlipJourney(Player),
 }
 
+/// What the -1 Card token does to the cards a `Step::Draw` moves to the hand.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Drawing {
+    /// "+n Cards": the token takes one and goes.
+    Cards,
+    /// Up to a number of cards in hand: the token goes and takes none (`Plan::draw_up`).
+    UpTo,
+    /// Cards looked at go to the hand, which is no draw: the token stays (`Plan::take_looked`).
+    Take,
+}
+
 /// One step of a plan (G1). Each runs to completion, with every window it opens, before the
 /// next step of the same plan starts. Closed: card code builds them only through `Plan`.
 ///
@@ -357,13 +368,11 @@ pub(crate) enum Counter {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Step {
     Counter(Counter),
-    /// Draws `left` more cards. Pauses at a shuffle, which is a window (`When::Shuffle`). The
-    /// -1 Card token takes one of them, unless the instruction is to draw up to a number
-    /// (`up_to`, `Plan::draw_up`); either way the token goes.
+    /// Draws `left` more cards. Pauses at a shuffle, which is a window (`When::Shuffle`).
     Draw {
         player: Player,
         left: u8,
-        up_to: bool,
+        kind: Drawing,
     },
     /// Looks at the top `n` cards; they stay, known to the owner.
     Look {
@@ -1761,18 +1770,15 @@ fn gain_coins(s: &mut State, n: u8) {
 
 /// The cards an instruction to draw `left` draws for `p`: under the -1 Card token one less, and
 /// the token goes, also when no card can be drawn (Q-0100). An instruction to draw up to a
-/// number of cards (`up_to`) still reaches its number (Dominion-Adventures-Rules, 2022, p.5).
-fn lose_minus_card(s: &mut State, p: Player, left: u8, up_to: bool) -> u8 {
+/// number of cards still reaches its number (Dominion-Adventures-Rules, 2022, p.5), and one to
+/// take cards looked at is no draw (p.7).
+fn lose_minus_card(s: &mut State, p: Player, left: u8, kind: Drawing) -> u8 {
     let marks = &mut s.tokens[p.index()].marks;
-    if left == 0 || *marks & Tokens::MINUS_CARD == 0 {
+    if left == 0 || kind == Drawing::Take || *marks & Tokens::MINUS_CARD == 0 {
         return left;
     }
     *marks &= !Tokens::MINUS_CARD;
-    if up_to {
-        left
-    } else {
-        left - 1
-    }
+    left - u8::from(kind == Drawing::Cards)
 }
 
 /// One coin less, one Debt less; the same decision is asked again.
@@ -1830,7 +1836,7 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
         }
     }
     apply(s, p, Move::Cleanup(hosts), chance);
-    steps.push(step(Step::Draw { player: p, left: s.turn.cleanup_draw, up_to: false }));
+    steps.push(step(Step::Draw { player: p, left: s.turn.cleanup_draw, kind: Drawing::Cards }));
     steps.push(Frame::Engine(window(When::TurnEnd, p, About::Nothing)));
     steps.push(Frame::Engine(EngineFrame::EndTurn));
 }
@@ -2092,11 +2098,11 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             }
             none
         }
-        Step::Draw { player, left, up_to } => {
+        Step::Draw { player, left, kind } => {
             // The token goes before the shuffle is asked for, so a step that runs again below the
             // shuffle window finds it gone.
-            let left = lose_minus_card(s, player, left, up_to);
-            let st = Step::Draw { player, left, up_to };
+            let left = lose_minus_card(s, player, left, kind);
+            let st = Step::Draw { player, left, kind };
             if shuffle_first(s, steps, chance, player, left as u16, st) {
                 return None;
             }
@@ -3924,7 +3930,7 @@ mod looking {
     fn the_moves_of_another_card_pass_over_the_cards_looked_at() {
         let [estate, duchy, curse] = [id::ESTATE, id::DUCHY, id::CURSE].map(Some);
         let from: [(fn(Player) -> Step, fn(Player) -> Loc); 6] = [
-            (|p| Step::Draw { player: p, left: 2, up_to: false }, Loc::Hand),
+            (|p| Step::Draw { player: p, left: 2, kind: Drawing::Cards }, Loc::Hand),
             (|p| Step::RevealTop { player: p, n: 2 }, Loc::Aside),
             (|p| Step::TopToHand { player: p }, Loc::Hand),
             (|p| Step::TopToVillage { player: p }, Loc::VillageMat),
@@ -3951,7 +3957,7 @@ mod looking {
     #[test]
     fn a_draw_past_the_cards_under_them_shuffles_the_discard_pile() {
         let mut g = looking(&[id::GOLD], &[id::SILVER, id::SILVER]);
-        inside(&mut g, Step::Draw { player: P0, left: 5, up_to: false });
+        inside(&mut g, Step::Draw { player: P0, left: 5, kind: Drawing::Cards });
         assert_eq!([id::GOLD, id::SILVER].map(|c| g.count(Loc::Hand(P0), c)), [1, 2]);
         assert_eq!((g.size(Loc::Deck(P0)), g.size(Loc::Discard(P0))), (3, 0));
         assert_eq!(deck(&g, 3), [id::ESTATE, id::DUCHY, id::CURSE].map(Some));
@@ -3965,7 +3971,7 @@ mod looking {
         assert_eq!(g.s.looked(P0), 2);
         g.step(card(id::DUCHY));
         assert_eq!(g.s.looked(P0), 0);
-        g.run_steps(&[Step::Draw { player: P0, left: 1, up_to: false }]);
+        g.run_steps(&[Step::Draw { player: P0, left: 1, kind: Drawing::Cards }]);
         assert_eq!(g.count(Loc::Hand(P0), id::CURSE), 1);
     }
 

@@ -39,7 +39,7 @@ use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
 use crate::state::{Policy, State};
-use crate::turn::{Counter, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
+use crate::turn::{Counter, Drawing, EngineFrame, Flag, GainTo, Source, Step, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
 
 pub(crate) type PlayFn<C> = for<'a> fn(Hook<'a, C>, Me);
@@ -572,14 +572,20 @@ impl<'a, C> Plan<'a, C> {
     /// One step for `n` cards, seen by the owner. It can pause in the middle: a shuffle is a
     /// point other cards can react to (G1). `after` receives the last card drawn.
     pub(crate) fn draw(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
-        self.step(Step::Draw { player: p, left: n, up_to: false })
+        self.step(Step::Draw { player: p, left: n, kind: Drawing::Cards })
     }
 
     /// The draws of an instruction to draw until the hand holds a number of cards (Library, Jack
     /// of All Trades): all `n` are drawn, and the -1 Card token is lost on the way. Every such
     /// card uses this verb, not `draw`.
     pub(crate) fn draw_up(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
-        self.step(Step::Draw { player: p, left: n, up_to: true })
+        self.step(Step::Draw { player: p, left: n, kind: Drawing::UpTo })
+    }
+
+    /// The top `n` cards of the deck, which `p` looked at and put back, into the hand, seen by `p`
+    /// alone (Catacombs). No draw: the -1 Card token stays.
+    pub(crate) fn take_looked(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Draw { player: p, left: n, kind: Drawing::Take })
     }
 
     /// Looks at the top `n` cards of `p`'s deck: they are known to `p`, and keep their positions.
