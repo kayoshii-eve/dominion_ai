@@ -1613,7 +1613,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 規則は [cards/menagerie.md](../rules/cards/menagerie.md)。動かすのは Horse と、Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge である。Event と Exile は動かさない。Way は、上の Way of the Mouse のほかに、札を使わない Mole、Owl、Ox、Rat、Sheep、Squirrel、Otter、Pig、Monkey、Mule、Goat、Horse、Butterfly を動かす。
 
 - 札を使わない Way: 自己検査のプール 48（`WAYS_POOL`、プール 41 の札と Seaside の 13 枚と 6 つの Way）が引く。独立の記録（`WayRecord`）は、Way を選んだ時の状態から、Action、Buy、コイン、手札の枚数、Way of the Rat の写しの山の枚数を数え、Way 自身のものでない次の決定で比べる。Way of the Squirrel が足す 2 枚は、次の手札の枚数で比べる。
-- `WayRecord` が読まないもの: Trait が指示をもう一度たどる使用の中の Way、ターンか Clean-up をまたいだ後の値、廃棄置き場、相手の区画、Way of the Rat の写しの行き先。
+- `WayRecord` が読まないもの: Trait が指示をもう一度たどる使用の中の Way、ターンか Clean-up をまたいだ後の値、廃棄置き場、相手の区画、Way of the Rat の写しの行き先、Way of the Butterfly が獲得した札の行き先。
 - 札を使わない Way の使用は、ログに Way の名前を書かない（札の使用だけを書く）。どの Way を選んだかは公開なので、ログに足すのは後の単位の仕事である。
 - Inheritance のトークンの下の札の使用には、Way の選択を出さない。規則からの逸脱で、Q-0128 に書いてある。
 - 札を山に戻す Way: Horse と Butterfly は、使った札を `Plan::to_pile` で戻す。戻せるのは、その使用のまま場にあり、山のある札だけである（`State::can_return`）。王国に Action の Duration の山と札を使い直す札（`setup.rs` の `REPEATS`）があると、この2つは準備で拒む（理由は [seaside.md](../rules/cards/seaside.md) の「場を離れた Duration」）。札を使う札を足す時は、テスト `every_card_that_plays_cards_is_known_to_repeat_or_not` が仕分けを求める。

@@ -1121,7 +1121,7 @@ expect way_butterfly_compares_printed_costs "test result: FAILED" \
   "edit src/cards/menagerie/way_of_the_butterfly.rs 's/s\.cost_of\(card\) == s\.cost_of\(self\.returned\)\.plus\(1\)/crate::ids::info(s.id(card)).cost == crate::ids::info(s.id(self.returned)).cost.map(|c| c.plus(1))/'" \
   "cards::menagerie::way_of_the_butterfly::"
 expect way_sends_back_a_card_with_no_pile "test result: FAILED" \
-  "edit src/turn.rs 's/if to == Loc::Supply && s\.lies_without_a_pile\(r\) => none/if false => none/'" \
+  "edit src/turn.rs 's/if to == Loc::Supply && !s\.can_return\(me\) => none/if false => none/'" \
   "cards::menagerie::way_of_the_horse::"
 expect setup_allows_a_duration_to_be_sent_back "test result: FAILED" \
   "edit src/setup.rs 's/if lasting && REPEATS/if false \&\& lasting \&\& REPEATS/'" \

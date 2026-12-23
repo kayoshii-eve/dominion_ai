@@ -335,11 +335,6 @@ impl State {
         self.zones.find(r).is_some_and(|rec| self.zones.has_pile(rec.card()))
     }
 
-    /// Whether the card of the record `r` is there and its kind has no pile to go back to.
-    pub(crate) fn lies_without_a_pile(&self, r: PlayRef) -> bool {
-        self.zones.find(r).is_some_and(|rec| !self.zones.has_pile(rec.card()))
-    }
-
     /// Whether one of the game's landscapes is a Way: then each Action play asks the Way choice.
     pub(crate) fn has_way(&self) -> bool {
         self.landscapes.ids.as_slice().iter().any(|&id| info(id).types.has(Types::WAY))
