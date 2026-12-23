@@ -3315,6 +3315,10 @@ impl WayRecord {
     /// run loop's own choices too: Souk and Farmland trash from the hand, Border Village and
     /// Farmland gain one more. A trashed card that draws or gains by itself ends the count.
     fn brought(&mut self, s: &State, d: Decision, c: Choice) {
+        // A Market Square discarded at one of those trashes leaves the hand too.
+        if let (Some(due), Asker::Turn(_), 1) = (&mut self.due, d.kind.asker, d.kind.step) {
+            due.has[2] -= u16::from(c == Choice::Card(id::MARKET_SQUARE) && d.subject == due.player);
+        }
         let (Some(due), Asker::Card(by), Choice::Card(card)) = (&mut self.due, d.kind.asker, c) else { return };
         match (by, d.kind.step) {
             (id::SOUK | id::FARMLAND, 0) => {
@@ -8466,6 +8470,18 @@ mod tests {
         g.action_phase();
         let choices = [kit::card(id::FIRST_MATE), kit::card(id::HUNTING_LODGE), Choice::Mode(0)];
         let (game, _) = checked(g, &choices, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// Way of the Rat gains a Souk, whose trash a Market Square answers: both cards leave the hand.
+    #[test]
+    fn a_market_square_answers_a_trash_of_the_souk_the_rat_gained() {
+        let mut g = kit::Game::traits(&["Souk", "Market Square"], &["Way of the Rat"], &[]);
+        g.arrange(kit::P0, &[id::SOUK, id::COPPER, id::COPPER, id::MARKET_SQUARE], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        let script = [id::SOUK, id::WAY_OF_THE_RAT, id::COPPER, id::COPPER].map(kit::card);
+        let answered = [Choice::Stop, kit::card(id::MARKET_SQUARE)];
+        let (game, _) = checked(g, &[&script[..], &answered].concat(), 1);
         assert_eq!(game.failure.map(|f| f.1), None);
     }
 
