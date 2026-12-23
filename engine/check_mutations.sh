@@ -1774,7 +1774,7 @@ expect own_trigger_twice_for_one_move "test result: FAILED" \
   "edit src/turn.rs 's/m\.own &= j != top;/m.own \&= true;/'" \
   "gained_to_the_hand_it_acts_once each_rats_trashed_draws_one_card"
 expect own_triggers_of_one_move_not_offered_together "test result: FAILED" \
-  "edit src/turn.rs 's/more: left > 0 \}/more: false }/'" \
+  "edit src/turn.rs 's/open\(s, steps, window_each\(when, player, card, left > 0\)\)/open(s, steps, window_each(when, player, card, false))/'" \
   "act_in_either_order with_a_hunting_grounds_trashed_beside_it_both_gain"
 expect second_market_square_not_offered "test result: FAILED" \
   "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(k) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
