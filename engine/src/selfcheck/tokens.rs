@@ -351,7 +351,7 @@ impl TokenRecord {
                     Verb::Draw if player == d.subject && taken > 0 => taken -= count.min(taken),
                     Verb::Draw if count > 0 => {
                         // With nothing in hand or play Clean-up moves no card before its draw.
-                        if player == turn && !cleaned && ended {
+                        if player == turn && !cleaned && (ended || s.turn.phase == Phase::Cleanup) {
                             self.begin_cleanup(before, turn);
                             cleaned = true;
                         }
