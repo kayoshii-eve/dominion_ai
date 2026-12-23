@@ -6181,13 +6181,8 @@ mod tests {
         g.arrange(kit::P0, &[], &[id::COPPER; 4], &[], &[]);
         for (cards, followed) in [([id::VILLAGE, id::VILLAGE], true), ([id::VILLAGE, id::SMITHY], false)] {
             let play = Entry::Played { player: kit::P0, card: id::WANDERING_MINSTREL, how: Play::Entered };
-            let shown = Entry::Moved {
-                player: kit::P0,
-                verb: Verb::RevealInPlace,
-                count: 2,
-                cards: cards.to_vec(),
-                top: None,
-            };
+            let shown =
+                Entry::Moved { player: kit::P0, verb: Verb::RevealInPlace, count: 2, cards: cards.to_vec(), top: None };
             let mut record = DruidRecord::of(&g.s).expect("a game with Druid");
             assert_eq!(!record.shown_stays_known(&g.s, &[play, shown]), followed, "{cards:?}");
         }
