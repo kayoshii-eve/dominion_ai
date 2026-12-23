@@ -1,0 +1,225 @@
+//! The self-check's record of the cards an effect moves on just after they were gained or discarded,
+//! kept apart from the engine's windows and its mark of where a card lies: the gains, the discards
+//! and the moves are read from each player's log, the answers from the choices. Each answer moves
+//! its one card once, no card moves without one, and each Tunnel discarded is asked about once.
+
+use crate::decision::{Asker, Choice, Decision};
+use crate::frame::Frame;
+use crate::ids::{id, CardId, Player};
+use crate::state::State;
+use crate::turn::{About, EngineFrame, Phase, TurnKind};
+use crate::view::{Entry, Verb};
+use crate::zones::Loc;
+
+/// Games with Watchtower, Tunnel or Den of Sin, and what the cards did. Printed only when a game
+/// had one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MovedOn {
+    pub games: u64,
+    /// Gained cards a Watchtower trashed, put on the deck, and left on the deck they were gained to.
+    pub trashed: u64,
+    pub decked: u64,
+    pub stayed: u64,
+    /// Tunnels discarded that could be shown, and those shown.
+    pub tunnels: u64,
+    pub shown: u64,
+    /// Dens of Sin gained.
+    pub dens: u64,
+}
+
+impl MovedOn {
+    pub(super) fn absorb(&mut self, later: &MovedOn) {
+        let MovedOn { games, trashed, decked, stayed, tunnels, shown, dens } = *later;
+        self.games += games;
+        self.trashed += trashed;
+        self.decked += decked;
+        self.stayed += stayed;
+        self.tunnels += tunnels;
+        self.shown += shown;
+        self.dens += dens;
+    }
+}
+
+/// The choice the step in progress began with.
+#[derive(Clone, Copy, Debug)]
+enum Answer {
+    /// A Watchtower sends this gained card to the trash, or onto the deck.
+    Trash(Player, CardId),
+    Deck(Player, CardId),
+    Tunnel(Player),
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct MovedRecord {
+    pub(super) counts: MovedOn,
+    answer: Option<Answer>,
+    /// The cards each player gained since the turn last asked, less those an answer moved.
+    gained: [Vec<CardId>; Player::COUNT],
+    /// Tunnels each player discarded since then, less the questions about one; and whether the
+    /// discard pile was shuffled, which loses those still to be asked about.
+    unasked: [i64; Player::COUNT],
+    shuffled: [bool; Player::COUNT],
+}
+
+fn is(e: Option<&Entry>, p: Player, v: Verb, c: CardId) -> bool {
+    matches!(e, Some(Entry::Moved { player, verb, cards, .. }) if (*player, *verb) == (p, v) && cards[..] == [c])
+}
+
+fn count(log: &[Entry], v: Verb) -> usize {
+    log.iter().filter(|e| matches!(e, Entry::Moved { verb, .. } if *verb == v)).count()
+}
+
+impl MovedRecord {
+    /// The record at the start of a game with one of the cards; `None` in a game without.
+    pub(super) fn of(s: &State) -> Option<MovedRecord> {
+        [id::WATCHTOWER, id::TUNNEL, id::DEN_OF_SIN]
+            .into_iter()
+            .any(|c| s.slot_of(c).is_some())
+            .then(|| MovedRecord { counts: MovedOn { games: 1, ..Default::default() }, ..Default::default() })
+    }
+
+    /// A choice returned to the caller, which every one of these is: each may be declined, or names
+    /// one of two places. `s`: the state it was asked in.
+    pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice) {
+        let p = d.subject;
+        match (d.kind.asker, d.kind.step, c) {
+            (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(to)) => {
+                let about = s.stack.as_slice().iter().rev().find_map(|f| match f {
+                    Frame::Engine(EngineFrame::Window(w)) => Some(w.about),
+                    _ => None,
+                });
+                let Some(About::Moved(m)) = about else { return };
+                let card = s.id(m.card);
+                self.answer = Some(if to == 0 { Answer::Trash(p, card) } else { Answer::Deck(p, card) });
+            }
+            (Asker::Turn(_), 1, _) if s.legal().contains(Choice::Card(id::TUNNEL)) => {
+                self.unasked[p.index()] -= 1;
+                self.counts.tunnels += 1;
+                if c == Choice::Card(id::TUNNEL) {
+                    self.answer = Some(Answer::Tunnel(p));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The first difference after the step from `before` to `s`, whose acts each player's log holds.
+    pub(super) fn differs(&mut self, before: &State, s: &State, logs: &[Vec<Entry>; Player::COUNT]) -> Option<String> {
+        let answered = self.answered(before, s, logs);
+        for p in [Player::P0, Player::P1] {
+            let log = &logs[p.index()];
+            self.read(before, p, log);
+            let (den, pile) = (before.slot_of(id::DEN_OF_SIN), Loc::Discard(p));
+            if den.is_some_and(|k| s.count(pile, k) > before.count(pile, k)) && !log.iter().any(|e| discards(e, p)) {
+                return Some(format!("{p:?} gained a Den of Sin to the discard pile"));
+            }
+        }
+        if answered.is_some() {
+            return answered;
+        }
+        let over = s.turn.number != before.turn.number || s.status().over().is_some();
+        let quiet = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
+        if !quiet && !over {
+            return None;
+        }
+        self.gained.iter_mut().for_each(Vec::clear);
+        let unasked = std::mem::take(&mut self.unasked);
+        let shuffled = std::mem::take(&mut self.shuffled);
+        unasked
+            .iter()
+            .zip(shuffled)
+            .any(|(&n, lost)| n < 0 || n > 0 && !lost)
+            .then(|| format!("Tunnels discarded less the questions about them: {unasked:?}"))
+    }
+
+    /// The answer the step began with moves its card, and nothing else does.
+    fn answered(&mut self, before: &State, s: &State, logs: &[Vec<Entry>; Player::COUNT]) -> Option<String> {
+        let answer = self.answer.take();
+        let log = match answer {
+            Some(Answer::Trash(p, _) | Answer::Deck(p, _) | Answer::Tunnel(p)) => &logs[p.index()],
+            None => &logs[0],
+        };
+        let wrong = |what: &str| Some(format!("{what}: {answer:?}, {log:?}"));
+        let (moves, shows) = (count(log, Verb::TakeMoved), count(log, Verb::RevealDiscarded));
+        let mut due = (0, 0);
+        match answer {
+            Some(Answer::Trash(p, c)) => {
+                if !self.take(p, c) {
+                    return wrong("a card trashed that was not just gained");
+                }
+                if !is(log.first(), p, Verb::Trash, c) || is(log.get(1), p, Verb::Trash, c) {
+                    return wrong("a gained card not trashed once");
+                }
+                self.counts.trashed += 1;
+            }
+            Some(Answer::Deck(p, c)) => {
+                if !self.take(p, c) {
+                    return wrong("a card put on the deck that was not just gained");
+                }
+                let top = |s: &State| s.known_top(p, 0).map(|k| s.id(k)) == Some(c);
+                if moves == 0 && top(before) {
+                    self.counts.stayed += 1;
+                } else {
+                    due.0 = 1;
+                    self.counts.decked += 1;
+                    if !is(log.first(), p, Verb::TakeMoved, c) || log.len() == 1 && !top(s) {
+                        return wrong("a gained card not put on the deck");
+                    }
+                }
+            }
+            Some(Answer::Tunnel(p)) => {
+                due.1 = 1;
+                self.counts.shown += 1;
+                let gainer = if p == before.turn.player { before.turn.controller } else { p };
+                let gold = before.slot_of(id::GOLD).is_some_and(|k| before.count(Loc::Supply, k) > 0);
+                if !is(log.first(), p, Verb::RevealDiscarded, id::TUNNEL)
+                    || is(log.get(1), gainer, Verb::Gain, id::GOLD) != gold
+                {
+                    return wrong("a Tunnel shown for no Gold");
+                }
+            }
+            None => {}
+        }
+        if (moves, shows) != due {
+            return wrong("cards moved on or shown without an answer");
+        }
+        None
+    }
+
+    fn take(&mut self, p: Player, c: CardId) -> bool {
+        let gained = &mut self.gained[p.index()];
+        gained.iter().position(|&k| k == c).map(|i| gained.swap_remove(i)).is_some()
+    }
+
+    fn read(&mut self, before: &State, p: Player, log: &[Entry]) {
+        // A possessed player's trashed cards come back to the discard pile, which is no discard.
+        let t = &before.turn;
+        let mut ending = t.phase == Phase::Cleanup;
+        for e in log {
+            let Entry::Moved { player, verb, cards, .. } = e else { continue };
+            if *player != p {
+                continue;
+            }
+            let back = t.kind == TurnKind::Possessed && p == t.player && ending && *verb == Verb::Discard;
+            match verb {
+                Verb::Cleanup => ending = true,
+                Verb::Gain | Verb::GainFromTrash => {
+                    self.counts.dens += cards.iter().filter(|&&c| c == id::DEN_OF_SIN).count() as u64;
+                    self.gained[p.index()].extend(cards);
+                }
+                Verb::Shuffle => self.shuffled[p.index()] |= self.unasked[p.index()] > 0,
+                Verb::Discard | Verb::DiscardFromDeck | Verb::DiscardTogether | Verb::DiscardAside if !back => {
+                    self.unasked[p.index()] += cards.iter().filter(|&&c| c == id::TUNNEL).count() as i64;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Whether the entry puts cards of `p` from another place than the Supply onto the discard pile.
+fn discards(e: &Entry, p: Player) -> bool {
+    matches!(e, Entry::Moved { player, verb, .. } if *player == p
+        && matches!(verb, Verb::Discard | Verb::DiscardFromDeck | Verb::DiscardTogether | Verb::DiscardAside
+            | Verb::DeckToDiscard | Verb::Cleanup | Verb::LeavePlay))
+}

@@ -149,7 +149,8 @@ impl ListenerRecord {
                         }
                         // What the possessor gains in the turn is not its player's gain.
                         if *p == player {
-                            self.gains.push((*card, *top == Some(*card)));
+                            // Den of Sin goes to the hand (`MovedRecord` checks it).
+                            self.gains.push((*card, *top == Some(*card) || *card == id::DEN_OF_SIN));
                             self.gained(before, *card, bought);
                         }
                     }

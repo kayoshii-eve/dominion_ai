@@ -53,8 +53,12 @@ use groups::GroupRecord;
 pub use landmarks::Landmarks;
 use listeners::ListenerRecord;
 pub use listeners::Listeners;
+#[path = "selfcheck/moved.rs"]
+mod moved;
 use mats::MatRecord;
 pub use mats::Mats;
+pub use moved::MovedOn;
+use moved::MovedRecord;
 use names::NameRecord;
 use prosperity::ProsperityRecord;
 use tallies::Tallies;
@@ -787,6 +791,7 @@ pub struct Report {
     pub triggers: Triggers,
     pub landmarks: Landmarks,
     pub listeners: Listeners,
+    pub moved: MovedOn,
 }
 
 /// Tomb: the games whose kingdom had it, and the victory tokens players took, which each game's
@@ -4169,6 +4174,7 @@ impl Report {
             triggers,
             landmarks,
             listeners,
+            moved,
         } = later;
         self.games += games;
         self.steps += steps;
@@ -4214,6 +4220,7 @@ impl Report {
         self.triggers.absorb(&triggers);
         self.landmarks.absorb(&landmarks);
         self.listeners.absorb(&listeners);
+        self.moved.absorb(&moved);
     }
 
     /// Records game `game`'s failure; games come here in their order.
@@ -4413,6 +4420,14 @@ impl fmt::Display for Report {
                 "listeners games={} acts: hagglers={hagglers} hoards={hoards} collections={collections} \
                  gains with several={} most={}",
                 t.games, t.together, t.most
+            )?;
+        }
+        let m = &self.moved;
+        if m.games > 0 {
+            writeln!(
+                f,
+                "moved games={} trashed={} onto_deck={} on_deck_already={} tunnels={} shown={} dens={}",
+                m.games, m.trashed, m.decked, m.stayed, m.tunnels, m.shown, m.dens
             )?;
         }
         let o = &self.overlords;
@@ -5149,6 +5164,7 @@ struct Game {
     groups: Option<GroupRecord>,
     triggers: Option<TriggerRecord>,
     listeners: Option<ListenerRecord>,
+    moved: Option<MovedRecord>,
     allies: Option<AlliesRecord>,
     tallies: Tallies,
     /// Inheritance bought by each player, counted from the choices.
@@ -5331,6 +5347,7 @@ impl Game {
             groups: GroupRecord::of(s),
             triggers: TriggerRecord::of(s),
             listeners: ListenerRecord::of(s),
+            moved: MovedRecord::of(s),
             allies: AlliesRecord::of(s),
             tallies: Tallies::default(),
             inherited: [0; Player::COUNT],
@@ -5408,6 +5425,9 @@ impl Game {
             if let Some(r) = &mut self.listeners {
                 r.see(s, d, c, named);
             }
+            if let Some(r) = &mut self.moved {
+                r.see(s, d, c);
+            }
         }
         let allies_offered = self.allies.as_ref().and_then(|r| r.offers(s, d, &s.legal()));
         if let (Some(r), false) = (&mut self.allies, c == Choice::PAY_DEBT) {
@@ -5431,6 +5451,7 @@ impl Game {
             || self.groups.is_some()
             || self.triggers.is_some()
             || self.listeners.is_some()
+            || self.moved.is_some()
             || self.allies.is_some();
         let dark = [id::SAGE, id::WANDERING_MINSTREL, id::STOREROOM, id::POOR_HOUSE];
         let dark = dark.iter().any(|&c| s.slot_of(c).is_some());
@@ -5598,6 +5619,10 @@ impl Game {
         }
         if let (None, Some(r)) = (&self.failure, &mut self.listeners) {
             self.failure = r.differs(&before, s, &log).map(|e| (Failure::Invariant, e));
+        }
+        if let (None, Some(r)) = (&self.failure, &mut self.moved) {
+            let logs = [log.clone(), watched.journal.in_order_seen_by(Player::P1)];
+            self.failure = r.differs(&before, s, &logs).map(|e| (Failure::Invariant, e));
         }
         // A step that paid Debt can still play: the one choice it leaves is made inside it.
         if self.failure.is_none() {
@@ -5776,6 +5801,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(t) = &game.listeners {
             r.listeners.absorb(&t.counts);
+        }
+        if let Some(t) = &game.moved {
+            r.moved.absorb(&t.counts);
         }
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
