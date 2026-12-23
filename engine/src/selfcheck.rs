@@ -7074,6 +7074,25 @@ mod tests {
         }
     }
 
+    /// A card a Way sends back to its pile has left play for no mat, and is no longer one of the
+    /// Reckless cards out of their pile.
+    #[test]
+    fn the_records_follow_a_card_a_way_sends_back() {
+        use kit::*;
+        let cases: [(&str, CardId, &[(&str, &str)]); 2] =
+            [("Island", id::ISLAND, &[]), ("Smithy", id::SMITHY, &[("Reckless", "Smithy")])];
+        for (pile, sent, on) in cases {
+            for way in [id::WAY_OF_THE_HORSE, id::WAY_OF_THE_BUTTERFLY] {
+                let mut g = Game::traits(&[pile], &[way.name()], on);
+                g.arrange(P0, &[sent, id::ESTATE], &[id::COPPER; 20], &[], &[]);
+                let mut script = vec![card(sent), card(way)];
+                script.extend((way == id::WAY_OF_THE_BUTTERFLY).then_some(Choice::Mode(0)));
+                let (found, _) = choices_under_the_records(g, &script);
+                assert_eq!(found, None, "{pile} by {}", way.name());
+            }
+        }
+    }
+
     /// A Way gives no Buy: one too many after it is reported at the turn's next question.
     #[test]
     fn the_way_record_reports_a_buy_too_many() {
