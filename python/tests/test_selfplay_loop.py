@@ -43,24 +43,6 @@ class Hashed:
         return int(tokens.action[0, self.columns(tokens)[0]])
 
 
-class Remembering(Hashed):
-    """Answers as its value how many decisions it has been asked at that row and seat since it was
-    last told to forget them."""
-
-    def __init__(self, n):
-        super().__init__()
-        self.count = np.zeros((n, 2))
-        self.seats = np.zeros(n, np.intp)
-
-    def forget(self, rows, seats):
-        self.count[rows, seats] = 0
-
-    def answer(self, tokens, rows, roots):
-        seats = tokens.scene_numbers[:, SCENE_NUMBERS.index("seat")].astype(np.intp)
-        self.count[rows, seats] += 1
-        return super().answer(tokens, rows, roots)._replace(value=self.count[rows, seats].astype(np.float32))
-
-
 def walk(played):
     """The replayed game and the seat of each of its decisions."""
     game = played.position.determinize(played.position.decision[0], played.seed)
@@ -284,17 +266,6 @@ def test_a_kingdom_kept_out_of_training_is_never_played():
     for kingdom in (split().new_sets[0], split().new_cards[0]):
         with pytest.raises(ValueError, match="kept out of training"):
             Collector(2, SEED, starts=Kept(Start(kingdom))).collect(Hashed(), 1)
-
-
-def test_a_seat_s_first_decision_of_each_game_is_marked():
-    collector = Collector(4, SEED, turn_cap=16)
-    player = Remembering(4)
-    for _ in range(3):
-        record = collector.collect(player, 1000)
-        for number in np.unique(record.game):
-            for seat in (0, 1):
-                counts = record.value[(record.game == number) & (record.seat == seat)]
-                assert counts.tolist() == list(range(1, len(counts) + 1))
 
 
 def test_games_start_from_the_positions_given():

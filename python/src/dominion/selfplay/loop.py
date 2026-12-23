@@ -10,7 +10,7 @@ does depend on them.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import NamedTuple, Protocol, runtime_checkable
+from typing import NamedTuple
 
 import numpy as np
 
@@ -25,15 +25,6 @@ TURN_DECISIONS = 1000
 """Decisions of both seats within one turn at which a game is stopped, without a result."""
 
 _BLOCK = 1 << 13
-
-
-@runtime_checkable
-class Remembers(Protocol):
-    """A ``Player`` that carries something from one decision of a game to the next."""
-
-    def forget(self, rows: np.ndarray, seats: np.ndarray) -> None:
-        """The next decision of seat ``seats[j]`` in row ``rows[j]`` is its first of a new game."""
-        ...
 
 
 class Played(NamedTuple):
@@ -125,8 +116,6 @@ class Collector:
     Each game is against the learner itself or against ``past``, in the shares of ``opponents``
     (with no ``past``: all against itself). The decisions of ``past`` are not recorded. ``starts``
     chooses where games start; without it every game is new, on a training kingdom of ``kingdoms``.
-    A player with ``forget`` (``Remembers``) is told which decisions are a seat's first of a game; in
-    the record that is the first row of each ``(game, seat)``.
 
     ``played`` holds the finished games of the last ``collect``, ``stopped`` every game ever stopped
     at ``turn_decisions``, and ``longest_turn`` the most decisions any turn has had.
@@ -164,7 +153,6 @@ class Collector:
         self._slots: list[tuple[list[int], list[int]]] = [([], []) for _ in range(n)]
         self._k = np.zeros(n, np.int64)
         self._past_seat = np.full(n, -1, np.int8)
-        self._asked = np.zeros((n, 2), np.bool_)
         self._turn = np.zeros(n, np.int64)
         self._in_turn = np.zeros(n, np.int64)
         # Finished and not yet returned: slots, then what their rows share: game, seat, result, margin, capped.
@@ -191,10 +179,6 @@ class Collector:
         for who, rows in ((player, np.flatnonzero(~theirs)), (self.past, np.flatnonzero(theirs))):
             if not len(rows):
                 continue
-            first = rows[~self._asked[rows, seat[rows]]]
-            if len(first) and isinstance(who, Remembers):
-                who.forget(first, seat[first])
-            self._asked[first, seat[first]] = True
             every = len(rows) == self.n  # then no copy: the rows are held before the environment steps
             obs, mask = (batch.obs, batch.mask) if every else (batch.obs[rows], batch.mask[rows])
             tokens = tokenize(obs, mask)
@@ -269,7 +253,6 @@ class Collector:
             positions.append(position)
             seeds.append(seed)
         self._env.place(rows, positions, seeds, batch)
-        self._asked[rows] = False
         self._turn[rows] = layout.get(batch.obs[rows], "turn_number")
         self._in_turn[rows] = 0
 
