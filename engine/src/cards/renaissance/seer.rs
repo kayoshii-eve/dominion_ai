@@ -58,6 +58,11 @@ impl Then<Seer> for Take {
             p.swap_looked(self.owner);
         }
         p.top_to_hand(self.owner);
+        // Bringing a card up past two others drops what the other player knew of their places,
+        // the card's with them: it is shown again, so that its place in the hand stays known.
+        if at >= 2 {
+            p.reveal(self.owner, card);
+        }
         p.then(self);
     }
 }
@@ -185,6 +190,17 @@ mod tests {
         g.play(id::SEER);
         assert_eq!(g.seen(P1, Loc::Deck(P0), id::GOLD), 1, "the upper one");
         assert_eq!(top(&g, P0, 2), [id::GOLD, id::GOLD]);
+    }
+
+    /// Wherever it lay, the other player knows the card that went to the hand.
+    #[test]
+    fn the_card_taken_is_known_to_the_other_player() {
+        let dud = id::CURSE;
+        for three in [[id::SILVER, dud, id::DUCHY], [dud, id::SILVER, id::DUCHY], [dud, id::DUCHY, id::SILVER]] {
+            let mut g = ready(&[id::SEER], &[id::COPPER, three[0], three[1], three[2], id::PROVINCE], &[]);
+            g.play(id::SEER);
+            assert_eq!(g.seen(P1, Loc::Hand(P0), id::SILVER), 1, "{three:?}");
+        }
     }
 
     #[test]

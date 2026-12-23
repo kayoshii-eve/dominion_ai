@@ -1498,8 +1498,8 @@ expect seer_takes_a_five_cost "test result: FAILED" \
 expect old_witch_trashes_any_non_copper "test result: FAILED" \
   "edit src/cards/renaissance/old_witch.rs 's/s\.id\(c\) == id::CURSE/s.id(c) != id::COPPER/'" \
   "cards::renaissance::old_witch::"
-expect aristocrat_stops_at_four "test result: FAILED" \
-  "edit src/cards/rising_sun/aristocrat.rs 's/3 \| 7 =>/3 =>/'" \
+expect aristocrat_forgets_the_fifth "test result: FAILED" \
+  "edit src/cards/rising_sun/aristocrat.rs 's/1 \| 5 =>/1 =>/'" \
   "cards::rising_sun::aristocrat::"
 expect artist_counts_every_name "test result: FAILED" \
   "edit src/cards/rising_sun/artist.rs 's/s\.count\(at, k\) == 1/s.count(at, k) > 0/'" \
@@ -1507,8 +1507,8 @@ expect artist_counts_every_name "test result: FAILED" \
 expect rice_counts_one_card_s_types "test result: FAILED" \
   "edit src/cards/rising_sun/rice.rs 's/types\.get\(\) \| s\.types_of\(k\)\.0/s.types_of(k).0/'" \
   "cards::rising_sun::rice::"
-expect rice_broker_draws_for_one_type "test result: FAILED" \
-  "edit src/cards/rising_sun/rice_broker.rs 's/if types\.has\(Types::ACTION\)/else if types.has(Types::ACTION)/'" \
+expect rice_broker_draws_four_for_an_action "test result: FAILED" \
+  "edit src/cards/rising_sun/rice_broker.rs 's/p\.draw\(self\.owner, 5\)/p.draw(self.owner, 4)/'" \
   "cards::rising_sun::rice_broker::"
 expect amass_stops_at_four "test result: FAILED" \
   "edit src/cards/rising_sun/amass.rs 's/Cost::coins\(5\)/Cost::coins(4)/'" \

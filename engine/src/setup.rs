@@ -441,8 +441,8 @@ const RUNS: [Runs; 149] = [
     // The pick, the draw; the pick's discard runs alone.
     row(id::SCHOLAR, 2, 1, 0),
     // The draw, the Action, the reveal and the frame that ends it, `Take`; then `Take` again
-    // below the moves that bring a card up and take it.
-    row(id::SEER, 5, 5, 0),
+    // below the moves that bring a card up, take it and show it.
+    row(id::SEER, 5, 6, 0),
     // The draw, the attack; victim: the ask below the Curse's gain and its window.
     row(id::OLD_WITCH, 2, 2, 0).trashes(1),
     // One effect.
@@ -1699,6 +1699,7 @@ mod tests {
             "Hideout cont",
             "Scholar plan",
             "Scholar cont",
+            "Seer plan",
             "Seer cont",
             "Old Witch trashes",
             "Old Witch plan",

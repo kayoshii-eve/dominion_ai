@@ -595,20 +595,26 @@ impl DruidRecord {
         full.iter().any(|&n| hand == n.min(all) || (hand < n && hand + late >= all.min(n)))
     }
 
-    /// Whether the other player still knows the cards a Will-o'-Wisp showed in this step and left
-    /// on the deck: the last one on top of it, one drawn since (by the next play, or as part of
-    /// the next hand when the step runs through Clean-up) in the hand. A card is followed until an
-    /// act that could move it elsewhere.
+    /// Whether the other player still knows the cards a card showed on top of a deck in this step:
+    /// a card shown alone on top of it, and in the hand one drawn since (by the next play, or as
+    /// part of the next hand when the step runs through Clean-up) or taken there. A card is
+    /// followed until an act that could move it elsewhere. Of several shown together the owner
+    /// may choose the order, so only those taken are followed.
     fn shown_stays_known(&mut self, s: &State, log: &[Entry]) -> bool {
         let known = |p: Player| {
-            let (mut top, mut drawn) = (None, Vec::new());
+            let (mut top, mut drawn, mut shown) = (None, Vec::new(), false);
             for e in log {
                 match e {
                     Entry::Played { player, how: Play::Entered, .. } if *player == p => drawn.clear(),
                     Entry::Moved { player, verb, cards, .. } if *player == p => match verb {
-                        Verb::RevealInPlace => top = cards.last().copied(),
+                        Verb::RevealInPlace => {
+                            (top, shown) = (cards.last().copied().filter(|_| cards.len() == 1), true)
+                        }
                         Verb::Draw => drawn.extend(top.take()),
-                        Verb::TopToHand => top = None,
+                        Verb::TopToHand => {
+                            drawn.extend(cards.iter().copied().filter(|_| shown));
+                            top = None;
+                        }
                         Verb::Cleanup => drawn.clear(),
                         Verb::Shuffle | Verb::ReturnFromPlay => {}
                         _ => (top, drawn) = (None, Vec::new()),
@@ -4823,6 +4829,19 @@ mod tests {
             game.failure = e.map(|e| (Failure::Invariant, e));
         }
         (game, waiting)
+    }
+
+    /// Rice Broker's trash is the turn's last card, picked without a decision, and with Debt and
+    /// no coins the turn ends in the same step: the record says nothing of the new hand, or of a
+    /// Highway no longer in play.
+    #[test]
+    fn a_turn_that_ends_in_the_step_of_a_rice_broker_is_not_misread() {
+        let mut g = kit::Game::with(&["Rice Broker", "Highway"], Rules { auto_single: true }, 17);
+        g.arrange(Player::P0, &[id::HIGHWAY, id::RICE_BROKER], &[id::ESTATE], &[], &[]);
+        g.action_phase();
+        g.set_debt(Player::P0, 1);
+        let (game, _) = checked(g, &[kit::card(id::HIGHWAY), kit::card(id::RICE_BROKER)], 1);
+        assert_eq!(game.failure, None);
     }
 
     /// With Debt to pay off, Tomb's trigger is a choice, so a decision comes between the two

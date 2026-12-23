@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn draws_three_curses_and_offers_the_trash_of_a_curse_in_hand() {
-        let mut g = ready(&[id::OLD_WITCH], &[id::CURSE, id::COPPER]);
+        let mut g = ready(&[id::OLD_WITCH], &[id::CURSE, id::COPPER, id::ESTATE]);
         g.play(id::OLD_WITCH);
         assert_eq!(g.asks(), Some((P1, Asker::Card(id::OLD_WITCH), 0)));
         assert_eq!(g.legal(), [Choice::Stop, card(id::CURSE)]);

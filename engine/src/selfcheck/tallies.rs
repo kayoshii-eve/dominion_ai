@@ -2,7 +2,8 @@
 //! Artist and Rice by the cards in play, Rice Broker by the types of the card it trashed, Sea
 //! Trade by the Actions in play (`docs/rules/cards/rising_sun.md`). Each is judged when the
 //! choice that sets it off leads straight to the next decision of a turn, or of the same card;
-//! a play that stops on another question, and any play in a game with a Way, is not judged.
+//! a play that stops on another question, any play in a game with a Way, and a Throne Room or
+//! Rice Broker that another card played, is not judged.
 
 use core::cell::Cell;
 
@@ -40,6 +41,9 @@ fn counters(s: &State, p: Player) -> Counters {
 pub(super) struct Tallies {
     /// Sea Trade's trash in progress: the Actions it counted and the cards picked.
     trade: Option<(u8, u8)>,
+    /// The card whose question this is, when the turn's own Action decision played it: only
+    /// then does nothing under it run on once it is answered.
+    direct: Option<CardId>,
 }
 
 /// The card a judged choice sets off, and how often it follows its instructions for it.
@@ -63,12 +67,21 @@ impl Tallies {
             (Asker::Turn(Phase::Action), 0) if !way && [id::ARISTOCRAT, id::ARTIST].contains(&card) => {
                 judged(card, again(card), 1, None)
             }
-            (Asker::Card(id::THRONE_ROOM), 0) if !way && [id::ARISTOCRAT, id::ARTIST].contains(&card) => {
+            (Asker::Card(id::THRONE_ROOM), 0)
+                if !way && self.direct == Some(id::THRONE_ROOM) && again(id::THRONE_ROOM) == 1 =>
+            {
+                [id::ARISTOCRAT, id::ARTIST].contains(&card).then_some(())?;
                 judged(card, 2 * again(card), 0, None)
             }
             (Asker::Turn(Phase::Treasure), 0) if card == id::RICE => judged(card, again(card), 0, None),
             (Asker::Turn(Phase::Buy), 0) if card == id::SEA_TRADE => judged(card, 1, 0, None),
-            (Asker::Card(id::RICE_BROKER), 0) if !TRIGGERS.iter().any(|&t| t == card.name()) => {
+            // A Reckless Rice Broker may trash a second card within the step, picked without a
+            // decision.
+            (Asker::Card(id::RICE_BROKER), 0)
+                if self.direct == Some(id::RICE_BROKER)
+                    && again(id::RICE_BROKER) == 1
+                    && !TRIGGERS.iter().any(|&t| t == card.name()) =>
+            {
                 judged(id::RICE_BROKER, 1, 0, Some(card))
             }
             _ => None,
@@ -86,14 +99,17 @@ impl Tallies {
     ) -> Option<String> {
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         let trading = next == Some((Asker::Card(id::SEA_TRADE), 0));
+        let played = match (d.kind.asker, c) {
+            (Asker::Turn(Phase::Action), Choice::Card(card)) if d.kind.step == 0 => Some(card),
+            _ => self.direct,
+        };
+        self.direct = played.filter(|&k| next == Some((Asker::Card(k), 0)));
         if d.kind.asker == Asker::Card(id::SEA_TRADE) {
             let (n, picked) = self.trade?;
             let picked = picked + u8::from(c != Choice::Stop);
             self.trade = trading.then_some((n, picked));
-            let p = before.turn.player;
-            let short = !trading && c != Choice::Stop && picked < n && before.size(Loc::Hand(p)) > picked.into();
-            return (picked > n || short)
-                .then(|| format!("Sea Trade closed or ran on at {picked} cards trashed, {n} Actions in play"));
+            // Picks go in kind order, so a set closes by itself once no kind is left to pick.
+            return (picked > n).then(|| format!("Sea Trade trashes {picked} cards, {n} Actions in play"));
         }
         let j = judged?;
         let p = before.turn.player;
@@ -105,7 +121,15 @@ impl Tallies {
         let (mut hand, mut actions, mut buys, mut coins) = counters(before, p);
         actions -= j.spent;
         let left = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p));
-        let cards = in_play(s, p);
+        // Read from before the step: a step can end the turn. The card played by the choice is
+        // in play after it.
+        let mut cards = in_play(before, p);
+        if [id::ARISTOCRAT, id::ARTIST, id::RICE].contains(&j.card) {
+            match cards.iter_mut().find(|c| c.0 == j.card) {
+                Some(c) => c.1 += 1,
+                None => cards.push((j.card, 1)),
+            }
+        }
         let mut draws = 0;
         match j.card {
             id::ARISTOCRAT => {
@@ -127,25 +151,23 @@ impl Tallies {
             id::RICE => {
                 hand -= 1;
                 let all = Cell::new(0);
-                cards.iter().for_each(|&(k, _)| all.set(all.get() | types(s, p, k).0));
+                cards.iter().for_each(|&(k, _)| all.set(all.get() | types(before, p, k).0));
                 buys += j.times;
                 coins += u16::from(all.get().count_ones() as u8 * j.times);
             }
             id::RICE_BROKER => {
-                // A second play adds its Action before it asks, or with no hand to ask about.
-                actions = s.turn.actions;
                 hand -= 1;
                 let t = types(before, p, j.trashed?);
                 draws = 2 * u16::from(t.has(Types::TREASURE)) + 5 * u16::from(t.has(Types::ACTION));
             }
             _ => {
-                let n: u8 = cards.iter().filter(|&&(k, _)| types(s, p, k).has(Types::ACTION)).map(|c| c.1).sum();
+                let n: u8 = cards.iter().filter(|&&(k, _)| types(before, p, k).has(Types::ACTION)).map(|c| c.1).sum();
                 draws = u16::from(n);
                 buys -= 1;
                 coins = coins.saturating_sub(info(j.card).cost.unwrap_or_default().coins.into());
                 if trading {
                     self.trade = Some((n, 0));
-                } else if n > 0 && s.size(Loc::Hand(p)) > 0 {
+                } else if n > 0 && hand + draws.min(left) > 0 {
                     return Some(format!("Sea Trade asked no trash with {n} Actions in play"));
                 }
             }
