@@ -7099,6 +7099,19 @@ mod tests {
         }
     }
 
+    /// The same around a Throne Room that plays a Monument twice: the Shop's second pass gives a
+    /// coin and draws a card in the step of that pick.
+    #[test]
+    fn a_monument_is_not_counted_while_a_reckless_shop_has_its_second_time_left() {
+        let k = Kingdom::from_names(&["Shop", "Monument", "Throne Room", "Village"], &["Reckless"]);
+        let k = k.and_then(|k| k.with_trait("Reckless", "Shop")).expect("the kit");
+        let mut g = kit::Game::of(k, Rules::default(), 17);
+        let hand = [id::SHOP, id::THRONE_ROOM, id::MONUMENT, id::VILLAGE];
+        g.arrange(kit::P0, &hand, &[id::COPPER; 12], &[], &[]);
+        let script = [Some(id::SHOP), Some(id::THRONE_ROOM), Some(id::MONUMENT)];
+        assert_eq!(under_the_records(g, &script).0, None);
+    }
+
     /// A Groom gains a Port, whose own gain is asked for when no single choice is answered for the
     /// player: the Horse comes after it.
     #[test]
