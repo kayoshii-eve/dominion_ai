@@ -2131,8 +2131,17 @@ expect prosperity_record_counts_a_play_by_a_plain_way "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/if way != id::WAY_OF_THE_MOUSE \{/if false \&\& way != id::WAY_OF_THE_MOUSE {/'" \
   "the_records_agree_on_the_newer_cards_played_by_a_way"
 expect prosperity_record_counts_over_a_card_under_it "test result: FAILED" \
-  "edit src/selfcheck/prosperity.rs 's/let twice = around \|\| /let twice = /'" \
+  "edit src/selfcheck/prosperity.rs 's/ \&\& !ran_on\(before, s, card\)//'" \
   "a_monument_is_not_counted_while_a_reckless_shop_has_its_second_time_left"
+expect allies_record_counts_a_town_with_what_follows "test result: FAILED" \
+  "edit src/selfcheck/allies.rs 's/ \&\& !ran_on\(before, s, id::TOWN\)//'" \
+  "a_town_and_an_innkeeper_are_counted_alone"
+expect allies_record_counts_an_innkeeper_with_what_follows "test result: FAILED" \
+  "edit src/selfcheck/allies.rs 's/ \&\& !ran_on\(before, s, card\)//'" \
+  "a_town_and_an_innkeeper_are_counted_alone"
+expect hex_record_refuses_a_treasure_a_card_plays_at_night "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \&\& !called \&\& !by_a_card/ \&\& !called/'" \
+  "a_courier_plays_a_treasure_at_night"
 expect prosperity_record_deaf_to_first_mate "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/if mate_left\(before, s\) \{/if false \&\& mate_left(before, s) {/'" \
   "a_first_mate_that_draws_up_is_not_a_wrong_count"

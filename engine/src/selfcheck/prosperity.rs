@@ -5,14 +5,13 @@
 //! (`docs/rules/cards/prosperity.md`).
 
 use crate::decision::{Asker, Choice, Decision};
-use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Types};
 use crate::state::State;
-use crate::turn::{EngineFrame, Phase};
+use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::{mate_left, reckless_pile};
+use super::{mate_left, ran_on, reckless_pile};
 
 /// What the play in progress allows its gain to cost.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -286,13 +285,8 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
     let direct = d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
     let repeated = matches!(d.kind.asker, Asker::Card(by) if by == id::THRONE_ROOM || by == id::KINGS_COURT);
     let counted = [id::MONUMENT, id::WORKERS_VILLAGE, id::CITY, id::MAGNATE].contains(&card);
-    // A turn that ends the game keeps its number after its Clean-up.
-    let ended = s.turn.number != before.turn.number || s.status().over().is_some();
-    // A Reckless card around the play (a Shop) follows its instructions again in the same step.
-    let again = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Playing { follow, .. }) if *follow > 0);
-    let around = before.stack.as_slice().iter().any(again);
-    let twice = around || reckless_pile(before) == Some(card);
-    if !(direct || repeated) || !counted || ended || twice || before.has_way() {
+    let judged = (direct || repeated) && counted && !ran_on(before, s, card);
+    if !judged || reckless_pile(before) == Some(card) || before.has_way() {
         return None;
     }
     let plays = log.iter().filter(|e| matches!(e, Entry::Played { .. }));

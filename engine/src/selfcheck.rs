@@ -1176,7 +1176,9 @@ impl HexRecord {
                     self.owed += HexRecord::times(before);
                 }
                 let called = card == id::COIN_OF_THE_REALM && std::mem::take(&mut self.called);
-                if night && info(card).types.has(Types::TREASURE) && !called {
+                // A card can play a Treasure at Night: a Courier, played by the Mouse's Shop.
+                let by_a_card = before.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Card(_)));
+                if night && info(card).types.has(Types::TREASURE) && !called && !by_a_card {
                     return Err(format!("{} played at Night", card.name()));
                 }
             }
@@ -3207,6 +3209,20 @@ pub(crate) fn mate_left(before: &State, s: &State) -> bool {
         s.stack.as_slice().iter().filter(mate).count()
     };
     mates(s) < mates(before)
+}
+
+/// Whether more than the play of `card` can have run in the step from `before` to `s`: the turn or
+/// the game ended (a turn that ends the game keeps its number after its Clean-up), or a card
+/// around the play had still to follow its instructions again (Reckless) or to be played again.
+pub(crate) fn ran_on(before: &State, s: &State, card: CardId) -> bool {
+    let again = |f: &Frame| match f {
+        Frame::Engine(EngineFrame::Playing { me, follow, .. }) => *follow > 0 && before.id(me.card()) != card,
+        Frame::Engine(EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. }) => {
+            *plays_left > 0 && before.id(me.card()) != card
+        }
+        _ => false,
+    };
+    s.turn.number != before.turn.number || s.status().over().is_some() || before.stack.as_slice().iter().any(again)
 }
 
 /// The cards whose hook plays a Supply card where it lies, once in each of their plays (Band of
@@ -7667,6 +7683,55 @@ mod tests {
         game.failure = None; // the arranged cards are not those a game starts with
         game.step(&mut g.s, card(village), &mut g.rng, &mut Steps::measuring());
         assert!(g.s.status().over().is_some(), "{:?}", g.asks());
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// What comes after a Town or an Innkeeper in the step of its last answer is not theirs: a
+    /// Reckless Shop's second pass, a Shop that a King's Court plays again, the hand after the
+    /// game's last Clean-up.
+    #[test]
+    fn a_town_and_an_innkeeper_are_counted_alone() {
+        use crate::selfcheck::kit::*;
+        let (shop, town, inn) = (id::SHOP, id::TOWN, id::INNKEEPER);
+        let piles = ["Shop", "Town", "Innkeeper", "King's Court"];
+        for (card_, mode) in [(town, 1), (inn, 0)] {
+            let mut g = Game::traits(&piles, &["Reckless"], &[("Reckless", "Shop")]);
+            g.arrange(P0, &[shop, card_], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            let (game, _) = checked(g, &[card(shop), card(card_), Choice::Mode(mode)], 1);
+            assert_eq!(game.failure.map(|f| f.1), None, "{} under a Reckless Shop", card_.name());
+            let mut g = Game::new(&piles);
+            g.arrange(P0, &[id::KINGS_COURT, shop, card_], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            let script = [card(id::KINGS_COURT), card(shop), card(card_), Choice::Mode(mode)];
+            let (game, _) = checked(g, &script, 1);
+            assert_eq!(game.failure.map(|f| f.1), None, "{} under a King's Court", card_.name());
+        }
+        let mut g = Game::new(&piles);
+        g.arrange(P0, &[inn], &[id::PROVINCE], &[id::COPPER; 5], &[]);
+        g.action_phase();
+        g.drain(id::PROVINCE, 7);
+        g.set_debt(P0, 1);
+        let mut game = super::Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
+        game.failure = None; // the arranged cards are not those a game starts with
+        for c in [card(inn), Choice::Mode(0)] {
+            game.step(&mut g.s, c, &mut g.rng, &mut Steps::measuring());
+        }
+        assert!(g.s.status().over().is_some(), "{:?}", g.asks());
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// A Werewolf played at Night by Way of the Mouse is a Shop, which plays a Courier, which plays
+    /// a Treasure from the discard pile.
+    #[test]
+    fn a_courier_plays_a_treasure_at_night() {
+        use crate::selfcheck::kit::*;
+        let mut g = Game::mouse(&["Werewolf", "Courier"], "Shop", Rules::default(), 17);
+        g.arrange(P0, &[id::WEREWOLF, id::COURIER], &[id::COPPER, id::ESTATE], &[], &[id::SILVER]);
+        g.until(P0, Phase::Night);
+        let (mouse, courier) = (card(id::WAY_OF_THE_MOUSE), card(id::COURIER));
+        let script = [card(id::WEREWOLF), mouse, courier, Choice::Stop, card(id::SILVER)];
+        let (game, _) = checked(g, &script, 1);
         assert_eq!(game.failure.map(|f| f.1), None);
     }
 

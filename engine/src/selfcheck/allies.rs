@@ -2,7 +2,7 @@
 //! a choice leaves the turn and the hand with, which cards a decision may offer, and what Hunter
 //! takes, Sentinel trashes and Barbarian gives (`docs/rules/cards/allies.md`).
 
-use super::mate_left;
+use super::{mate_left, ran_on};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::ids::{id, info, CardId, Class, Cost, Player, Slot, Types};
 use crate::state::State;
@@ -194,7 +194,7 @@ impl AlliesRecord {
         // The Town itself logs only its draw: another entry is another card's, which goes on in the
         // same step (a Vassal played again, whose coins would be counted here).
         let alone = log.iter().all(|e| matches!(e, Entry::Moved { verb: Verb::Draw | Verb::Shuffle, .. }));
-        let judged = same_turn && answered && alone;
+        let judged = answered && alone && !ran_on(before, s, id::TOWN);
         if let (Asker::Card(id::TOWN), 0, Choice::Mode(mode), true) = (d.kind.asker, d.kind.step, c, judged) {
             let (a, b) = (&before.turn, &s.turn);
             let got = (
@@ -234,7 +234,7 @@ impl AlliesRecord {
                 self.hand = None;
                 let got = s.size(Loc::Hand(q));
                 let drew_up = mate_left(before, s) && got > want && (got == 6 || got < 6 && cards_left(s, q) == 0);
-                if got != want && !drew_up && s.turn.number == before.turn.number {
+                if got != want && !drew_up && !ran_on(before, s, card) {
                     return Some(format!("{} left {got} cards in hand, not {want}", card.name()));
                 }
             }
