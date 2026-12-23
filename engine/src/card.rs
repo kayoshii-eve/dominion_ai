@@ -1030,8 +1030,8 @@ pub(crate) trait EachTime {}
 /// - `impl From<Struct> for CardFrame` for each, so `Plan::ask`, `pick`, `then`, `after` and the
 ///   deferrals accept only listed structs;
 /// - `impl Paused for Frame`, dispatching each entry by its tag (`ask`, `pick`, `then`,
-///   `after`, `later`, and `each` for a `later` that `Plan::each_time` registers) through the pause trait implemented for this card, with
-///   `DecisionKind` = (card id, position in this list);
+///   `after`, `later`, and `each` for a `later` that `Plan::each_time` registers) through the pause trait
+///   implemented for this card, with `DecisionKind` = (card id, position in this list);
 /// - for each `later` struct, a check that it is zero-sized (B4).
 macro_rules! frames {
     ($card:ident => enum $F:ident { $( $how:ident $V:ident($T:ty) ),* $(,)? }) => {

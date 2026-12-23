@@ -1365,6 +1365,8 @@ fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: 
 #[derive(Clone, Copy, Debug, Default)]
 struct TrashRecord {
     by: [u64; Player::COUNT],
+    /// What the trash held when the record started: nothing, unless a test arranged the game.
+    before: u64,
     /// Of them, a possessed player's own in the possessed turn, which come back at its end
     /// (Dominion-Alchemy-Rules p.5); and those a Bandit's victim trashed.
     possessed: u64,
@@ -1451,7 +1453,7 @@ impl TrashRecord {
     /// without it none. `given`: the tokens the Empires and Prosperity cards and Events owe beside them.
     fn differs(&self, s: &State, given: [i64; Player::COUNT]) -> Option<String> {
         let (trash, all) = (u64::from(s.size(Loc::Trash)), self.by.iter().sum::<u64>());
-        if trash + self.possessed != all {
+        if trash + self.possessed != self.before + all {
             let back = self.possessed;
             return Some(format!("the trash holds {trash} cards, of {all} trashed by the choices, {back} given back"));
         }
@@ -4825,6 +4827,13 @@ fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Found {
 }
 
 impl Game {
+    /// The trash record's difference from `s`, with the tokens the other records owe.
+    fn trash_differs(&self, s: &State) -> Option<String> {
+        let (empires, prosperity) = (self.empires.as_ref().map_or([0; 2], |r| r.tokens), self.prosperity.tokens);
+        let listeners = self.listeners.as_ref().map_or([0; 2], |r| r.tokens);
+        self.trashes.differs(s, [0, 1].map(|p| empires[p] + prosperity[p] + listeners[p]))
+    }
+
     /// The records of a game at its first state `s`, which is checked.
     fn of(s: &State, bounds: Bounds, checks: Checks) -> Game {
         let totals = s.zones.census();
@@ -4841,7 +4850,7 @@ impl Game {
             overlords: Overlords::default(),
             ways: Ways { games: u64::from(s.has_way()), ..Ways::default() },
             traits: TraitRecord::default(),
-            trashes: TrashRecord::default(),
+            trashes: TrashRecord { before: s.size(Loc::Trash).into(), ..TrashRecord::default() },
             prosperity: ProsperityRecord::default(),
             owed: OwedRecord::default(),
             way_gifts: WayRecord::default(),
@@ -5130,10 +5139,7 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() {
-        let (empires, prosperity) = (game.empires.map_or([0; 2], |r| r.tokens), game.prosperity.tokens);
-        let listeners = game.listeners.as_ref().map_or([0; 2], |r| r.tokens);
-        let given = [0, 1].map(|p| empires[p] + prosperity[p] + listeners[p]);
-        game.failure = game.trashes.differs(&s, given).map(|e| (Failure::Invariant, e));
+        game.failure = game.trash_differs(&s).map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() && !ends_for_a_reason(&s) {
         let e = "the game ended with Provinces left and fewer than three empty Supply piles";
@@ -5642,6 +5648,18 @@ mod tests {
         }
     }
 
+    /// First Mate has no second Menagerie to play, so it draws up to six cards in the step of the
+    /// first one: its draws are not the Menagerie's.
+    #[test]
+    fn a_first_mate_s_draw_is_not_the_menagerie_s() {
+        let mut g = kit::Game::new(&["First Mate", "Menagerie"]);
+        let hand = [id::FIRST_MATE, id::MENAGERIE, id::COPPER, id::COPPER];
+        g.arrange(kit::P0, &hand, &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        let (game, _) = checked(g, &[id::FIRST_MATE, id::MENAGERIE].map(Choice::Card), 1);
+        assert_eq!(game.failure, None);
+    }
+
     /// Throne Room plays an Estate that is a Reckless Shop, and the Menagerie it plays is read up to
     /// the Estate's second play: the question of the Shop's second follow comes before that play and
     /// those after it do not.
@@ -5834,6 +5852,18 @@ mod tests {
         assert_eq!(says(&[city.clone(), moved(P1, Verb::Draw, id::COPPER)], [[0, 0], [1, 0]]), "");
         let nobody = says(&[city, moved(P0, Verb::Draw, id::COPPER)], [[0, 0], [1, 0]]);
         assert!(nobody.contains("drew nothing for a Lost City"), "{nobody}");
+        // The gainer may put a Haggler's effect before the draw, which comes all the same.
+        let mut haggling = Game::new(&["Lost City", "Haggler"]);
+        haggling.arrange(P0, &[id::HAGGLER], &[id::COPPER; 6], &[], &[]);
+        haggling.action_phase();
+        let hs = haggling.s;
+        let (gains, silver) = (moved(P0, Verb::Gain, id::LOST_CITY), moved(P0, Verb::Gain, id::SILVER));
+        for (more, says) in [(Some(moved(P1, Verb::Draw, id::COPPER)), ""), (None, "drew nothing for a Lost City")] {
+            let log: Vec<Entry> = [gains.clone(), silver.clone()].into_iter().chain(more).collect();
+            let mut r = TriggerRecord::of(&hs).expect("a game with the cards");
+            let e = r.differs(&hs, &hs, &log, &fired([[0, 0], [1, 0]])).unwrap_or_default();
+            assert!(if says.is_empty() { e.is_empty() } else { e.contains(says) }, "{e}");
+        }
 
         let window = Decision {
             actor: P1,
@@ -7403,7 +7433,7 @@ mod tests {
 
     /// Plays `script` in the action phase of `g` under the records until turn 3, then `Stop`
     /// where it is legal and the first legal choice elsewhere. `None` in the script is `Stop`.
-    /// Returns the records' finding and the game as turn 2 started.
+    /// Returns what the trash record, which a game compares at its end, finds then, and the game as turn 2 started.
     fn under_the_records(g: kit::Game, script: &[Option<CardId>]) -> (Option<String>, kit::Game) {
         let script: Vec<Choice> = script.iter().map(|c| c.map_or(Choice::Stop, Choice::Card)).collect();
         choices_under_the_records(g, &script)
@@ -7427,7 +7457,7 @@ mod tests {
             }
         }
         assert_eq!((script.next(), &game.failure), (None, &None), "the whole script was played");
-        (game.failure.map(|f| f.1), next_turn)
+        (game.trash_differs(&g.s), next_turn)
     }
 
     /// Cards of two units in one step, each game played by hand first: the records find nothing, and

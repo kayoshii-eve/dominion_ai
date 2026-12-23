@@ -96,7 +96,11 @@ mod tests {
         let mut open = vec![(g, String::new())];
         while let Some((g, path)) = open.pop() {
             if g.asks().is_some_and(|(_, by, _)| by == Asker::Turn(Phase::Buy)) && g.legal().contains(&Choice::Stop) {
-                assert_eq!((before.0 - g.size(Loc::Supply), before.1 - supply(&g, id::GOLD)), (5, golds(&path)), "{path}");
+                assert_eq!(
+                    (before.0 - g.size(Loc::Supply), before.1 - supply(&g, id::GOLD)),
+                    (5, golds(&path)),
+                    "{path}"
+                );
                 assert_eq!(g.size(Loc::Discard(P0)) - before.2, 5, "{path}");
                 *orders.entry(path.replace(['g', 'o'], "")).or_default() += 1;
                 continue;
@@ -363,8 +367,7 @@ mod tests {
             g.arrange(P0, &hand, &[id::COPPER, id::COPPER, id::COPPER, y], &[], &[]);
             g.action_phase();
         });
-        const ORDER: [CardId; 6] =
-            [id::HAGGLER, id::HOARD, id::COLLECTION, id::GOLD, id::PORT, id::VILLAGE];
+        const ORDER: [CardId; 6] = [id::HAGGLER, id::HOARD, id::COLLECTION, id::GOLD, id::PORT, id::VILLAGE];
         alike(P1, pair, 0, playing(&ORDER));
     }
 }

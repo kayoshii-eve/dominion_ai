@@ -1002,8 +1002,9 @@ impl Decide<Engine> for NightPhase {
 /// that only keeps a card in play is never a candidate.
 ///
 /// Picking a Tavern card calls it first (`fire`); picking a pending effect resolves one copy, which
-/// lowers the entry's count (`Uses::Once`) or what it owes this event (`Uses::EachTime`). `Fired` is built here, at the moment of firing, and passed to the trigger
-/// directly: it is never stored in a frame.
+/// lowers the entry's count (`Uses::Once`) or what it owes this event (`Uses::EachTime`).
+/// `Fired` is built here, at the moment of firing, and passed to the trigger directly: it is never
+/// stored in a frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Window {
     pub(crate) when: When,

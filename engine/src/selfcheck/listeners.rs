@@ -65,11 +65,16 @@ pub(super) struct ListenerRecord {
     wrong: Option<String>,
 }
 
+/// The game has one of the cards, so an effect can act in a gain window before the gained card's own.
+pub(super) fn listens(s: &State) -> bool {
+    HEARD.iter().any(|h| s.slot_of(h.0).is_some())
+}
+
 impl ListenerRecord {
     /// The record at the start of a game with one of the cards; `None` in a game without.
     pub(super) fn of(s: &State) -> Option<ListenerRecord> {
-        let has = HEARD.iter().any(|h| s.slot_of(h.0).is_some());
-        has.then(|| ListenerRecord { counts: Listeners { games: 1, ..Default::default() }, ..Default::default() })
+        listens(s)
+            .then(|| ListenerRecord { counts: Listeners { games: 1, ..Default::default() }, ..Default::default() })
     }
 
     /// A choice, the run loop's own too, with the types and the cost of the card it names as they

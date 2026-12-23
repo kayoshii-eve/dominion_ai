@@ -2369,6 +2369,19 @@ mod tests {
         let chapel = k(&["Chapel", "Collection", "Village"]);
         assert_eq!(trash(&chapel, &RUNS), 0);
         assert_eq!(trash(&chapel, &table), 3 * 2 + 2 + 2, "four windows, the first in the row of Chapel");
+        // Setup refuses none of 20,000 kingdoms of pool 58, nor of all the cards it accepts.
+        for (n, pool) in [(58, &crate::selfcheck::LISTENER_POOL[..]), (0, &crate::selfcheck::EVERY_CARD)] {
+            let (mut rng, mut worst, mut heard) = (Rng::new(n), (0, 0, 0), 0);
+            for _ in 0..20_000 {
+                let k = crate::selfcheck::random_kingdom_of(&mut rng, pool);
+                assert_eq!(k.capacity(), Ok(()), "{k:?}");
+                let (stack, pending, each) = (k.stack_bound(), k.pending_bound(), k.each_time_bound());
+                worst = (worst.0.max(stack), worst.1.max(pending), worst.2.max(each));
+                heard += u32::from(each > 0);
+            }
+            assert!(heard > 100, "pool {n}: {heard}");
+            println!("20,000 kingdoms of pool {n}, {heard} with a listener: none refused; worst (stack, pending, each time) {worst:?}");
+        }
     }
 
     /// Way of the Mouse's bounds. Vassal set aside makes every Action copy a level of a chain

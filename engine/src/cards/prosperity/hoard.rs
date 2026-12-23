@@ -73,6 +73,22 @@ mod tests {
         assert_eq!(golds(&g), 1);
     }
 
+    /// King's Cache plays one Hoard three times: three effects.
+    #[test]
+    fn each_play_of_a_king_s_cache_counts() {
+        let mut g = Game::new(&["Hoard", "King's Cache"]);
+        g.arrange(P0, &[id::KINGS_CACHE, id::HOARD], &[], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        g.step(card(id::KINGS_CACHE));
+        g.step(card(id::HOARD));
+        g.until(P0, Phase::Buy);
+        g.set_buys(2);
+        assert_eq!(g.coins(), 7);
+        g.step(card(id::ESTATE));
+        assert_eq!(golds(&g), 3);
+    }
+
     /// A Victory card gained and not bought brings none, and an empty Gold pile gives none.
     #[test]
     fn a_gain_without_a_purchase_and_an_empty_pile_bring_none() {
