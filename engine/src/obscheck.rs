@@ -3079,7 +3079,6 @@ mod tests {
         };
         let unreached = [
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: false },
-            window(When::Discard, About::Moved(Moved { card: k, own: true, more: false, by: By::effect(p) })),
             EngineFrame::WindowEach { when: When::Discard, player: p, card: k, n: 2, more: false },
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
@@ -3106,6 +3105,7 @@ mod tests {
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None }, shown: false },
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: true },
             window(When::Gain, About::Moved(Moved { card: k, own: true, more: false, by: By::effect(p) })),
+            window(When::Discard, About::Moved(Moved { card: k, own: true, more: false, by: By::effect(p) })),
             EngineFrame::WindowEach { when: When::Trash, player: p, card: k, n: 2, more: false },
             EngineFrame::Marks(Marks::NONE),
             window(When::AttackPlayed, About::Nothing),

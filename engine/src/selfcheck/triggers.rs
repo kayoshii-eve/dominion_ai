@@ -62,6 +62,8 @@ impl Triggers {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct TriggerRecord {
+    /// The Reaction discarded with another of its kind in hand, while what it brought asks.
+    offers: Option<(usize, Player)>,
     pub(super) counts: Triggers,
     /// Triggers due by the log: when trashed, when gained, and when discarded those that were shown,
     /// by the player each acts for.
@@ -132,9 +134,17 @@ impl TriggerRecord {
         // A Reckless Port goes back to its pile, so the count starts anew at each step.
         self.ports_left = before.slot_of(id::PORT).map_or(0, |k| before.count(Loc::Supply, k));
         self.last = self.reaction.take();
-        if let Some(e) =
-            self.last.and_then(|(i, p)| reacted(before, s, log, i, p).or_else(|| offered_again(before, s, i, p)))
-        {
+        if let Some(e) = self.last.and_then(|(i, p)| reacted(before, s, log, i, p)) {
+            return Some(e);
+        }
+        // The window of what the Reaction brings asks before its own event offers the next.
+        let held = |&(i, p): &(usize, Player)| {
+            before.slot_of(REACTIONS[i].0).is_some_and(|k| before.count(Loc::Hand(p), k) > 1)
+        };
+        let next = self.last.filter(held).or(self.offers.take());
+        if super::window_open(s, When::Gain) && next.is_some() {
+            self.offers = next;
+        } else if let Some(e) = next.and_then(|(i, p)| offered_again(s, i, p)) {
             return Some(e);
         }
         if let Some(e) = drew_a_card_looked_at(before, s, log) {
@@ -291,15 +301,13 @@ fn drew_a_card_looked_at(before: &State, s: &State, log: &[Entry]) -> Option<Str
     (!kept).then(|| format!("{p:?} drew one of {rest:?}, which lie apart, for a Rats: {log:?}"))
 }
 
-/// What is wrong after `p` discarded the Reaction `REACTIONS[i]`: with another in hand
-/// then, the same event offers it next. One a later instruction draws (Pooka's) comes too late.
-fn offered_again(before: &State, s: &State, i: usize, p: Player) -> Option<String> {
+/// What is wrong after `p` discarded the Reaction `REACTIONS[i]` with another in hand: the same event offers it next. One a later instruction draws (Pooka's) comes too late.
+fn offered_again(s: &State, i: usize, p: Player) -> Option<String> {
     let reaction = REACTIONS[i].0;
-    let held = before.slot_of(reaction).is_some_and(|k| before.count(Loc::Hand(p), k) > 1);
     let asked =
         s.decision().is_some_and(|d| d.subject == p && matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1)))
             && s.legal().contains(Choice::Card(reaction));
-    (held && !asked).then(|| format!("{p:?} holds another {} and is not offered it", reaction.name()))
+    (!asked).then(|| format!("{p:?} holds another {} and is not offered it", reaction.name()))
 }
 
 /// What is wrong with the answer of `p` that chose the Reaction `REACTIONS[i]`: its discard, then

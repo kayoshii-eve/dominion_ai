@@ -120,6 +120,8 @@ enum Run {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct MatRecord {
+    /// The move a Watchtower's answer at the start of the step makes.
+    tower: Option<Verb>,
     pub(super) counts: Mats,
     /// The cards a Way sent from play back to their pile in the step: they left play under the
     /// same verb as an Island does for its mat.
@@ -177,6 +179,9 @@ impl MatRecord {
         };
         if in_place && c == Choice::Card(id::HAVEN) {
             self.may_strand[d.subject.index()] += 2 * again;
+        }
+        if let (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(to)) = (d.kind.asker, d.kind.step, c) {
+            self.tower = Some(if to == 0 { Verb::Trash } else { Verb::TakeMoved });
         }
         let trashes_a_map = c == Choice::Card(id::TREASURE_MAP)
             && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&(by, d.kind.step)));
@@ -357,11 +362,19 @@ impl MatRecord {
         let mut run = self.run;
         let mut square = false;
         let mut war = None;
+        // Watchtower's question and its move of a gained card are no part of the run, and its trash is
+        // a choice.
+        let mut sent = std::mem::take(&mut self.tower);
         for e in log.iter().map(Some).chain(resolved.then_some(None)) {
             let (verb, card) = match e {
                 Some(Entry::Moved { verb, cards, .. }) => (Some(*verb), cards.first().copied()),
                 _ => (None, None),
             };
+            if (verb, card) == (Some(Verb::Reveal), Some(id::WATCHTOWER))
+                || sent.take().is_some_and(|v| verb == Some(v))
+            {
+                continue;
+            }
             // A Market Square discarded in reply to a trash, and its Gold, are no part of the run.
             if (verb, card) == (Some(Verb::Discard), Some(id::MARKET_SQUARE)) {
                 square = true;

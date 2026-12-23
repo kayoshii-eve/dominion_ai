@@ -72,6 +72,8 @@ pub(super) struct ListenerRecord {
     /// The cards that went back to their pile after the purchase's gain (a Reckless card at
     /// Clean-up): not there to be gained when it was made.
     returned: Vec<CardId>,
+    /// What the turn's player gains for cards trashed as they were gained (Watchtower), by the choices.
+    brought: Vec<CardId>,
     /// The first pick that was no cheaper card, or a Victory card.
     wrong: Option<String>,
 }
@@ -91,6 +93,14 @@ impl ListenerRecord {
     /// A choice, the run loop's own too, with the types and the cost of the card it names as they
     /// were when it was asked, and those of the card bought. `s`: the state before the step.
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
+        if d.subject == s.turn.player && self.bought.is_some() {
+            match (d.kind.asker, d.kind.step, c) {
+                (Asker::Card(id::SQUIRE | id::CATACOMBS), 1, Choice::Card(card)) => self.brought.push(card),
+                (Asker::Card(id::HUNTING_GROUNDS), 0, Choice::Mode(0)) => self.brought.push(id::DUCHY),
+                (Asker::Card(id::HUNTING_GROUNDS), 0, Choice::Mode(_)) => self.brought.extend([id::ESTATE; 3]),
+                _ => {}
+            }
+        }
         let Choice::Card(card) = c else { return };
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Buy), 0) if !info(card).types.has(Types::EVENT) => self.paid = Some(card),
@@ -191,7 +201,8 @@ impl ListenerRecord {
         if !over && picks != n && bought.is_some_and(cheaper) {
             return Some(format!("{n} effects of Haggler for {bought:?} gave {picks} cards"));
         }
-        bought.and_then(|b| gains_differ(s, b, &picked, golds, &gains, &returned))
+        let more = [picked, std::mem::take(&mut self.brought)].concat();
+        bought.and_then(|b| gains_differ(s, b, &more, golds, &gains, &returned))
     }
 
     /// The turn's player gained `card`: each effect made so far that hears it owes one act.
@@ -216,7 +227,7 @@ impl ListenerRecord {
 }
 
 /// What is wrong with the gains of the purchase of `bought`: that card, the card of each pick of
-/// Haggler's, a Gold for each effect of Hoard's and each Market Square discarded (`golds`), and a
+/// Haggler's and of each choice of a card trashed as it was gained, a Gold for each effect of Hoard's and each Market Square discarded (`golds`), and a
 /// second Port with each Port, each as far as its pile has them, all onto the discard pile. No card
 /// run here moves a gain elsewhere or makes another on a purchase (Tomb acts on a trash, Lost City
 /// draws): a unit that adds one adds it here.

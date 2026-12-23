@@ -5678,7 +5678,9 @@ impl Game {
         }
         if let (None, Some(r)) = (&self.failure, &mut self.triggers) {
             let fired = steps.measured().unwrap_or_default();
-            let listened = self.listeners.as_ref().is_some_and(|l| l.made_in(&before, &log));
+            // A Watchtower asks in the window of a gain, before what the gained card does.
+            let listened = before.slot_of(id::WATCHTOWER).is_some()
+                || self.listeners.as_ref().is_some_and(|l| l.made_in(&before, &log));
             self.failure = r.differs(&before, s, &log, &fired, listened).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.listeners) {
@@ -6572,7 +6574,7 @@ mod tests {
     /// The three cards of `MOVED` beside those that discard, gain, trash and listen.
     #[test]
     fn selfcheck_runs_clean_with_moved_cards() {
-        const PILES: [&str; 24] = [
+        const PILES: [&str; 25] = [
             "Watchtower",
             "Den of Sin",
             "Tunnel",
@@ -6597,6 +6599,7 @@ mod tests {
             "Witch",
             "Swindler",
             "Magpie",
+            "Bureaucrat",
         ];
         for agent in [Agent::Uniform, Agent::Greedy] {
             let r = run(&Config { games: 600, seed: 64, agent, turn_cap: 400, pool: &PILES });
@@ -8832,7 +8835,7 @@ mod tests {
         let called = [id::RATCATCHER];
         let all = OWING.map(|(c, _)| (c, 1));
         let full = Counters { hand: 8, ..at };
-        // Two coins of the four pay Debt, and one Ratcatcher is called: 8 + 18 - 6 - 1 cards.
+        // Two coins of the four pay Debt, and one Ratcatcher is called: 8 + 20 - 6 - 1 cards.
         let now = Counters {
             actions: 3,
             buys: 5,
@@ -8842,20 +8845,20 @@ mod tests {
             villagers: 0,
             minus_card: false,
             minus_coin: false,
-            hand: 19,
+            hand: 21,
             to_draw: 3,
             tavern: 1,
         };
-        assert_eq!(opened(&all, &called, Counters { to_draw: 18, ..full }, now), None);
+        assert_eq!(opened(&all, &called, Counters { to_draw: 20, ..full }, now), None);
         let wrong = [
             Counters { actions: 2, ..now },
             Counters { buys: 4, ..now },
             Counters { coins: 4, ..now },
-            Counters { hand: 21, ..now },
+            Counters { hand: 23, ..now },
             Counters { tavern: 2, ..now },
         ];
         for now in wrong {
-            assert!(opened(&all, &called, Counters { to_draw: 18, ..full }, now).is_some(), "{now:?}");
+            assert!(opened(&all, &called, Counters { to_draw: 20, ..full }, now).is_some(), "{now:?}");
         }
         let pools = [(id::TIDE_POOLS, 2)];
         assert_eq!(opened(&pools, &[], at, Counters { hand: 1, ..at }), None);

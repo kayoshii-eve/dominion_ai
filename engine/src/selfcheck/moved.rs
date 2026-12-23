@@ -7,7 +7,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, CardId, Player};
 use crate::state::State;
-use crate::turn::{About, EngineFrame, Phase, TurnKind, When};
+use crate::turn::{About, EngineFrame, Phase, Step as Planned, TurnKind, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -153,7 +153,9 @@ impl MovedRecord {
             None => &logs[0],
         };
         let wrong = |what: &str| Some(format!("{what}: {answer:?}, {log:?}"));
-        let (moves, shows) = (count(log, Verb::TakeMoved), count(log, Verb::RevealDiscarded));
+        // Both are public, so both logs hold them.
+        let most = |v: Verb| logs.iter().map(|log| count(log, v)).max().unwrap_or(0);
+        let (moves, shows) = (most(Verb::TakeMoved), most(Verb::RevealDiscarded));
         let mut due = (0, 0);
         match answer {
             Some(Answer::Trash(p, c)) => {
@@ -191,10 +193,13 @@ impl MovedRecord {
                 due.1 = 1;
                 self.counts.shown += 1;
                 let gainer = if p == before.turn.player { before.turn.controller } else { p };
+                // The Sky's Gift that discarded it gains a Gold too, in the same step.
+                let gives = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Step(Planned::Gain { .. })));
+                let more = before.stack.as_slice().iter().any(gives);
                 let gold = before.slot_of(id::GOLD).is_some_and(|k| before.count(Loc::Supply, k) > 0);
                 if !is(log.first(), p, Verb::RevealDiscarded, id::TUNNEL)
                     || is(log.get(1), gainer, Verb::Gain, id::GOLD) != gold
-                    || is(log.get(2), gainer, Verb::Gain, id::GOLD)
+                    || !more && is(log.get(2), gainer, Verb::Gain, id::GOLD)
                 {
                     return wrong("a Tunnel shown for no Gold");
                 }

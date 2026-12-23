@@ -2,10 +2,11 @@
 //! a choice leaves the turn and the hand with, which cards a decision may offer, and what Hunter
 //! takes, Sentinel trashes and Barbarian gives (`docs/rules/cards/allies.md`).
 
-use super::{cards_due, coins_due, mate_left, ran_on};
+use super::{cards_due, coins_due, mate_left, ran_on, window_open};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::ids::{id, info, CardId, Class, Cost, Player, Slot, Types};
 use crate::state::State;
+use crate::turn::When;
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -346,7 +347,9 @@ impl AlliesRecord {
         // While a window or the Way choice comes first, nothing is revealed yet.
         let waits = self.hunt.as_ref().is_some_and(|h| h.1.is_empty())
             && s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step > 0);
-        if waits || s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::HUNTER)) {
+        let asks = s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::HUNTER));
+        // A card it discarded asks before it takes the others.
+        if waits || asks || window_open(s, When::Discard) {
             return None;
         }
         let (p, revealed, taken, gone) = self.hunt.take()?;
