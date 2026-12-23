@@ -3548,7 +3548,8 @@ impl WayRecord {
     }
 
     /// What the own trigger of a gained card takes from what is due while its windows last, for the
-    /// run loop's own choices too: Souk and Farmland trash from the hand, Border Village and
+    /// run loop's own choices too: Souk and Farmland trash from the hand, Sewers one more at their
+    /// trash, Border Village and
     /// Farmland gain one more. A trashed card that draws or gains by itself ends the count. A Market
     /// Square that answers a Boon's or a Hex's trash (`fate`) is `beside`'s.
     fn brought(&mut self, s: &State, d: Decision, c: Choice, fate: bool) {
@@ -3558,7 +3559,7 @@ impl WayRecord {
         }
         let (Some(due), Asker::Card(by), Choice::Card(card)) = (&mut self.due, d.kind.asker, c) else { return };
         match (by, d.kind.step) {
-            (id::SOUK | id::FARMLAND, 0) => {
+            (id::SOUK | id::FARMLAND | id::SEWERS, 0) => {
                 due.has[2] -= u16::from(d.subject == due.player);
                 if TRIGGERS.contains(&card.name()) {
                     self.due = None;
@@ -10231,6 +10232,29 @@ mod tests {
         let s = hexed(&["Skulk", "Humble Castle"], id::CRUMBLING_CASTLE);
         assert_eq!(s.observe(P0).vp_tokens(P1), 3, "the Castle's one and Tomb's two");
         assert_eq!(s.count(Loc::Discard(P1), s.slot_of(id::SILVER).expect("in the game")), 1);
+    }
+
+    /// The premise of `setup`'s bound on Sewers beside Cursed Village: the Hex that trashes is in
+    /// neither pile while the trash's window is open, so no gain inside it can receive it again.
+    #[test]
+    fn a_hex_is_in_neither_pile_while_its_trash_is_answered() {
+        use kit::*;
+        for hex in [id::WAR, id::LOCUSTS] {
+            let mut g = Game::traits(&["Cursed Village"], &["Sewers"], &[]);
+            g.own(P0, id::SEWERS);
+            g.set_hexes(&[hex]);
+            g.arrange(P0, &[id::GOLD, id::GOLD, id::ESTATE], &[id::SILVER, id::COPPER], &[id::COPPER; 6], &[]);
+            g.action_phase();
+            for c in [card(id::GOLD), card(id::GOLD), card(id::CURSED_VILLAGE)] {
+                if g.legal().contains(&c) {
+                    g.step(c);
+                }
+            }
+            let asked = g.legal().contains(&card(id::SEWERS)) || g.asks().map(|a| a.1) == Some(Asker::Card(id::SEWERS));
+            assert!(asked, "{}: {:?}", hex.name(), g.legal());
+            let bit = crate::ids::Hex::of(hex).bit();
+            assert_eq!((g.s.fate.hexes & bit, g.s.fate.hexes_discard & bit), (0, 0), "{}", hex.name());
+        }
     }
 
     /// Pixie's Goat trashes a card of a pile of two kinds, a Castle or a Flag Bearer, and Sewers

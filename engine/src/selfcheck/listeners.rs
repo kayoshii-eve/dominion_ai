@@ -220,7 +220,14 @@ impl ListenerRecord {
         let (picked, bought) = (std::mem::take(&mut self.picked), self.bought.take());
         let (gains, returned) = (std::mem::take(&mut self.gains), std::mem::take(&mut self.returned));
         let (of_gains, trashed) = (std::mem::take(&mut self.brought), std::mem::take(&mut self.trashed));
-        let brought = [&picked[..], &std::mem::take(&mut self.castle), &of_gains].concat();
+        // A Castle picked by one of those brings its own card too.
+        let castles = of_gains.iter().filter_map(|&c| match c {
+            id::CRUMBLING_CASTLE => Some(id::SILVER),
+            id::HAUNTED_CASTLE => Some(id::GOLD),
+            _ => None,
+        });
+        let castles: Vec<CardId> = std::mem::take(&mut self.castle).into_iter().chain(castles).collect();
+        let brought = [&picked[..], &castles, &of_gains].concat();
         let golds = acted[HOARD] + std::mem::take(&mut self.squares);
         self.counts.acts.iter_mut().zip(acted).for_each(|(n, x)| *n += x);
         if over {

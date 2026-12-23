@@ -1013,6 +1013,9 @@ fn acts_each_time(c: CardId) -> bool {
 /// plays each card it plays once, or a Treasure (King's Cache).
 const REPEATS: [CardId; 3] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE];
 
+/// The Hexes that trash a card: War and Locusts.
+const TRASHING_HEXES: usize = 2;
+
 /// The cards one can gain through a trigger on a trash.
 type Gains = Option<fn(CardId) -> bool>;
 
@@ -1453,12 +1456,20 @@ impl Kingdom {
         let rows = || kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_gain > 0);
         let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
         let marks = if each > 0 { 2 } else { 1 };
-        let frames = |r: &Runs| marks * r.on_gain + if r.trashes > 0 { sewers } else { 0 };
+        let frames = |r: &Runs| marks * r.on_gain;
         // The own triggers that can open a window inside their own are one inside another, each
         // once (Farmland is not gained by its trigger, and a Border Village gains only cheaper
         // cards), and what one trashes has its trigger over the trash window.
         let singles = || rows().filter(|r| !acts_each_time(r.card));
-        let leaf = singles().filter(|r| !r.chains).map(frames).max().unwrap_or(0);
+        // Sewers' loop takes another card at each of its levels (`sewers_bound`), so along one stack
+        // its frames are there once, however many own triggers trash.
+        let over = |r: &Runs| if r.trashes > 0 { sewers } else { 0 };
+        let chain_sewers = singles().filter(|r| r.chains).map(over).max().unwrap_or(0);
+        let leaf = singles()
+            .filter(|r| !r.chains)
+            .map(|r| frames(r) + if chain_sewers > 0 { 0 } else { over(r) })
+            .max()
+            .unwrap_or(0);
         let trashed = kinds.iter().filter_map(|&c| find(table, c)).map(|r| r.on_trash).max().unwrap_or(0);
         let chained: usize = singles()
             .filter(|r| r.chains)
@@ -1473,7 +1484,7 @@ impl Kingdom {
                 levels * (frames(r) + marks * over_trash)
             })
             .sum();
-        each + chained + leaf
+        each + chained + chain_sewers + leaf
     }
 
     /// The frames that firing triggers adds where `r` trashes: the windows of the cards trashed at
@@ -1521,10 +1532,14 @@ impl Kingdom {
         let kinds = self.kinds();
         let rows = || kinds.iter().filter_map(|&c| find(table, c));
         let deepest = |of: &dyn Fn(&&Runs) -> bool, frames: fn(&Runs) -> usize| {
-            let (copies, most) = rows()
-                .filter(of)
-                .fold((0, 0), |(n, most), r| (n + kingdom_pile_size(r.card) as usize, most.max(frames(r))));
-            (copies, most)
+            rows().filter(of).fold((0, 0), |(n, most), r| {
+                let copies = kingdom_pile_size(r.card) as usize;
+                // A Cursed Village trashes only through its Hex. War and Locusts alone trash, and a
+                // Hex is in neither pile while it resolves, so two such gains at most are one inside
+                // the other.
+                let levels = if r.card == id::CURSED_VILLAGE { copies.min(TRASHING_HEXES) } else { copies };
+                (n + levels, most.max(frames(r)))
+            })
         };
         let (gained, trashes) = deepest(&|r| r.on_gain > 0 && r.trashes > 0, |r| r.on_gain);
         // A card is a level of the loop only if it can gain one of those.
@@ -3028,7 +3043,7 @@ mod tests {
     /// a card unit adds one that puts a legal kingdom over a cap, this fails in CI. The remedy is
     /// two constants, at a measured cost (design document, the capacity of in-play records).
     ///
-    /// It is the worst case, not a sample, because of the shape of the bounds:
+    /// The records' bound is the worst case, not a sample, because of its shape:
     /// - `pinned_bound` is 1 plus a sum, over the distinct kinds of the kingdom, of the kind's
     ///   `pins` times its copies. A sum over distinct piles is largest on the `PILES` largest
     ///   terms, so the worst kingdom takes the largest terms of the kingdom cards with a row.
@@ -3041,7 +3056,8 @@ mod tests {
     ///   and `starts` of the kinds present, plus a sum over the card players like the one above.
     ///   With the greatest `fires` and `starts` of the whole table, Tomb's windows over every kind
     ///   that trashes (with the deepest own triggers of a trashed and of a gained card), and the
-    ///   largest terms of the players, no kingdom exceeds it. The test also
+    ///   largest terms of the players. Its trash and gain terms are those of kingdoms it picks, so
+    ///   it is not above every kingdom: the kingdoms at the end of the test need more. The test also
     ///   builds the kingdom of every card player, the greatest `fires`, the greatest `starts` and the deepest kind, asks setup for its
     ///   bound and prints it, so the slack is a need some kingdom reaches or a bound just above
     ///   one.
@@ -3203,6 +3219,62 @@ mod tests {
         let (need, pile) = reckless.max().expect("an Action pile");
         println!("the largest kingdom found, Reckless on {pile}: {need} of {STACK_CAP}");
         assert!(need <= with, "the ceiling holds it");
+
+        // Kingdoms the ceiling above leaves below itself, so it is no upper bound: it takes its
+        // trash and gain terms from kingdoms it picks. Each is the largest a search over the piles
+        // found, with `Tomb`, `Sewers`, the Way of the Mouse, `Inheritance` and `Reckless`
+        // (docs/design/kernel-extensions.md): Cursed Village beside Catacombs, then Souk beside
+        // Bridge, then the same with Cheap Souks.
+        let base = ["Tomb", "Sewers", "Way of the Mouse", "Inheritance"];
+        let of = |found: [&str; 11], reckless: &str, cheap: bool| {
+            let k = Kingdom::from_names(&found, &base).expect("runs");
+            let k = k.with_mouse("Vassal").expect("a card the Way takes");
+            let k = k.with_trait("Reckless", reckless).expect("an Action pile");
+            let k = if cheap { k.with_trait("Cheap", "Souk").expect("a pile that takes the Trait") } else { k };
+            k.stack_bound()
+        };
+        let cursed = [
+            "Conclave",
+            "Cursed Village",
+            "Haggler",
+            "Catacombs",
+            "Band of Misfits",
+            "Overlord",
+            "First Mate",
+            "Rats",
+            "Count",
+            "Highway",
+            "Port",
+        ];
+        let souk = [
+            "Souk",
+            "Cursed Village",
+            "Conclave",
+            "Catacombs",
+            "Band of Misfits",
+            "Overlord",
+            "First Mate",
+            "Haggler",
+            "Rats",
+            "Count",
+            "Bridge",
+        ];
+        let cheap = [
+            "Souk",
+            "Cursed Village",
+            "Haggler",
+            "Catacombs",
+            "Hunting Grounds",
+            "Overlord",
+            "First Mate",
+            "Conclave",
+            "Band of Misfits",
+            "Rats",
+            "Count",
+        ];
+        let needs = [of(cursed, "First Mate", false), of(souk, "Conclave", false), of(cheap, "Conclave", true)];
+        println!("kingdoms found with Sewers: Cursed Village, Souk, Cheap Souk need {needs:?} of {STACK_CAP}");
+        assert!(needs.iter().all(|&n| n <= STACK_CAP), "setup refuses a legal kingdom: {needs:?} of {STACK_CAP}");
     }
 
     /// The listeners that act on each gain: their frames over a gain window add up, an own trigger's

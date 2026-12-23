@@ -220,10 +220,14 @@ impl MenagerieRecord {
         let open = |when: When| {
             s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == when))
         };
-        if !open(When::Trash) {
-            for _ in 0..std::mem::take(&mut self.all_six) {
-                self.benefits((1 << ALL_SIX) - 1);
-            }
+        // With Sewers and Reckless the first trash's six can have run while the second trash's window
+        // is open: the log then shows their Horse.
+        let horse =
+            |e: &&Entry| matches!(e, Entry::Moved { verb: Verb::Gain, cards, .. } if cards.contains(&id::HORSE));
+        let ran = if open(When::Trash) { log.iter().filter(horse).count() as u8 } else { self.all_six };
+        for _ in 0..ran.min(self.all_six) {
+            self.all_six -= 1;
+            self.benefits((1 << ALL_SIX) - 1);
         }
         if !groom_waits(s) {
             self.groomed();
