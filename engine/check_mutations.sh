@@ -1905,7 +1905,7 @@ expect rats_record_reads_the_next_pass_draw_as_the_rats "test result: FAILED" \
   "a_reckless_sentry_draws_the_rats_it_kept_after_the_one_it_trashed"
 
 expect hex_record_counts_the_next_turns_trash "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\{ ended \} else \{ begun \};/{ \&log[..] } else { begun };/'" \
+  "edit src/selfcheck.rs 's/let n = trashed\[p\.index\(\)\];/let n = trashed[p.index()] + ended.iter().chain(begun).filter(|e| matches!(e, Entry::Moved { verb: Verb::Trash, .. })).count() as u64;/'" \
   "a_trash_of_the_next_turn_is_not_the_hexes"
 
 expect plain_play_record_reads_the_hand_after_the_games_end "test result: FAILED" \
@@ -2661,7 +2661,7 @@ expect beside_without_the_moves_at_a_turn_s_start "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(hand \+ f\.hand, left \+ f\.left\)/{ let _ = f; (hand, left) }/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_takes_the_gain_of_another_card "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/answers\.is_none_or\(\|by\| by == o\.by\)/true || answers.is_none_or(|by| by == o.by)/'" \
+  "edit src/selfcheck/beside.rs 's/m\.card\.is_some\(\) \|\| gains\(m\)/true/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_without_a_trashed_card_s_moves "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/TRASHED\.iter\(\)\.filter/TRASHED[..0].iter().filter/'" \
