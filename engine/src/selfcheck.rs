@@ -6420,7 +6420,7 @@ mod tests {
     #[test]
     fn selfcheck_runs_clean_with_reckless_on_the_columns() {
         // Few piles, so that Reckless often lies on one of the two and many of their cards are
-        // played in a turn, some sent back by the Way with others played before and after.
+        // played in a turn.
         const PILES: [&str; 6] = ["Settlers", "Patrician", "Festival", "Cheap", "Reckless", "Way of the Horse"];
         for agent in [Agent::Uniform, Agent::Greedy] {
             let cfg = Config { games: 300, seed: 65, agent, turn_cap: 200, pool: &PILES };
@@ -8885,18 +8885,29 @@ mod tests {
     }
 
     /// Both kinds of the Reckless pile in play in one turn, which random games seldom reach as the
-    /// Settlers go back on top each turn: the record compares the order in which they go back, also
-    /// when the first card has left play and the last has taken its record.
+    /// Settlers go back on top each turn: the record compares the order in which they go back. In
+    /// the last case a Vassal under Throne Room plays the Village, then leaves play by the Way, and
+    /// the Settlers played next takes its record, before that of the Village.
     #[test]
     fn the_columns_record_follows_the_order_of_play() {
         use kit::*;
-        let (s, b, way) = (id::SETTLERS, id::BUSTLING_VILLAGE, card(id::WAY_OF_THE_HORSE));
-        for (plays, sent) in [(&[s, b][..], None), (&[b, s], None), (&[s, b, s], Some(0)), (&[b, s, b, b], Some(2))] {
-            let k = Kingdom::from_names(&["Settlers"], &["Way of the Horse"]).expect("a kingdom");
-            let mut g = Game::of(k.with_trait("Reckless", "Settlers").expect("an Action pile"), Rules::default(), 17);
-            g.arrange(P0, plays, &[id::SILVER; 14], &[], &[]);
-            let answer = |i| if Some(i) == sent { way } else { Choice::Stop };
-            let script: Vec<Choice> = plays.iter().enumerate().flat_map(|(i, &c)| [card(c), answer(i)]).collect();
+        let (s, b, vassal, throne) = (id::SETTLERS, id::BUSTLING_VILLAGE, id::VASSAL, id::THRONE_ROOM);
+        let (stop, way) = (Choice::Stop, card(id::WAY_OF_THE_HORSE));
+        for script in [
+            vec![card(s), stop, card(b), stop],
+            vec![card(b), stop, card(s), stop],
+            vec![card(b), stop, card(s), way, card(b), stop, card(s), stop],
+            vec![card(throne), stop, card(vassal), stop, card(b), stop, way, card(s), stop],
+        ] {
+            let k = Kingdom::from_names(&["Settlers", "Throne Room", "Vassal"], &["Way of the Horse"]);
+            let k = k.and_then(|k| k.with_trait("Reckless", "Settlers")).expect("a kingdom");
+            let mut g = Game::of(k, Rules::default(), 17);
+            let played = |c: &CardId| script.iter().filter(|&&x| x == card(*c)).count();
+            let hand: Vec<CardId> = match script[0] == card(throne) {
+                true => vec![throne, vassal, s],
+                false => [s, b].iter().flat_map(|c| vec![*c; played(c)]).collect(),
+            };
+            g.arrange(P0, &hand, &[&[b][..], &[id::SILVER; 14]].concat(), &[], &[]);
             assert_eq!(choices_under_the_records(g, &script).0, None);
         }
     }

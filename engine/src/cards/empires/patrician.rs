@@ -55,7 +55,8 @@ mod tests {
     #[test]
     fn a_card_of_five_coins_goes_to_the_hand() {
         let four = (id::SMITHY, false);
-        for (top, taken) in [(id::GOLD, true), (id::DUCHY, true), four, (id::SILVER, false), (id::CITY_QUARTER, false)] {
+        for (top, taken) in [(id::GOLD, true), (id::DUCHY, true), four, (id::SILVER, false), (id::CITY_QUARTER, false)]
+        {
             let g = played(&[id::COPPER, top, id::COPPER], &["Patrician", "City Quarter", "Smithy"]);
             assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (1, 1 + u16::from(taken)), "{}", top.name());
             let at = if taken { Loc::Hand(P0) } else { Loc::Deck(P0) };
