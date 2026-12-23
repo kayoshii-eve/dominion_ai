@@ -1782,6 +1782,7 @@ mod tests {
         let want = [
             "Bishop",
             "Chariot Race",
+            "Desperation",
             "Dominate",
             "Druid",
             "Haven",

@@ -5,6 +5,7 @@
 //! the turn's Actions, Buys and coins and takes from the Silver pile. What a Barge owes is
 //! `OwedRecord`'s.
 
+use super::events::{self, EventRecord};
 use crate::card::This;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
@@ -48,6 +49,7 @@ pub(super) struct MenagerieRecord {
     /// The cards in hand after the new hand of a Hunting Lodge: five, or all its player has left.
     new_hand: Option<u16>,
     gives: Option<Gives>,
+    events: EventRecord,
     wrong: Option<&'static str>,
 }
 
@@ -83,6 +85,7 @@ impl MenagerieRecord {
 
     /// One answer, the agent's or the run loop's own; `named`: the card it names as it was then.
     pub(super) fn see(&mut self, s: &State, turn: TurnKind, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
+        self.events.see(s, d, c, named);
         match (d.kind.asker, d.kind.step, c) {
             // A plain Way runs in place of the play's instructions and logs no play of its own.
             (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => self.held = None,
@@ -211,6 +214,12 @@ impl MenagerieRecord {
         }
         if let Some(wrong) = self.wrong {
             return Some(wrong.to_string());
+        }
+        let step = events::Step { before, s, d, c, log };
+        let (horses, wrong) = self.events.stepped(step, self.pile);
+        self.take_horses(horses);
+        if wrong.is_some() {
+            return wrong;
         }
         // A trash window can ask between the trash and the first pick, so picks may still be to
         // go at a window's decision, never at a phase's own or after the turn.

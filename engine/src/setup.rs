@@ -185,7 +185,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 222] = [
+const RUNS: [Runs; 233] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -622,6 +622,29 @@ const RUNS: [Runs; 222] = [
     row(id::JESTER, 2, 3, 0),
     // The Gold, the attack; victim: the gain's window over `Deliver` over `Cursed`.
     row(id::SOOTHSAYER, 2, 3, 0),
+    // Menagerie Events: `plan` counts the frames of the `BUY` hook (`bought_bound_of`).
+    // A gain.
+    row(id::RIDE, 1, 0, 0),
+    // Five gains.
+    row(id::STAMPEDE, 5, 0, 0),
+    // The ask and the other player's Horse; the answer's gain over it.
+    row(id::BARGAIN, 2, 3, 0),
+    // Six gains.
+    row(id::ALLIANCE, 6, 0, 0),
+    // The Buy and the ask; the answer is the play, the nested play's own level.
+    row(id::TOIL, 2, 1, 0),
+    // The Horse and the ask; the answer's gain and its window.
+    row(id::DEMAND, 2, 2, 0),
+    // The Buy, the discard and `Gambled`; then the ask, and the answer's play.
+    row(id::GAMBLE, 3, 1, 0),
+    // The ask; the answer's gain's window over `Deliver` over `Gained`.
+    row(id::DESPERATION, 1, 3, 0),
+    // The look and the ask; the answer is the play.
+    row(id::MARCH, 2, 1, 0),
+    // The ask; the answer's trash and its window over the gain ask.
+    row(id::ENHANCE, 1, 3, 0).trashes(1),
+    // The ask; an answer's gain and its window over the next ask.
+    row(id::POPULATE, 1, 3, 0),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -727,6 +750,13 @@ fn stack_bound_of(r: &Runs, fires: usize, starts: usize, trash: usize, gain: usi
     let again = again as usize;
     let play = opens.max(running + gain + again).max(r.cont + trash.max(gain) + again);
     (under + play).max(CLEANUP).max(BUY + gain).max(START + starts)
+}
+
+/// The deepest stack while the Event of `r` is bought, not counting the plays it starts: the Buy
+/// decision waits below the frames of the `BUY` hook (`plan`, the first running, which opens at
+/// most 2 more and the gain's own trigger), or below a continuation's (`cont`).
+fn bought_bound_of(r: &Runs, trash: usize, gain: usize) -> usize {
+    1 + (r.plan + 1 + gain).max(r.cont + trash.max(gain))
 }
 
 /// The frames under a later effect the start-of-turn window fires: the Action decision and
@@ -968,11 +998,12 @@ impl Kingdom {
         self.landscapes.as_slice().contains(&id::WAY_OF_THE_MOUSE)
     }
 
-    /// What the kingdom's cards bring beside their own piles, Way of the Mouse's card included:
-    /// its setup is done too (Dominion-Menagerie-Rules p.14).
+    /// What the kingdom's cards and landscapes bring beside their own piles, Way of the Mouse's
+    /// card included: its setup is done too (Dominion-Menagerie-Rules p.14).
     /// Each once, however many cards bring it (the Horse pile).
     fn companions(&self) -> impl Iterator<Item = Companion> {
         let cards = self.piles.as_slice().iter().copied().chain(self.mouse);
+        let cards = cards.chain(self.landscapes.as_slice().iter().copied());
         let mut all: Vec<Companion> = Vec::new();
         for c in cards.filter_map(Impl::of).flat_map(|imp| imp.companions().iter().copied()) {
             if !all.contains(&c) {
@@ -1291,7 +1322,9 @@ impl Kingdom {
             self.follows_twice().is_some_and(|c| c == r.card || gives(c))
         };
         let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), gain, twice(r)));
-        let deepest = deepest.max().unwrap_or(0);
+        let events = self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
+        let bought = events.filter(|r| r.plan > 0).map(|r| bought_bound_of(r, trash(r), gain));
+        let deepest = deepest.chain(bought).max().unwrap_or(0);
         // The kingdom piles: no basic card plays a card, and an Estate's play under Inheritance
         // counts in `heir_levels`.
         let piles = self.piles.as_slice();
@@ -1564,7 +1597,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 185, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 196, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -1625,6 +1658,15 @@ mod tests {
                 id::ADVANCE,
                 id::BANQUET,
             ];
+            if info(r.card).types.has(Types::EVENT) && r.plan > 0 {
+                // An Event whose row counts its `BUY` hook, bought beside a Smithy.
+                let k = Kingdom::from_names(&["Smithy"], &[r.card.name()]).expect("a kingdom");
+                let s = k.start(Rules::default(), &mut crate::selfcheck::Capped::test(5)).expect("setup");
+                let mut steps = Steps::new();
+                assert!(Impl::of(r.card).expect("a card file").buy(&s, &mut steps, P0));
+                assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
+                continue;
+            }
             let states = [StateCard::Deluded, StateCard::Miserable].map(StateCard::card);
             let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS, id::TOMB];
             if others.iter().chain(&states).chain(&events).any(|&c| c == r.card) {
@@ -1706,7 +1748,10 @@ mod tests {
             };
             // Tomb's windows count only over a card that trashes.
             let tomb: &[&str] = if r.trashes > 0 || r.card == id::TOMB { &["Tomb"] } else { &[] };
-            let k = Kingdom::from_names(&piles, tomb).expect("runs");
+            // An Event whose row counts its purchase is bought in its kingdom.
+            let event = (info(r.card).types.has(Types::EVENT) && r.plan > 0).then(|| r.card.name());
+            let on: Vec<&str> = tomb.iter().copied().chain(event).collect();
+            let k = Kingdom::from_names(&piles, &on).expect("runs");
             let columns: [(&str, usize, fn(&mut Runs)); 10] = [
                 ("on_trash", r.on_trash, |r| r.on_trash -= 1),
                 ("on_gain", r.on_gain, |r| r.on_gain -= 1),
@@ -2031,6 +2076,25 @@ mod tests {
             "Jester cont",
             "Soothsayer plan",
             "Soothsayer cont",
+            // Events beside the base cards, at most the five frames of Copper's play from "play all".
+            "Ride plan",
+            "Bargain plan",
+            "Bargain cont",
+            "Toil plan",
+            "Toil cont",
+            "Demand plan",
+            "Demand cont",
+            "Gamble plan",
+            "Gamble cont",
+            "Desperation plan",
+            "Desperation cont",
+            "March plan",
+            "March cont",
+            "Enhance trashes",
+            "Enhance plan",
+            "Enhance cont",
+            "Populate plan",
+            "Populate cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }

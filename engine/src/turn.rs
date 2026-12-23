@@ -855,7 +855,8 @@ impl Answer for BuyAnswer {
             }
         });
         for (i, &id) in s.landscapes.ids.as_slice().iter().enumerate() {
-            let used = Impl::of(id).is_some_and(|e| e.once_per_game()) && tokens.events_used >> i & 1 != 0;
+            let used = Impl::of(id).is_some_and(|e| e.once_per_game() || e.once_per_turn())
+                && tokens.events_used >> i & 1 != 0;
             let event = info(id).types.has(Types::EVENT);
             if event && !used && info(id).cost.is_some_and(affords) {
                 f(BuyAnswer::Event(i as u8));
@@ -1642,7 +1643,7 @@ fn pay(s: &mut State, cost: Cost) {
 fn buy_event(s: &mut State, steps: &mut Steps, player: Player, index: u8, chance: &mut dyn Chance) {
     let id = s.landscape_id(index);
     pay(s, info(id).cost.unwrap_or_default());
-    if Impl::of(id).is_some_and(Impl::once_per_game) {
+    if Impl::of(id).is_some_and(|e| e.once_per_game() || e.once_per_turn()) {
         s.tokens[player.index()].events_used |= 1 << index;
     }
     if let Some(j) = chance.journal() {
@@ -1685,6 +1686,11 @@ fn end_turn(s: &mut State, chance: &mut dyn Chance) {
     let p = s.turn.player;
     if s.turn.kind == TurnKind::Possessed {
         return_possessed_trash(s, p, chance);
+    }
+    for (i, &id) in s.landscapes.ids.as_slice().iter().enumerate() {
+        if Impl::of(id).is_some_and(Impl::once_per_turn) {
+            s.tokens[p.index()].events_used &= !(1 << i);
+        }
     }
     s.extra.end_turn(p);
     let provinces_gone = s.slot_of(id::PROVINCE).is_some_and(|k| s.count(Loc::Supply, k) == 0);

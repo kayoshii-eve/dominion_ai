@@ -1,0 +1,184 @@
+//! What the Menagerie Events count, apart from the cards: read from the choices and the public
+//! log, never from an Event's own frames. What each purchase gains, the Buys and coins it leaves,
+//! the piles Populate takes from, Enhance's cost limit, and Desperation's one purchase a turn.
+//! The Horses in their pile are `MenagerieRecord`'s, which this record tells what to take.
+
+use crate::decision::{Asker, Choice, Decision};
+use crate::frame::Frame;
+use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
+use crate::state::State;
+use crate::turn::{Phase, TurnKind};
+use crate::view::{Entry, Verb};
+use crate::zones::Loc;
+
+/// A step as `MenagerieRecord::stepped` receives it.
+pub(super) struct Step<'a> {
+    pub(super) before: &'a State,
+    pub(super) s: &'a State,
+    pub(super) d: Decision,
+    pub(super) c: Choice,
+    pub(super) log: &'a [Entry],
+}
+
+/// Whether the game has an Event whose gains and purchase this record reads in the log.
+pub(super) fn reads_moves(s: &State) -> bool {
+    s.landscapes.ids.as_slice().iter().any(|c| super::MENAGERIE_EVENTS.iter().any(|&n| n == c.name()))
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct EventRecord {
+    /// The turn in which Desperation was bought last.
+    desperate: Option<u16>,
+    /// Bargain's Horse is still to be gained.
+    bargain: bool,
+    /// Populate: the piles to take from, a bit per slot, and those picked.
+    piles: Option<u64>,
+    picked: u64,
+    /// Enhance: the dearest card its trash lets the buyer gain.
+    cap: Option<Cost>,
+    wrong: Option<&'static str>,
+}
+
+impl EventRecord {
+    /// One answer; `named`: the card it names as it was then.
+    pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
+        let (Asker::Card(by), Choice::Card(card)) = (d.kind.asker, c) else { return };
+        match (by, d.kind.step) {
+            (id::POPULATE, 0) => {
+                let bit = s.slot_of(card).map_or(0, |k| 1u64 << k.index());
+                if self.picked & bit != 0 {
+                    self.wrong = Some("Populate took from one pile twice");
+                }
+                self.picked |= bit;
+            }
+            (id::ENHANCE, 0) => {
+                if named.is_some_and(|(t, _)| t.has(Types::VICTORY)) {
+                    self.wrong = Some("Enhance trashed a Victory card");
+                }
+                self.cap = named.map(|(_, cost)| cost.plus(2));
+            }
+            (id::ENHANCE, 1) => {
+                let fits = self.cap.take().zip(named).is_some_and(|(cap, (_, cost))| cost.le(cap));
+                if !fits {
+                    self.wrong = Some("Enhance gained a card above its limit");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The first difference after a step, and the Horses the step took from their pile.
+    pub(super) fn stepped(&mut self, step: Step<'_>, horses: Option<u8>) -> (u8, Option<String>) {
+        let Step { before, s, d, c, log } = step;
+        let buyer = before.turn.player;
+        let possessed = before.turn.kind == TurnKind::Possessed;
+        let gainer = if possessed { buyer.other() } else { buyer };
+        let same_turn = s.turn.number == before.turn.number && s.decision().is_some();
+        let left = |card: CardId| before.slot_of(card).map_or(0, |k| before.count(Loc::Supply, k));
+        let gained: Vec<(Player, CardId)> = log
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Moved { player, verb: Verb::Gain, cards, .. } => Some(cards.iter().map(|&c| (*player, c))),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let horses = horses.unwrap_or(0);
+        let mut took = 0;
+        let mut wrong = self.wrong.map(str::to_string);
+        let bought = log.iter().find_map(|e| match *e {
+            Entry::Bought { event, .. } => Some(event),
+            _ => None,
+        });
+        let gains_of = |event: CardId| -> Option<Vec<CardId>> {
+            let horse = |n: u8| vec![id::HORSE; usize::from(n.min(horses))];
+            Some(match event {
+                id::RIDE | id::DEMAND => horse(1),
+                id::STAMPEDE => horse(if before.size(Loc::InPlay(buyer)) <= 5 { 5 } else { 0 }),
+                id::ALLIANCE => [id::PROVINCE, id::DUCHY, id::ESTATE, id::GOLD, id::SILVER, id::COPPER]
+                    .into_iter()
+                    .filter(|&c| left(c) > 0)
+                    .collect(),
+                id::TOIL | id::GAMBLE | id::MARCH | id::ENHANCE | id::DESPERATION => Vec::new(),
+                _ => return None,
+            })
+        };
+        if let Some(event) = bought {
+            match event {
+                id::RIDE | id::DEMAND => took = 1,
+                id::STAMPEDE if before.size(Loc::InPlay(buyer)) <= 5 => took = 5,
+                id::BARGAIN => self.bargain = true,
+                id::POPULATE => {
+                    let action = |k: &Slot| {
+                        before.in_supply(*k)
+                            && before.count(Loc::Supply, *k) > 0
+                            && info(before.id(*k)).types.has(Types::ACTION)
+                    };
+                    self.piles = Some(before.kinds.slots().filter(action).fold(0, |m, k| m | 1 << k.index()));
+                }
+                id::DESPERATION => {
+                    if self.desperate.replace(before.turn.number) == Some(before.turn.number) {
+                        wrong = Some("Desperation bought twice in one turn".to_string());
+                    }
+                }
+                _ => {}
+            }
+            if let (Some(want), true) = (gains_of(event), same_turn) {
+                let got: Vec<CardId> = gained.iter().map(|&(_, c)| c).collect();
+                if got != want || gained.iter().any(|&(p, _)| p != gainer) {
+                    wrong = Some(format!("{event:?} gained {gained:?}, {want:?} for {gainer:?} by its text"));
+                }
+                // Horses onto the deck: they lie on top, unless a possessed turn took them.
+                if matches!(event, id::STAMPEDE | id::DEMAND) && !possessed {
+                    let top = (0..want.len() as u8).all(|i| before.slot_of(id::HORSE) == s.known_top(buyer, i));
+                    if !top {
+                        wrong = Some(format!("{event:?} left no Horses on top of the deck"));
+                    }
+                }
+            }
+            let one_looked = before.size(Loc::Deck(buyer)) + before.size(Loc::Discard(buyer)) > 0;
+            let discards = log.iter().filter(|e| matches!(e, Entry::Moved { verb: Verb::DiscardFromDeck, .. }));
+            if event == id::GAMBLE && discards.count() != usize::from(one_looked) {
+                wrong = Some("Gamble discarded another number of cards than one".to_string());
+            }
+            if same_turn {
+                let extra = u8::from(matches!(event, id::TOIL | id::GAMBLE));
+                let cost = info(event).cost.map_or(0, |c| u16::from(c.coins));
+                let has = (s.turn.buys, s.turn.coins);
+                let want = (before.turn.buys - 1 + extra, before.turn.coins - cost);
+                if matches!(c, Choice::Card(e) if e == event) && has != want {
+                    wrong = Some(format!("{event:?} left {has:?} Buys and coins, {want:?} by its text"));
+                }
+            }
+        }
+        let asker = s.decision().map(|d| (d.kind.asker, d.kind.step));
+        if self.bargain && asker != Some((Asker::Card(id::BARGAIN), 0)) {
+            self.bargain = false;
+            took += 1;
+        }
+        if let (Asker::Card(id::DESPERATION), 0, true) = (d.kind.asker, d.kind.step, same_turn) {
+            let got = c == Choice::Card(id::CURSE) && !possessed && left(id::CURSE) > 0;
+            let has = (s.turn.buys, s.turn.coins);
+            let want = (before.turn.buys + u8::from(got), before.turn.coins + 2 * u16::from(got));
+            if has != want {
+                wrong = Some(format!("Desperation left {has:?} Buys and coins, {want:?} by its text"));
+            }
+        }
+        if let (Asker::Card(id::DEMAND), 0, Choice::Card(card), true) = (d.kind.asker, d.kind.step, c, same_turn) {
+            if gained != [(gainer, card)] || (!possessed && s.known_top(buyer, 0) != before.slot_of(card)) {
+                wrong = Some(format!("Demand gained {gained:?}, not {card:?} onto the deck"));
+            }
+        }
+        let populating = |f: &Frame| matches!(f, Frame::Card(c) if c.card_id() == id::POPULATE);
+        let phase = asker == Some((Asker::Turn(Phase::Buy), 0));
+        if self.piles.is_some() && (phase || !s.stack.as_slice().iter().any(populating)) {
+            let piles = self.piles.take().unwrap_or(0);
+            let picked = std::mem::take(&mut self.picked);
+            let skipped = |k: Slot| piles >> k.index() & 1 != 0 && picked >> k.index() & 1 == 0;
+            if picked & !piles != 0 || before.kinds.slots().any(|k| skipped(k) && s.count(Loc::Supply, k) > 0) {
+                wrong = Some(format!("Populate took from {picked:#b}, the Action piles were {piles:#b}"));
+            }
+        }
+        (took, wrong)
+    }
+}

@@ -66,6 +66,8 @@ pub(crate) trait Behavior: Sized + 'static {
     const BUY: Option<BuyFn<Self>> = None;
     /// Event: can be bought once per game by each player (Inheritance).
     const ONCE_PER_GAME: bool = false;
+    /// Event: can be bought once in each turn (Desperation).
+    const ONCE_PER_TURN: bool = false;
     /// Way: what using it instead of a card's instructions does. Receives the play's `Me`.
     const WAY: Option<PlayFn<Self>> = None;
     /// Trait: how it changes the cards of its pile.
@@ -1288,6 +1290,10 @@ macro_rules! registry {
 
             pub(crate) fn once_per_game(self) -> bool {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::ONCE_PER_GAME ),* }
+            }
+
+            pub(crate) fn once_per_turn(self) -> bool {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::ONCE_PER_TURN ),* }
             }
 
             pub(crate) fn trait_rule(self) -> Option<$crate::card::TraitRule> {

@@ -40,6 +40,8 @@ use prosperity::ProsperityRecord;
 use triggers::TriggerRecord;
 pub use triggers::Triggers;
 
+#[path = "selfcheck/events.rs"]
+mod events;
 #[path = "selfcheck/menagerie.rs"]
 mod menagerie;
 
@@ -263,8 +265,28 @@ const EMPIRES: [&str; 13] = [
 ];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 8] =
-    ["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth", "Advance", "Banquet"];
+const EVENTS: [&str; 19] = joined(
+    &["Delve", "Windfall", "Dominate", "Ritual", "Wedding", "Salt the Earth", "Advance", "Banquet"],
+    &MENAGERIE_EVENTS,
+);
+
+/// `INTRIGUE_POOL` and the Menagerie Events that needed next to nothing new of the kernel: pool
+/// 61.
+pub const MENAGERIE_EVENTS_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &MENAGERIE_EVENTS);
+
+const MENAGERIE_EVENTS: [&str; 11] = [
+    "Ride",
+    "Stampede",
+    "Bargain",
+    "Alliance",
+    "Toil",
+    "Demand",
+    "Gamble",
+    "Desperation",
+    "March",
+    "Enhance",
+    "Populate",
+];
 
 /// `DRUID_POOL` and the six Alchemy cards that needed nothing new of the kernel: pool 41.
 pub const ALCHEMY_POOL: [&str; 46] = with_alchemy();
@@ -312,7 +334,9 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 185] = joined(
+pub const EVERY_CARD: [&str; 196] = joined(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS);
+
+const EVERY_CARD_BUT_EVENTS: [&str; 185] = joined(
     &joined::<174>(
         &joined::<162>(
             &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
@@ -490,7 +514,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// `ADVENTURES_A_POOL`), Menagerie cards (47, `MENAGERIE_POOL`) or Plunder cards (49,
 /// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), the Hinterlands cards
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
-/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`). Each draws, seed for seed,
+/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`), those of 52 and the
+/// Menagerie Events (61, `MENAGERIE_EVENTS_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -519,6 +544,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         52 => Some(&INTRIGUE_POOL),
         53 => Some(&PROSPERITY_POOL),
         54 => Some(&CORNUCOPIA_POOL),
+        61 => Some(&MENAGERIE_EVENTS_POOL),
         _ => None,
     }
 }
@@ -1194,7 +1220,8 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 41] = [
+const TRASHING: [(CardId, u8); 42] = [
+    (id::ENHANCE, 0),
     (id::ALTAR, 0),
     (id::FORAGER, 0),
     (id::JUNK_DEALER, 0),
@@ -2940,6 +2967,8 @@ pub struct Reserve {
 pub(crate) fn plays_picked(by: CardId, step: u8) -> Option<u8> {
     match (by, step) {
         (id::FIRST_MATE, 0 | 1) | (id::SHOP, 0) => Some(1),
+        // Events: Toil from the hand, March from the discard pile, Gamble the card just put there.
+        (id::TOIL | id::MARCH, 0) | (id::GAMBLE, 1) => Some(1),
         (id::KINGS_CACHE | id::KINGS_COURT, 0) => Some(3),
         _ => None,
     }
@@ -3181,6 +3210,14 @@ impl Resolving {
                 _ => None,
             };
         };
+        // An Event has no record: the card it plays is a play of its own, as from the turn's
+        // decision.
+        if info(by).types.has(Types::EVENT) {
+            if let (Some(_), Choice::Card(card)) = (plays_picked(by, d.kind.step), c) {
+                self.fresh_play(card, 1);
+            }
+            return None;
+        }
         let times = match (by, d.kind.step) {
             (b, 0) if b == id::THRONE_ROOM => 2,
             (b, 0) if b == id::KINGS_COURT => 3,
@@ -4920,6 +4957,7 @@ impl Game {
             || OwedRecord::reads_moves(s)
             || NameRecord::reads_moves(s)
             || ProsperityRecord::reads_moves(s)
+            || events::reads_moves(s)
             || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };

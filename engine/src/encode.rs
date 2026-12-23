@@ -471,7 +471,7 @@ const NO_FIELD: [(CardId, &str); 4] = [
 /// the end of the turn; and Werewolf: no field holds the States, nor which Hexes are left. So are
 /// Haven, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
 /// cards on the players' mats, nor those that wait set aside. Highway is refused: no field holds how
-/// much the costs are lowered. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
+/// much the costs are lowered. Desperation is refused: no field says it was bought this turn. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
@@ -484,6 +484,12 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         return Err(SetupError::NotEncoded {
             card: id::DRUID,
             why: "encoding version 4 has no field for Druid's Boons",
+        });
+    }
+    if obs.landscapes().contains(&id::DESPERATION) {
+        return Err(SetupError::NotEncoded {
+            card: id::DESPERATION,
+            why: "encoding version 4 has no field for the Events bought this turn",
         });
     }
     if obs.has_hexes() {
