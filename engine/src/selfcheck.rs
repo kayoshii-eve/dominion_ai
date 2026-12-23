@@ -487,7 +487,7 @@ pub(crate) const WAYS_B: [&str; 7] = [
 ];
 
 /// `LISTENER_POOL` and seven more plain Ways: pool 62. Setup refuses Way of the Horse or Way of
-/// the Butterfly beside a Duration card that can be played again, so those kingdoms have no Way.
+/// the Butterfly beside an Action Duration that can be played again, so those kingdoms have no Way.
 pub const WAYS_B_POOL: [&str; 96] = joined(&LISTENER_POOL, &WAYS_B);
 /// The cards of Cornucopia and Guilds that needed nothing new of the kernel.
 const CORNUCOPIA: [&str; 11] = [
@@ -4342,7 +4342,7 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
     };
     let plain: Vec<&str> = ways.iter().copied().filter(|w| PLAIN_WAYS.contains(w)).collect();
     if !plain.is_empty() && !k.has_mouse_way() && rng.below(2) == 1 {
-        // Refused: Way of the Horse or Way of the Butterfly beside a Duration card that can be
+        // Refused: Way of the Horse or Way of the Butterfly beside an Action Duration that can be
         // played again.
         if let Ok(with) = k.clone().with_landscape(plain[rng.below(plain.len() as u32) as usize]) {
             if with.capacity().is_ok() {

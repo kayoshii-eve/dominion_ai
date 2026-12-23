@@ -1185,11 +1185,14 @@ impl Kingdom {
         // entry and cannot take one card's part back, so only a card that plays it again is
         // refused.
         let has = |c: &CardId| self.piles.as_slice().contains(c);
-        let lasting = self.piles.as_slice().iter().any(|&c| info(c).types.has(Types::DURATION));
+        let lasting = self.piles.as_slice().iter().any(|&c| {
+            let t = info(c).types;
+            t.has(Types::ACTION) && t.has(Types::DURATION)
+        });
         let sends_back = |w: &CardId| [id::WAY_OF_THE_HORSE, id::WAY_OF_THE_BUTTERFLY].contains(w);
         if lasting && REPEATS.iter().any(has) {
             if let Some(card) = self.ways().find(sends_back) {
-                let why = "not with a Duration card and a card that plays one again: its effects would stay";
+                let why = "not with an Action Duration card and a card that plays one again: its effects would stay";
                 return Err(SetupError::Way { card, why });
             }
         }
@@ -1665,6 +1668,19 @@ mod tests {
             if Impl::of(c).is_some_and(Impl::plays_cards) {
                 assert!(super::REPEATS.contains(&c) != once.contains(&c), "{}", c.name());
             }
+        }
+    }
+
+    /// A card that plays one again takes no Treasure, and no Way applies to one.
+    #[test]
+    fn a_treasure_duration_does_not_refuse_the_ways_that_send_back() {
+        for way in ["Way of the Horse", "Way of the Butterfly"] {
+            for treasure in ["Rope", "Astrolabe"] {
+                let k = Kingdom::from_names(&["Throne Room", treasure], &[way]);
+                assert!(k.is_ok(), "{treasure} {way}");
+            }
+            let caravan = Kingdom::from_names(&["Throne Room", "Caravan"], &[way]);
+            assert!(matches!(caravan, Err(SetupError::Way { .. })), "{way}");
         }
     }
 
