@@ -24,6 +24,8 @@ use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Group, Loc, PlayRef, DECK_CAP};
 
+#[path = "selfcheck/landmarks.rs"]
+mod landmarks;
 #[path = "selfcheck/listeners.rs"]
 mod listeners;
 #[path = "selfcheck/mats.rs"]
@@ -35,6 +37,7 @@ mod prosperity;
 #[path = "selfcheck/triggers.rs"]
 mod triggers;
 
+pub use landmarks::Landmarks;
 use listeners::ListenerRecord;
 pub use listeners::Listeners;
 use mats::MatRecord;
@@ -338,18 +341,21 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 199] = joined(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS);
+pub const EVERY_CARD: [&str; 210] = joined(&EVERY_CARD_BUT_EVENTS, &MENAGERIE_EVENTS);
 
-const EVERY_CARD_BUT_EVENTS: [&str; 188] = joined(
-    &joined::<185>(
-        &joined::<174>(
-            &joined::<162>(
-                &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
-                &DARK_AGES,
+const EVERY_CARD_BUT_EVENTS: [&str; 199] = joined(
+    &joined::<196>(
+        &joined::<185>(
+            &joined::<174>(
+                &joined::<162>(
+                    &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
+                    &DARK_AGES,
+                ),
+                &PROSPERITY,
             ),
-            &PROSPERITY,
+            &CORNUCOPIA,
         ),
-        &CORNUCOPIA,
+        &LANDMARKS,
     ),
     &LISTENING,
 );
@@ -510,6 +516,25 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
     out
 }
 
+/// The Landmarks that only score.
+const LANDMARKS: [&str; 11] = [
+    "Bandit Fort",
+    "Fountain",
+    "Keep",
+    "Museum",
+    "Obelisk",
+    "Orchard",
+    "Palace",
+    "Tower",
+    "Triumphal Arch",
+    "Wall",
+    "Wolf Den",
+];
+
+/// `INTRIGUE_POOL` and those eleven: pool 57. A kingdom drawn from it has up to two Landmarks,
+/// Tomb among them (`with_ways`).
+pub const LANDMARK_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &LANDMARKS);
+
 /// The cards that act each time their player gains a card for the rest of the turn.
 const LISTENING: [&str; 3] = ["Haggler", "Collection", "Hoard"];
 
@@ -528,10 +553,12 @@ pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIG
 /// `ADVENTURES_A_POOL`), Menagerie cards (47, `MENAGERIE_POOL`) or Plunder cards (49,
 /// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), the Hinterlands cards
 /// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
-/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54, `CORNUCOPIA_POOL`), those of 52, the nine of
-/// 44 and the cards that act on each gain (58, `LISTENER_POOL`) and those of 52 and the Menagerie Events (61,
-/// `MENAGERIE_EVENTS_POOL`). Each draws, seed for seed,
-/// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
+/// (53, `PROSPERITY_POOL`), those of 42 and the Cornucopia and Guilds cards (54,
+/// `CORNUCOPIA_POOL`), those of 52 and the Menagerie Events (61,
+/// `MENAGERIE_EVENTS_POOL`), those of 52 and the scoring Landmarks (57, `LANDMARK_POOL`), or those of
+/// 52, the nine of 44 and the cards that act on each gain (58, `LISTENER_POOL`). Each draws, seed
+/// for seed, the kingdoms the self-check drew when its last card was the newest one the engine ran,
+/// so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
 pub fn pool(n: usize) -> Option<&'static [&'static str]> {
@@ -559,6 +586,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         52 => Some(&INTRIGUE_POOL),
         53 => Some(&PROSPERITY_POOL),
         54 => Some(&CORNUCOPIA_POOL),
+        57 => Some(&LANDMARK_POOL),
         58 => Some(&LISTENER_POOL),
         61 => Some(&MENAGERIE_EVENTS_POOL),
         _ => None,
@@ -644,6 +672,7 @@ pub struct Report {
     pub werewolves: Werewolves,
     pub mats: Mats,
     pub triggers: Triggers,
+    pub landmarks: Landmarks,
     pub listeners: Listeners,
 }
 
@@ -809,9 +838,11 @@ impl DruidRecord {
                 match e {
                     Entry::Played { player, how: Play::Entered, .. } if *player == p => drawn.clear(),
                     Entry::Moved { player, verb, cards, .. } if *player == p => match verb {
-                        // Several shown at once by Wandering Minstrel may go back in an order the
-                        // other player does not learn: they are not followed.
-                        Verb::RevealInPlace if cards.len() > 1 && may_reorder(last) => top.clear(),
+                        // Cards of several names shown at once by Wandering Minstrel may go back
+                        // in an order the other player does not learn: they are not followed.
+                        Verb::RevealInPlace if may_reorder(last) && cards.windows(2).any(|w| w[0] != w[1]) => {
+                            top.clear()
+                        }
                         Verb::RevealInPlace => top.clone_from(cards),
                         Verb::Draw if top.len() > 1 => (top, drawn) = (Vec::new(), Vec::new()),
                         Verb::Draw => drawn.append(&mut top),
@@ -2134,15 +2165,28 @@ impl CountRecord {
         // purchase is offered in Debt), whose draw replaces the hand.
         let cleaned = s.turn.phase == Phase::Cleanup;
         let turned = s.turn.number != before.turn.number || cleaned;
-        if c == Choice::PAY_DEBT || turned || s.stack.as_slice().iter().any(waiting) {
+        // A count is of one card's effect. A card under this one that has something left to do
+        // (a Reckless's second time, a Throne Room's next play, a First Mate's draw) does it in
+        // the same step.
+        let by = asked.map(|(by, _)| by);
+        let done = |f: &Frame| match f {
+            Frame::Card(f) => Some(f.card_id()) == by,
+            Frame::Engine(f) => matches!(
+                f,
+                EngineFrame::ActionPhase(_)
+                    | EngineFrame::Treasures(_)
+                    | EngineFrame::Resolved { plays_left: 0, .. }
+                    | EngineFrame::NextPlay { plays_left: 0, .. }
+            ),
+        };
+        let all_done = before.stack.as_slice().iter().all(done);
+        if c == Choice::PAY_DEBT || turned || !all_done || s.stack.as_slice().iter().any(waiting) {
             return None;
         }
         let held = |s: &State| i64::from(s.size(Loc::Hand(p)));
         let coins = i64::from(s.turn.coins) - i64::from(before.turn.coins);
         let buys = i64::from(s.turn.buys) - i64::from(before.turn.buys);
         let left = i64::from(before.size(Loc::Deck(p))) + i64::from(before.size(Loc::Discard(p)));
-        // A First Mate that draws up to six in the same step changes the hand too.
-        let mate = before.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(f) if f.card_id() == id::FIRST_MATE));
         let wrong =
             |what: &str, got: i64, want: i64| (got != want).then(|| format!("{what}: {got}, {want} by the count"));
         match (asked.filter(|(by, _)| !self.again.contains(by)), card) {
@@ -2153,7 +2197,7 @@ impl CountRecord {
                 let given = i64::from(card.is_some());
                 return wrong("Figurine's coins", coins, given).or_else(|| wrong("Figurine's Buys", buys, given));
             }
-            (Some((id::MAROON, 0)), Some((_, k))) if !mate => {
+            (Some((id::MAROON, 0)), Some((_, k))) => {
                 // A trashed Rats draws its trasher a card first (`cards/dark_ages.md`).
                 let rats = i64::from(before.id(k) == id::RATS);
                 let drawn = (2 * i64::from(before.types_of(k).0.count_ones()) + rats).min(left);
@@ -2185,7 +2229,7 @@ impl CountRecord {
                 wrong("Pendant's coins", coins, plays * twice(id::PENDANT) * names)
             }
             // With a Way the step may end at its choice, before the effect.
-            Some(id::SWAMP_SHACKS) if !mate && !s.has_way() => {
+            Some(id::SWAMP_SHACKS) if !s.has_way() => {
                 let from_action = d.kind.asker == Asker::Turn(Phase::Action);
                 if !from_action && !matches!(asked, Some((id::THRONE_ROOM | id::KINGS_COURT, 0))) {
                     return None;
@@ -3792,6 +3836,7 @@ impl Report {
             werewolves,
             mats,
             triggers,
+            landmarks,
             listeners,
         } = later;
         self.games += games;
@@ -3835,6 +3880,7 @@ impl Report {
         self.werewolves.absorb(&werewolves);
         self.mats.absorb(&mats);
         self.triggers.absorb(&triggers);
+        self.landmarks.absorb(&landmarks);
         self.listeners.absorb(&listeners);
     }
 
@@ -3941,6 +3987,9 @@ impl fmt::Display for Report {
                 "traits games={} cheap={} reckless={} both={} followed_again={} returned={}",
                 t.games, t.cheap, t.reckless, t.both, t.followed_again, t.returned
             )?;
+        }
+        if !self.landmarks.is_empty() {
+            writeln!(f, "{}", self.landmarks)?;
         }
         let t = &self.tombs;
         if t.games > 0 {
@@ -4122,7 +4171,9 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
 /// capacity is left out in the same way. Then, when `ways` holds Tomb, the Landmark with one chance
 /// in two, left out in the same way; then the Event Trade in the same way. Last, when `ways` holds Events of `EVENTS`, some of them: a
 /// number from none to all that the kingdom has room for, each number equally likely, and that
-/// many different ones.
+/// many different ones. After all of that, when `ways` holds Landmarks of `LANDMARKS`, some of
+/// them: none to as many as leave the kingdom two Landmarks, Tomb counted, each number equally
+/// likely.
 pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&str]) -> Kingdom {
     let mut piles = piles.to_vec();
     if ways.contains(&"Pooka") && rng.below(2) == 1 {
@@ -4204,6 +4255,15 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
             if with.capacity().is_ok() {
                 k = with;
             }
+        }
+    }
+    let mut landmarks: Vec<&str> = LANDMARKS.iter().copied().filter(|n| ways.contains(n)).collect();
+    if !landmarks.is_empty() {
+        let tomb = usize::from(k.landscapes.as_slice().contains(&id::TOMB));
+        let room = (2 - tomb).min(LANDSCAPES - k.landscapes.len());
+        for _ in 0..rng.below(room.min(landmarks.len()) as u32 + 1) {
+            let name = landmarks.swap_remove(rng.below(landmarks.len() as u32) as usize);
+            k = k.with_landscape(name).expect("a Landmark the run loop runs, with room for it");
         }
     }
     k
@@ -4673,7 +4733,7 @@ fn recount(s: &State) -> [i16; Player::COUNT] {
         };
         // Distant Lands scores only on the mat (Dominion-Adventures-Rules p.11).
         let far = s.slot_of(id::DISTANT_LANDS).map_or(0, |k| i16::from(s.count(Loc::Tavern(p), k)));
-        cards + 4 * far + s.tokens[p.index()].vp + misery
+        cards + 4 * far + s.tokens[p.index()].vp + misery + landmarks::points(s, p)
     })
 }
 
@@ -4859,6 +4919,9 @@ fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Found {
     let recounted = s.status().over().map(|r| r.vp).filter(|&vp| vp != recount(s));
     if let Some(vp) = recounted {
         return Some((Failure::Invariant, format!("result {vp:?}, recount {:?}", recount(s))));
+    }
+    if let Some(e) = landmarks::obelisk_violation(s) {
+        return Some((Failure::Invariant, e));
     }
     if measure.short_sets > 0 {
         return Some((Failure::Invariant, format!("{} set picks closed below their minimum", measure.short_sets)));
@@ -5264,6 +5327,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
                 returned: game.measure.returned,
             });
         }
+        if let Some(end) = &game.end {
+            r.landmarks.absorb(&Landmarks::of(end));
+        }
         if game.end.as_ref().is_some_and(|e| has_landscape(e, id::TOMB)) {
             let TrashRecord { by, possessed, victims, .. } = game.trashes;
             r.tombs.absorb(&Tombs { games: 1, tokens: by.iter().sum(), possessed, victims });
@@ -5630,6 +5696,27 @@ mod tests {
             assert!(t.games > 100 && t.tokens > 1000 && t.victims > 0, "{t:?}");
             assert!(p.games > 100 && p.trashed > 100, "{p:?}");
             assert_eq!(p.cursed_golds > 100, agent == Agent::Uniform, "{p:?}");
+        }
+    }
+
+    /// Games of pool 57: the points of each finished game compared with the record's own count.
+    /// A kingdom has at most two Landmarks, Tomb among them.
+    #[test]
+    fn selfcheck_runs_clean_with_the_scoring_landmarks() {
+        let mut rng = Rng::new(57);
+        let mut seen = [0u32; 3];
+        for _ in 0..2000 {
+            let k = random_kingdom_of(&mut rng, &LANDMARK_POOL);
+            let landmark = |c: &&CardId| info(**c).types.has(Types::LANDMARK);
+            seen[k.landscapes.as_slice().iter().filter(landmark).count()] += 1;
+        }
+        assert!(seen.iter().all(|&n| n > 200), "{seen:?}");
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 57, agent, turn_cap: 400, pool: &LANDMARK_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            let l = r.landmarks;
+            assert!(l.games.iter().chain(&l.scored).all(|&n| n > 0), "{l}");
         }
     }
 
@@ -6277,6 +6364,22 @@ mod tests {
         }
     }
 
+    /// Cards of one name that Wandering Minstrel shows lie on top in any order: they are
+    /// followed, and a player who does not know them there is reported. Of two names, they are
+    /// not followed.
+    #[test]
+    fn minstrel_s_cards_of_one_name_are_followed() {
+        let mut g = kit::Game::new(&["Druid", "Wandering Minstrel", "Village", "Smithy"]);
+        g.arrange(kit::P0, &[], &[id::COPPER; 4], &[], &[]);
+        for (cards, followed) in [([id::VILLAGE, id::VILLAGE], true), ([id::VILLAGE, id::SMITHY], false)] {
+            let play = Entry::Played { player: kit::P0, card: id::WANDERING_MINSTREL, how: Play::Entered };
+            let shown =
+                Entry::Moved { player: kit::P0, verb: Verb::RevealInPlace, count: 2, cards: cards.to_vec(), top: None };
+            let mut record = DruidRecord::of(&g.s).expect("a game with Druid");
+            assert_eq!(!record.shown_stays_known(&g.s, &[play, shown]), followed, "{cards:?}");
+        }
+    }
+
     /// The settling rule (`Zones::pinned`) on real games: a table this large never fills, so
     /// the same games are played again with every record the rule allows settled at every
     /// entry into play. Settling hides no card that a later step reads, so each game follows
@@ -6874,6 +6977,30 @@ mod tests {
             let mut g = kit::Game::of(k, Rules { auto_single }, 17);
             g.arrange(kit::P0, &[id::MAROON, id::RATS, id::COPPER], &[id::COPPER; 10], &[], &[]);
             assert_eq!(under_the_records(g, &[Some(id::MAROON), Some(id::RATS)]).0, None, "{auto_single}");
+        }
+    }
+
+    /// Reckless follows Shop a second time after the card it played, and draws in the step of
+    /// that card's own last answer: no count of the card alone is made there.
+    #[test]
+    fn a_count_is_not_made_while_a_reckless_shop_has_its_second_time_left() {
+        let k = Kingdom::from_names(&["Shop", "Maroon", "First Mate", "Throne Room", "Swamp Shacks", "Village"], &[]);
+        let k = k.and_then(|k| k.with_trait("Reckless", "Shop")).expect("the kit");
+        for (hand, script) in [
+            ([id::SHOP, id::MAROON, id::ESTATE], [Some(id::SHOP), Some(id::MAROON), Some(id::ESTATE)]),
+            ([id::SHOP, id::FIRST_MATE, id::VILLAGE], [Some(id::SHOP), Some(id::FIRST_MATE), None]),
+            ([id::SHOP, id::THRONE_ROOM, id::SWAMP_SHACKS], [Some(id::SHOP), Some(id::THRONE_ROOM), None]),
+        ] {
+            let mut g = kit::Game::of(k.clone(), Rules::default(), 17);
+            let mut hand = hand.to_vec();
+            // A second Action beside Swamp Shacks, so that Throne Room asks.
+            let mut script = script.to_vec();
+            if hand.contains(&id::SWAMP_SHACKS) {
+                hand.push(id::VILLAGE);
+                script[2] = Some(id::SWAMP_SHACKS);
+            }
+            g.arrange(kit::P0, &hand, &[id::COPPER; 12], &[], &[]);
+            under_the_records(g, &script);
         }
     }
 
@@ -9433,6 +9560,14 @@ pub(crate) mod kit {
         /// Victory points of each player now (`turn::score`).
         pub(crate) fn vp(&self) -> [i16; 2] {
             crate::turn::score(&self.s).vp
+        }
+
+        /// The points each player gets from the game's Landmarks alone.
+        pub(crate) fn landmark_vp(&self) -> [i16; 2] {
+            let mut without = self.s;
+            without.landscapes.ids = crate::state::Landscapes::NONE.ids;
+            let (all, cards) = (self.vp(), crate::turn::score(&without).vp);
+            [all[0] - cards[0], all[1] - cards[1]]
         }
 
         /// Test setup: the turn in progress goes back to its Action decision, as if it had

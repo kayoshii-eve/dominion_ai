@@ -3,7 +3,7 @@
 
 use crate::card::{Companion, Live};
 use crate::cards::Impl;
-use crate::chance::{Chance, Rng};
+use crate::chance::{Chance, FateDeck, Rng};
 use crate::frame::Frame;
 use crate::ids::{id, info, Boon, CardId, Class, Hex, Player, StateCard, Types, BOONS, HEXES};
 use crate::state::{
@@ -185,7 +185,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 236] = [
+const RUNS: [Runs; 247] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -283,6 +283,18 @@ const RUNS: [Runs; 236] = [
     row(id::CURSED_GOLD, 2, 0, 0),
     // A Landmark: its trigger writes the token (1) in each trash window (`Kingdom::trash_bound`).
     row(id::TOMB, 0, 0, 0).on_trash(1),
+    // Landmarks that only score: no hook.
+    row(id::BANDIT_FORT, 0, 0, 0),
+    row(id::FOUNTAIN, 0, 0, 0),
+    row(id::KEEP, 0, 0, 0),
+    row(id::MUSEUM, 0, 0, 0),
+    row(id::OBELISK, 0, 0, 0),
+    row(id::ORCHARD, 0, 0, 0),
+    row(id::PALACE, 0, 0, 0),
+    row(id::TOWER, 0, 0, 0),
+    row(id::TRIUMPHAL_ARCH, 0, 0, 0),
+    row(id::WALL, 0, 0, 0),
+    row(id::WOLF_DEN, 0, 0, 0),
     // The Buy, then the ask; its answer is the receipt (1), which the Boon's frames replace.
     row(id::DRUID, 2, 1, 0),
     // The draw, the Action, the reveal, and `Shown` below its outcome; then the move to the hand.
@@ -1260,6 +1272,7 @@ impl Kingdom {
             }
         }
         let fate = self.fate(chance);
+        let obelisk = self.obelisk_pile(chance);
         // Way of the Mouse's card, set aside for the game, before the first hands: no pile, no
         // owner, seen by both players (Dominion-Menagerie-Rules p.14).
         if let Some(m) = mouse {
@@ -1270,6 +1283,7 @@ impl Kingdom {
             landscapes.ids.push(l);
         }
         landscapes.mouse = mouse;
+        landscapes.obelisk = obelisk.and_then(slot);
         for &(t, pile) in self.traits.as_slice() {
             let index = self.landscapes.as_slice().iter().position(|&l| l == t);
             let (pile, index) = slot(pile).zip(index).expect("`check` found the pile and `with_trait` added the Trait");
@@ -1296,6 +1310,19 @@ impl Kingdom {
         s.stack.push(Frame::Engine(EngineFrame::StartTurn));
         s.run(chance);
         Ok(s)
+    }
+
+    /// Obelisk's pile: one of the Action Supply piles, all of them kingdom piles here, drawn at
+    /// random (Dominion-Empires-Rules p.13). `None` without Obelisk, and in a kingdom with no
+    /// Action pile.
+    fn obelisk_pile(&self, chance: &mut dyn Chance) -> Option<CardId> {
+        if !self.landscapes.as_slice().contains(&id::OBELISK) {
+            return None;
+        }
+        let piles = self.piles.as_slice();
+        let action = |(_, &c): &(usize, &CardId)| info(c).types.has(Types::ACTION);
+        let eligible = piles.iter().enumerate().filter(action).fold(0u16, |set, (i, _)| set | 1 << i);
+        (eligible != 0).then(|| piles[usize::from(chance.fate(FateDeck::ObeliskPiles, eligible))])
     }
 
     /// The Boon deck and the Hex deck: all twelve when the game has them. Out of the Boon deck for
@@ -1629,7 +1656,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 199, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 210, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -1726,8 +1753,9 @@ mod tests {
                 continue;
             }
             let states = [StateCard::Deluded, StateCard::Miserable].map(StateCard::card);
-            let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS, id::TOMB];
-            if others.iter().chain(&states).chain(&events).any(|&c| c == r.card) {
+            let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS];
+            let landmark = info(r.card).types.has(Types::LANDMARK);
+            if landmark || others.iter().chain(&states).chain(&events).any(|&c| c == r.card) {
                 // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames). A
                 // Trait: no hook at all. A Landmark or a State: triggers or a score only.
                 continue;
