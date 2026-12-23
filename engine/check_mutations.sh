@@ -1962,7 +1962,7 @@ expect event_of_a_window_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/Window\(w\)\)\) => decision\.map/Window(w))) if w.player == viewer => decision.map/'" \
   "the_event_a_window_asks_about_is_read"
 expect waiting_windows_excused_at_the_viewer_s_own_decision "test result: FAILED" \
-  "edit src/obscheck.rs 's/if d\.actor == viewer \{ 0 \} else \{ w\.group\(s\)\.count\(\) \}/w.group(s).count()/'" \
+  "edit src/obscheck.rs 's/if d\.actor == viewer \{ 0 \} else \{ w\.group\(s\)\.filter\(\|g\| !unseen\(g\)\)\.count\(\) \}/w.group(s).filter(|g| !unseen(g)).count()/'" \
   "the_number_of_windows_waiting_is_read_at_the_other_player_s_decision_only"
 expect rats_trashes_a_rats "test result: FAILED" \
   "edit src/cards/dark_ages/rats.rs 's/s\.id\(card\) != id::RATS/s.id(card) != id::CURSE/'" \
