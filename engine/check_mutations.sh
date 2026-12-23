@@ -1768,7 +1768,7 @@ expect way_record_counts_one_port_of_two "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(2 \* taken\)\.min\(pile\)/taken.min(pile)/'" \
   "the_way_record_counts_both_ports_of_a_rat"
 expect groom_record_takes_the_horse_before_the_gain_is_over "test result: FAILED" \
-  "edit src/selfcheck/menagerie.rs 's/if !open\(When::Gain\)/if true || !open(When::Gain)/'" \
+  "edit src/selfcheck/menagerie.rs 's/if !groom_waits\(s\)/if true || !groom_waits(s)/'" \
   "a_groom_s_horse_waits_for_the_window_of_the_card_it_gained"
 
 # Menagerie's Events (pool 61): the cards, and the self-check's record of them.
@@ -1806,10 +1806,7 @@ expect populate_takes_any_pile "test result: FAILED" \
   "edit src/cards/menagerie/populate.rs 's/ \&\& info\(s\.id\(card\)\)\.types\.has\(Types::ACTION\)//'" \
   "cards::menagerie::populate::"
 expect event_record_takes_no_horse_for_stampede "test result: FAILED" \
-  "edit src/selfcheck/events.rs 's/self\.horses = 5,/self.horses = 0,/'" \
-  "the_records_agree_with_each_menagerie_event"
-expect event_record_takes_a_horse_before_its_gain "test result: FAILED" \
-  "edit src/selfcheck/events.rs 's/self\.horses\.saturating_sub\(pending\)/self.horses.saturating_sub(pending.min(0))/'" \
+  "edit src/selfcheck/events.rs 's/took = 5,/took = 0,/'" \
   "the_records_agree_with_each_menagerie_event"
 expect event_record_gives_gamble_no_buy "test result: FAILED" \
   "edit src/selfcheck/events.rs 's/id::TOIL \| id::GAMBLE\)\)/id::TOIL))/'" \
@@ -1872,6 +1869,10 @@ expect highway_record_does_not_wait_for_a_way "test result: FAILED" \
 expect desperation_stays_bought_for_the_next_turn "test result: FAILED" \
   "edit src/turn.rs 's/tokens\[p\.index\(\)\]\.events_used &= /tokens[p.other().index()].events_used \&= /'" \
   "desperation_is_on_offer_again_in_an_outpost_turn"
+
+expect prosperity_record_keeps_only_the_last_pick "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/self\.chosen\.push\(card\);/self.chosen = vec![card];/'" \
+  "each_unasked_pick_of_a_forge_under_kings_court_is_matched_with_its_gain"
 
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).

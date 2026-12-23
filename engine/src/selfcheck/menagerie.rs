@@ -241,7 +241,7 @@ impl MenagerieRecord {
         let held = s.slot_of(id::HORSE).map(|k| s.count(Loc::Supply, k));
         // Supplies and Paddock are counted once for all they gain, and a gain's window can ask
         // before the later Horses leave.
-        let to_come = horses_to_come(s, self.events.takes_nothing_yet());
+        let to_come = horses_to_come(s);
         if !way_waits && held.map(|n| n.saturating_sub(to_come)) != self.pile {
             return Some(format!("{held:?} Horses in the pile, {:?} by the plays and choices", self.pile));
         }
@@ -310,9 +310,7 @@ fn groom_waits(s: &State) -> bool {
 
 /// The Horses the record has counted that are still in the pile: one for each time Supplies is
 /// still to follow its instructions, two for Paddock, and each Horse gain the engine has planned.
-/// `planned`: no Event's purchase has a Horse still to leave the pile, so no planned gain is one
-/// of those, which leave the record only as they leave the pile.
-fn horses_to_come(s: &State, planned: bool) -> u8 {
+fn horses_to_come(s: &State) -> u8 {
     let horse = s.slot_of(id::HORSE);
     let to_come = |f: &Frame| match f {
         Frame::Engine(EngineFrame::Playing { me, follow, .. }) => match s.id(me.card()) {
@@ -320,7 +318,7 @@ fn horses_to_come(s: &State, planned: bool) -> u8 {
             id::PADDOCK => 2 * follow,
             _ => 0,
         },
-        Frame::Engine(EngineFrame::Step(Step::Gain { card, .. })) if planned => u8::from(Some(*card) == horse),
+        Frame::Engine(EngineFrame::Step(Step::Gain { card, .. })) => u8::from(Some(*card) == horse),
         _ => 0,
     };
     s.stack.as_slice().iter().map(to_come).sum()

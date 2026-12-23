@@ -34,9 +34,10 @@ pub(super) struct ProsperityRecord {
     latest: Option<Player>,
     latest_tokens: i64,
     gain: Gain,
-    /// The card last answered to the card's own gain. A card a trash trigger gains in between
+    /// The cards answered to the cards' own gains and not gained yet: the run loop can answer
+    /// several in one step (a Forge under King's Court). A card a trash trigger gains in between
     /// (Hunting Grounds, Squire, Catacombs) is not held to the cost.
-    chosen: Option<CardId>,
+    chosen: Vec<CardId>,
     /// The latest play of the log was a Vault whose discard has not been seen.
     vault: bool,
     /// The turn `gain`, `vault` and `rabble` belong to: none of them outlives it.
@@ -111,7 +112,7 @@ impl ProsperityRecord {
         }
         if let (Asker::Card(id::EXPAND | id::ANVIL | id::FORGE), 1, Choice::Card(card)) = (d.kind.asker, d.kind.step, c)
         {
-            self.chosen = Some(card);
+            self.chosen.push(card);
         }
         if let (Asker::Card(id::BISHOP), 0, Some((_, cost))) = (d.kind.asker, d.kind.step, named) {
             self.tokens[d.subject.index()] += i64::from(cost.coins / 2);
@@ -208,8 +209,12 @@ impl ProsperityRecord {
                 let trashed = cards.iter().fold(sum, |n, &c| n.saturating_add(cost(before, c).coins));
                 self.gain = Gain::Exactly(trashed);
             }
-            (Gain::UpTo(_) | Gain::Exactly(_), Verb::Gain) if cards.first() == self.chosen.as_ref() => {
-                self.chosen = None;
+            (Gain::UpTo(_) | Gain::Exactly(_), Verb::Gain)
+                if cards.first().is_some_and(|c| self.chosen.contains(c)) =>
+            {
+                if let Some(i) = self.chosen.iter().position(|c| cards.first() == Some(c)) {
+                    self.chosen.remove(i);
+                }
                 let allowed = std::mem::take(&mut self.gain);
                 let got = cards.first().map_or_else(Cost::default, |&c| cost(before, c));
                 let fits = match allowed {
@@ -251,6 +256,8 @@ impl ProsperityRecord {
         if !s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0) {
             return None;
         }
+        // Every play has resolved: a pick that gained nothing matches no later gain.
+        self.chosen.clear();
         let Gain::Exactly(n) = std::mem::take(&mut self.gain) else { return None };
         let fits = |k| s.in_supply(k) && s.count(Loc::Supply, k) > 0 && before.cost_of(k) == Cost::coins(n);
         let pile = s.kinds.slots().find(|&k| fits(k))?;

@@ -44,9 +44,6 @@ struct Due {
 pub(super) struct EventRecord {
     /// The turn in which Desperation was bought last.
     desperate: Option<u16>,
-    /// Horses a purchase still owes their pile: each leaves it when its gain leaves the stack, and
-    /// a gain's window can ask before the next.
-    horses: u8,
     /// The gains a purchase is still to make.
     due: Option<Due>,
     /// Populate: the piles to take from, a bit per slot, and those picked.
@@ -85,12 +82,7 @@ impl EventRecord {
         }
     }
 
-    /// Whether no purchase's Horse is still to leave the pile.
-    pub(super) fn takes_nothing_yet(&self) -> bool {
-        self.horses == 0
-    }
-
-    /// The first difference after a step, and the Horses the step took from their pile.
+    /// The first difference after a step, and the Horses a purchase made in it gains.
     pub(super) fn stepped(&mut self, step: Step<'_>, horses: Option<u8>) -> (u8, Option<String>) {
         let Step { before, s, d, c, log } = step;
         let buyer = before.turn.player;
@@ -108,6 +100,7 @@ impl EventRecord {
             .collect();
         let horses = horses.unwrap_or(0);
         let mut wrong = self.wrong.map(str::to_string);
+        let mut took = 0;
         let bought = log.iter().find_map(|e| match *e {
             Entry::Bought { event, .. } if recorded(event) => Some(event),
             _ => None,
@@ -127,8 +120,8 @@ impl EventRecord {
         };
         if let Some(event) = bought {
             match event {
-                id::RIDE | id::DEMAND | id::BARGAIN => self.horses = 1,
-                id::STAMPEDE if before.size(Loc::InPlay(buyer)) <= 5 => self.horses = 5,
+                id::RIDE | id::DEMAND | id::BARGAIN => took = 1,
+                id::STAMPEDE if before.size(Loc::InPlay(buyer)) <= 5 => took = 5,
                 id::POPULATE => {
                     let action = |k: &Slot| {
                         before.in_supply(*k)
@@ -164,13 +157,10 @@ impl EventRecord {
                 }
             }
         }
-        let waiting = |card: Option<Slot>| {
-            let gain = |f: &&Frame| matches!(f, Frame::Engine(EngineFrame::Step(Planned::Gain { card: c, .. })) if card.is_none_or(|k| *c == k));
-            s.stack.as_slice().iter().filter(gain).count() as u8
+        let waiting = || {
+            let gain = |f: &&Frame| matches!(f, Frame::Engine(EngineFrame::Step(Planned::Gain { .. })));
+            s.stack.as_slice().iter().filter(gain).count()
         };
-        let pending = before.slot_of(id::HORSE).map_or(0, |k| waiting(Some(k)));
-        let took = self.horses.saturating_sub(pending);
-        self.horses -= took;
         if let Some(mut due) = self.due.take() {
             for &(p, c) in &gained {
                 if p == due.gainer && due.made < due.len && c == due.want[usize::from(due.made)] {
@@ -179,7 +169,7 @@ impl EventRecord {
                     wrong = Some(format!("{:?} gained {c:?} for {p:?}, not by its text", due.event));
                 }
             }
-            if waiting(None) > 0 && s.turn.number == before.turn.number {
+            if waiting() > 0 && s.turn.number == before.turn.number {
                 self.due = Some(due);
             } else {
                 if due.made != due.len {

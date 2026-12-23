@@ -15,22 +15,22 @@ fn named(value: &impl std::fmt::Debug) -> String {
     out
 }
 
-/// One step, taken on a copy of the state and the generator with every act kept in the log, so
-/// the game that is judged runs as it does in `run`.
-fn line(s: &State, c: Choice, chance: &Capped) -> String {
+/// Prints one step, taken on a copy of the state and the generator with every act kept in the
+/// log, so the game that is judged runs as it does in `run`. The choice is printed before the
+/// step: a step that panics still shows it.
+fn print_step(s: &State, c: Choice, chance: &Capped) {
     let d = s.decision().expect("a decision to answer");
     let (mut after, mut watched) = (*s, Watched { inner: *chance, journal: Journal::default() });
     let choice = match c {
         Choice::Card(card) => card.name().to_string(),
         other => format!("{other:?}"),
     };
-    let head = format!("turn {} {:?} {} {choice}", s.turn.number, d.actor, kind_name(d));
-    println!("{head}");
+    println!("turn {} {:?} {} {choice}", s.turn.number, d.actor, kind_name(d));
     after.step_with(c, &mut watched, &mut Steps::measuring()).expect("a choice from the legal list");
     let log: Vec<String> = watched.journal.in_order_seen_by(Player::P0).iter().map(named).collect();
     let hands = [Player::P0, Player::P1].map(|p| after.size(Loc::Hand(p)));
     let next = after.decision().map(|d| format!("{:?} {}", d.actor, kind_name(d)));
-    format!("  hands {hands:?} {}\n  next {next:?}", log.join(" "))
+    println!("  hands {hands:?} {}\n  next {next:?}", log.join(" "));
 }
 
 /// Plays game `g` of `cfg`'s run alone. A game that fails is played again with each step
@@ -44,7 +44,7 @@ pub fn game_alone(cfg: &Config, g: u64) -> bool {
     let kingdom = random_kingdom_of(&mut Rng::new(seeds(cfg.seed, g).1), cfg.pool);
     let (piles, landscapes) = (kingdom.piles.as_slice(), kingdom.landscapes.as_slice());
     println!("game {g} agent={:?} kingdom {} with {}", cfg.agent, named(&piles), named(&landscapes));
-    let game = play_one(cfg, g, CHECKS, &mut |s, c, chance| println!("{}", line(s, c, chance)));
+    let game = play_one(cfg, g, CHECKS, &mut print_step);
     if let Some((_, e)) = game.failure {
         println!("game {g}: {e}");
     }

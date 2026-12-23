@@ -7127,35 +7127,37 @@ mod tests {
     fn horses_still_to_gain_are_left_out_while_a_window_asks() {
         use crate::selfcheck::kit::*;
         let (supplies, paddock, collection) = (id::SUPPLIES, id::PADDOCK, id::COLLECTION);
-        let run = |card_: CardId, reckless: bool| {
-            let on: &[(&str, &str)] = if reckless { &[("Reckless", card_.name())] } else { &[] };
+        let run = |bearer: CardId, reckless: bool| {
+            let on: &[(&str, &str)] = if reckless { &[("Reckless", bearer.name())] } else { &[] };
             let landscapes: &[&str] = if reckless { &["Reckless"] } else { &[] };
             let mut g = Game::traits(&["Supplies", "Paddock", "Collection"], landscapes, on);
-            g.arrange(P0, &[collection, card_], &[id::COPPER; 8], &[], &[]);
+            g.arrange(P0, &[collection, bearer], &[id::COPPER; 8], &[], &[]);
+            // The window of a gain asks even where Collection is its one answer.
+            g.ask_everything();
             g.action_phase();
             let mut game = super::Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
             game.failure = None; // the arranged cards are not those a game starts with
             let mut steps = Steps::measuring();
             let mut step = |g: &mut Game, c: Choice| {
                 game.step(&mut g.s, c, &mut g.rng, &mut steps);
-                assert_eq!(game.failure.as_ref().map(|f| &f.1), None, "{} {reckless}", card_.name());
+                assert_eq!(game.failure.as_ref().map(|f| &f.1), None, "{} {reckless}", bearer.name());
             };
-            if card_ == paddock {
-                step(&mut g, Choice::Stop);
-                step(&mut g, card(collection));
+            step(&mut g, Choice::Stop);
+            step(&mut g, card(collection));
+            if bearer == paddock {
                 g.action_phase();
-            } else {
-                step(&mut g, card(collection));
             }
-            step(&mut g, card(card_));
+            step(&mut g, card(bearer));
+            let mut windows = 0;
             while g.asks().is_some_and(|(_, _, pause)| pause == 1) {
                 let listener = g.legal()[0];
                 step(&mut g, listener);
+                windows += 1;
             }
+            assert_eq!(windows, 2, "a window for each Horse of {}", bearer.name());
         };
         run(supplies, true);
         run(paddock, false);
-        run(paddock, true);
     }
 
     /// The turn that begins in the step of a purchase acts in it too: what its Enlarge gains is
@@ -7257,6 +7259,21 @@ mod tests {
         g.to_mat(P0, coin);
         g.action_phase();
         let script = [card(throne), card(lodge), Choice::Stop, card(coin)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
+    /// With the Curses gone a Forge that trashed cards of no cost gains a Copper unasked, so
+    /// under King's Court all three picks are answered in the step of the last card trashed.
+    #[test]
+    fn each_unasked_pick_of_a_forge_under_kings_court_is_matched_with_its_gain() {
+        use crate::selfcheck::kit::*;
+        let (court, forge, c) = (id::KINGS_COURT, id::FORGE, id::COPPER);
+        let mut g = Game::new(&["King's Court", "Forge"]);
+        g.arrange(P0, &[court, forge, c, c, c], &[c; 8], &[], &[]);
+        g.action_phase();
+        g.drain(id::CURSE, 10);
+        let script = [card(court), card(forge), card(c), card(c), card(c)];
         let (game, _) = checked(g, &script, 1);
         assert_eq!(game.failure.map(|f| f.1), None);
     }
