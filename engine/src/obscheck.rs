@@ -3069,7 +3069,7 @@ mod tests {
             EngineFrame::WindowEach { when: When::Trash, player: p, card: k, n: 2, more: false },
             window(When::AttackPlayed, About::Nothing),
             EngineFrame::Fire(Source::Pending(0)),
-            EngineFrame::Step(Step::Draw { player: p, left: 1 }),
+            EngineFrame::Step(Step::Draw { player: p, left: 1, up_to: false }),
             EngineFrame::Step(Step::Gain { player: p, card: k, to: GainTo::Hand, own: true }),
             EngineFrame::Pay(k),
         ];

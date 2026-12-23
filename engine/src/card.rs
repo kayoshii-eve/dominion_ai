@@ -528,6 +528,39 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::VpTokens(p, n)))
     }
 
+    /// `p` gets `n` Coffers ("+n Coffers"). Spending them is the engine's: no card asks for it.
+    pub(crate) fn add_coffers(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::Coffers(p, n)))
+    }
+
+    /// `p` gets `n` Villagers ("+n Villagers"). Spending them is the engine's.
+    pub(crate) fn add_villagers(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::Villagers(p, n)))
+    }
+
+    /// `p` returns `n` Coffers for no coin (Butcher). The card asks how many, at most
+    /// `State::coffers`.
+    pub(crate) fn remove_coffers(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::RemoveCoffers(p, n)))
+    }
+
+    /// `p` gets their -1 Card token (Relic, Borrow, Raid). `State::has_minus_card` says whether it
+    /// is on the deck already (Borrow). The draw steps take it off.
+    pub(crate) fn give_minus_card(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::MinusCard(p)))
+    }
+
+    /// `p` gets their -1 coin token (Ball, Bridge Troll). The next coins take it off.
+    pub(crate) fn give_minus_coin(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::MinusCoin(p)))
+    }
+
+    /// Turns `p`'s Journey token over (Ranger, Giant, Pilgrimage). Plan a `then` after it and read
+    /// `State::journey_face_down` there for the face it shows.
+    pub(crate) fn flip_journey(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::FlipJourney(p)))
+    }
+
     // --- Moves. The verb fixes who sees the card (`zones::Move`, B1). Each verb that takes
     // cards from a deck that is too short first fixes every card left in it, then puts the
     // shuffled discard pile beneath them (Dominion2nd p.8). ----------------------------------
@@ -535,7 +568,14 @@ impl<'a, C> Plan<'a, C> {
     /// One step for `n` cards, seen by the owner. It can pause in the middle: a shuffle is a
     /// point other cards can react to (G1). `after` receives the last card drawn.
     pub(crate) fn draw(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
-        self.step(Step::Draw { player: p, left: n })
+        self.step(Step::Draw { player: p, left: n, up_to: false })
+    }
+
+    /// The draws of an instruction to draw until the hand holds a number of cards (Library, Jack
+    /// of All Trades): all `n` are drawn, and the -1 Card token is lost on the way. Every such
+    /// card uses this verb, not `draw`.
+    pub(crate) fn draw_up(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Draw { player: p, left: n, up_to: true })
     }
 
     /// Looks at the top `n` cards of `p`'s deck: they are known to `p`, and keep their positions.
