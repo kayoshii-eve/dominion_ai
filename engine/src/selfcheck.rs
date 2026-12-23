@@ -6020,8 +6020,6 @@ mod tests {
         assert!(all.calls > 100 && all.calls_gone > 5, "{all:?}");
     }
 
-    /// Games of pool 58: each time the turn's player gained a card, every effect made before it
-    /// acted on it once, by the record that reads the log and the choices.
     /// Ball is an Event: pool 59 lists it, and its kingdoms have it only when `EVENTS` does too.
     #[test]
     fn the_token_pool_draws_ball() {
@@ -6031,6 +6029,8 @@ mod tests {
         assert!((0..200).any(|_| has(random_kingdom_of(&mut rng, tokens))));
     }
 
+    /// Games of pool 58: each time the turn's player gained a card, every effect made before it
+    /// acted on it once, by the record that reads the log and the choices.
     #[test]
     fn selfcheck_runs_clean_with_the_listeners() {
         let (mut all, mut plays) = (Listeners::default(), BTreeMap::new());
