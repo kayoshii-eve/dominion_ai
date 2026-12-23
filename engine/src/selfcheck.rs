@@ -5915,6 +5915,23 @@ mod tests {
             assert!(golds(wrong).contains("after buying Duchy"), "{wrong:?}: {}", golds(wrong));
         }
         assert!(golds(&[moved(P0, id::GOLD, None)]).contains("not onto the discard pile"));
+        // A Ducat gained trashes a Copper, and a Market Square of its buyer's answers with a Gold.
+        let mut g = Game::new(&["Hoard", "Ducat", "Market Square"]);
+        g.buy_phase(P0, &[id::GOLD]);
+        let s = g.s;
+        let answered = |squares: &[(Player, CardId)], log: &[Entry]| {
+            let mut r = ListenerRecord::of(&s).expect("a game with Hoard");
+            r.see(&s, buy, card(id::DUCAT), s.named(card(id::DUCAT)));
+            for &(subject, c) in squares {
+                r.see(&s, Decision { subject, ..window }, card(c), s.named(card(c)));
+            }
+            r.differs(&s, &s, log).unwrap_or_default()
+        };
+        let log = [gain(P0, id::DUCAT), gain(P0, id::GOLD)];
+        assert_eq!(answered(&[(P0, id::MARKET_SQUARE)], &log), "");
+        for wrong in [&[][..], &[(P1, id::MARKET_SQUARE)], &[(P0, id::MARKET_SQUARE); 2]] {
+            assert!(answered(wrong, &log).contains("Gold gained 1 times after buying Ducat"), "{wrong:?}");
+        }
     }
 
     /// The trigger record reports what differs from the moves of the log and the choices: a

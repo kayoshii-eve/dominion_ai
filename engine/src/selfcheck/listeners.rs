@@ -58,6 +58,9 @@ pub(super) struct ListenerRecord {
     /// What the gains since the last settling ask for, and how often each acted.
     owed: [u64; 3],
     acted: [u64; 3],
+    /// The Golds that Market Squares of the turn's player brought since then: a gained Ducat may trash
+    /// a Copper, which a Market Square answers.
+    squares: u64,
     /// The card bought, until its gain shows; and the one Haggler's effects answer.
     paid: Option<CardId>,
     bought: Option<CardId>,
@@ -89,6 +92,7 @@ impl ListenerRecord {
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Buy), 0) if !info(card).types.has(Types::EVENT) => self.paid = Some(card),
             (Asker::Turn(_), 1) => {
+                self.squares += u64::from(card == id::MARKET_SQUARE && d.subject == s.turn.player);
                 if let Some(i) = HEARD.iter().position(|h| h.0 == card) {
                     self.acted[i] += 1;
                 }
@@ -161,6 +165,7 @@ impl ListenerRecord {
         let (owed, acted) = (std::mem::take(&mut self.owed), std::mem::take(&mut self.acted));
         let (picked, bought) = (std::mem::take(&mut self.picked), self.bought.take());
         let gains = std::mem::take(&mut self.gains);
+        let golds = acted[HOARD] + std::mem::take(&mut self.squares);
         self.counts.acts.iter_mut().zip(acted).for_each(|(n, x)| *n += x);
         if over {
             (self.made, self.latest) = ([0; 3], None);
@@ -179,7 +184,7 @@ impl ListenerRecord {
         if !over && picks != n && bought.is_some_and(cheaper) {
             return Some(format!("{n} effects of Haggler for {bought:?} gave {picks} cards"));
         }
-        bought.and_then(|b| gains_differ(s, b, &picked, acted[HOARD], &gains))
+        bought.and_then(|b| gains_differ(s, b, &picked, golds, &gains))
     }
 
     /// The turn's player gained `card`: each effect made so far that hears it owes one act.
@@ -204,10 +209,10 @@ impl ListenerRecord {
 }
 
 /// What is wrong with the gains of the purchase of `bought`: that card, the card of each pick of
-/// Haggler's, a Gold for each effect of Hoard's and a second Port with each Port, each as far as
-/// its pile has them, all onto the discard pile. No card run here moves a gain elsewhere or makes
-/// another on a purchase (Tomb acts on a trash, Lost City draws): a unit that adds one adds it
-/// here.
+/// Haggler's, a Gold for each effect of Hoard's and each Market Square discarded (`golds`), and a
+/// second Port with each Port, each as far as its pile has them, all onto the discard pile. No card
+/// run here moves a gain elsewhere or makes another on a purchase (Tomb acts on a trash, Lost City
+/// draws): a unit that adds one adds it here.
 fn gains_differ(s: &State, bought: CardId, picks: &[CardId], golds: u64, gains: &[(CardId, bool)]) -> Option<String> {
     let mut due: Vec<CardId> = picks.to_vec();
     due.push(bought);
