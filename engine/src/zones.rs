@@ -75,6 +75,10 @@ impl Counts {
         self.0[s.index()]
     }
 
+    pub(in crate::kernel) fn by_slot(&self) -> [u8; MAX_KINDS] {
+        self.0
+    }
+
     pub(crate) fn total(&self) -> u16 {
         self.0.iter().map(|&n| n as u16).sum()
     }
@@ -1435,6 +1439,26 @@ impl Zones {
             Loc::Trash => self.trash.get(card) as u16,
         };
         u8::try_from(n).unwrap_or(u8::MAX)
+    }
+
+    /// `count(at, k)` of every kind `k` at once.
+    pub(in crate::kernel) fn counts(&self, at: Loc) -> Counts {
+        match at {
+            Loc::Hand(p) => self.own[p.index()].hand,
+            Loc::Discard(p) | Loc::DiscardTop(p) => self.own[p.index()].discard,
+            Loc::InPlay(p) => self.in_play(p),
+            Loc::Tavern(p) => self.own[p.index()].tavern,
+            Loc::IslandMat(p) => self.own[p.index()].island,
+            Loc::VillageMat(p) => self.own[p.index()].village,
+            Loc::Stranded(p) => self.own[p.index()].stranded,
+            Loc::Aside(p) => self.own[p.index()].aside,
+            Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash,
+            Loc::Supply => self.supply.counts,
+            Loc::Trash => self.trash,
+            Loc::Deck(_) | Loc::DeckTop(..) | Loc::Waiting(_) => {
+                Slot::all().fold(Counts::default(), |c, k| c.with(k, self.count(at, k)))
+            }
+        }
     }
 
     pub(crate) fn size(&self, at: Loc) -> u16 {

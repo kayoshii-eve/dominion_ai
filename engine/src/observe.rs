@@ -39,7 +39,7 @@ use crate::chance::{Chance, DrawEvent, DrawKind};
 use crate::decision::{Choice, Decision, GameResult, Legal};
 use crate::frame::{Frame, Hidden, Holds};
 use crate::ids::{Artifact, CardId, Player, Slot, StateCard, Types, HEXES};
-use crate::state::{Heir, State};
+use crate::state::{Heir, State, MAX_KINDS};
 use crate::turn::{EngineFrame, Flag, Phase, TurnKind};
 use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Seen, Waiting, Zones, IN_PLAY_CAP};
 
@@ -660,6 +660,42 @@ impl Observation {
             Zone::Waiting(p) => self.waiting(p).filter(|&c| c == Some(k)).count() as u8,
             _ => self.masked.zones.count(self.loc(zone), k),
         }
+    }
+
+    /// The kinds of the game, public from setup: entry `i` names what entry `i` of `known_by_kind`
+    /// and `unknown_by_kind` counts. In the engine's order, and with Way of the Mouse's card.
+    pub fn kinds(&self) -> &[CardId] {
+        &self.masked.kinds.ids[..self.masked.kinds.len()]
+    }
+
+    /// `known(zone, c)` for every kind `c` of the game at once, by `kinds`; 0 past the last.
+    pub fn known_by_kind(&self, zone: Zone) -> [u8; MAX_KINDS] {
+        let mut n = [0; MAX_KINDS];
+        match zone {
+            Zone::Deck(p) => {
+                let deck = &self.masked.zones.own[p.index()].deck;
+                for (k, _) in deck.cells[..deck.len as usize]
+                    .iter()
+                    .filter_map(|c| c.card())
+                    .filter(|(_, seen)| seen.by(self.viewer))
+                {
+                    n[k.index()] += 1;
+                }
+                if p == self.viewer {
+                    for (k, m) in deck.pool.iter().chain(self.own_unseen.iter()) {
+                        n[k.index()] += m;
+                    }
+                }
+            }
+            Zone::Waiting(p) => self.waiting(p).flatten().for_each(|k| n[k.index()] += 1),
+            _ => n = self.masked.zones.counts(self.loc(zone)).by_slot(),
+        }
+        n
+    }
+
+    /// `unknown(c)` for every kind `c` of the game at once, by `kinds`; 0 past the last.
+    pub fn unknown_by_kind(&self) -> [u8; MAX_KINDS] {
+        self.unknown.by_slot()
     }
 
     pub fn discard_top(&self, p: Player) -> Option<CardId> {

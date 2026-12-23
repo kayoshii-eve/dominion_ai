@@ -494,6 +494,8 @@ pub const LEN: usize = field::DECK_SHOWN.offset + field::DECK_SHOWN.len;
 pub struct Kinds {
     len: u8,
     ids: [CardId; KINDS],
+    /// Where each kind is in `Observation::kinds`.
+    at: [u8; KINDS],
 }
 
 /// The card with number `n`, `n < CARD_COUNT`.
@@ -505,27 +507,23 @@ fn card(n: usize) -> CardId {
 }
 
 impl Kinds {
-    /// Every card number the observation places or counts somewhere. Every card of the game is
-    /// in some zone or among the other player's `unknown` cards, and every kind starts with a
-    /// pile or, an Heirloom, with a card in each player's deck, so a kind of the game always
-    /// shows up here.
+    /// Every kind of the game that the observation places or counts somewhere. Every card of the
+    /// game is in some zone or among the other player's `unknown` cards, and every kind starts with a
+    /// pile or, an Heirloom, with a card in each player's deck, so only Way of the Mouse's card,
+    /// which no zone holds, is left out.
     pub fn of(obs: &Observation) -> Kinds {
-        let mut zones = [Zone::Supply; ZONES.len()];
-        let mut live = 0;
-        for z in ZONES {
-            if obs.size(z) > 0 {
-                zones[live] = z;
-                live += 1;
+        let mut there = obs.unknown_by_kind();
+        for zone in ZONES.into_iter().filter(|&z| obs.size(z) > 0) {
+            for (sum, n) in there.iter_mut().zip(obs.known_by_kind(zone)) {
+                *sum |= n;
             }
         }
-        let mut k = Kinds { len: 0, ids: [card(0); KINDS] };
-        for n in 0..CARD_COUNT {
-            let c = card(n);
-            if obs.unknown(c) > 0 || zones[..live].iter().any(|&z| obs.known(z, c) > 0) {
-                assert!((k.len as usize) < KINDS, "a game with more than {KINDS} kinds");
-                k.ids[k.len as usize] = c;
-                k.len += 1;
-            }
+        let of_game = obs.kinds().iter().enumerate().filter(|&(i, _)| there[i] > 0);
+        let mut found: Vec<(CardId, u8)> = of_game.map(|(i, &c)| (c, i as u8)).collect();
+        found.sort_unstable();
+        let mut k = Kinds { len: found.len() as u8, ids: [card(0); KINDS], at: [0; KINDS] };
+        for (j, (c, i)) in found.into_iter().enumerate() {
+            (k.ids[j], k.at[j]) = (c, i);
         }
         k
     }
@@ -754,6 +752,7 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
     row[f::MOUSE.offset] = obs.mouse().map_or(-1, card_number);
 
     let ids = kinds.as_slice();
+    let at = &kinds.at[..ids.len()];
     row[f::KIND_COUNT.offset] = ids.len() as i16;
     let cards = &mut row[f::CARD.offset..f::CARD.offset + KINDS];
     cards.fill(-1);
@@ -767,15 +766,17 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
         if size == 0 {
             continue;
         }
+        let counts = obs.known_by_kind(zone);
         let known = &mut row[f::KNOWN.offset + z * KINDS..f::KNOWN.offset + (z + 1) * KINDS];
-        for (o, &c) in known.iter_mut().zip(ids) {
-            *o = obs.known(zone, c) as i16;
+        for (o, &i) in known.iter_mut().zip(at) {
+            *o = i16::from(counts[i as usize]);
         }
     }
     let unknown = &mut row[f::UNKNOWN.offset..f::UNKNOWN.offset + KINDS];
     unknown.fill(0);
-    for (o, &c) in unknown.iter_mut().zip(ids) {
-        *o = obs.unknown(c) as i16;
+    let counts = obs.unknown_by_kind();
+    for (o, &i) in unknown.iter_mut().zip(at) {
+        *o = i16::from(counts[i as usize]);
     }
     row[f::TURN_PLAYED.offset..f::TURN_PLAYED.offset + KINDS].fill(0);
     row[f::MOUSE_PLAYED.offset] = 0;
