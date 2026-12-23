@@ -8,7 +8,7 @@ from dominion.selfplay import kingdoms, rating
 from dominion.selfplay.evaluation import Habits, Report, student, versus
 
 SPLIT = kingdoms.split()
-NOTHING = Habits(*[float("nan")] * 4)
+NOTHING = Habits(*[float("nan")] * 5)
 
 
 def report(rates, sets=SPLIT.new_sets, games=2):
