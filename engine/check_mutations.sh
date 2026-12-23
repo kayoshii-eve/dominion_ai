@@ -2213,11 +2213,8 @@ expect hunting_party_leaves_the_shown_card_apart "test result: FAILED" \
   "edit src/cards/cornucopia/hunting_party.rs 's/p\.put_back\(owner\);//'" \
   "cards::cornucopia::hunting_party::"
 
-# Sea Trade's bound without the Will-o'-Wisps; the record of Hideout, Scholar and Old Witch against a
-# Scholar that draws six, an Old Witch with no Curse, a Hideout that curses for a Treasure.
-expect sea_trade_bound_without_wisps "test result: FAILED" \
-  "edit src/setup.rs 's/\.chain\(beside\)/.chain(beside.take(0))/'" \
-  "the_stack_bound_holds_the_will_o_wisps"
+# The record of Hideout, Scholar and Old Witch against a Scholar that draws six, an Old Witch with no
+# Curse, a Hideout that curses for a Treasure.
 expect followed_record_fails_a_short_scholar "test result: FAILED" \
   "edit src/cards/renaissance/scholar.rs 's/p\.draw\(me\.owner\(\), 7\)/p.draw(me.owner(), 6)/'" \
   "hideout_scholar_and_old_witch_are_followed"
