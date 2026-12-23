@@ -1485,14 +1485,14 @@ impl EmpiresRecord {
             .then(|| EmpiresRecord { counts: Empires { games: 1, ..Empires::default() }, ..EmpiresRecord::default() })
     }
 
-    /// A choice: the card Sacrifice or Ritual trashes, by its types and cost as they are.
-    fn see(&mut self, s: &State, d: Decision, c: Choice) {
-        let (Asker::Card(by), Choice::Card(card)) = (d.kind.asker, c) else { return };
-        let Some(k) = s.slot_of(card) else { return };
+    /// A choice: the card Sacrifice or Ritual trashes, by the types and the cost it had when the
+    /// decision was asked. The state after the step may be in the next turn, where a Highway no
+    /// longer lowers the cost.
+    fn see(&mut self, d: Decision, card: Option<(Types, Cost)>) {
+        let (Asker::Card(by), Some((t, cost))) = (d.kind.asker, card) else { return };
         let p = d.subject.index();
         match (by, d.kind.step) {
             (id::SACRIFICE, 0) => {
-                let t = s.types_of(k);
                 if t.has(Types::ACTION) {
                     self.due.actions += 2;
                     self.due.drawn += 2;
@@ -1504,7 +1504,7 @@ impl EmpiresRecord {
                     self.tokens[p] += 2;
                 }
             }
-            (id::RITUAL, 1) => self.tokens[p] += i64::from(s.cost_of(k).coins),
+            (id::RITUAL, 1) => self.tokens[p] += i64::from(cost.coins),
             _ => {}
         }
     }
@@ -3801,7 +3801,8 @@ impl Game {
             see_trash_to_gain(d, c, &mut self.trashed_potion);
             self.owed.see(s.deciding_play(), d, c);
             if let Some(r) = &mut self.empires {
-                r.see(s, d, c);
+                let named = if let Choice::Card(c) = c { s.slot_of(c) } else { None };
+                r.see(d, named.map(|k| (s.types_of(k), s.cost_of(k))));
             }
             if let Some(r) = &mut self.druid {
                 r.see(Some(s), &self.trashes, d, c);
@@ -3863,7 +3864,7 @@ impl Game {
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
             self.owed.see(a.play, a.decision, a.choice);
             if let Some(r) = &mut self.empires {
-                r.see(s, a.decision, a.choice);
+                r.see(a.decision, a.card);
             }
             self.overlords.count(a.turn, a.decision, a.choice);
             #[cfg(test)]
@@ -5276,6 +5277,19 @@ mod tests {
     /// cards had waiting for a later turn after the last of `choices`.
     fn checked(g: kit::Game, choices: &[Choice], turns: u16) -> (Game, u16) {
         checked_owing(g, OwedRecord::default(), choices, turns)
+    }
+
+    /// The only card in hand is trashed without a decision, and the turn ends in the same step.
+    #[test]
+    fn a_ritual_after_a_highway_owes_the_lowered_cost() {
+        let k = Kingdom::from_names(&["Highway"], &["Ritual"]).expect("cards the loop runs");
+        let mut g = kit::Game::of(k, Rules::default(), 17);
+        g.arrange(kit::P0, &[id::HIGHWAY, id::SILVER, id::ESTATE], &[id::GOLD], &[], &[]);
+        g.action_phase();
+        let script = [Choice::Card(id::HIGHWAY), Choice::Mode(0), Choice::Card(id::RITUAL)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure, None);
+        assert_eq!(game.empires.expect("Ritual is in the kingdom").tokens, [1, 0]);
     }
 
     /// `checked`, with what the record holds owed before the first choice.

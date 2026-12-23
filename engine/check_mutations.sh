@@ -1551,6 +1551,9 @@ expect dominate_points_without_a_province "test result: FAILED" \
 expect ritual_trashes_without_a_curse "test result: FAILED" \
   "edit src/cards/empires/ritual.rs 's/if did\.moved > 0 \{/{/'" \
   "cards::empires::ritual::"
+expect ritual_owes_the_cost_after_the_step "test result: FAILED" \
+  "edit src/selfcheck.rs 's/r\.see\(a\.decision, a\.card\);/r.see(a.decision, if let Choice::Card(c) = a.choice { s.slot_of(c).map(|k| (s.types_of(k), s.cost_of(k))) } else { None });/'" \
+  "a_ritual_after_a_highway_owes_the_lowered_cost"
 expect wedding_gives_two_tokens "test result: FAILED" \
   "edit src/cards/empires/wedding.rs 's/p\.add_vp\(buyer, 1\);/p.add_vp(buyer, 2);/'" \
   "cards::empires::wedding::"
