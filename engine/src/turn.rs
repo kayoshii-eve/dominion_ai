@@ -2209,6 +2209,8 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             This::InPlay(r) if to == Loc::Trash => {
                 moved_with_window(s, steps, chance, me.owner, Move::LeavePlay(r, to), When::Trash)
             }
+            // A card of a kind with no pile stays where it is.
+            This::InPlay(r) if to == Loc::Supply && s.lies_without_a_pile(r) => none,
             This::InPlay(r) => apply(s, me.owner, Move::LeavePlay(r, to), chance),
             This::Supply(_) | This::Aside => none,
         },
