@@ -1805,6 +1805,10 @@ expect menagerie_record_without_the_coin_of_the_realms_actions "test result: FAI
   "edit src/selfcheck/menagerie.rs 's/self\.called \+= 2,/self.called += 0,/'" \
   "a_coin_of_the_realm_called_before_a_hunting_lodge_adds_its_actions"
 
+expect prosperity_record_keeps_only_the_last_pick "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/self\.chosen\.push\(card\);/self.chosen = vec![card];/'" \
+  "each_unasked_pick_of_a_forge_under_kings_court_is_matched_with_its_gain"
+
 # The cards with a trigger of their own, the Reactions that leave the hand, and the calls after an
 # Action that left play (pool 44).
 expect own_trigger_for_the_turn_player "test result: FAILED" \

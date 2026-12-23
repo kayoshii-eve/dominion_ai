@@ -7222,6 +7222,21 @@ mod tests {
         assert_eq!(game.failure.map(|f| f.1), None);
     }
 
+    /// With the Curses gone a Forge that trashed cards of no cost gains a Copper unasked, so
+    /// under King's Court all three picks are answered in the step of the last card trashed.
+    #[test]
+    fn each_unasked_pick_of_a_forge_under_kings_court_is_matched_with_its_gain() {
+        use crate::selfcheck::kit::*;
+        let (court, forge, c) = (id::KINGS_COURT, id::FORGE, id::COPPER);
+        let mut g = Game::new(&["King's Court", "Forge"]);
+        g.arrange(P0, &[court, forge, c, c, c], &[c; 8], &[], &[]);
+        g.action_phase();
+        g.drain(id::CURSE, 10);
+        let script = [card(court), card(forge), card(c), card(c), card(c)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure.map(|f| f.1), None);
+    }
+
     /// Expand and Forge, whose gain is measured by costs, each in the last step of a turn with a Highway in play:
     /// the Debt left with no coins ends the turn there, and the next one has no Highway. (Bishop's coin
     /// can pay Debt, so its step never ends the turn.)
