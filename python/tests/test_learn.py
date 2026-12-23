@@ -17,9 +17,10 @@ from dominion.learn.net import PolicyValueNet, to_torch  # noqa: E402
 from dominion.policies import Uniform, choice_of  # noqa: E402
 
 FIRST_GAME = ["Cellar", "Market", "Merchant", "Militia", "Mine", "Moat", "Remodel", "Smithy", "Village", "Workshop"]
-# Cards that ask at the start of a turn (Start phase) and add a kind (Potion) for Possession.
+# Cards that ask at the start of a turn (Start phase), add a kind (Potion) for Possession, and one
+# played at Night.
 STARTING = ["Caravan", "Outpost", "Possession", "Ratcatcher", "Royal Carriage",
-            "Cellar", "Village", "Militia", "Moat", "Throne Room"]  # fmt: skip
+            "Cellar", "Cobbler", "Militia", "Moat", "Throne Room"]  # fmt: skip
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -33,8 +34,8 @@ def one_thread():
 @pytest.fixture(scope="module")
 def rows():
     """Rows of uniform self-play: random kingdoms, and one kingdom with start-of-turn cards where
-    Potion and Possession are bought and played whenever offered."""
-    wanted = [choice_of(c) for c in ("Potion", "Possession")]
+    Cobbler, Potion and Possession are bought and played whenever offered."""
+    wanted = [choice_of(c) for c in ("Cobbler", "Potion", "Possession")]
     obs, mask = [], []
     for kingdom in (None, STARTING):
         env, uniform = dm.VecEnv(32, 1, kingdom), Uniform(1)
