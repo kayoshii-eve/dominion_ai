@@ -4,7 +4,7 @@ AI の道の最初の単位 `ai-baseline-bots` の記録である。学習の前
 
 ## 1. 方策が見られるもの
 
-買い方則に要るものと、行（`obs`）と合法手の印（`mask`）が持つかどうか。出典は [batch-and-python.md](../design/batch-and-python.md) の符号化の表（版 3）と、`python/src/dominion/policies.py` の `BigMoney` である。
+買い方則に要るものと、行（`obs`）と合法手の印（`mask`）が持つかどうか。出典は [batch-and-python.md](../design/batch-and-python.md) の「符号化の表」の節と、`python/src/dominion/policies.py` の `BigMoney` である。
 
 | 要るもの | 行と印が持つか | 今の `BigMoney` の得かた |
 |---|---|---|
@@ -90,7 +90,7 @@ K2 は、Uniform を含まない 6 組が K1 と全部の列で同じだった�
 そのターンに残るコイン、Buy、Action の数は行にある（`turn_coins`、`turn_buys`、`turn_actions`）。bot の買い方則はこれを読まないので、「コインが 11 あるので Province と Silver」のような規則や、余りのコインを見る規則は持たない。次のものは行と印にないので、規則は読めない。後の単位で足すかは統括が決める。
 
 - 相手の手札と山札の中身（行は `unknown` の枚数しか持たない）。
-- 待っている効果（Caravan の次のターンの引き、Outpost の追加ターン）と、選んでいる途中の集合（Cellar、Chapel の途中）。詳しい一覧は設計書の「版 3 が持たないもの」。
+- 待っている効果（Caravan の次のターンの引き、Outpost の追加ターン）と、選んでいる途中の集合（Cellar、Chapel の途中）。詳しい一覧は設計書の「版 4 が持たないもの」。
 
 ## 5. 測っていないこと
 

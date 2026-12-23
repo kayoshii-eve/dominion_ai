@@ -1617,7 +1617,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 
 ## 符号化の行の単位
 
-行は、Debt、Way と脇の札、Event と各プレイヤーのトークンの下の札、山の Trait、進行中のターンの残り（Action、Buy、コイン、Potion）と種類と使用の数を持つ。準備が受け入れる王国の全部を、学習側が遊べる。`VERSION` は 4 である。符号化の設計と欄の表は [batch-and-python.md](batch-and-python.md) の「版 4」の節にある。
+行は、Debt、Way と脇の札、Event と各プレイヤーのトークンの下の札、山の Trait、進行中のターンの残り（Action、Buy、コイン、Potion）と種類と使用の数を持つ。学習側が遊べるのは、`encode::check_setup` が通す王国である。`VERSION` は 4 である。符号化の設計と欄の表は [batch-and-python.md](batch-and-python.md) の「版 4」の節にある。
 
 ### 決めたこと
 

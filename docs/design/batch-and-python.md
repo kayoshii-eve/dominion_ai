@@ -21,7 +21,7 @@ s = env.sample_game(0, seed=7)             # 0 行目の決める人が知るこ
 s.step(int(s.legal_mask().argmax()))
 ```
 
-方策は `policy(obs, mask) -> actions` の形の関数である。`obs` は決めるプレイヤーの観測（`int16`、1行 2,090 個）、`mask` は 792 個の行動のうち合法なもの（`bool`）で、答えは行動の番号である。方策がエンジンから受け取るのは、この2つだけである。
+方策は `policy(obs, mask) -> actions` の形の関数である。`obs` は決めるプレイヤーの観測（`int16`、1行の長さは `encode::LEN`）、`mask` は 792 個の行動のうち合法なもの（`bool`）で、答えは行動の番号である。方策がエンジンから受け取るのは、この2つだけである。
 
 ## 1人で打つ形（`dominion.solitaire`）
 
@@ -234,7 +234,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 ## 版 4
 
-版 4 の行は、準備が受け入れる王国のうち Tomb のないものの全部（Debt の Overlord、脇に札を置く Way of the Mouse、買った人ごとにトークンを持つ Event の Inheritance、山に付く Trait）を学習側が遊べる形で持ち、進行中のターンの残りと種類を持つ。
+版 4 の行は、`encode::check_setup` が通す王国（Debt の Overlord、脇に札を置く Way of the Mouse、買った人ごとにトークンを持つ Event の Inheritance、山に付く Trait）を学習側が遊べる形で持ち、進行中のターンの残りと種類を持つ。
 
 ### 観測が読めるものと、行の欄
 

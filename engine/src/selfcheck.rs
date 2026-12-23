@@ -2117,9 +2117,12 @@ impl WayRecord {
                 let left = s.size(Loc::Deck(due.player)) + s.size(Loc::Discard(due.player));
                 drawn_up[2] = drawn_up[2].max((has[2] + left).min(6));
                 // A Way used at Night can have no further choice before Clean-up's, by when the
-                // next hand has replaced the one the Way left.
-                let redrawn = s.turn.phase == Phase::Cleanup;
-                if due.turn == s.turn.number && !redrawn && due.has != has && !(due.mate && has == drawn_up) {
+                // next hand has replaced the one the Way left: the hand alone is not read then.
+                let mut has = has;
+                if s.turn.phase == Phase::Cleanup {
+                    (has[2], drawn_up[2]) = (due.has[2], due.has[2]);
+                }
+                if due.turn == s.turn.number && due.has != has && !(due.mate && has == drawn_up) {
                     self.wrong = Some((due, has));
                 }
             }
@@ -2320,13 +2323,16 @@ struct Plays {
     moves: bool,
     /// A replay by a Royal Carriage of the play below it.
     replay: bool,
+    /// First Mate's name is chosen and its Stop has not come: its next pick is this record's.
+    naming: bool,
     /// Times each play follows the card's instructions (Reckless: 2), so how often each asks.
     follow: u8,
 }
 
 impl Plays {
     fn new(open: Open, times: u8, shows: bool, follow: u8) -> Plays {
-        Plays { open, times, shows, lo: times, hi: times, asked: 0, started: 0, moves: false, replay: false, follow }
+        let (lo, hi, asked, started) = (times, times, 0, 0);
+        Plays { open, times, shows, lo, hi, asked, started, moves: false, replay: false, naming: false, follow }
     }
 
     /// Asks are left: each play asks once each time it follows the instructions.
@@ -2365,6 +2371,8 @@ impl Plays {
 /// - Throne Room's or Band of Misfits' pick: it starts one play of that card, the latest one
 ///   with picks left (each play picks once), so every play above it is over and that card has
 ///   exactly its unpicked plays and this one left.
+/// - First Mate's pick of its next card, or its Stop: the play that chose the name is resolving,
+///   so every play above it is over, the card it played before among them.
 /// - Vassal's offer: one play of Vassal is resolving and has not offered yet. If two records of
 ///   Vassal could be that play (the upper one may have ended unseen without offering), the record
 ///   cannot tell.
@@ -2482,6 +2490,7 @@ impl Resolving {
             _ => return None,
         };
         // First Mate's later picks belong to the play its first pick counted.
+        let mate = by == id::FIRST_MATE && Some(by) != self.mouse;
         let later = by == id::FIRST_MATE && d.kind.step == 1;
         let heir = if self.lost || later { HeirAsk::No } else { self.heir_ask(by) };
         match heir {
@@ -2500,6 +2509,14 @@ impl Resolving {
             match asker {
                 Some(i) => self.asks(i, by == id::VASSAL),
                 None => self.lost = true,
+            }
+        }
+        if mate && !self.lost {
+            if later {
+                self.next_pick(c);
+            } else if let (Choice::Card(_), Some(asking)) = (c, self.open.last_mut()) {
+                // The record that asked is the topmost: `asks` ended the plays above it.
+                asking.naming = true;
             }
         }
         match c {
@@ -2582,6 +2599,19 @@ impl Resolving {
                 self.mat += carriage;
             }
         }
+    }
+
+    /// First Mate's pick of its next card, or its Stop, by the topmost play that named one. A
+    /// First Mate it played has stopped before it asks again.
+    fn next_pick(&mut self, c: Choice) {
+        let Some(i) = self.open.iter().rposition(|p| p.naming) else {
+            self.lost = true;
+            return;
+        };
+        self.at(i);
+        let p = &mut self.open[i];
+        p.lo = p.lo.max(1);
+        p.naming = c != Choice::Stop;
     }
 
     /// The play of `open[i]` asks. Throne Room and Band of Misfits pick once each time a play
@@ -4141,7 +4171,12 @@ impl Game {
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
         let mut wrong = self.adventures.see(s, d, c);
         for a in steps.take_auto() {
-            self.counted.auto(s, a.decision, a.choice);
+            // The cost of a card an answer names is read before the step, which can end the turn
+            // and a Highway's effect with it. A decision asked in a later turn of the step has no
+            // such Highway, and is read after it.
+            let turn_of = (before.turn.number, before.turn.kind, before.turn.player);
+            let asked = if (a.number, a.turn, a.decision.subject) == turn_of { &before } else { &*s };
+            self.counted.auto(asked, a.decision, a.choice);
             plays_of(s, a.decision, a.choice, &mut plays);
             self.traits.see(s, a.decision, a.choice);
             self.trashes.see(a.turn, a.decision, a.choice);
@@ -4159,7 +4194,7 @@ impl Game {
             self.misfits.count(a.turn, a.play, a.decision, a.choice);
             self.owed.see(s, a.number, a.play, a.decision, a.choice);
             self.menagerie.see(s, a.turn, a.decision, a.choice);
-            wrong = wrong.or_else(|| self.adventures.see(s, a.decision, a.choice));
+            wrong = wrong.or_else(|| self.adventures.see(asked, a.decision, a.choice));
             self.overlords.count(a.turn, a.decision, a.choice);
             #[cfg(test)]
             fold_step(&mut self.path, a.decision, a.choice, 1, s);
@@ -5768,6 +5803,36 @@ mod tests {
         assert_eq!(game.failure.map(|f| f.1), None);
     }
 
+    /// Royal Carriage is called on First Mate after First Mate played two cards: the replay is
+    /// First Mate's and not the earlier card's, which the later pick has ended. The earlier card
+    /// is a Royal Carriage that Way of the Rat left in play, then a Throne Room.
+    #[test]
+    fn a_carriage_called_on_a_first_mate_replays_it_and_not_a_card_it_played_earlier() {
+        let [mate, carriage, throne, village, rat] =
+            [id::FIRST_MATE, id::ROYAL_CARRIAGE, id::THRONE_ROOM, id::VILLAGE, id::WAY_OF_THE_RAT].map(kit::card);
+        let by_the_rat = kit::Game::traits(&["First Mate", "Royal Carriage"], &["Way of the Rat"], &[]);
+        let thrones = kit::Game::new(&["First Mate", "Royal Carriage", "Throne Room", "Village"]);
+        let cases: [(_, &[CardId], &[Choice]); 2] = [
+            (
+                by_the_rat,
+                &[id::FIRST_MATE, id::ROYAL_CARRIAGE, id::ROYAL_CARRIAGE],
+                &[mate, Choice::Stop, carriage, rat, carriage, Choice::Stop, carriage],
+            ),
+            (
+                thrones,
+                &[id::FIRST_MATE, id::THRONE_ROOM, id::THRONE_ROOM, id::VILLAGE, id::ROYAL_CARRIAGE],
+                &[mate, throne, village, throne, carriage, Choice::Stop, carriage],
+            ),
+        ];
+        for (mut g, hand, choices) in cases {
+            g.arrange(kit::P0, hand, &[id::COPPER; 20], &[], &[]);
+            g.action_phase();
+            let (game, _) = checked(g, choices, 1);
+            assert_eq!(game.failure.map(|f| f.1), None);
+            assert_eq!(game.plays.get(&id::FIRST_MATE), Some(&2), "played and replayed");
+        }
+    }
+
     /// Amulet and Trade trash a Treasure Map by itself: the record of what was trashed counts it
     /// once, from the choice and not again as a Treasure Map's own trash.
     #[test]
@@ -6248,21 +6313,27 @@ mod tests {
         }
     }
 
+    /// A Way's gift read at Clean-up's choice: the next hand has replaced the one the Way left,
+    /// so only the hand may differ.
     #[test]
     fn the_way_record_reads_no_hand_after_clean_up() {
         use kit::*;
         let g = Game::new(&[]);
         let d = g.s.decision().expect("a decision");
-        let wrong = |phase| {
+        let has = super::WayRecord::now(&g.s, P0, None);
+        let wrong = |phase, part: usize| {
             let mut s = g.s;
             s.turn.phase = phase;
-            let (way, turn, has) = (id::WAY_OF_THE_SQUIRREL, s.turn.number, [0, 0, 1, 0, 0]);
-            let due = super::WayDue { way, player: P0, turn, has, mate: false };
+            let (way, turn, mut left) = (id::WAY_OF_THE_SQUIRREL, s.turn.number, has);
+            left[part] += 1;
+            let due = super::WayDue { way, player: P0, turn, has: left, mate: false };
             let mut r = super::WayRecord { due: Some(due), ..Default::default() };
             r.see(&s, d, Choice::Stop);
             r.wrong.is_some()
         };
-        assert_eq!([wrong(Phase::Night), wrong(Phase::Cleanup)], [true, false]);
+        let caught = |phase| [0, 1, 2, 3, 4].map(|part| wrong(phase, part));
+        assert_eq!(caught(Phase::Night), [true; 5]);
+        assert_eq!(caught(Phase::Cleanup), [true, true, false, true, true]);
     }
 
     #[test]
