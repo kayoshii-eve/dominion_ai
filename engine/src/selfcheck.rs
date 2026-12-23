@@ -20,7 +20,7 @@ use crate::observe::{Position, Zone};
 use crate::par;
 use crate::setup::{Kingdom, LANDSCAPES};
 use crate::state::{Heir, Life, Rules, State};
-use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind, When};
+use crate::turn::{About, EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind, When};
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Loc, PlayRef, DECK_CAP};
 
@@ -1521,6 +1521,15 @@ fn window_open(s: &State, when: When) -> bool {
     s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == when))
 }
 
+/// Whether the card the nearest window is about lay in the hand when the window opened.
+fn gained_to_hand(s: &State) -> bool {
+    let about = s.stack.as_slice().iter().rev().find_map(|f| match f {
+        Frame::Engine(EngineFrame::Window(w)) => Some(w.about),
+        _ => None,
+    });
+    matches!(about, Some(About::Moved(m)) if m.by.to_hand())
+}
+
 /// Forager's coins counted a second way, at the answer that trashes for it: one for each kind
 /// that is a Treasure as printed and is in the trash or goes there with this answer (a possessed
 /// player's card goes aside instead). Only with `auto_single` off, where a step holds one play's
@@ -1893,6 +1902,12 @@ enum Act {
     Drew,
     /// Cards gained to the discard pile, as Amulet's Silver.
     ToDiscard(i64),
+    /// A card just gained, to the hand or elsewhere, that a Watchtower trashed (0) or put on the
+    /// deck.
+    Sent {
+        hand: bool,
+        to: u8,
+    },
     /// Transmogrify's gain.
     ToHand,
 }
@@ -1971,8 +1986,13 @@ impl OwedRecord {
             | (Asker::Card(id::DUCAT), 0, Choice::Card(_))
             | (Asker::Card(id::ENLARGE), 3, Choice::Card(_)) => Act::Trash,
             (Asker::Card(id::ENLARGE | id::CATACOMBS | id::SQUIRE), 1, Choice::Card(card)) if own => {
-                Act::ToDiscard(gained(card))
+                if card == id::DEN_OF_SIN {
+                    Act::ToHand
+                } else {
+                    Act::ToDiscard(gained(card))
+                }
             }
+            (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(to)) if own => Act::Sent { hand: gained_to_hand(s), to },
             (Asker::Card(id::HUNTING_GROUNDS), 0, Choice::Mode(m)) if own => {
                 Act::ToDiscard(if m == 0 { in_pile(id::DUCHY).min(1) } else { in_pile(id::ESTATE).min(3) })
             }
@@ -1988,7 +2008,7 @@ impl OwedRecord {
         self.acts.push((number, act));
         match (act, c) {
             (Act::Trash, Choice::Card(id::RATS)) => self.acts.push((number, Act::Drew)),
-            (Act::Took(id::MARKET_SQUARE), _) if own => {
+            (Act::Took(id::MARKET_SQUARE | id::TUNNEL), _) if own => {
                 self.acts.push((number, Act::ToDiscard(in_pile(id::GOLD).min(1))));
             }
             _ => {}
@@ -2200,6 +2220,10 @@ impl OwedRecord {
                     left += gone - n;
                 }
                 Act::ToHand => hand += 1,
+                Act::Sent { hand: from, to } => {
+                    hand -= i64::from(from);
+                    left += i64::from(from) - i64::from(to == 0);
+                }
                 Act::ToDiscard(n) => left += n,
                 Act::Coin => {}
             }
@@ -6467,6 +6491,123 @@ mod tests {
             assert!(plays.contains_key(&c), "{} is never played", c.name());
         }
         assert!(all.acts.iter().all(|&n| n > 100) && all.together > 10 && all.most > 2, "{all:?}");
+    }
+
+    /// `MovedRecord` reports an effect that does not happen, one that happens twice, and one nobody
+    /// chose: a Watchtower's trash and its card for the deck, a Tunnel's Gold and its question, a
+    /// Den of Sin's own place.
+    #[test]
+    fn the_moved_record_reports_each_difference() {
+        use kit::{card, Game, P0, P1};
+        assert!(MovedRecord::of(&Game::new(&["Village"]).s).is_none());
+        let mut g = Game::new(&["Watchtower", "Workshop", "Militia", "Tunnel", "Den of Sin"]);
+        g.arrange(P0, &[id::WORKSHOP, id::WATCHTOWER], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::WORKSHOP);
+        g.step(card(id::SILVER));
+        g.step(card(id::WATCHTOWER));
+        let (s, d) = (g.s, g.s.decision().expect("Watchtower asks where"));
+        let decked = {
+            g.step(Choice::Mode(1));
+            g.s
+        };
+        let moved = |verb, c| Entry::Moved { player: P0, verb, count: 1, cards: vec![c], top: None };
+        let gain = moved(Verb::Gain, id::SILVER);
+        let says = |gained: &[Entry], mode, after: &State, log: &[Entry]| {
+            let mut r = MovedRecord::of(&s).expect("a game with the cards");
+            assert_eq!(r.differs(&s, &s, d, &[gained.to_vec(), Vec::new()]), None);
+            r.see(&s, d, Choice::Mode(mode));
+            r.differs(&s, after, d, &[log.to_vec(), Vec::new()]).unwrap_or_default()
+        };
+        let (trash, deck) = (moved(Verb::Trash, id::SILVER), moved(Verb::TakeMoved, id::SILVER));
+        let gained = std::slice::from_ref(&gain);
+        assert_eq!(says(gained, 0, &s, &[trash.clone()]), "");
+        for wrong in [&[][..], &[trash.clone(), trash.clone()], &[moved(Verb::Trash, id::COPPER)]] {
+            assert!(says(gained, 0, &s, wrong).contains("not trashed once"), "{wrong:?}");
+        }
+        assert!(says(&[], 0, &s, &[trash.clone()]).contains("not just gained"));
+        assert_eq!(says(gained, 1, &decked, &[deck.clone()]), "");
+        for (after, wrong) in [(&s, &[][..]), (&s, &[deck.clone()])] {
+            assert!(says(gained, 1, after, wrong).contains("not put on the deck"), "{wrong:?}");
+        }
+        let twice = says(gained, 1, &decked, &[deck.clone(), deck.clone()]);
+        assert!(twice.contains("without an answer"), "{twice}");
+        let mut r = MovedRecord::of(&s).expect("a game with the cards");
+        assert!(r.differs(&s, &s, d, &[vec![deck], Vec::new()]).expect("nobody chose").contains("without an answer"));
+
+        let mut g = Game::new(&["Militia", "Tunnel"]);
+        g.arrange(P0, &[id::MILITIA], &[], &[], &[]);
+        g.arrange(P1, &[id::TUNNEL, id::COPPER, id::COPPER, id::COPPER], &[], &[], &[]);
+        g.action_phase();
+        let before = g.s;
+        g.play(id::MILITIA);
+        g.step(card(id::TUNNEL));
+        let (s, d) = (g.s, g.s.decision().expect("the Tunnel asks"));
+        g.step(card(id::TUNNEL));
+        let over = g.s;
+        let of = |verb, c| Entry::Moved { player: P1, verb, count: 1, cards: vec![c], top: None };
+        let says = |discarded: &[Entry], asked: bool, c, log: &[Entry]| {
+            let mut r = MovedRecord::of(&before).expect("a game with the cards");
+            assert_eq!(r.differs(&before, &s, d, &[Vec::new(), discarded.to_vec()]), None);
+            if asked {
+                r.see(&s, d, c);
+            }
+            r.differs(&s, &over, d, &[Vec::new(), log.to_vec()]).unwrap_or_default()
+        };
+        let one = [of(Verb::Discard, id::TUNNEL)];
+        let (show, gold) = (of(Verb::RevealDiscarded, id::TUNNEL), of(Verb::Gain, id::GOLD));
+        let yes = card(id::TUNNEL);
+        assert_eq!(says(&one, true, yes, &[show.clone(), gold.clone()]), "");
+        assert_eq!(says(&one, true, Choice::Stop, &[]), "");
+        assert!(says(&one, true, yes, &[show.clone()]).contains("no Gold"));
+        assert!(says(&one, true, yes, &[]).contains("no Gold"));
+        assert!(says(&one, true, yes, &[show.clone(), gold.clone(), show.clone()]).contains("without an answer"));
+        assert!(says(&one, true, yes, &[show.clone(), gold.clone(), gold.clone()]).contains("no Gold"));
+        assert!(says(&one, true, Choice::Stop, &[show, gold]).contains("without an answer"));
+        assert!(says(&one, false, yes, &[]).contains("less the questions"), "never asked");
+        assert!(says(&[], true, Choice::Stop, &[]).contains("less the questions"), "asked for no Tunnel");
+        assert!(says(&[one[0].clone(), one[0].clone()], true, Choice::Stop, &[]).contains("less the questions"));
+    }
+
+    /// The three cards of `MOVED` beside those that discard, gain, trash and listen.
+    #[test]
+    fn selfcheck_runs_clean_with_moved_cards() {
+        const PILES: [&str; 24] = [
+            "Watchtower",
+            "Den of Sin",
+            "Tunnel",
+            "Workshop",
+            "Artisan",
+            "Cellar",
+            "Militia",
+            "Warehouse",
+            "Vault",
+            "Storeroom",
+            "Oasis",
+            "Haggler",
+            "Hoard",
+            "Collection",
+            "Squire",
+            "Port",
+            "Market Square",
+            "Beggar",
+            "Possession",
+            "Throne Room",
+            "Remodel",
+            "Witch",
+            "Swindler",
+            "Magpie",
+        ];
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 600, seed: 64, agent, turn_cap: 400, pool: &PILES });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            assert!(r.maxima.stack <= r.maxima.stack_bound, "{r}");
+            let m = r.moved;
+            for n in [m.trashed, m.decked, m.stayed, m.tunnels, m.shown, m.dens] {
+                assert!(n > 0, "{m:?}");
+            }
+        }
     }
 
     /// The listener record reports an effect that did not act on a gain, one that acted twice, one

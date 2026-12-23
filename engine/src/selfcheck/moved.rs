@@ -169,7 +169,14 @@ impl MovedRecord {
                 if !self.take(p, c) {
                     return wrong("a card put on the deck that was not just gained");
                 }
-                let top = |s: &State| s.known_top(p, 0).map(|k| s.id(k)) == Some(c);
+                // A card looked at lies apart from the deck, and goes back on top of it once its effect
+                // is over (W10 of `docs/rules/turn-structure.md`).
+                let apart = |f: &Frame| match *f {
+                    Frame::Engine(EngineFrame::Looked { player, n }) if player == p => n,
+                    _ => 0,
+                };
+                let apart = before.stack.as_slice().iter().map(apart).max().unwrap_or(0);
+                let top = |s: &State| s.known_top(p, apart).map(|k| s.id(k)) == Some(c);
                 if moves == 0 && top(before) {
                     self.counts.stayed += 1;
                 } else {
@@ -187,6 +194,7 @@ impl MovedRecord {
                 let gold = before.slot_of(id::GOLD).is_some_and(|k| before.count(Loc::Supply, k) > 0);
                 if !is(log.first(), p, Verb::RevealDiscarded, id::TUNNEL)
                     || is(log.get(1), gainer, Verb::Gain, id::GOLD) != gold
+                    || is(log.get(2), gainer, Verb::Gain, id::GOLD)
                 {
                     return wrong("a Tunnel shown for no Gold");
                 }

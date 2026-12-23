@@ -201,6 +201,11 @@ impl By {
         Spot::ALL.get((self.0 >> By::PLACE).wrapping_sub(1) as usize).copied()
     }
 
+    /// Whether the card came to its player's hand.
+    pub(crate) fn to_hand(self) -> bool {
+        self.place() == Some(Spot::Hand)
+    }
+
     /// One of several cards discarded at once: the other player saw how many, and the top one.
     pub(in crate::kernel) fn unseen(self) -> By {
         By(self.0 | By::HIDDEN)
