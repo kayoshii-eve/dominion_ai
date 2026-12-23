@@ -590,6 +590,11 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::MinusCoin(p)))
     }
 
+    /// `p` gets coins in the other player's turn: they only take the -1 coin token.
+    pub(crate) fn coins_out_of_turn(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::NoMinusCoin(p)))
+    }
+
     /// Turns `p`'s Journey token over (Ranger, Giant, Pilgrimage). Plan a `then` after it and read
     /// `State::journey_face_down` there for the face it shows.
     #[allow(dead_code, reason = "a verb for the card units that wait for the tokens")]

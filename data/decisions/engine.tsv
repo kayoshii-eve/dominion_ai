@@ -118,17 +118,24 @@ Ritual	1	step:TrashOne
 Sacrifice	1	step:TrashOne		
 Salt the Earth	1	step:Choose		
 Advisor	1	step:DiscardOne		
+Border Village	1	step:Cheaper		
 Cartographer	1	step:DiscardLooked		
 Cartographer	2	step:Place		
 Develop	1	step:TrashOne		
 Develop	2	step:First		
 Develop	3	step:First,step:Second		
 Develop	4	step:First,step:Second		
+Farmland	1	step:TrashOne		
+Farmland	2	step:TwoMore		
 Haggler	1	step:Cheaper		
+Inn	1	step:Discard		
+Inn	2	step:Back		
 Jack of All Trades	1	step:Top		
 Jack of All Trades	2	step:TrashOne		
 Margrave	1	step:Discard		
 Oasis	1	step:DiscardOne		
+Souk	1	turn:MayAct	turn:MayAct	
+Souk	2	step:Trash		
 Spice Merchant	1	step:TrashTreasure		
 Spice Merchant	2	step:Reward		
 Stables	1	step:DiscardTreasure		
@@ -142,6 +149,7 @@ Courtier	2	step:Choose
 Courtyard	1	step:PutBack		
 Ironworks	1	step:GainUpTo		
 Mill	1	step:Offer,step:DiscardTwo		
+Mining Village	1	step:Choose		
 Minion	1	step:Choose		
 Minion	2	step:DiscardOwn		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Minion	3	step:DiscardTheirs		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only

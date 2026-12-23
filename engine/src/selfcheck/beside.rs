@@ -86,6 +86,10 @@ pub(super) struct Added {
     pub(super) left: i64,
     /// The -1 Card token took a card of the gift's draw.
     pub(super) token: bool,
+    /// Coins of a Nomads the gift gained or trashed, The Flame's Gift's choice apart, which the
+    /// start-of-turn record reads itself. `coins` leaves them out: most records read Nomads' from
+    /// `villages::gave`.
+    pub(super) nomads: i64,
 }
 
 /// A Boon or Hex received, an effect a choice in a window started, or a card trashed or gained that
@@ -256,6 +260,7 @@ impl Beside {
             a.hand += more.hand;
             a.left += more.left;
             a.token |= more.token;
+            a.nomads += more.nomads;
         };
         to(&mut self.added[player.index()]);
         if let Some(i) = place {
@@ -300,7 +305,12 @@ impl Beside {
             let (by, n) = (o.by, i64::from(count));
             // What the possessor gains is no card of the receiver's.
             let place = o.place.filter(|_| o.player == player);
-            self.add(player, place, Added { hand: n * m.hand, left: n * m.left, ..Added::default() });
+            let nomads = matches!(verb, Verb::Gain | Verb::Trash | Verb::TrashFromDeck)
+                && cards.contains(&id::NOMADS)
+                && player == before.turn.player
+                && by != id::THE_FLAMES_GIFT;
+            let nomads = 2 * i64::from(nomads);
+            self.add(player, place, Added { hand: n * m.hand, left: n * m.left, nomads, ..Added::default() });
             if verb == Verb::Gain {
                 self.gained.extend_from_slice(cards);
             } else if matches!(by, id::LOCUSTS | id::WAR) {
@@ -359,8 +369,9 @@ mod tests {
     /// read.
     #[test]
     fn every_trigger_at_a_trash_is_read_or_known() {
-        // Market Square is read at the window it is chosen in (`see`); Tomb moves no card.
-        let known = [id::MARKET_SQUARE, id::TOMB];
+        // Market Square is read at the window it is chosen in (`see`); Tomb and Nomads move no
+        // card, and Nomads' coins are `villages::gave`'s.
+        let known = [id::MARKET_SQUARE, id::TOMB, id::NOMADS];
         for c in (0..crate::CARD_COUNT as u16).map(CardId) {
             let at_a_trash = |card: Impl| (0..).map_while(|i| card.trigger(i)).any(|t| t.when == When::Trash);
             if Impl::of(c).is_some_and(at_a_trash) {

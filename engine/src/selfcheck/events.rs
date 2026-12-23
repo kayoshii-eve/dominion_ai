@@ -217,11 +217,23 @@ impl EventRecord {
         if let (Asker::Card(id::DEMAND), 0, Choice::Card(card), true) = (d.kind.asker, d.kind.step, c, same_turn) {
             // A gained Port brings a second one.
             let most = left(card).min(if card == id::PORT { 2 } else { 1 });
-            let counted = gained.len() >= usize::from(most.min(1)) && gained.len() <= usize::from(most);
-            // The Hex of a gained Cursed Village can move what lies on the deck after the gain.
+            // The card's own trigger can gain other cards in the same step: Border Village and
+            // Farmland do, and Souk trashes cards whose triggers may. The gains of a gained Cursed
+            // Village's Hex are not in `log`.
+            let brings = [id::BORDER_VILLAGE, id::FARMLAND, id::SOUK].contains(&card);
+            let own = gained.iter().filter(|&&g| g == (gainer, card)).count();
+            let counted =
+                own >= usize::from(most.min(1)) && own <= usize::from(most) && (brings || own == gained.len());
+            // A gained Inn shuffles itself into the deck: all that is left to see is that it did
+            // not go to the discard pile. A Hex can move what lies on the deck after the gain.
+            let inn = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::Gain, cards, top: None, .. } if cards.contains(&id::INN));
             let hexed = log.iter().any(|e| matches!(e, Entry::Received { player, .. } if *player == buyer));
-            let on_top = possessed || most == 0 || hexed || s.known_top(buyer, 0) == before.slot_of(card);
-            if !counted || gained.iter().any(|&g| g != (gainer, card)) || !on_top {
+            let on_top = possessed
+                || most == 0
+                || hexed
+                || s.known_top(buyer, 0) == before.slot_of(card)
+                || card == id::INN && log.iter().any(inn);
+            if !counted || !on_top {
                 wrong = Some(format!("Demand gained {gained:?}, not {card:?} onto the deck"));
             }
         }
