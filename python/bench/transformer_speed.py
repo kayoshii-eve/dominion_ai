@@ -124,7 +124,14 @@ def measure(name: str, tokens: int, rows: int, mode: str) -> dict:
 
     torch.manual_seed(0)
     model = Net(*NETS[name]).to(device)
-    run = torch.compile(model) if args.compile else model
+    run, graphs = model, 0
+    if args.compile:
+        from torch._dynamo.utils import counters
+
+        # Past its default of 8 recompilations PyTorch runs the module uncompiled and only warns.
+        torch._dynamo.config.recompile_limit = 1000
+        torch._dynamo.reset()  # no graph of an earlier case is reused, so each case shows that it compiled
+        run, graphs = torch.compile(model), counters["stats"]["unique_graphs"]
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
     data = batch(rows, tokens)
     chunk = chunk_rows(name, rows, tokens, mode)
@@ -164,6 +171,8 @@ def measure(name: str, tokens: int, rows: int, mode: str) -> dict:
         raise RuntimeError(f"{name} {tokens} {rows} {mode}: output {seen['out']}")
     if mode == "forward" and abs(seen["out"] - 1) > 0.01:
         raise RuntimeError(f"the policy of {name} sums to {seen['out']}")
+    if args.compile and counters["stats"]["unique_graphs"] == graphs:
+        raise RuntimeError(f"{name} {tokens} {rows} {mode}: nothing was compiled")
     median = sorted(took)[len(took) // 2]
     return {
         "seconds": median,
