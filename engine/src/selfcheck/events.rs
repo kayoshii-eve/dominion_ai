@@ -22,7 +22,12 @@ pub(super) struct Step<'a> {
 
 /// Whether the game has an Event whose gains and purchase this record reads in the log.
 pub(super) fn reads_moves(s: &State) -> bool {
-    s.landscapes.ids.as_slice().iter().any(|c| super::MENAGERIE_EVENTS.iter().any(|&n| n == c.name()))
+    s.landscapes.ids.as_slice().iter().any(|&c| recorded(c))
+}
+
+/// Whether this record counts the Event: those of another set have records of their own.
+fn recorded(event: CardId) -> bool {
+    super::MENAGERIE_EVENTS.iter().any(|&n| n == event.name())
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -87,7 +92,7 @@ impl EventRecord {
         let mut took = 0;
         let mut wrong = self.wrong.map(str::to_string);
         let bought = log.iter().find_map(|e| match *e {
-            Entry::Bought { event, .. } => Some(event),
+            Entry::Bought { event, .. } if recorded(event) => Some(event),
             _ => None,
         });
         let gains_of = |event: CardId| -> Option<Vec<CardId>> {

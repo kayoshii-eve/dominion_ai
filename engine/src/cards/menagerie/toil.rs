@@ -128,6 +128,17 @@ mod tests {
         assert_eq!(g.actions(), 5);
     }
 
+    #[test]
+    fn the_action_may_be_played_by_a_way() {
+        let mut g = Game::traits(&PILES, &["Toil", "Way of the Ox"], &[]);
+        g.ask_everything();
+        g.buy_phase(P0, &[id::SILVER, id::SMITHY]);
+        g.step(EVENT);
+        g.step(card(id::SMITHY));
+        g.step(card(id::WAY_OF_THE_OX));
+        assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (3, 0));
+    }
+
     /// The possessor picks from the possessed player's hand.
     #[test]
     fn in_a_possessed_turn() {

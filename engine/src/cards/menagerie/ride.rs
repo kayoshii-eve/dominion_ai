@@ -68,6 +68,14 @@ mod tests {
     }
 
     #[test]
+    fn debt_bars_the_purchase() {
+        let mut g = game();
+        g.buy_phase(P0, &[id::SILVER]);
+        g.set_debt(P0, 1);
+        assert!(!g.legal().contains(&EVENT));
+    }
+
+    #[test]
     fn in_a_possessed_turn_the_possessor_gains() {
         let mut g = game();
         g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 8], &[], &[]);
