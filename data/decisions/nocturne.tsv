@@ -85,8 +85,8 @@ The Sun's Gift	2	player	any	other:boon	order	looked-at cards kept	0	all	yes	back
 The Swamp's Gift	1				none								Nocturne rulebook 2021 p.11	
 The Wind's Gift	1	player	any	other:boon	set	hand after drawing 2	2	2	yes	order of discards	player is the one receiving the Boon; hand after the draw		Nocturne rulebook 2021 p.11	
 Tormentor	1				none								Nocturne rulebook 2021 p.8	
-Tracker	1	player	any	gain	may	put the gained card onto the deck	0	1		while Tracker is in play; each gain	draws to come (this Clean-up); where the card was gained to		Nocturne rulebook 2021 p.8	
-Tracker	2	player	any	gain	turn-order	effects due on this gain	1	1	yes	topdecking against Changeling and other on-gain effects	gained card and where it lies		Nocturne rulebook 2021 p.8	
+Tracker	1	player	any	gain	may	put the gained card onto the deck	0	1		each gain for the rest of the turn Tracker was played, in play or not	draws to come (this Clean-up); where the card was gained to		Nocturne rulebook 2021 p.8; errata 2022	
+Tracker	2	player	any	gain	turn-order	effects due on this gain	1	1	yes	topdecking against Changeling and other on-gain effects	gained card and where it lies		Nocturne rulebook 2021 p.8; errata 2022	
 Tragic Hero	1	player	own	play	pile	Treasures in the supply	1	1		only with 8+ cards in hand after drawing; gains even if the trash fails	hand just drawn		Nocturne rulebook 2021 p.8	
 Vampire	1	player	own	play	pile	supply	1	1		costs up to 5, not Vampire; Hexes resolve first, exchange last	what the Hex did; Bat stock		Nocturne rulebook 2021 p.8	
 War	1	player	any	other:hex	order	revealed cards not trashed	0	all	yes	discard order; first card costing 3 or 4 is trashed	player is the one receiving the Hex		Nocturne rulebook 2021 p.11	

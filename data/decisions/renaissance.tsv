@@ -41,7 +41,7 @@ Lackeys	1	player	any	gain	turn-order	effects due on this gain	1	1	yes	only when 
 Lantern	1				none								Renaissance rulebook 2021 p.5	
 Mountain Village	1	player	own	play	one	discard pile	1	1		mandatory if any; else draw 1	the whole discard pile; draws to come		Renaissance rulebook 2021 p.6	
 Old Witch	1	other	others	play	may	trash a Curse from hand	0	1		after gaining the new Curse	hand; only if affected by the attack		Renaissance rulebook 2021 p.6	
-Pageant	1	player	own	end-of-buy	may	pay 1 coin for 1 Coffers	0	1		once per turn; needs an unspent coin	coins left; Debt held; a further Buy phase this turn		Renaissance rulebook 2021 p.9	whether a second Buy phase of one turn may use it again
+Pageant	1	player	own	end-of-buy	may	pay 1 coin for 1 Coffers	0	1		once per end of Buy phase, again if the turn has a second Buy phase; needs an unspent coin	coins left; Debt held; a further Buy phase this turn		Renaissance rulebook 2021 p.9; open-questions Q-0200	
 Pageant	2	player	own	end-of-buy	turn-order	end-of-buy-phase effects	1	1	yes		effects still waiting; coins left		Renaissance rulebook 2021 p.9	
 Patron	1				none								Renaissance rulebook 2021 p.6	
 Piazza	1	player	own	start-of-turn	turn-order	start-of-turn effects	1	1	yes	the revealed Action is then played	hand; effects still waiting		Renaissance rulebook 2021 p.9	
