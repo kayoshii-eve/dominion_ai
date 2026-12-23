@@ -77,7 +77,8 @@ pub(crate) trait Behavior: Sized + 'static {
     /// through Druid stays with Druid either way (p.6).
     const KEEP_UNTIL_CLEANUP: bool = false;
     /// Victory, Curse: the points one copy is worth to its owner at game end. State: the points
-    /// to a player who holds it, counted once per player (Miserable).
+    /// to a player who holds it, counted once per player (Miserable). Landmark: the points it
+    /// gives or takes from each player at game end, counted once per player (Wall).
     const SCORE: Option<ScoreFn> = None;
     /// Victory: `SCORE` counts only the copies on their owner's Tavern mat (Distant Lands).
     const SCORES_ON_MAT: bool = false;
