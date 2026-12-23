@@ -1196,7 +1196,7 @@ expect druid_record_blind_to_the_three "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.fate\.druid\.map\(\|three\| three\.map\(\|b\| b\.id\(\)\)\) != Some\(self\.three\)/false/'" \
   "the_druid_record_reports_each_difference"
 expect druid_record_misses_the_draw_of_a_shown_card "test result: FAILED" \
-  "edit src/selfcheck.rs 's/drawn\.extend\(top\.take\(\)\)/{}/'" \
+  "edit src/selfcheck.rs 's/drawn\.append\(&mut top\);/{}/'" \
   "a_shown_card_drawn_in_the_same_step_is_known_in_the_hand"
 expect druid_record_blind_to_a_shown_card_in_the_hand "test result: FAILED" \
   "edit src/selfcheck.rs 's/>= copies\(c\)/>= copies(c).min(0)/'" \
@@ -1548,6 +1548,9 @@ expect a_card_shown_twice_in_place_counts_twice "test result: FAILED" \
 expect another_card_shown_there_hides_the_first "test result: FAILED" \
   "edit src/obscheck.rs 's/ && e\.cards == x\.cards =>/ =>/'" \
   "obscheck::tests::a_card_revealed_on_the_deck"
+expect a_tally_reads_a_turn_that_ended "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/s\.turn\.number != before\.turn\.number \|\| //'" \
+  "a_turn_that_ends_in_the_step_of_a_judged_card"
 expect old_witch_trashes_any_non_copper "test result: FAILED" \
   "edit src/cards/renaissance/old_witch.rs 's/s\.id\(c\) == id::CURSE/s.id(c) != id::COPPER/'" \
   "cards::renaissance::old_witch::"

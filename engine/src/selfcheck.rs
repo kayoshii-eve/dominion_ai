@@ -5431,17 +5431,25 @@ mod tests {
         (game, waiting)
     }
 
-    /// Rice Broker's trash is the turn's last card, picked without a decision, and with Debt and
-    /// no coins the turn ends in the same step: the record says nothing of the new hand, or of a
-    /// Highway no longer in play.
+    /// With Debt and no coins the turn ends in the step of its last card: the record says nothing of
+    /// the new hand, or of a Highway no longer in play. Rice Broker trashes the only card of the hand
+    /// without a decision or picks one of two, and an Aristocrat is judged at its play.
     #[test]
-    fn a_turn_that_ends_in_the_step_of_a_rice_broker_is_not_misread() {
-        let mut g = kit::Game::with(&["Rice Broker", "Highway"], Rules { auto_single: true }, 17);
-        g.arrange(Player::P0, &[id::HIGHWAY, id::RICE_BROKER], &[id::ESTATE], &[], &[]);
-        g.action_phase();
-        g.set_debt(Player::P0, 1);
-        let (game, _) = checked(g, &[kit::card(id::HIGHWAY), kit::card(id::RICE_BROKER)], 1);
-        assert_eq!(game.failure, None);
+    fn a_turn_that_ends_in_the_step_of_a_judged_card_is_not_misread() {
+        let (broker, noble) = (kit::card(id::RICE_BROKER), kit::card(id::ARISTOCRAT));
+        let cases: [(&[CardId], &[Choice]); 3] = [
+            (&[id::RICE_BROKER], &[broker]),
+            (&[id::RICE_BROKER, id::DUCHY], &[broker, kit::card(id::ESTATE)]),
+            (&[id::ARISTOCRAT], &[noble]),
+        ];
+        for (held, then) in cases {
+            let mut g = kit::Game::with(&["Rice Broker", "Aristocrat", "Highway"], Rules { auto_single: true }, 17);
+            g.arrange(Player::P0, &[&[id::HIGHWAY], held].concat(), &[id::ESTATE], &[], &[]);
+            g.action_phase();
+            g.set_debt(Player::P0, 1);
+            let (game, _) = checked(g, &[&[kit::card(id::HIGHWAY)], then].concat(), 1);
+            assert_eq!(game.failure, None, "{held:?}");
+        }
     }
 
     /// With Debt to pay off, Tomb's trigger is a choice, so a decision comes between the two
