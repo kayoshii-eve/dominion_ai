@@ -5730,6 +5730,27 @@ mod tests {
         assert_eq!(game.failure.map(|f| f.1), None);
     }
 
+    /// A Throne Room under an Estate is not in play, so the Gear it plays again loses what the
+    /// second play set aside, while the Gear stays in play for the first (Q-0020).
+    #[test]
+    fn a_gear_played_again_by_a_throne_room_out_of_play_loses_one_group() {
+        use crate::selfcheck::kit::{self, card, id, Loc, P0};
+        let mut g = kit::Game::traits(&["Throne Room", "Gear"], &["Inheritance"], &[]);
+        let throne = g.slot(id::THRONE_ROOM);
+        g.run_steps(&[crate::turn::Step::Inherit { player: P0, card: Some(throne) }]);
+        let hand = [id::ESTATE, id::GEAR, id::SILVER, id::SILVER, id::GOLD, id::GOLD];
+        g.arrange(P0, &hand, &[id::COPPER; 14], &[], &[]);
+        g.action_phase();
+        let script = [id::ESTATE, id::GEAR, id::SILVER, id::SILVER, id::GOLD, id::GOLD].map(card);
+        let mut game = Game::of(&g.s, (usize::MAX, usize::MAX, usize::MAX), CHECKS);
+        game.failure = None;
+        for c in script {
+            game.step(&mut g.s, c, &mut g.rng, &mut Steps::measuring());
+            assert_eq!(game.failure.take().map(|f| f.1), None, "{c:?}");
+        }
+        assert_eq!((g.size(Loc::InPlay(P0)), g.s.pending.groups().len(), g.size(Loc::Stranded(P0))), (2, 1, 2));
+    }
+
     /// Throne Room plays an Estate that is a Reckless Shop, and the Menagerie it plays is read up to
     /// the Estate's second play: the question of the Shop's second follow comes before that play and
     /// those after it do not.

@@ -1873,7 +1873,7 @@ expect crypt_takes_a_duration "test result: FAILED" \
   "cards::nocturne::crypt::"
 expect a_group_gives_twice_in_a_turn "test result: FAILED" \
   "edit src/state.rs 's/e\.done = true;/e.done = false;/'" \
-  "cards::empires::archive::one_card_comes_at_once"
+  "one_card_comes_at_once_and_one_at_each_of_the_next_two_turns"
 expect the_order_of_two_groups_unasked "test result: FAILED" \
   "edit src/turn.rs 's/if s\.pending\.another\(g\)\.is_none\(\) \{/if s.pending.another(g).is_some() {/'" \
   "the_owner_chooses_which_group_gives_its_card_first"

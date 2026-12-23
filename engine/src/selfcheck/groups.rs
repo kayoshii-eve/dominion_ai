@@ -10,7 +10,7 @@ use crate::frame::Started;
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::state::State;
 use crate::turn::Phase;
-use crate::view::{Entry, Verb};
+use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
 pub(super) const CARDS: [CardId; 3] = [id::ARCHIVE, id::GEAR, id::CRYPT];
@@ -38,6 +38,9 @@ struct Latest {
     /// An Archive's group from its first card aside to the first one back. A play that follows the
     /// instructions twice (Reckless) has two; Gear and Crypt fill each with one act.
     open: bool,
+    /// The play put the card into play. A card played again by a Throne Room that is not in play
+    /// loses its later effect, though it stays in play itself.
+    entered: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -90,11 +93,11 @@ impl GroupRecord {
 
     /// Reads one act. The first of them that sets aside what its card may not: more than three cards
     /// (Archive) or two (Gear), or a card in play that is no Treasure or is a Duration (Crypt); or
-    /// that a group lost its effect with its card in play.
+    /// that a play which put its card into play lost its group with the card still there.
     fn read(&mut self, s: &State, e: &Entry) -> Option<String> {
         match *e {
-            Entry::Played { player, card, .. } => {
-                let latest = Latest { card, group: None, open: false };
+            Entry::Played { player, card, how } => {
+                let latest = Latest { card, group: None, open: false, entered: how == Play::Entered };
                 self.play[player.index()] = CARDS.contains(&card).then_some(latest);
             }
             Entry::Moved { player, verb: Verb::GroupAside | Verb::SetAsidePlayed, count, ref cards, .. }
@@ -134,8 +137,8 @@ impl GroupRecord {
             }
             // The play has lost its later effect: its group stays aside for good.
             Entry::Moved { player, verb: Verb::Stranded, .. } => {
-                if let Some(Latest { card, group: Some(i), .. }) = self.play[player.index()] {
-                    if s.slot_of(card).is_some_and(|k| s.count(Loc::InPlay(player), k) > 0) {
+                if let Some(Latest { card, group: Some(i), entered, .. }) = self.play[player.index()] {
+                    if entered && s.slot_of(card).is_some_and(|k| s.count(Loc::InPlay(player), k) > 0) {
                         return Some(format!("{}'s group lost its effect with the card in play", card.name()));
                     }
                     self.groups[player.index()][i].taken = self.groups[player.index()][i].placed;
