@@ -6871,6 +6871,33 @@ mod tests {
         }
     }
 
+    /// Each Market Square of a full pile answers the trash of the card the one before it gained,
+    /// which a Watchtower trashes in that card's gain window: a level of windows for each, which
+    /// setup's stack bound counts.
+    #[test]
+    fn a_chain_of_market_squares_and_a_watchtower_stays_within_the_stack_bound() {
+        use crate::setup::Kingdom;
+        use kit::*;
+        let mut g = Game::new(&["Watchtower", "Market Square"]);
+        let mut hand = vec![id::WATCHTOWER];
+        hand.resize(11, id::MARKET_SQUARE);
+        g.arrange(P0, &hand, &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.step(Choice::Stop);
+        g.step(card(id::COPPER));
+        while g.s.turn.number == 1 {
+            let legal = g.s.legal();
+            let squares = [card(id::WATCHTOWER), Choice::Mode(0), card(id::MARKET_SQUARE), Choice::Stop];
+            let c = squares.into_iter().find(|&c| legal.contains(c)).unwrap_or_else(|| g.legal()[0]);
+            g.step(c);
+        }
+        assert_eq!(g.size(Loc::InPlay(P0)) + g.size(Loc::Hand(P0)), 5, "the next hand");
+        assert!(g.s.count(Loc::Trash, g.slot(id::GOLD)) >= 10, "every Gold was trashed");
+        let k = Kingdom::from_names(&["Watchtower", "Market Square"], &[]).expect("runs");
+        let bound = k.stack_bound();
+        assert!(g.max.stack <= bound, "{} frames, {bound} by setup", g.max.stack);
+    }
+
     /// The Druid record reports what differs from the choices and the log: a Boon that left
     /// Druid's three, one of the other nine out of its deck, a Will-o'-Wisp gained by nothing, a
     /// receipt the log leaves out, repeats or gives another Boon or player, a River's Gift not

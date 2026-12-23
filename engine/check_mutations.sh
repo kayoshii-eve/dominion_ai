@@ -2692,6 +2692,9 @@ expect second_market_square_never_offered_record "holds another Market Square an
 expect second_market_square_not_offered_over_a_gain_window "holds another Market Square and is not offered it" \
   "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => (self.unused(k) \|\| !s.stack.as_slice().iter().any(\|f\| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain))) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
   "a_second_market_square_is_due"
+expect the_windows_of_a_moved_card_left_out_of_the_stack_bound "by setup" \
+  "edit src/setup.rs 's/ \+ self\.moved_bound\(table\)//'" \
+  "a_chain_of_market_squares"
 
 if [[ $list == yes ]]; then
   exit 0
