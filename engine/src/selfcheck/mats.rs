@@ -63,7 +63,7 @@ const RETURN: u8 = 2;
 
 /// The decisions whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed: the card and its pause's position in the card's frame list.
-const TRASH_ONE: [(CardId, u8); 27] = [
+const TRASH_ONE: [(CardId, u8); 30] = [
     (id::REMODEL, 0),
     (id::SALVAGER, 0),
     (id::RATCATCHER, 0),
@@ -91,6 +91,9 @@ const TRASH_ONE: [(CardId, u8); 27] = [
     (id::ALTAR, 0),
     (id::FORAGER, 0),
     (id::JUNK_DEALER, 0),
+    (id::EXPAND, 0),
+    (id::BISHOP, 0),
+    (id::BISHOP, 1),
 ];
 
 /// Where a run of a Treasure Map's acts stands in the log.
@@ -113,8 +116,9 @@ pub(super) struct MatRecord {
     village: [Cards; Player::COUNT],
     /// Every card Havens set aside and did not return, whether an effect returns it or none.
     haven: [Cards; Player::COUNT],
-    /// The most of them that may have none: a Throne Room that is not in play itself picked a
-    /// Haven, and the second play's effect is lost (Q-0020); two cards when Reckless.
+    /// The most of them that may have none: a Throne Room or King's Court that is not in play
+    /// itself picked a Haven, and the effects after the first play's are lost (Q-0020); two cards a
+    /// play when Reckless.
     may_strand: [i32; Player::COUNT],
     /// How far the Treasure Map play in progress has got: a decision may come between its two
     /// trashes and between its Golds (a window where Debt can be paid off beside Tomb).
@@ -143,8 +147,13 @@ impl MatRecord {
     /// `play`: the play whose instructions asked `d`.
     pub(super) fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
         let in_place = play.is_some_and(|me| !matches!(me.this, This::InPlay(_)));
-        if in_place && d.kind.asker == Asker::Card(id::THRONE_ROOM) && c == Choice::Card(id::HAVEN) {
-            self.may_strand[d.subject.index()] += 2;
+        let again = match d.kind.asker {
+            Asker::Card(id::THRONE_ROOM) => 1,
+            Asker::Card(id::KINGS_COURT) => 2,
+            _ => 0,
+        };
+        if in_place && c == Choice::Card(id::HAVEN) {
+            self.may_strand[d.subject.index()] += 2 * again;
         }
         let trashes_a_map = c == Choice::Card(id::TREASURE_MAP)
             && matches!(d.kind.asker, Asker::Card(by) if TRASH_ONE.contains(&(by, d.kind.step)));
@@ -397,8 +406,11 @@ mod tests {
     #[test]
     fn the_two_lists_of_trashing_decisions_agree() {
         let sets = [id::CHAPEL, id::STEWARD, id::TRADING_POST];
-        let apart =
-            [&sets[..], &[id::BANDIT, id::LOOKOUT, id::MINE, id::MONEYLENDER, id::POOKA, id::SALT_THE_EARTH]].concat();
+        let apart = [
+            &sets[..],
+            &[id::BANDIT, id::LOOKOUT, id::MINE, id::MONEYLENDER, id::POOKA, id::SALT_THE_EARTH, id::FORGE],
+        ]
+        .concat();
         for t in super::super::TRASHING {
             assert_eq!(TRASH_ONE.contains(&t), !apart.contains(&t.0), "{} step {}", t.0.name(), t.1);
         }

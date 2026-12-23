@@ -413,6 +413,12 @@ pub(crate) enum Step {
         player: Player,
         card: Slot,
     },
+    /// The open set-aside group to deck top (`Move::AsideToDeck`).
+    AsideToDeck {
+        player: Player,
+        card: Slot,
+        shown: bool,
+    },
     /// The `i`-th card from the top of the deck: discarded, or trashed. Public.
     DiscardFromDeck {
         player: Player,
@@ -467,11 +473,11 @@ pub(crate) enum Step {
     TrashSelected {
         from: Loc,
     },
-    /// The open set-aside group, or its cards that have the type whose bit index is `only`
-    /// (`Types::lowest`), discarded at once.
+    /// The open set-aside group, or its cards that have either type whose bit index is in
+    /// `only`, discarded at once.
     DiscardAside {
         player: Player,
-        only: Option<u8>,
+        only: Option<[u8; 2]>,
     },
     ShuffleAsideIntoDeck {
         player: Player,
@@ -2007,6 +2013,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::HandToTavern { player, card } => apply(s, player, Move::ToTavern(card), chance),
         Step::AsideToHand { player, card } => apply(s, player, Move::AsideToHand(card), chance),
+        Step::AsideToDeck { player, card, shown } => apply(s, player, Move::AsideToDeck(card, shown), chance),
         Step::PlaceKnown { player, card, at, end } => apply(s, player, Move::PlaceKnown(card, at, end), chance),
         Step::DiscardTop { player, n } | Step::TrashTop { player, n } => {
             let from = Loc::DeckTop(player, n);
@@ -2066,7 +2073,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             o
         }
         Step::DiscardAside { player, only } => {
-            let has = |k: Slot| only.is_none_or(|t| s.types_of(k).has(Types(1 << t)));
+            let has = |k: Slot| only.is_none_or(|[a, b]| s.types_of(k).has(Types(1 << a | 1 << b)));
             let mask = s.kinds.slots().filter(|&k| has(k)).fold(0u64, |m, k| m | 1 << k.index());
             apply(s, player, Move::DiscardAside(mask), chance)
         }

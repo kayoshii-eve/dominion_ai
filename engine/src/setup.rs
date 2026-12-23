@@ -184,7 +184,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 199] = [
+const RUNS: [Runs; 211] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -573,6 +573,29 @@ const RUNS: [Runs; 199] = [
     // Answer: the trash, then its window over the draw, the Actions and the tokens of a card with
     // two types; three types would be one more: 5.
     row(id::SACRIFICE, 1, 5, 0).trashes(1),
+    // Prosperity.
+    row(id::WORKERS_VILLAGE, 3, 0, 0),
+    row(id::MONUMENT, 2, 0, 0),
+    // A Treasure: the coins.
+    row(id::BANK, 1, 0, 0),
+    // The ask; the answer's trash, then its window under the gain ask.
+    row(id::EXPAND, 1, 2, 0).trashes(1),
+    // The coin, the token, the two asks. An answer's trash over the tokens: 2.
+    row(id::BISHOP, 4, 2, 0).trashes(1),
+    // The draw, then the attack. Victim: the reveal (with a shuffle window and itself again)
+    // over two discards and `PutBack`: 5.
+    row(id::RABBLE, 2, 5, 0),
+    row(id::CITY, 5, 0, 0),
+    // The reveal, the draw.
+    row(id::MAGNATE, 2, 0, 0),
+    // The draw, the pick, the ask. A draw after the other player's pick: 2, with the ask gone.
+    row(id::VAULT, 3, 2, 0),
+    // A Treasure: the coin, the ask; the answer's discard over the gain ask.
+    row(id::ANVIL, 2, 2, 0),
+    // Pick: the bulk trash over the gain ask. A hand of any size.
+    row(id::FORGE, 1, 2, 0).trashes(HAND),
+    // As Throne Room.
+    row(id::KINGS_COURT, 1, 1, 0).pins(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -831,7 +854,8 @@ impl Kingdom {
 
     /// Most cards that wait set aside at once, both players' together: one for each time a
     /// Haven's instructions were followed and its half has not run. Each Haven in play was played
-    /// once from where it lay, or twice by a Throne Room, and once more by each Royal Carriage;
+    /// once from where it lay, twice by a Throne Room or three times by a King's Court, and once
+    /// more by each Royal Carriage;
     /// Reckless follows the instructions twice in each. No card plays a Duration where it lies.
     pub(crate) fn waiting_bound(&self) -> usize {
         let has = |c: CardId| self.piles.as_slice().contains(&c);
@@ -839,7 +863,14 @@ impl Kingdom {
             return 0;
         }
         let copies = |c: CardId| if has(c) { kingdom_pile_size(c) as usize } else { 0 };
-        let plays = copies(id::HAVEN) * if has(id::THRONE_ROOM) { 2 } else { 1 } + copies(id::ROYAL_CARRIAGE);
+        let each = if has(id::KINGS_COURT) {
+            3
+        } else if has(id::THRONE_ROOM) {
+            2
+        } else {
+            1
+        };
+        let plays = copies(id::HAVEN) * each + copies(id::ROYAL_CARRIAGE);
         plays * if self.follows_twice() == Some(id::HAVEN) { 2 } else { 1 }
     }
 
@@ -1507,7 +1538,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 162, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 174, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -1952,6 +1983,21 @@ mod tests {
             "Legionary cont",
             "Chariot Race plan",
             "Sacrifice plan",
+            "Monument plan",
+            "Bank plan",
+            "Expand trashes",
+            "Expand plan",
+            "Expand cont",
+            "Bishop trashes",
+            "Bishop cont",
+            "Rabble plan",
+            "Magnate plan",
+            "Vault cont",
+            "Anvil cont",
+            "Forge trashes",
+            "Forge plan",
+            "King's Court plan",
+            "King's Court cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -2578,6 +2624,41 @@ mod tests {
         let refused: Vec<_> = crate::selfcheck::TRIGGERS.into_iter().zip(refused).collect();
         println!("20,000 kingdoms of pool 42 with each card: refused {refused:?}; worst accepted stack bound {worst}");
         assert!(refused.iter().all(|&(_, n)| n * 20 < 20_000), "{refused:?}");
+    }
+
+    /// King's Court is ten more cards that play a card; the count of the kingdoms it makes setup
+    /// refuse is printed. Forge, whose set is of any size, is not refused with Tomb.
+    #[test]
+    fn prosperity_bounds_and_the_kingdoms_setup_refuses() {
+        let forge = Kingdom::from_names(&["Village", "Forge"], &["Tomb"]).expect("runs");
+        assert!(forge.stack_bound() < STACK_CAP / 2, "{}", forge.stack_bound());
+        // Twenty Rats have a window each where the cards of another kind share one frame.
+        let with = |c| Kingdom::from_names(&["Forge", c], &[]).expect("runs").stack_bound();
+        assert!(with("Rats") >= with("Market Square") + 19, "{} {}", with("Rats"), with("Market Square"));
+
+        let mut rng = Rng::new(53);
+        let (mut refused, mut had, mut worst, mut full) = (0u32, 0u32, 0, std::collections::BTreeSet::new());
+        for _ in 0..20_000 {
+            let mut k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::PROSPERITY_POOL);
+            assert_eq!(k.capacity(), Ok(()));
+            if k.piles.as_slice().contains(&id::KINGS_COURT) {
+                had += 1;
+            } else {
+                let free =
+                    (0..k.piles.len()).find(|&i| k.traits.as_slice().iter().all(|&(_, p)| p != k.piles.as_slice()[i]));
+                k.piles.as_mut_slice()[free.expect("two Traits, ten piles")] = id::KINGS_COURT;
+            }
+            match k.capacity() {
+                Ok(()) => worst = worst.max(k.stack_bound()),
+                Err(SetupError::Capacity { what, .. }) => {
+                    refused += 1;
+                    full.insert(what);
+                }
+                Err(e) => panic!("{e:?}"),
+            }
+        }
+        println!("20,000 kingdoms of pool 53 with King's Court ({had} drew it): refused {refused}, for {full:?}; worst accepted stack bound {worst}");
+        assert!(refused * 20 < 20_000, "{refused}");
     }
 
     /// The called copy's record is not busy, and every record is in use, by idle cards that can

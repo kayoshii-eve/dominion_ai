@@ -1780,12 +1780,14 @@ mod tests {
         let mut left_out: Vec<&str> = crate::selfcheck::EVERY_CARD.into_iter().filter(|n| !pool.contains(n)).collect();
         left_out.sort_unstable();
         let want = [
+            "Bishop",
             "Chariot Race",
             "Dominate",
             "Druid",
             "Haven",
             "Highway",
             "Island",
+            "Monument",
             "Native Village",
             "Ritual",
             "Sacrifice",

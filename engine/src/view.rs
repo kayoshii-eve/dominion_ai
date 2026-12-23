@@ -120,6 +120,8 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::ToTavern(_) => (Verb::ToTavern, All),
         Move::AsideToHand(_) => (Verb::AsideToHand, All),
         Move::DiscardFromDeck(_) | Move::DiscardFromTop(_) => (Verb::DiscardFromDeck, All),
+        Move::AsideToDeck(_, false) => (Verb::Topdeck, Count),
+        Move::AsideToDeck(_, true) => (Verb::RevealTopdeck, All),
         Move::TrashFromDeck(_) => (Verb::TrashFromDeck, All),
         Move::PlaceKnown(..) => (Verb::PlaceKnown, Nothing),
         Move::DiscardMany(_) => (Verb::DiscardTogether, Count),
@@ -729,7 +731,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 40;
+    const MOVES: usize = 42;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -776,6 +778,8 @@ mod tests {
             Move::ToTavern(_) => 37,
             Move::AsideToHand(_) => 38,
             Move::DiscardFromTop(_) => 39,
+            Move::AsideToDeck(_, false) => 40,
+            Move::AsideToDeck(_, true) => 41,
         }
     }
 
@@ -822,6 +826,8 @@ mod tests {
             Move::DiscardToDeckShown(k, 1),
             Move::SetAside(k),
             Move::ToTavern(k),
+            Move::AsideToDeck(k, false),
+            Move::AsideToDeck(k, true),
             Move::DiscardFromDeck(0),
             Move::TrashFromDeck(0),
             Move::PlaceKnown(k, 0, 2),

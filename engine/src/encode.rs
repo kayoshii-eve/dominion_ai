@@ -442,8 +442,17 @@ impl Kinds {
 }
 
 /// The cards and landscapes that give victory tokens.
-pub(crate) const TOKEN_GIVERS: [CardId; 7] =
-    [id::TOMB, id::CHARIOT_RACE, id::SACRIFICE, id::DOMINATE, id::RITUAL, id::WEDDING, id::SALT_THE_EARTH];
+pub(crate) const TOKEN_GIVERS: [CardId; 9] = [
+    id::TOMB,
+    id::CHARIOT_RACE,
+    id::SACRIFICE,
+    id::DOMINATE,
+    id::RITUAL,
+    id::WEDDING,
+    id::SALT_THE_EARTH,
+    id::MONUMENT,
+    id::BISHOP,
+];
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.

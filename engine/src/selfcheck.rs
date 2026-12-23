@@ -26,11 +26,14 @@ use crate::zones::{Counts, Group, Loc, PlayRef, DECK_CAP};
 
 #[path = "selfcheck/mats.rs"]
 mod mats;
+#[path = "selfcheck/prosperity.rs"]
+mod prosperity;
 #[path = "selfcheck/triggers.rs"]
 mod triggers;
 
 use mats::MatRecord;
 pub use mats::Mats;
+use prosperity::ProsperityRecord;
 use triggers::TriggerRecord;
 pub use triggers::Triggers;
 
@@ -306,8 +309,13 @@ const ADVENTURES_A: [&str; 10] = [
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 162] =
-    joined(&joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES), &DARK_AGES);
+pub const EVERY_CARD: [&str; 174] = joined(
+    &joined::<162>(
+        &joined::<150>(&joined::<137>(&joined::<119>(&BATCH_ONE, &HINTERLANDS), &INTRIGUE), &EMPIRES),
+        &DARK_AGES,
+    ),
+    &PROSPERITY,
+);
 
 const BATCH_ONE: [&str; 108] = joined(
     &joined::<99>(
@@ -384,6 +392,26 @@ const HINTERLANDS: [&str; 11] = [
     "Highway",
 ];
 
+/// `ALCHEMY_POOL`, the Seaside cards of pools 40 and 42 and the first twelve Prosperity cards:
+/// pool 53. Druid and the Alchemy cards meet the Seaside cards from here.
+pub const PROSPERITY_POOL: [&str; 75] =
+    joined(&joined::<63>(&joined::<59>(&ALCHEMY_POOL, &SEASIDE), &MATS), &PROSPERITY);
+
+const PROSPERITY: [&str; 12] = [
+    "Worker's Village",
+    "Monument",
+    "Bank",
+    "Expand",
+    "Bishop",
+    "Rabble",
+    "City",
+    "Magnate",
+    "Vault",
+    "Anvil",
+    "Forge",
+    "King's Court",
+];
+
 /// The Seaside cards that put cards on a mat or set them aside, and Treasure Map.
 const MATS: [&str; 4] = ["Island", "Native Village", "Haven", "Treasure Map"];
 
@@ -438,7 +466,8 @@ const fn joined<const N: usize>(first: &[&'static str], then: &[&'static str]) -
 /// `TRIGGER_POOL`), those of 40 and the Empires cards (45, `EMPIRES_POOL`), Adventures cards (46,
 /// `ADVENTURES_A_POOL`), Menagerie cards (47, `MENAGERIE_POOL`) or Plunder cards (49,
 /// `PLUNDER_POOL`), those of 40 and 41 and the plain Ways (48, `WAYS_POOL`), the Hinterlands cards
-/// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`). Each draws, seed for seed,
+/// (51, `HINTERLANDS_POOL`) or the Intrigue cards (52, `INTRIGUE_POOL`), those of 41 and 42 and the Prosperity cards
+/// (53, `PROSPERITY_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -465,6 +494,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         49 => Some(&PLUNDER_POOL),
         51 => Some(&HINTERLANDS_POOL),
         52 => Some(&INTRIGUE_POOL),
+        53 => Some(&PROSPERITY_POOL),
         _ => None,
     }
 }
@@ -1120,7 +1150,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 36] = [
+const TRASHING: [(CardId, u8); 40] = [
     (id::ALTAR, 0),
     (id::FORAGER, 0),
     (id::JUNK_DEALER, 0),
@@ -1157,6 +1187,10 @@ const TRASHING: [(CardId, u8); 36] = [
     (id::RITUAL, 1),
     (id::SALT_THE_EARTH, 0),
     (id::ADVANCE, 0),
+    (id::EXPAND, 0),
+    (id::BISHOP, 0),
+    (id::BISHOP, 1),
+    (id::FORGE, 0),
 ];
 
 /// Two things the Dark Ages cards must leave true, read from the observation and the log. No card
@@ -1327,8 +1361,8 @@ impl TrashRecord {
     /// The first difference between this record and a game that ended in `s`: the trash holds
     /// every card trashed but the possessed players' own; with Tomb each player has one token for
     /// each card that player trashed, on whoever's turn (Dominion-Empires-Rules p.14), and
-    /// without it none. `empires`: the tokens the Empires cards and Events owe beside them.
-    fn differs(&self, s: &State, empires: [i64; Player::COUNT]) -> Option<String> {
+    /// without it none. `given`: the tokens the Empires and Prosperity cards and Events owe beside them.
+    fn differs(&self, s: &State, given: [i64; Player::COUNT]) -> Option<String> {
         let (trash, all) = (u64::from(s.size(Loc::Trash)), self.by.iter().sum::<u64>());
         if trash + self.possessed != all {
             let back = self.possessed;
@@ -1336,7 +1370,7 @@ impl TrashRecord {
         }
         let tokens = s.tokens.map(|t| i64::from(t.vp));
         let tomb = self.by.map(|n| if has_landscape(s, id::TOMB) { n as i64 } else { 0 });
-        let owed = [tomb[0] + empires[0], tomb[1] + empires[1]];
+        let owed = [tomb[0] + given[0], tomb[1] + given[1]];
         (tokens != owed).then(|| format!("{tokens:?} victory tokens, {owed:?} by the cards each player trashed"))
     }
 }
@@ -1381,7 +1415,7 @@ impl TurnCounts {
     /// for another choice, and in a game with a Way, which asks before the instructions.
     fn actions_after(&self, s: &State, d: Decision, c: Choice) -> Option<u8> {
         let from_hand = d.kind.asker == Asker::Turn(Phase::Action);
-        let repeated = (d.kind.asker, d.kind.step) == (Asker::Card(id::THRONE_ROOM), 0);
+        let repeated = matches!((d.kind.asker, d.kind.step), (Asker::Card(id::THRONE_ROOM | id::KINGS_COURT), 0));
         if c != Choice::Card(id::CROSSROADS) || !(from_hand || repeated) || s.has_way() {
             return None;
         }
@@ -1464,11 +1498,12 @@ struct Kept {
 #[derive(Clone, Debug, Default)]
 struct OwedRecord {
     by: [BTreeMap<CardId, i64>; Player::COUNT],
-    /// Throne Room's picks of the turn whose second play the log has not shown, the latest last
+    /// Throne Room's and King's Court's picks of the turn whose later plays the log has not all
+    /// shown, the latest last
     /// (plays end in the reverse order they started), and whether that play owes nothing: the
     /// effect of a play repeated by a Throne Room that is not in play (played where it lies) is
     /// lost at the end of the turn (Q-0020).
-    picks: Vec<(CardId, bool)>,
+    picks: Vec<(CardId, bool, u8)>,
     /// The latest play of the log when its card owes an effect: its player, its card and what it
     /// owes. The next play says whether it was by the Way.
     latest: Option<(Player, CardId, i64)>,
@@ -1510,18 +1545,18 @@ impl OwedRecord {
         s.slot_of(id::TACTICIAN).is_some() || s.slot_of(id::HAVEN).is_some()
     }
 
-    /// A choice of turn `number`, `play` the play whose card asks it: Throne Room's and King's
-    /// Cache's picks, Barge put off, and what a start-of-turn window does. A card gained in a
+    /// A choice of turn `number`, `play` the play whose card asks it: Throne Room's, King's
+    /// Court's and King's Cache's picks, Barge put off, and what a start-of-turn window does. A card gained in a
     /// possessed turn goes to the possessor, so it changes neither hand nor discard pile of the
     /// player of the turn.
     fn see(&mut self, s: &State, number: u16, play: Option<Me>, d: Decision, c: Choice) {
-        if let (Asker::Card(by @ (id::THRONE_ROOM | id::KINGS_CACHE)), 0, Choice::Card(card)) =
+        if let (Asker::Card(by @ (id::THRONE_ROOM | id::KINGS_COURT | id::KINGS_CACHE)), 0, Choice::Card(card)) =
             (d.kind.asker, d.kind.step, c)
         {
             let times = if by == id::THRONE_ROOM { 2 } else { 3 };
             let in_place = play.is_some_and(|me| !matches!(me.this, This::InPlay(_)));
-            if by == id::THRONE_ROOM {
-                self.picks.push((card, in_place));
+            if by != id::KINGS_CACHE {
+                self.picks.push((card, in_place, times - 1));
             }
             // Tactician is left out: whether a play of it owes is read from the next act.
             let owing = card != id::TACTICIAN && OWING.iter().any(|&(c, _)| c == card);
@@ -1621,9 +1656,10 @@ impl OwedRecord {
                     let mut lost = false;
                     let replay = how == Play::Again && std::mem::take(&mut call);
                     if how == Play::Again && !replay {
-                        if let Some(i) = self.picks.iter().rposition(|&(c, _)| c == card) {
+                        if let Some(i) = self.picks.iter().rposition(|&(c, ..)| c == card) {
                             lost = self.picks[i].1;
-                            self.picks.truncate(i);
+                            self.picks[i].2 -= 1;
+                            self.picks.truncate(i + usize::from(self.picks[i].2 > 0));
                         }
                     }
                     self.latest = None;
@@ -2031,7 +2067,7 @@ impl CountRecord {
             // With a Way the step may end at its choice, before the effect.
             Some(id::SWAMP_SHACKS) if !mate && !s.has_way() => {
                 let from_action = d.kind.asker == Asker::Turn(Phase::Action);
-                if !from_action && asked != Some((id::THRONE_ROOM, 0)) {
+                if !from_action && !matches!(asked, Some((id::THRONE_ROOM | id::KINGS_COURT, 0))) {
                     return None;
                 }
                 let n = plays * twice(id::SWAMP_SHACKS);
@@ -2820,12 +2856,13 @@ pub struct Reserve {
     turn: (u16, u64),
 }
 
-/// The times a card picked at step `step` of `by`'s pauses is played, for the Plunder cards
-/// that play from hand: First Mate's two picks once, King's Cache's three times.
+/// The times a card picked at step `step` of `by`'s pauses is played, for the cards that play
+/// from hand beside Throne Room: First Mate's two picks once, King's Cache's and King's Court's
+/// three times.
 pub(crate) fn plays_picked(by: CardId, step: u8) -> Option<u8> {
     match (by, step) {
         (id::FIRST_MATE, 0 | 1) => Some(1),
-        (id::KINGS_CACHE, 0) => Some(3),
+        (id::KINGS_CACHE | id::KINGS_COURT, 0) => Some(3),
         _ => None,
     }
 }
@@ -3058,6 +3095,7 @@ impl Resolving {
         };
         let times = match (by, d.kind.step) {
             (b, 0) if b == id::THRONE_ROOM => 2,
+            (b, 0) if b == id::KINGS_COURT => 3,
             (b, 0) if plays_in_place(b) => 1,
             (b, 1) if b == id::VASSAL => 1,
             // King's Cache plays Treasures, which no Carriage replays: it needs no record.
@@ -4500,6 +4538,7 @@ struct Game {
     ways: Ways,
     traits: TraitRecord,
     trashes: TrashRecord,
+    prosperity: ProsperityRecord,
     owed: OwedRecord,
     menagerie: menagerie::MenagerieRecord,
     counted: CountRecord,
@@ -4664,6 +4703,7 @@ impl Game {
             ways: Ways { games: u64::from(s.has_way()), ..Ways::default() },
             traits: TraitRecord::default(),
             trashes: TrashRecord::default(),
+            prosperity: ProsperityRecord::default(),
             owed: OwedRecord::default(),
             way_gifts: WayRecord::default(),
             menagerie: menagerie::MenagerieRecord::of(s),
@@ -4713,6 +4753,7 @@ impl Game {
             self.trashes.see(s.turn.kind, d, c);
             self.trashes.see_hand(s, d, c);
             see_trash_to_gain(d, c, &mut self.trashed_potion);
+            self.prosperity.see(d, c, named);
             self.owed.see(s, s.turn.number, s.deciding_play(), d, c);
             self.counts.see(s, c);
             self.menagerie.see(s, s.turn.kind, d, c, named);
@@ -4752,7 +4793,7 @@ impl Game {
             || self.triggers.is_some();
         let dark = [id::SAGE, id::WANDERING_MINSTREL, id::STOREROOM, id::POOR_HOUSE];
         let dark = dark.iter().any(|&c| s.slot_of(c).is_some());
-        let moves = records || OwedRecord::reads_moves(s) || dark;
+        let moves = records || OwedRecord::reads_moves(s) || ProsperityRecord::reads_moves(s) || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
@@ -4775,6 +4816,7 @@ impl Game {
             self.traits.see(s, a.decision, a.choice);
             self.trashes.see(a.turn, a.decision, a.choice);
             see_trash_to_gain(a.decision, a.choice, &mut self.trashed_potion);
+            self.prosperity.see(a.decision, a.choice, a.card);
             if let Some(r) = &mut self.druid {
                 r.see(None, &self.trashes, a.decision, a.choice);
             }
@@ -4859,6 +4901,10 @@ impl Game {
             let fired = steps.measured().unwrap_or_default();
             self.failure = r.differs(&before, s, &log, &fired).map(|e| (Failure::Invariant, e));
         }
+        // A step that paid Debt can still play: the one choice it leaves is made inside it.
+        if self.failure.is_none() {
+            self.failure = self.prosperity.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
+        }
         if let (None, Some(r)) = (&self.failure, &mut self.mats) {
             let logs = [log, watched.journal.in_order_seen_by(Player::P1)];
             let wrong = r.differs(&before, s, &logs, reckless_pile(s), &mut self.trashes);
@@ -4910,8 +4956,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks) -> Game {
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() {
-        let tokens = game.empires.map_or([0; 2], |r| r.tokens);
-        game.failure = game.trashes.differs(&s, tokens).map(|e| (Failure::Invariant, e));
+        let (empires, prosperity) = (game.empires.map_or([0; 2], |r| r.tokens), game.prosperity.tokens);
+        let given = [0, 1].map(|p| empires[p] + prosperity[p]);
+        game.failure = game.trashes.differs(&s, given).map(|e| (Failure::Invariant, e));
     }
     if game.failure.is_none() && !ends_for_a_reason(&s) {
         let e = "the game ended with Provinces left and fewer than three empty Supply piles";
@@ -6448,6 +6495,52 @@ mod tests {
         assert_eq!(game.plays.get(&id::PADDOCK), Some(&1));
     }
 
+    /// Expand and Forge, whose gain is measured by costs, each in the last step of a turn with a Highway in play:
+    /// the Debt left with no coins ends the turn there, and the next one has no Highway. (Bishop's coin
+    /// can pay Debt, so its step never ends the turn.)
+    #[test]
+    fn a_highway_of_the_ended_turn_still_lowers_what_the_prosperity_record_reads() {
+        use crate::selfcheck::kit::*;
+        let (e, c) = (id::ESTATE, id::COPPER);
+        let run = |hand: &[CardId], deck: &[CardId], script: &[CardId]| {
+            let mut g = Game::new(&["Expand", "Forge", "Highway", "Monument", "Village"]);
+            g.arrange(P0, &[&[id::HIGHWAY], hand].concat(), deck, &[], &[]);
+            g.arrange(P1, &[], &[c; 8], &[], &[]);
+            g.action_phase();
+            g.set_debt(P0, 1);
+            let script: Vec<_> = [&[id::HIGHWAY], script].concat().into_iter().map(card).collect();
+            let (game, _) = checked(g, &script, 1);
+            assert_eq!(game.failure, None, "{hand:?}");
+        };
+        // A Copper for a card up to three coins; two Estates of one coin each for a card of two; a
+        // Gold and an Estate, five and one, for the Forge, now six, that alone costs their sum.
+        run(&[id::EXPAND], &[c; 8], &[id::EXPAND, id::MONUMENT]);
+        run(&[id::FORGE, e], &[e, c, c], &[id::FORGE, e, e, id::SILVER]);
+        run(&[id::FORGE, id::GOLD], &[e, c, c], &[id::FORGE, id::GOLD, e]);
+    }
+
+    /// A Vault that discards nothing is done with: with no Debt and with some, under which the
+    /// rest of its turn is answered by the engine, the two cards Tide Pools makes the other
+    /// player discard at the next turn's start are not read as Vault's.
+    #[test]
+    fn a_vault_that_discards_nothing_is_not_read_into_the_next_turn() {
+        for debt in [0u8, 1] {
+            let e = id::ESTATE;
+            let mut g = kit::Game::new(&["Vault", "Overlord", "Tide Pools"]);
+            let (c, x) = (id::COPPER, id::CURSE);
+            g.arrange(kit::P0, &[id::TIDE_POOLS], &[c, x, c, x, c, x, c, x, c, x, c, x], &[], &[]);
+            g.arrange(kit::P1, &[id::VAULT, e, e], &[id::DUCHY; 6], &[], &[]);
+            g.action_phase();
+            g.play(id::TIDE_POOLS);
+            g.next_turn();
+            g.set_debt(kit::P1, debt);
+            let owed =
+                OwedRecord { by: [BTreeMap::from([(id::TIDE_POOLS, 1)]), BTreeMap::new()], ..OwedRecord::default() };
+            let (game, _) = checked_owing(g, owed, &[kit::card(id::VAULT), Choice::Stop], 2);
+            assert_eq!(game.failure.map(|f| f.1), None, "debt {debt}");
+        }
+    }
+
     /// With Debt to pay off, Tomb's trigger is a choice, so a decision comes between the two
     /// trashes of a Treasure Map. The record still reads the two as one play.
     #[test]
@@ -6997,7 +7090,7 @@ mod tests {
                 next_turn = g;
             }
         }
-        assert_eq!(script.next(), None, "the whole script was played");
+        assert_eq!((script.next(), &game.failure), (None, &None), "the whole script was played");
         (game.failure.map(|f| f.1), next_turn)
     }
 
@@ -7146,6 +7239,126 @@ mod tests {
                 trashed: 0,
                 tokens: 1,
             },
+            // Forge's set is in the trash before the Squire and the Rats of it act, and the Gold costs
+            // their sum.
+            Meets {
+                piles: &["Forge", "Squire", "Militia", "Witch", "Rats"],
+                landscapes: &["Tomb"],
+                hand: &[id::FORGE, id::SQUIRE, id::RATS, id::ESTATE],
+                script: cards(&[id::FORGE, id::SQUIRE, id::RATS, id::MILITIA, id::GOLD]),
+                gone: &[(id::MILITIA, 1), (id::GOLD, 1)],
+                trashed: 2,
+                tokens: 2,
+            },
+            // Three plays of a Forager by King's Court.
+            Meets {
+                piles: &["King's Court", "Forager"],
+                landscapes: &[],
+                hand: &[id::KINGS_COURT, id::FORAGER, id::COPPER, id::SILVER, id::ESTATE],
+                script: cards(&[id::KINGS_COURT, id::FORAGER, id::COPPER, id::SILVER, id::ESTATE]),
+                gone: &[],
+                trashed: 3,
+                tokens: 0,
+            },
+            // Bishop's tokens for its play and for half the cost of a Catacombs, and Tomb's.
+            Meets {
+                piles: &["Bishop", "Catacombs"],
+                landscapes: &["Tomb"],
+                hand: &[id::BISHOP, id::CATACOMBS, id::ESTATE],
+                script: cards(&[id::BISHOP, id::CATACOMBS, id::SILVER]),
+                gone: &[(id::SILVER, 1)],
+                trashed: 1,
+                tokens: 4,
+            },
+            // Expand gains a Port for a Squire.
+            Meets {
+                piles: &["Expand", "Squire", "Militia", "Witch", "Port"],
+                landscapes: &[],
+                hand: &[id::EXPAND, id::SQUIRE, id::ESTATE],
+                script: cards(&[id::EXPAND, id::SQUIRE, id::MILITIA, id::PORT]),
+                gone: &[(id::MILITIA, 1), (id::PORT, 2)],
+                trashed: 1,
+                tokens: 0,
+            },
+            // Anvil gains a Port in the Treasure phase.
+            Meets {
+                piles: &["Anvil", "Port"],
+                landscapes: &[],
+                hand: &[id::ANVIL, id::COPPER, id::ESTATE],
+                script: buys(&[id::ANVIL, id::COPPER, id::PORT]),
+                gone: &[(id::PORT, 2)],
+                trashed: 0,
+                tokens: 0,
+            },
+            // Three Grooms, each with a Port, the Port's own gain and a Horse.
+            Meets {
+                piles: &["King's Court", "Groom", "Port"],
+                landscapes: &[],
+                hand: &[id::KINGS_COURT, id::GROOM, id::ESTATE],
+                script: cards(&[
+                    id::KINGS_COURT,
+                    id::GROOM,
+                    id::PORT,
+                    id::PORT,
+                    id::PORT,
+                    id::PORT,
+                    id::PORT,
+                    id::PORT,
+                ]),
+                gone: &[(id::PORT, 6), (id::HORSE, 3)],
+                trashed: 0,
+                tokens: 0,
+            },
+            // King's Cache plays a Bank three times.
+            Meets {
+                piles: &["King's Cache", "Bank"],
+                landscapes: &[],
+                hand: &[id::KINGS_CACHE, id::BANK, id::COPPER],
+                script: buys(&[id::KINGS_CACHE, id::BANK]),
+                gone: &[],
+                trashed: 0,
+                tokens: 0,
+            },
+            // First Mate plays two Monuments.
+            Meets {
+                piles: &["First Mate", "Monument"],
+                landscapes: &[],
+                hand: &[id::FIRST_MATE, id::MONUMENT, id::MONUMENT, id::ESTATE],
+                script: cards(&[id::FIRST_MATE, id::MONUMENT, id::MONUMENT]),
+                gone: &[],
+                trashed: 0,
+                tokens: 2,
+            },
+            // Three plays of a Sacrifice, each with a Victory card.
+            Meets {
+                piles: &["King's Court", "Sacrifice"],
+                landscapes: &[],
+                hand: &[id::KINGS_COURT, id::SACRIFICE, id::ESTATE, id::ESTATE, id::ESTATE],
+                script: cards(&[id::KINGS_COURT, id::SACRIFICE, id::ESTATE, id::ESTATE, id::ESTATE]),
+                gone: &[],
+                trashed: 3,
+                tokens: 6,
+            },
+            // City Quarter counts the Actions held at each of its three plays.
+            Meets {
+                piles: &["King's Court", "City Quarter", "Village"],
+                landscapes: &[],
+                hand: &[id::KINGS_COURT, id::CITY_QUARTER, id::VILLAGE, id::ESTATE],
+                script: cards(&[id::KINGS_COURT, id::CITY_QUARTER]),
+                gone: &[],
+                trashed: 0,
+                tokens: 0,
+            },
+            // Three plays of a Highway take a Gold to three coins, as much as Expand gives for nothing.
+            Meets {
+                piles: &["King's Court", "Highway", "Expand"],
+                landscapes: &[],
+                hand: &[id::KINGS_COURT, id::HIGHWAY, id::EXPAND, id::ESTATE],
+                script: cards(&[id::KINGS_COURT, id::HIGHWAY, id::EXPAND, id::ESTATE, id::GOLD]),
+                gone: &[(id::GOLD, 1)],
+                trashed: 1,
+                tokens: 0,
+            },
         ];
         for m in games {
             let k = Kingdom::from_names(m.piles, m.landscapes).expect("a kingdom setup accepts");
@@ -7172,12 +7385,12 @@ mod tests {
         }
     }
 
-    /// Every Action of the Empires and Dark Ages units played by each plain Way, alone and by a
+    /// Every Action of the Empires, Dark Ages and Prosperity units played by each plain Way, alone and by a
     /// Throne Room, and those that Way of the Mouse can hold played in the place of a Highway.
     #[test]
     fn the_records_agree_on_the_newer_cards_played_by_a_way() {
         use kit::*;
-        for name in super::EMPIRES.iter().chain(&super::DARK_AGES) {
+        for name in super::EMPIRES.iter().chain(&super::DARK_AGES).chain(&super::PROSPERITY) {
             let c = CardId::by_name(name).expect("a card");
             if !info(c).types.has(Types::ACTION) {
                 continue;

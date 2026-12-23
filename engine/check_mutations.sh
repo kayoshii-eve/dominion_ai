@@ -712,7 +712,7 @@ expect no_action_buys_reads_printed_types "test result: FAILED" \
   "edit src/turn.rs 's/let action = s\.types_of\(k\)\.has\(Types::ACTION\);/let action = crate::ids::info(s.id(k)).types.has(Types::ACTION);/'" \
   "no_action_buys_refuses_an_estate_only_in_the_buyer_s_turns"
 expect discard_aside_reads_printed_types "test result: FAILED" \
-  "edit src/turn.rs 's/only\.is_none_or\(\|t\| s\.types_of\(k\)\.has\(Types\(1 << t\)\)\)/only.is_none_or(|t| crate::ids::info(s.id(k)).types.has(Types(1 << t)))/'" \
+  "edit src/turn.rs 's/s\.types_of\(k\)\.has\(Types\(1 << a \| 1 << b\)\)/crate::ids::info(s.id(k)).types.has(Types(1 << a \| 1 << b))/'" \
   "discarding_the_actions_set_aside_takes_an_estate_only_in_the_buyer_s_turns"
 expect fear_reads_printed_types "test result: FAILED" \
   "edit src/cards/nocturne/fear.rs 's/        s\.types_of\(a\)\.has\(Types::ACTION/        crate::ids::info(s.id(a)).types.has(Types::ACTION/'" \
@@ -800,7 +800,7 @@ expect play_all_plays_cursed_gold "test result: FAILED" \
   "edit src/cards/nocturne/cursed_gold.rs 's/Autoplay::Unsafe/Autoplay::Safe/'" \
   "played_it_gives_three_coins_and_a_curse_and_play_all_never_plays_it"
 expect tomb_game_encoded "test result: FAILED" \
-  "edit src/encode.rs 's/\[id::TOMB, id::CHARIOT_RACE/[id::CHARIOT_RACE, id::CHARIOT_RACE/'" \
+  "edit src/encode.rs 's/find\(\|&c\| in_game\(c\)\)/find(|\&c| c != id::TOMB \&\& in_game(c))/'" \
   "a_game_with_tomb_is_refused_by_the_encoding_and_one_with_pooka_is_not"
 expect trash_record_blind_to_the_tokens "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(tokens != owed\)\.then/(tokens.len() != owed.len()).then/'" \
@@ -1124,7 +1124,7 @@ expect one_act_s_cards_listed_in_slot_order "test result: FAILED" \
   "edit src/view.rs 's/out\.sort\(\);\n    out\n/out\n/'" \
   "one_act_lists_its_cards_as_two_acts_do"
 expect card_taken_from_the_open_group_read_as_gone "test result: FAILED" \
-  "edit src/obscheck.rs 's/ \\| \"reveal into the hand\"\)\n(\s+)&& gone/)\n\$1&& gone/'" \
+  "edit src/obscheck.rs 's/ \\| \"reveal into the hand\" \\| PUT_BACK\)/ | PUT_BACK)/'" \
   "a_card_taken_from_the_open_group_to_the_hand_is_shown_there"
 expect placed_card_looked_for_in_the_next_turn "test result: FAILED" \
   "edit src/selfcheck.rs 's/ \|\| s\.turn\.number != before\.turn\.number \|\| log\.iter\(\)\.any\(shown\)/ || log.iter().any(shown)/'" \
@@ -1582,6 +1582,18 @@ expect a_shuffle_forgets_the_open_group "test result: FAILED" \
 expect a_group_gone_unshown_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/\(GROUP_GONE, Place::TurnedUp\) => Place::Discard/(GROUP_GONE, Place::TurnedUp) => Place::Nowhere/'" \
   "cards_passed_over_by_two_plays_are_read_where_they_end"
+expect a_card_put_back_alone_not_read "test result: FAILED" \
+  "edit src/obscheck.rs 's/\(last && cards\.total\(\) == 1\)\.then_some/(last \&\& cards.total() == 99).then_some/'" \
+  "a_card_put_back_alone_and_turned_up_again_is_forgotten"
+expect the_first_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
+  "edit src/obscheck.rs 's/before\.zones\.size\(group\) == 1 && !unshown/before.zones.size(group) >= 1 \&\& !unshown/'" \
+  "a_card_put_back_alone_and_turned_up_again_is_forgotten"
+expect the_last_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
+  "edit src/obscheck.rs 's/ == 1 && !unshown\[player\.index\(\)\];/ == 1 \&\& (!unshown[player.index()] || true);/'" \
+  "the_order_of_two_cards_put_back_is_not_read"
+expect a_card_put_back_alone_forgotten_on_the_deck "test result: FAILED" \
+  "edit src/obscheck.rs 's/LOOK \| IN_PLACE \| PUT_BACK \| TOP_TO_DECK => e\.at\.map_or\(Place::Rest, Place::Deck\),/LOOK | IN_PLACE | TOP_TO_DECK => e.at.map_or(Place::Rest, Place::Deck),\n            PUT_BACK => Place::Nowhere,/'" \
+  "a_card_put_back_alone_that_stays_on_the_deck_is_compared"
 expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
   "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
   "a_card_revealed_on_the_deck_is_read_where_it_lies"
@@ -1802,6 +1814,92 @@ expect second_port_brings_a_third "test result: FAILED" \
 expect coin_of_the_realm_gives_one_action "test result: FAILED" \
   "edit src/cards/adventures/coin_of_the_realm.rs 's/add_actions\(2\)/add_actions(1)/'" \
   "called_after_an_action_in_play_it_gives_two_actions"
+# Prosperity (m2-prosperity-a): one mistake a card, two where the card has two sides, and the
+# self-check's recount.
+expect workers_village_without_its_buy "test result: FAILED" \
+  "edit src/cards/prosperity/worker_s_village.rs 's/p\.add_buys\(1\);//'" \
+  "cards::prosperity::worker_s_village::"
+expect monument_gives_two_tokens "test result: FAILED" \
+  "edit src/cards/prosperity/monument.rs 's/p\.add_vp\(me\.owner\(\), 1\);/p.add_vp(me.owner(), 2);/'" \
+  "cards::prosperity::monument::"
+expect bank_does_not_count_itself "test result: FAILED" \
+  "edit src/cards/prosperity/bank.rs 's/add_coins\(treasures\)/add_coins(treasures.saturating_sub(1))/'" \
+  "cards::prosperity::bank::"
+expect expand_gains_two_more_only "test result: FAILED" \
+  "edit src/cards/prosperity/expand.rs 's/plus\(3\)/plus(2)/'" \
+  "cards::prosperity::expand::"
+expect bishop_a_token_a_coin "test result: FAILED" \
+  "edit src/cards/prosperity/bishop.rs 's/\.coins \/ 2;/.coins;/'" \
+  "cards::prosperity::bishop::"
+expect bishop_other_player_not_asked "test result: FAILED" \
+  "edit src/cards/prosperity/bishop.rs 's/p\.ask\(MayTrash \{ other: owner\.other\(\) \}\);//'" \
+  "cards::prosperity::bishop::"
+expect rabble_order_shown_to_the_attacker "test result: FAILED" \
+  "edit src/cards/prosperity/rabble.rs 's/let shown = h\.state\(\)\.only_kind\(aside\)\.is_some\(\);/let shown = true;/'" \
+  "cards::prosperity::rabble::"
+expect rabble_top_card_shown "test result: FAILED" \
+  "edit src/cards/prosperity/rabble.rs 's/p\.aside_to_deck\(self\.victim, card, false\);/p.aside_to_deck(self.victim, card, true);/'" \
+  "the_attacker_does_not_see_the_order"
+expect city_buys_with_one_empty_pile "test result: FAILED" \
+  "edit src/cards/prosperity/city.rs 's/empty >= 2/empty >= 1/'" \
+  "cards::prosperity::city::"
+expect magnate_hides_the_hand "test result: FAILED" \
+  "edit src/cards/prosperity/magnate.rs 's/p\.reveal_hand\(owner\);//'" \
+  "cards::prosperity::magnate::"
+expect vault_draws_for_one_discard "test result: FAILED" \
+  "edit src/cards/prosperity/vault.rs 's/u8::from\(n == 2\)/u8::from(n >= 1)/'" \
+  "cards::prosperity::vault::"
+expect anvil_gains_up_to_five "test result: FAILED" \
+  "edit src/cards/prosperity/anvil.rs 's/Cost::coins\(4\)/Cost::coins(5)/'" \
+  "cards::prosperity::anvil::"
+expect anvil_left_to_play_all "test result: FAILED" \
+  "edit src/cards/prosperity/anvil.rs 's/Autoplay::Unsafe;/Autoplay::Safe;/'" \
+  "cards::prosperity::anvil::"
+expect forge_gains_a_cheaper_card "test result: FAILED" \
+  "edit src/cards/prosperity/forge.rs 's/s\.cost_of\(card\) == Cost::coins\(self\.coins\)/s.cost_of(card).le(Cost::coins(self.coins))/'" \
+  "cards::prosperity::forge::"
+expect king_s_court_plays_twice "test result: FAILED" \
+  "edit src/cards/prosperity/king_s_court.rs 's/Some\(self\.me\), 3\)/Some(self.me), 2)/'" \
+  "cards::prosperity::king_s_court::"
+expect rabble_keeps_the_revealed_actions "test result: FAILED" \
+  "edit src/cards/prosperity/rabble.rs 's/Types::ACTION\.with\(Types::TREASURE\)/Types::TREASURE/'" \
+  "cards::prosperity::rabble::"
+expect expand_forgets_potion_and_debt "test result: FAILED" \
+  "edit src/cards/prosperity/expand.rs 's/h\.state\(\)\.cost_of\(card\)\.plus\(3\)/Cost::coins(h.state().cost_of(card).coins + 3)/'" \
+  "cards::prosperity::expand::"
+expect vault_shows_the_other_hand "test result: FAILED" \
+  "edit src/cards/prosperity/vault.rs 's/(        p\.draw\(self\.other, u8::from\(n == 2\)\);\n)/\$1        p.reveal_hand(self.other);\n/'" \
+  "cards::prosperity::vault::"
+expect bishop_declined_shows_the_hand "test result: FAILED" \
+  "edit src/cards/prosperity/bishop.rs 's/if let Some\(card\) = a \{/if a.is_none() { h.plan().reveal_hand(self.other); } else if let Some(card) = a {/'" \
+  "cards::prosperity::bishop::"
+expect anvil_declined_shows_the_hand "test result: FAILED" \
+  "edit src/cards/prosperity/anvil.rs 's/let Some\(card\) = a else \{ return \};/let Some(card) = a else { h.plan().reveal_hand(self.owner); return };/'" \
+  "cards::prosperity::anvil::"
+expect king_s_court_declined_shows_the_hand "test result: FAILED" \
+  "edit src/cards/prosperity/king_s_court.rs 's/let Some\(card\) = a else \{ return \};/let Some(card) = a else { h.plan().reveal_hand(self.me.owner()); return };/'" \
+  "cards::prosperity::king_s_court::"
+expect one_window_a_kind_of_a_large_set "test result: FAILED" \
+  "edit src/turn.rs 's/if n > 1 \{\n(\s+)steps\.push/if n > 99 {\n\$1steps.push/'" \
+  "each_card_of_a_large_set_has_its_window"
+expect own_windows_of_a_large_set_out_of_the_stack_bound "test result: FAILED" \
+  "edit src/setup.rs 's/if own\(c\) \{ kingdom_pile_size\(c\) as usize \} else \{ 1 \}/if own(c) { 1 } else { 1 }/'" \
+  "prosperity_bounds_and_the_kingdoms_setup_refuses"
+expect prosperity_record_reads_costs_after_the_step "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/cost\(before, c\)/cost(s, c)/g'" \
+  "a_highway_of_the_ended_turn_still_lowers_what_the_prosperity_record_reads"
+expect prosperity_record_counts_a_play_by_a_plain_way "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/if way != id::WAY_OF_THE_MOUSE \{/if false \&\& way != id::WAY_OF_THE_MOUSE {/'" \
+  "the_records_agree_on_the_newer_cards_played_by_a_way"
+expect rabble_record_blind_to_the_discard "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/\(discarded != want\)\.then/(false \&\& discarded != want).then/'" \
+  "the_rabble_record_reports_a_wrong_discard"
+expect vault_record_outlives_the_vault "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/if pick\(d\) &&/if false \&\& pick(d) \&\&/; s/ \|\| self\.turn != before\.turn\.number//'" \
+  "a_vault_that_discards_nothing_is_not_read_into_the_next_turn"
+expect prosperity_record_blind_to_bank "test result: FAILED" \
+  "edit src/selfcheck/prosperity.rs 's/\(got != want\)\.then\(\|\| format!\(\"Bank/(got > want + 99).then(|| format!(\"Bank/'" \
+  "the_prosperity_records_report_a_wrong_count"
 
 expect chariot_race_s_shown_card_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/\(id::CHARIOT_RACE, 1\),/(id::CHARIOT_RACE, 0),/'" \

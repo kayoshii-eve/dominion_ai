@@ -641,7 +641,7 @@ impl Default for Waiting {
 }
 
 /// Most cards that wait set aside at once, both players' together (`Kingdom::waiting_bound`).
-pub(crate) const WAITING_CAP: usize = 60;
+pub(crate) const WAITING_CAP: usize = 80;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Zones {
@@ -774,6 +774,9 @@ pub(crate) enum Move {
     ToTavern(Slot),
     /// A card of the open set-aside group to hand. Public.
     AsideToHand(Slot),
+    /// The open set-aside group to deck top (Rabble). Owner; public when `true`, where the
+    /// cards left leave no order to hide.
+    AsideToDeck(Slot, bool),
     /// The `i`-th deck position from the top to the discard pile or the trash. Public.
     DiscardFromDeck(u8),
     TrashFromDeck(u8),
@@ -864,6 +867,7 @@ impl Move {
             | Move::VillageToHand
             | Move::SetAsideDown(..)
             | Move::Return(..)
+            | Move::AsideToDeck(_, false)
             | Move::LookMat(_)
             | Move::LookWaiting(..) => Vis::Owner,
             Move::DiscardMany(_) | Move::Cleanup(_) => Vis::TopOnly,
@@ -882,6 +886,7 @@ impl Move {
             | Move::SetAside(_)
             | Move::ToTavern(_)
             | Move::AsideToHand(_)
+            | Move::AsideToDeck(_, true)
             | Move::DiscardFromDeck(_)
             | Move::DiscardFromTop(_)
             | Move::TrashFromDeck(_)
@@ -1112,6 +1117,15 @@ impl Zones {
             Move::SetAside(card) => self.mv(Loc::Hand(p), card, Loc::Aside(p), l, pick),
             Move::ToTavern(card) => self.mv(Loc::Hand(p), card, Loc::Tavern(p), l, pick),
             Move::AsideToHand(card) => self.mv(Loc::Aside(p), card, Loc::Hand(p), l, pick),
+            // The group is face up, so `take` says both know the card; its new place is known
+            // to `l` alone.
+            Move::AsideToDeck(card, _) => {
+                if !self.has_room(Loc::Deck(p)) || self.take(Loc::Aside(p), card, l).is_none() {
+                    return NONE;
+                }
+                self.put(Loc::Deck(p), card, l);
+                did(1, Some(card))
+            }
             Move::DiscardFromDeck(i) => self.from_deck(p, i as usize, Loc::Discard(p), l, pick),
             Move::TrashFromDeck(i) => self.from_deck(p, i as usize, trash_for(p, controller, Some(p)), l, pick),
             Move::DiscardFromTop(positions) => self.discard_from_top(p, positions, l, pick),
@@ -3858,6 +3872,7 @@ mod tests {
         DiscardToDeckShown,
         SetAside,
         AsideToHand,
+        AsideToDeck,
         DiscardFromDeck,
         DiscardFromTop,
         TrashFromDeck,
@@ -4033,6 +4048,10 @@ mod tests {
                     None => return false,
                 },
                 "DiscardFromTop" if deck > 2 => Move::DiscardFromTop(1 + self.below(7) as u8),
+                "AsideToDeck" => {
+                    let Some(k) = self.one_of(&self.present(Loc::Aside(p))) else { return false };
+                    Move::AsideToDeck(k, self.below(2) == 0)
+                }
                 "DiscardFromDeck" if deck > 0 => Move::DiscardFromDeck(self.below(deck.min(4)) as u8),
                 "TrashFromDeck" if deck > 0 => Move::TrashFromDeck(self.below(deck.min(4)) as u8),
                 "PlaceKnown" => {
@@ -4176,6 +4195,7 @@ mod tests {
                 "AsideToHand" => Move::AsideToHand(any(self, Loc::Aside(p))?),
                 "DiscardFromTop" if deck == 0 => Move::DiscardFromTop(1 + self.below(7) as u8),
                 "ToMat" => Move::ToMat(any(self, Loc::Hand(p))?, Loc::IslandMat(p)),
+                "AsideToDeck" => Move::AsideToDeck(any(self, Loc::Aside(p))?, false),
                 "SetAsideDown" => Move::SetAsideDown(any(self, Loc::Hand(p))?, Loc::Waiting(Group::haven(p))),
                 "TopToVillage" if deck == 0 => Move::TopToVillage,
                 "VillageToHand" if z.size(Loc::VillageMat(p)) == 0 => Move::VillageToHand,
@@ -4437,6 +4457,7 @@ mod tests {
                     self.near(Loc::Hand(p))
                 }
                 "Return" | "LookWaiting" => self.near(Loc::Waiting(Group::haven(p))),
+                "AsideToDeck" => self.near(Loc::Aside(p)),
                 "DiscardToDeck" | "DiscardToDeckShown" => self.near(Loc::Discard(p)),
                 "Gain" | "Inherit" => self.near(Loc::Supply),
                 "AsideToHand" => self.near(Loc::Aside(p)),
@@ -4467,6 +4488,7 @@ mod tests {
                 "ToTavern" => Move::ToTavern(card),
                 "AsideToHand" => Move::AsideToHand(card),
                 "DiscardFromTop" => Move::DiscardFromTop(self.below(16) as u8),
+                "AsideToDeck" => Move::AsideToDeck(card, n % 2 == 0),
                 "DiscardFromDeck" => Move::DiscardFromDeck(self.below(7) as u8),
                 "TrashFromDeck" => Move::TrashFromDeck(self.below(7) as u8),
                 "PlaceKnown" => Move::PlaceKnown(card, self.below(5) as u8, self.below(6) as u8),

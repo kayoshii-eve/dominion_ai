@@ -175,7 +175,7 @@ impl State {
     }
 
     /// Cards of `at` that have type `t` now, at most 255 (City Quarter the Actions, Crossroads the
-    /// Victory cards held).
+    /// Victory cards and Magnate the Treasures held, Bank the Treasures in play).
     pub(crate) fn count_of(&self, at: Loc, t: Types) -> u8 {
         let of_type = self.kinds.slots().filter(|&k| self.types_of(k).has(t));
         of_type.fold(0, |n: u8, k| n.saturating_add(self.count(at, k)))
@@ -194,6 +194,26 @@ impl State {
 
     pub(crate) fn size(&self, at: Loc) -> u16 {
         self.zones.size(at)
+    }
+
+    /// The cards of `at`, one entry a copy, by kind.
+    pub(crate) fn cards_in(&self, at: Loc) -> Vec<Slot> {
+        let mut cards = Vec::new();
+        self.zones.kinds_in(at, Slot::FIRST, &mut |k| cards.extend((0..self.count(at, k)).map(|_| k)));
+        cards
+    }
+
+    /// The kind of every card of `at`, when they are all of one.
+    pub(crate) fn only_kind(&self, at: Loc) -> Option<Slot> {
+        let mut first = None;
+        self.zones.kinds_in(at, Slot::FIRST, &mut |k| first = first.or(Some(k)));
+        first.filter(|&k| u16::from(self.count(at, k)) == self.size(at))
+    }
+
+    /// The coins in the costs of the cards `p`'s set pick has marked (Forge).
+    pub(crate) fn selected_coins(&self, p: Player) -> u8 {
+        let marked = self.zones.selected(p).iter();
+        marked.fold(0, |sum: u8, (k, n)| sum.saturating_add(self.cost_of(k).coins.saturating_mul(n)))
     }
 
     /// The `i`-th card from the top of `p`'s deck when `p` knows it (after a look or a reveal).

@@ -656,6 +656,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::AsideToHand { player: p, card })
     }
 
+    /// A card of `p`'s open set-aside group to the top of the deck, where `p` alone knows it
+    /// unless `shown` (Rabble).
+    pub(crate) fn aside_to_deck(&mut self, p: Player, card: Slot, shown: bool) -> Did<'_, 'a, C> {
+        self.step(Step::AsideToDeck { player: p, card, shown })
+    }
+
     /// Discards the `i`-th card from the top of `p`'s deck, face up. The other player sees the
     /// position, as for `trash_from_deck`: one of several cards that `p` looks at leaves by `discard`
     /// or `trash` from `Loc::DeckTop`, which names the cards looked at.
@@ -705,9 +711,10 @@ impl<'a, C> Plan<'a, C> {
     }
 
     /// Discards, at once, the cards of `p`'s open set-aside group that have type `t` (Famine's
-    /// Actions); the rest stay in the group. `t` is one type, such as `Types::ACTION`.
+    /// Actions); the rest stay in the group. `t` is one type, such as `Types::ACTION`, or two
+    /// (Rabble's Actions and Treasures).
     pub(crate) fn discard_aside_of(&mut self, p: Player, t: Types) -> Did<'_, 'a, C> {
-        self.step(Step::DiscardAside { player: p, only: Some(t.lowest()) })
+        self.step(Step::DiscardAside { player: p, only: Some([t.lowest(), t.highest()]) })
     }
 
     /// Shuffles `p`'s open set-aside group into `p`'s deck: every card of the deck and the group
@@ -1388,7 +1395,7 @@ mod tests {
     use crate::cards::Impl;
 
     /// B7: the registry reads the `PlaysCards` declaration, which the compiler requires of every
-    /// card that plays a card. Exactly the eight declaring cards answer true.
+    /// card that plays a card. Exactly the declaring cards answer true.
     #[test]
     fn registry_reads_the_plays_cards_declaration() {
         let declared = [
@@ -1400,6 +1407,7 @@ mod tests {
             Impl::WayOfTheMouse,
             Impl::FirstMate,
             Impl::KingsCache,
+            Impl::KingsCourt,
         ];
         for i in declared {
             assert!(i.plays_cards(), "{i:?} declares PlaysCards");
