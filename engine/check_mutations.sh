@@ -2585,6 +2585,14 @@ expect shepherd_counted_over_a_first_mate "test result: FAILED" \
 expect tragic_hero_counted_without_the_reaction "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/ \+ self\.reacted < 8/ < 8/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect a_tragic_hero_counted_with_a_later_draw "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/let held = before.size\(Loc::Hand\(p\)\) - 1;/let held = before.size(Loc::Hand(p)) + 2;/'" \
+  "a_draw_after_a_tragic_hero_is_not_the_hero_s"
+
+expect a_cursed_village_that_stopped_at_five_passed "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/if drew != want \{/if drew > want \{/'" \
+  "a_cursed_village_is_judged_by_its_own_draws"
+
 expect a_known_card_under_the_one_put_back_passed "test result: FAILED" \
   "edit src/selfcheck.rs 's/n >= top \|\| of_placed\.is_none\(\)/n < top \&\& of_placed.is_none()/'" \
   "a_card_put_on_the_deck_after_a_hex_hides_no_other"

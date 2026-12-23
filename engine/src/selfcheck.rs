@@ -7672,6 +7672,51 @@ mod tests {
         run("a Market Square at a Tragic Hero's trash", hero, &[id::TRAGIC_HERO, id::MARKET_SQUARE, id::SILVER], 1);
     }
 
+    /// A Reckless Shop plays the Tragic Hero from a hand that its three cards bring to seven, and
+    /// draws the eighth in its second time: the Hero gained nothing, rightly.
+    #[test]
+    fn a_draw_after_a_tragic_hero_is_not_the_hero_s() {
+        let k =
+            Kingdom::from_names(&["Shop", "Tragic Hero"], &["Reckless"]).and_then(|k| k.with_trait("Reckless", "Shop"));
+        let k = k.expect("cards the loop runs");
+        let hand = [id::SHOP, id::TRAGIC_HERO, id::ESTATE, id::ESTATE, id::ESTATE];
+        let g = fated(k, &hand, &[], &[]);
+        assert_eq!(said(g, &[id::SHOP, id::TRAGIC_HERO], 1), None);
+        let mut drawn = g;
+        for c in [id::SHOP, id::TRAGIC_HERO] {
+            drawn.play(c);
+        }
+        assert_eq!(drawn.size(Loc::Hand(kit::P0)), 8);
+    }
+
+    /// Cursed Village draws to six and no further, and the one card of a Reckless Shop's second
+    /// time hides no stop at five.
+    #[test]
+    fn a_cursed_village_is_judged_by_its_own_draws() {
+        let plain = Kingdom::from_names(&["Cursed Village"], &[]);
+        let shop = Kingdom::from_names(&["Shop", "Cursed Village"], &["Reckless"])
+            .and_then(|k| k.with_trait("Reckless", "Shop"));
+        let village = id::CURSED_VILLAGE;
+        for (k, hand, draws) in [(plain, [village, id::ESTATE], 5), (shop, [id::SHOP, village], 6)] {
+            let mut g = fated(k.expect("cards the loop runs"), &hand, &[], &[]);
+            if hand[0] == id::SHOP {
+                g.play(id::SHOP);
+            }
+            let (before, d) = (g.s, g.s.decision().expect("a pick"));
+            g.play(village);
+            let played = Entry::Played { player: kit::P0, card: village, how: Play::Entered };
+            let drew =
+                Entry::Moved { player: kit::P0, verb: Verb::Draw, count: 1, cards: Default::default(), top: None };
+            let said = |n: usize| {
+                let mut r = nocturne::NocturneRecord::of(&before).expect("a record");
+                r.see(Some(&before), d, kit::card(village));
+                r.differs(&before, &g.s, d, &[vec![played.clone()], vec![drew.clone(); n]].concat())
+            };
+            assert_eq!(said(draws), None, "{draws}");
+            assert!(said(draws - 1).is_some() && said(draws + 1).is_some(), "{draws}");
+        }
+    }
+
     /// Replace puts a Cursed Village on the deck after its Hex: that card is known there. The
     /// record still tells a card left in sight, or in another order, after Famine's shuffle, and
     /// the card put back for Haunting shown under it (Dominion-Nocturne-Rules p.10).
