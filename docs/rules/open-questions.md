@@ -385,7 +385,7 @@
 - 回答（2026-12-17、ユーザー）: 返せる。カードの指示の途中でも返せる。ユーザーの例: Souk の効果でコインを得た後、それが減る前に Debt を返せる。
   - 読み（エンジン）: 2026-12-17 のユーザーの回答を答え B として読み、「手番のプレイヤーが答える決定のたびに返す手を出す」と写した。回答はカードの指示の途中でも返せるということで、それを決定の時に写すのは読みである。
   - エンジンへの反映: 返す手は購入の答えではなく、手番のプレイヤーが答えるどの決定でも（フェイズの決定、窓、カードの決定）、決定自身の合法手があり、Debt とコインが 1 以上なら、合法手の最後に返す手 `Choice::PAY_DEBT`（モード 7）を出す。決めるのは1つの関数 `turn::offers_debt` で、表は [engine-architecture.md](../design/engine-architecture.md) の「Overlord と Debt の単位」にある。相手のプレイヤーの決定では出さない。テストは `overlord.rs` の `debt_is_paid_at_each_phase_decision`、`debt_is_paid_at_a_card_s_decision`（受け入れる札にコインを減らすものはないので、Festival のコインを Workshop の決定で返し、その後の購入の決定が札を出すことを見る）、`the_other_player_does_not_pay_in_my_turn`、`in_a_possessed_turn_the_possessor_pays_the_possessed_player_s_debt_and_takes_bought_debt`、`selfcheck.rs` の `the_last_mode_means_paying_off_debt_at_every_decision_kind`。
-  - 反映していないこと: 返す手は、決定自身の答えがある決定の時にしか出ない（`Frame::legal`）。1枚のカードがコインを与え、間に決定を挟まずに同じカードの後の指示でそれを減らす形（2026-12-17 のユーザーの回答の例の形）には、この設計は返す機会を作らない。受け入れた札にこの形のものはまだない。この形の最初の札を受け入れる単位は、2つの指示の間に、自身の答え（たとえば「続ける」）を持つ決定を置き、`offers_debt` がそこで返す手を足せるようにしなければならない。返す手だけの決定は作らない決まり（何も選ばない効果を決定にしない）があるので、その決定はただでは生まれない。
+  - カードの2つの指示の間: 返す手は、決定自身の答えがある決定の時にしか出ない（`Frame::legal`）。そこで、「続ける」（Stop）を自身の答えに持つ決定 `turn::MayAct` を2つの指示の間に置く（動詞は `Plan::may_act`）。コインを減らす唯一の動詞 `Plan::lose_coins` は、減らす指示の直前にこの決定を必ず置く。この決定は、手番のプレイヤーの Debt とコインがどちらも 1 以上で、減らす数が 1 以上の時だけ尋ね、返した後も返せる間はもう一度尋ねる。それ以外の対局では、決定は1つも増えない。Poor House は、手札を公開した後、コインを減らす前に尋ねる。公開の前には尋ねない。コイン、Debt、手札は公開の前後で同じなので、公開の前に返せるものは、公開の後でも同じだけ返せるからである。テストは `poor_house.rs` の `debt_is_paid_before_the_coins_go`、`nothing_is_asked_where_nothing_can_be_paid`、`every_play_asks_and_the_possessor_answers`。
 
 ## Q-0022 Adventures のトークンは、Inheritance の脇の札の使用に働くか
 

@@ -1560,16 +1560,23 @@ fn forager_differs(before: &State, s: &State, d: Decision, c: Choice) -> Option<
 
 /// Storeroom's and Poor House's coins counted a second way, from the public log: a coin for each
 /// card of Storeroom's second discard; four, less one for each printed Treasure of the hand Poor
-/// House showed. Only with `auto_single` off, where a step holds one play's coins, for a step with
-/// one Poor House followed once, and with nothing under the play that could give coins after it: a
-/// Reckless Vassal's second time.
+/// House showed. While the turn's player has Debt, the loss waits for that player's word (Q-0021):
+/// the play's step then gives the four alone, and the step that goes on takes one for each printed
+/// Treasure in hand. Only with `auto_single` off, where a step holds one play's coins, for a step
+/// with one Poor House followed once, and with nothing under the play that could give coins after
+/// it: a Reckless Vassal's second time.
 fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
     use crate::cards::CardFrame;
     let quiet = |f: &Frame| {
         matches!(
             f,
             Frame::Card(CardFrame::Storeroom(_))
-                | Frame::Engine(EngineFrame::ActionPhase(_) | EngineFrame::Resolved { plays_left: 0, .. })
+                | Frame::Engine(
+                    EngineFrame::ActionPhase(_)
+                        | EngineFrame::Resolved { plays_left: 0, .. }
+                        | EngineFrame::MayAct(_)
+                        | EngineFrame::Step(TurnStep::Counter(_))
+                )
         )
     };
     let alone = before.stack.as_slice().iter().all(quiet);
@@ -1582,6 +1589,9 @@ fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: 
             _ => 0,
         });
         (discarded.sum(), 0)
+    } else if pays_before_loss(d) {
+        let hand = before.kinds.slots().filter(|&k| info(before.id(k)).types.has(Types::TREASURE));
+        (0, hand.map(|k| u16::from(before.count(Loc::Hand(d.subject), k))).sum())
     } else {
         let plays = |e: &Entry| if let Entry::Played { card, .. } = *e { Some(card) } else { None };
         let hands =
@@ -1590,10 +1600,20 @@ fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: 
         let (Some(id::POOR_HOUSE), None) = (played.next(), played.next()) else { return None };
         let (Some(hand), None) = (shown.next(), shown.next()) else { return None };
         let treasures = hand.iter().filter(|&&c| info(c).types.has(Types::TREASURE)).count();
-        (4, treasures as u16)
+        let owes = s.tokens[s.turn.player.index()].debt > 0 && treasures > 0;
+        let waits = s.decision().is_some_and(pays_before_loss);
+        if waits != owes {
+            return Some(format!("Poor House took {treasures} coins, Debt to pay {owes}, asked first {waits}"));
+        }
+        (4, if waits { 0 } else { treasures as u16 })
     };
     let (got, want) = (s.turn.coins, (before.turn.coins + coins_due(before, due)).saturating_sub(lost));
     (got != want).then(|| format!("{got} coins, and the log calls for {want}: {log:?}"))
+}
+
+/// Poor House's place to pay Debt before its coins go: the decision after its one own pause.
+fn pays_before_loss(d: Decision) -> bool {
+    (d.kind.asker, d.kind.step) == (Asker::Card(id::POOR_HOUSE), 1)
 }
 
 /// The cards each player of one game trashed, counted from the choices, never from the engine's
@@ -8706,6 +8726,33 @@ mod tests {
         }
         // The picks and the close of Storeroom's second discard, then Poor House.
         assert_eq!(counted, [0, 0, 0, 3, 3]);
+        g = Game::new(&["Poor House"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::POOR_HOUSE, id::GOLD, id::COPPER], &[], &[], &[]);
+        g.action_phase();
+        g.set_debt(P0, 2);
+        for (c, coins, reported) in
+            [(card(id::POOR_HOUSE), 4, true), (Choice::PAY_DEBT, 3, false), (Choice::Stop, 1, true)]
+        {
+            let before = g.s;
+            let d = before.decision().expect("a decision");
+            let mut watched = Watched { inner: g.rng, journal: Default::default() };
+            before.clone().step_with(c, &mut watched, &mut Steps::measuring()).expect("legal");
+            let log = watched.journal.seen_by(P1);
+            g.step(c);
+            assert_eq!((g.coins(), counted_coins_differ(&before, &g.s, d, c, &log)), (coins, None), "{c:?}");
+            let mut wrong = g.s;
+            wrong.turn.coins += 1;
+            assert_eq!(counted_coins_differ(&before, &wrong, d, c, &log).is_some(), reported, "{c:?}");
+            if c == card(id::POOR_HOUSE) {
+                let mut unasked = g.s;
+                // The place, the loss, and what follows the play.
+                for _ in 0..3 {
+                    unasked.stack.pop();
+                }
+                assert!(counted_coins_differ(&before, &unasked, d, c, &log).is_some(), "the loss did not wait");
+            }
+        }
     }
 
     /// The effects of every Duration and Project that owes one are in what the player has when the

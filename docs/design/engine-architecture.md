@@ -998,6 +998,7 @@ Debt の返済は、1つの関数 `turn::offers_debt(state, subject)` が決め�
 | 手番のプレイヤーのカードの決定（Workshop の獲得、Overlord と Band of Misfits の選択、Throne Room の選択など） | 手番のプレイヤー | 出る（同じ条件） |
 | 相手のプレイヤーの決定（Militia で捨てる、Moat を見せる、Bureaucrat で置く） | 相手 | 出ない。相手のターンでないので、相手の Debt も手番のプレイヤーの Debt も返せない |
 | Possession のターンの、操られた人の決定（操る人が答える） | 操られた人（手番のプレイヤー） | 出る。返すのは操られた人の Debt で、使うのはそのターンのコインである |
+| カードがコインを減らす直前の決定（Poor House、`MayAct`） | 手番のプレイヤー | 出る。返す手が出る時にだけ尋ねる |
 | 自身の合法手がない決定（選べる山のない Overlord の選択など） | だれでも | 出ない。決定にならずに効果が終わる（返す手だけの決定を作らない） |
 
 - 数え方: 返す手は、その決定の合法手の最後に1つだけ足す。カードとフェイズの決定自身のモードは 0 から 5 で（`modes!` の検査。財宝の決定の「全部出す」はモード 0）、モード 6 と 7 を使わない。テスト `the_last_mode_means_paying_off_debt_at_every_decision_kind`（`selfcheck.rs`）が、両方の手の対局で返る全部の決定（29 の種類）を、そのままの状態と手番のプレイヤーに Debt 1 とコイン 1 以上を与えた状態で歩き、返す手が `offers_debt` の通りにちょうど1回出ることを確かめる。決定自身の答えがモード 7 を使えば、2回出るか、出ないはずの所で出て落ちる。
@@ -1006,7 +1007,18 @@ Debt の返済は、1つの関数 `turn::offers_debt(state, subject)` が決め�
 - 買うこと: コストの Debt の部分は、そのターンの操る人（`Turn::controller`、ふだんは手番のプレイヤー）の Debt になる。コインと Potion の部分は今までどおり払う。手番のプレイヤーが Debt を持つ間、購入の決定は札も Event も出さない（Stop と返す手だけ）。Debt を持ったままターンを終えてよい。
 - Possession: 支配ターンに得たトークンのうち、Debt だけを操る人が得る（Possession のページ、Dominion-Empires-Rules p.4 の Possession の注）。支配ターンに操られた人が持つ Debt は手番のプレイヤーの Debt なので購入を止め、そのターンのコインで返せる（Possession のページの戦略の節が、支配ターンに Debt を抱えていると返さない限り買えないと書く。返すのが誰の決定かを直接書いた文はないので、この部分は読みである。下の「読み」）。操る人自身の Debt は、自分のターンでないので返せない。テスト `in_a_possessed_turn_the_possessor_pays_the_possessed_player_s_debt_and_takes_bought_debt`。
 - Possession の読み（買った後）: 支配ターンに買った札の Debt は操る人が受け取るので、操られた人は（前から Debt を持たなければ）Debt を持たないままで、そのターンにもう一度買える。購入を止めるのは手番のプレイヤー（操られた人）の Debt である（`BuyAnswer`、`turn.rs` の `s.tokens[t.player]`）。直接書いた出典はないので読みである。テスト `in_a_possessed_turn_the_possessed_player_buys_again_after_buying_debt`。
-- 返す機会のない所: 返す手は、決定自身の答えがある決定の時にしか出ない。1枚のカードがコインを与え、間に決定を挟まずに同じカードの後の指示でそれを減らす形（2026-12-17 のユーザーの回答の例の形）には、この設計は返す機会を作らない。受け入れた札にこの形のものはない。この形の最初の札を受け入れる単位は、2つの指示の間に自身の答え（たとえば「続ける」）を持つ決定を置き、`offers_debt` がそこで返す手を足せるようにしなければならない。返す手だけの決定は作らない（何も選ばない効果を決定にしない）ので、その決定はただでは生まれない。Q-0021 のこの読みは [open-questions.md](../rules/open-questions.md) に回答と分けて書いた。
+- 1枚のカードの2つの指示の間: コインを与えた後に減らすカードでは、減らす前に返せなければならない（Q-0021 の回答の例）。コインを減らす動詞は `Plan::lose_coins` だけで、これが減らす手順の直前に決定 `MayAct` を置く。動詞に含めたので、カードがこの決定を忘れて減らすことはできない。
+  - 自身の答えは Stop（続ける）1つで、カードが名指した行い（`turn::Act`）ができる間だけある。できなければ、合法手のない決定として、尋ねずに終わる。行うと同じ決定に戻り、まだできればもう一度尋ねる。
+  - `lose_coins` が名指すのは、あるコインで Debt を返すこと（`Act::PayDebt`）である。減らす数が 0 なら置かない。
+  - ほかの札は `Plan::may_act` で自分で置く。名指せる行いは、ほかに、Coffers のコインも使って Debt を返すこと（`Act::PayDebtFromCoffers`。Debt があるかを読む札のため）と、Coffers を使うこと（`Act::SpendCoffers`。コインを読む札のため）がある。使う札はまだない。
+  - 指示を2回たどる使用（Reckless）と2回の使用（Throne Room）では、カードの指示の中にあるこの決定が、そのたびに尋ねられる。たどる間や使用の間に別の決定は置かない。受け入れた札に、始めに Debt、コイン、Coffers、Villagers を読むものがないからである。Poor House も、1回目に残ったコインは2回目の決定までそのまま残る。始めに読む札は、読む前に自分で `may_act` を置く。
+  - 決定の種類は、減らすカードの `Asker::Card` で、番号はそのカードの `frames!` の数（自身の決定の次）である。Poor House は 1。符号化の行には、ほかの決定と同じ `asker` と `step` で入り、欄は増えない。
+  - 主は手番のプレイヤーである。減るのはそのターンのコインだからで、支配ターンなら操る人が答える。
+  - Coffers と Villagers のためには尋ねない。Coffers を減らす前に使っても、減らした後に使うより手元のコインが多くなることはない（減った後の数は 0 で止まるだけである）。Villagers はコインを与えない。
+- 同じ形のほかの読み: 決定の答えと別にいつでもできることは Debt の返済、Coffers、Villagers の3つで、変わるのは Debt、コイン、Coffers、Villagers、Action の数と、-1 コインのトークンだけである。受け入れた札で、指示の途中にこれらを読むか減らすものは `lose_coins` を使う Poor House だけである。次の数は、2つの指示の間に手番のプレイヤーが変えられない。
+  - 手札の枚数や中身を数える札（Library、Jack of All Trades、Minion、Marquis、First Mate、Way of the Mole、Way of the Owl、Tactician、Poor House の財宝の数など）。
+  - 場の札、廃棄置き場、使った数を数える札（Bank、Forager、Stampede、Crossroads、Merchant など）。
+  - Buy の数とコストの減り。Buy を使うのは購入の決定だけで、Villagers を使うのは Action フェイズの決定だけである。
 
 ### Overlord と、消した「なる」形
 
@@ -1671,7 +1683,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 
 Altar、Armory、Count、Forager、Ironmonger、Junk Dealer、Poor House、Sage、Scavenger、Storeroom、Vagrant、Wandering Minstrel。カーネルに足したのは小さいものだけである。
 
-- コインを減らす手順（`Counter::LoseCoins`、0 で止まる。Poor House）。
+- コインを減らす手順（`Counter::LoseCoins`、0 で止まる。Poor House）。払える Debt がある時は、減らす前に返すかを尋ねる（`MayAct`、「Overlord と Debt の単位」）。
 - ある区画の札の種類をたどる読み（`State::each_kind`。Forager、Poor House）。
 - 手札全部の一度の廃棄（`Plan::trash_hand`。Count）。全部の札が動いてから、1つ目の廃棄の窓が開く（Dominion-Rules-DarkAges の PDF 3 ページ目、6 ページ目）。廃棄した Rats が引いた札は手札に残り、手札と一緒に廃棄した Market Square は反応できない。
   - 窓の積み方: 手札の枚数には、使える上限がない。そこで、自身のトリガーを持たない札の窓は、種類ごとに1つのフレーム `EngineFrame::WindowEach` にまとめる。このフレームは、窓を1つ開き、残りの枚数を持ってその下で待つ。自身のトリガーを持つ札（Rats など）の窓は1枚ずつ積み、上に置く。どの廃棄でも同じ形で積む。
@@ -1690,7 +1702,7 @@ Altar、Armory、Count、Forager、Ironmonger、Junk Dealer、Poor House、Sage�
 
 Shelters はこの単位にない。これらの札の対局も初期デッキは Estate である。使うかどうかは王国を作る側が決めて渡す設定（`Kingdom::shelters`）で、エンジンは確率を持たない（[cards/dark_ages.md](../rules/cards/dark_ages.md) の「Shelters と初期デッキ」）。準備は今、この設定のある王国を拒む。
 
-確かめは自己検査のプール 43（`DARK_AGES_POOL`、プール 38 とこの 12 枚）。`TrashRecord` は Count の手札の廃棄を、選んだ時の手札の枚数として数える。Wandering Minstrel の戻す順は、ほかの並べ戻しと同じ `PlaceKnown` が決める。戻す札が2種類以上なら、相手は、その位置にどの札があるかを忘れる。卓の相手は、並びを知らなくても、どの札が戻ったかを知っている（Q-0072）。観測は位置ごとに札を持つので、「この2枚が上の2つのどちらか」を表せず、エンジンの相手の知る情報は本来より少ない。戻す札が1種類なら順が1つなので、尋ねず、忘れない。`dark_ages_differs` は、その順を選んだ手の後に相手が上の札を知らないことと、公開した札が山札に混ざって戻らないこと（その手で受けた Famine を除く）を比べる。Forager のコインは、札と別の読みで廃棄置き場の財宝の種類を数え直して比べる（`forager_differs`）。比べるのは `auto_single` を切った対局で、手札が2枚以上あり、ほかの使用が下で待っていない時だけである。`counted_coins_differ` は、`auto_single` を切った対局で、Storeroom の2回目の捨てで増えたコインを公開のログの捨てた枚数と比べ、Poor House の後のコインを、ログが見せた手札の Treasure の枚数から数え直して比べる。比べるのは、ほかの使用が下で待っていない時だけである。
+確かめは自己検査のプール 43（`DARK_AGES_POOL`、プール 38 とこの 12 枚）。`TrashRecord` は Count の手札の廃棄を、選んだ時の手札の枚数として数える。Wandering Minstrel の戻す順は、ほかの並べ戻しと同じ `PlaceKnown` が決める。戻す札が2種類以上なら、相手は、その位置にどの札があるかを忘れる。卓の相手は、並びを知らなくても、どの札が戻ったかを知っている（Q-0072）。観測は位置ごとに札を持つので、「この2枚が上の2つのどちらか」を表せず、エンジンの相手の知る情報は本来より少ない。戻す札が1種類なら順が1つなので、尋ねず、忘れない。`dark_ages_differs` は、その順を選んだ手の後に相手が上の札を知らないことと、公開した札が山札に混ざって戻らないこと（その手で受けた Famine を除く）を比べる。Forager のコインは、札と別の読みで廃棄置き場の財宝の種類を数え直して比べる（`forager_differs`）。比べるのは `auto_single` を切った対局で、手札が2枚以上あり、ほかの使用が下で待っていない時だけである。`counted_coins_differ` は、`auto_single` を切った対局で、Storeroom の2回目の捨てで増えたコインを公開のログの捨てた枚数と比べ、Poor House の後のコインを、ログが見せた手札の Treasure の枚数から数え直して比べる。Debt があって減る前に尋ねたら、使った手では 4 コインだけが増え、「続ける」の手で手札の Treasure の枚数だけ減ることを比べる。尋ねるはずの時に尋ねなければ落ちる。比べるのは、ほかの使用が下で待っていない時だけである。
 
 ## 符号化の行の単位
 
