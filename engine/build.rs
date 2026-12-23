@@ -208,6 +208,11 @@ fn decline_names(file: &Path, code: &str) -> Vec<String> {
 fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>) -> String {
     let mut mods = String::new();
     let mut entries = String::new();
+    // The cards with no pause (`enum Frame {}`) are listed after every other one. Their
+    // `CardFrame` variants are uninhabited, and rustc takes the width of the tag from the
+    // inhabited ones alone: listed first, the tag is one byte while the cards with a pause are at
+    // most 256, and `Frame` is 15 bytes, not 16. `sizes::print_sizes` fails when it is not.
+    let mut no_pause = String::new();
     let mut checks = String::new();
     let mut errors = Vec::new();
     for dir in sorted_entries(src).into_iter().filter(|p| p.is_dir()) {
@@ -223,10 +228,12 @@ fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>) -
                     data.join(&key.0).join(format!("{}.toml", key.1)).display()
                 )
             });
-            errors.extend(decline_names(&file, &code_of(&fs::read_to_string(&file).unwrap())));
+            let code = code_of(&fs::read_to_string(&file).unwrap());
+            errors.extend(decline_names(&file, &code));
             let name = camel(&card.id);
             writeln!(mods, "    #[path = {:?}]\n    pub(crate) mod {slug};", file.display().to_string()).unwrap();
-            writeln!(entries, "    {name} => {module}::{slug},").unwrap();
+            let list = if code.contains("enum Frame {}") { &mut no_pause } else { &mut entries };
+            writeln!(list, "    {name} => {module}::{slug},").unwrap();
             let msg = |what: &str| format!("{} has types {:?} and so needs {what}", card.id, card.types);
             writeln!(
                 checks,
@@ -246,7 +253,7 @@ fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>) -
         mods.push_str("}\n");
     }
     assert!(errors.is_empty(), "card files fail the decline-name lint:\n{}", errors.join("\n"));
-    format!("{mods}\nregistry! {{\n{entries}}}\n\n{checks}")
+    format!("{mods}\nregistry! {{\n{entries}{no_pause}}}\n\n{checks}")
 }
 
 fn sorted_entries(dir: &Path) -> Vec<PathBuf> {

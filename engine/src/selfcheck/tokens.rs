@@ -22,7 +22,7 @@ use crate::zones::Loc;
 use super::{has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 38] = [
+const DRAWS_ONE: [CardId; 40] = [
     id::ARTIFICER,
     id::BAKER,
     id::BAZAAR,
@@ -35,6 +35,7 @@ const DRAWS_ONE: [CardId; 38] = [
     id::HAMLET,
     id::HARBINGER,
     id::HAVEN,
+    id::HIDEOUT,
     id::HIGHWAY,
     id::HUNTING_LODGE,
     id::HUNTING_PARTY,
@@ -51,6 +52,7 @@ const DRAWS_ONE: [CardId; 38] = [
     id::RATCATCHER,
     id::RATS,
     id::SEA_CHART,
+    id::SEER,
     id::SENTRY,
     id::SHOP,
     id::UPGRADE,
@@ -64,31 +66,38 @@ const DRAWS_ONE: [CardId; 38] = [
 ];
 
 /// The cards a play of which may draw one card for its player, by what is chosen or counted.
-const MAY_DRAW_ONE: [CardId; 12] = [
+const MAY_DRAW_ONE: [CardId; 17] = [
     id::APPRENTICE,
+    id::ARTIST,
     id::CELLAR,
     id::CITY_QUARTER,
     id::CROSSROADS,
     id::GROOM,
+    id::INNKEEPER,
     id::IRONWORKS,
     id::MAGNATE,
+    id::MARQUIS,
     id::MENAGERIE,
+    id::MODIFY,
     id::PAWN,
     id::SCRAP,
     id::STOREROOM,
     id::SWAMP_SHACKS,
+    id::TOWN,
 ];
 
 /// The cards a play of which may draw one card for the other player.
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 59] = [
+const GIVES_COINS: [CardId; 64] = [
     id::AMULET,
     id::ANVIL,
+    id::ARISTOCRAT,
     id::ARTIFICER,
     id::ASTROLABE,
     id::BANK,
+    id::BARBARIAN,
     id::BARON,
     id::BAZAAR,
     id::BISHOP,
@@ -97,6 +106,7 @@ const GIVES_COINS: [CardId; 59] = [
     id::COIN_OF_THE_REALM,
     id::COLLECTION,
     id::COUNT,
+    id::COURIER,
     id::COURTIER,
     id::CRUCIBLE,
     id::CURSED_GOLD,
@@ -129,6 +139,7 @@ const GIVES_COINS: [CardId; 59] = [
     id::POACHER,
     id::POOR_HOUSE,
     id::RELIC,
+    id::RICE,
     id::ROPE,
     id::SACRIFICE,
     id::SALVAGER,
@@ -141,6 +152,7 @@ const GIVES_COINS: [CardId; 59] = [
     id::STOREROOM,
     id::SUPPLIES,
     id::SWINDLER,
+    id::TOWN,
     id::TREASURE_TROVE,
     id::VAULT,
 ];
@@ -278,9 +290,13 @@ impl TokenRecord {
             if way != id::WAY_OF_THE_MOUSE {
                 self.take_back();
             }
-            // The one Way that gives coins: the card played with it may give none of its own.
-            if way == id::WAY_OF_THE_SHEEP {
+            // The Ways that give coins, and the one that draws one card: the card played with it
+            // may do neither of its own.
+            if [id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE].contains(&way) {
                 self.coin[d.subject.index()] = Lies::No;
+            }
+            if way == id::WAY_OF_THE_PIG {
+                self.card[d.subject.index()] = Lies::No;
             }
         }
         // A Reaction can still save the victim while it is asked.
@@ -356,6 +372,8 @@ impl TokenRecord {
                     self.coin[player.index()] = Lies::No;
                 }
                 Entry::Bought { player, event: id::BALL } => self.coin[player.index()] = Lies::Yes,
+                // With one Action in play its draw is of one card.
+                Entry::Bought { player, event: id::SEA_TRADE } => self.card[player.index()].may_go(),
                 _ => {}
             }
         }

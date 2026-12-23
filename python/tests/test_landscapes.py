@@ -186,8 +186,9 @@ def test_no_setup_message_states_a_maximum_of_zero():
 
 
 def test_each_plain_way_is_offered_and_its_game_runs_to_the_end_from_python():
-    ways = ("Way of the Mole", "Way of the Owl", "Way of the Ox", "Way of the Rat", "Way of the Sheep",
-            "Way of the Squirrel")
+    ways = ("Way of the Butterfly", "Way of the Goat", "Way of the Horse", "Way of the Mole", "Way of the Monkey",
+            "Way of the Mule", "Way of the Otter", "Way of the Owl", "Way of the Ox", "Way of the Pig",
+            "Way of the Rat", "Way of the Sheep", "Way of the Squirrel")
     for way in ways:
         g = dm.Game(KINGDOM, 7, landscapes=[way], auto_single=False)
         policy = Uniform(7)
