@@ -133,7 +133,13 @@ impl Beside {
                 self.begin_turn();
             }
             match e {
-                Entry::Received { player, fate } => self.received(*player, *fate),
+                Entry::Received { player, fate } => {
+                    // A Boon comes while nothing else resolves; a Hex can come of a card another gained.
+                    if info(*fate).types.has(Types::BOON) {
+                        self.close(s, false)?;
+                    }
+                    self.received(*player, *fate);
+                }
                 Entry::Played { .. } | Entry::Bought { .. } | Entry::Moved { verb: Verb::Cleanup, .. } => {
                     self.close(s, false)?;
                 }
@@ -174,10 +180,6 @@ impl Beside {
 
     fn received(&mut self, player: Player, fate: CardId) {
         let mut now = Added::default();
-        // A Boon comes while nothing else resolves; a Hex can come of a card another gained.
-        if info(fate).types.has(Types::BOON) {
-            self.open.clear();
-        }
         match fate {
             id::THE_FIELDS_GIFT => (now.actions, now.coins) = (1, 1),
             id::THE_FORESTS_GIFT => (now.buys, now.coins) = (1, 1),

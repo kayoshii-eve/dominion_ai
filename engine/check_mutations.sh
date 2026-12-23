@@ -2219,6 +2219,51 @@ expect lucky_coin_gains_no_silver "test result: FAILED" \
 expect lost_in_the_woods_gives_no_boon "test result: FAILED" \
   "edit src/cards/nocturne/lost_in_the_woods.rs 's/p\.receive_boon\(self\.owner\);\n//'" \
   "a_card_for_a_boon_once_at_the_start_of_the_turn"
+# What comes beside a counted card (selfcheck/beside.rs), each part of it left out: a gained Skulk's
+# Gold, Conclave's Action, a River's Gift no Druid gave, a Boon at the start of a turn; a Hex that
+# has ended still taking the next gain, a Boon's second Port asking for a third; War's count over a
+# Swindler's trash, a Shepherd's over a First Mate, a Tragic Hero's hand after a Market Square, an
+# Event's gains over the next turn; a card known on a deck under the one put back in sight, and
+# Famine without its shuffle under that card.
+expect beside_without_skulk_s_gold "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/id::SKULK => self\.open\.push\(.*?\}\),/id::SKULK => {}/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect beside_without_conclave_s_action "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/\(waited - self\.conclaves\.len\(\)\) as i64/0 * waited as i64/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect beside_without_the_river_s_gift "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/\[player\.index\(\)\] \+= 1;/[player.index()] += 0;/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect beside_without_the_moves_at_a_turn_s_start "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(hand \+ f\.hand, left \+ f\.left\)/{ let _ = f; (hand, left) }/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect beside_keeps_a_hex_that_ended "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/ \|\| waits\(o\.by\)/ || waits(o.by) || true/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect beside_asks_for_a_third_port "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/ if of_fate && !second_port / if of_fate \&\& (true || second_port) /'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect war_counted_over_a_swindler "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ && !moved && n != / \&\& (true || moved) \&\& n != /'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect shepherd_counted_over_a_first_mate "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/spent \|\| more;/spent || more \&\& false;/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect tragic_hero_counted_without_the_reaction "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/ \+ self\.reacted < 8/ < 8/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect an_event_gains_in_the_next_turn "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(Verb::Cleanup, _\) => cleaned = true,/(Verb::Cleanup, _) => cleaned = false,/'" \
+  "an_event_s_gains_end_with_its_turn"
+expect a_known_card_under_the_one_put_back_passed "test result: FAILED" \
+  "edit src/selfcheck.rs 's/n >= top \|\| of_placed\.is_none\(\)/n < top \&\& of_placed.is_none()/'" \
+  "a_card_put_on_the_deck_after_a_hex_hides_no_other"
+expect another_card_in_the_place_of_the_one_put_back_passed "test result: FAILED" \
+  "edit src/selfcheck.rs 's/n >= top \|\| of_placed\.is_none\(\)/n >= top || of_placed.is_none() \&\& false/'" \
+  "a_card_put_on_the_deck_after_a_hex_hides_no_other"
+expect famine_without_the_shuffle_under_a_card_put_back "test result: FAILED" \
+  "edit src/zones.rs 's/(let mut pool = o\.deck\.contents\(\);\n        pool\.add_all\(&o\.aside\);\n)/if true { for (k, n) in o.aside.iter() { for _ in 0..n { o.deck.push(Cell::known(k, Seen::BOTH)); } } o.aside = Counts::default(); return did(n as u16, None); }\n        \$1/'" \
+  "a_card_put_on_the_deck_after_a_hex_hides_no_other"
 
 # Landmarks that only score (m2-landmarks): no Landmark scored; each one's count wrong; Obelisk's
 # pile drawn from the wrong piles, or a game with it encoded; the self-check's own count wrong.

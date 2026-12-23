@@ -3,7 +3,7 @@
 //! turned over and received, Idol's side, Fool's three, Pixie's two, the hand after Cursed
 //! Village, Tragic Hero's eight, and Shepherd's two cards for each one discarded.
 
-use super::{prosperity::mates, reckless_pile, Entry, Verb};
+use super::{nothing_below, reckless_pile, Entry, Verb};
 use crate::chance::FateDeck;
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Player, StateCard, Types};
@@ -155,9 +155,8 @@ impl NocturneRecord {
                     })
                     .sum();
                 let spent = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0;
-                // A First Mate that leaves the stack in the step draws up to six after it.
-                let drew_up = drawn > owed && mates(s) < mates(before) && (spent || s.size(Loc::Hand(p)) == 6);
-                let right = drawn == owed || drawn < owed && spent || drew_up;
+                let more = drawn > owed && !nothing_below(before, Some(id::SHEPHERD));
+                let right = drawn == owed || drawn < owed && spent || more;
                 if !right && s.turn.number == before.turn.number {
                     return Some(format!("Shepherd drew {drawn}, {owed} owed by its discards"));
                 }
