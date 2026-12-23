@@ -1,0 +1,340 @@
+card	n	asked	gap	why
+Amulet	1	step:Choose		
+Amulet	2	step:TrashOne		
+Amulet	3	step:Choose		
+Amulet	4	step:TrashOne		
+Artificer	1	step:Discard		
+Artificer	2	step:Gain		
+Ball	1	step:GainUpToFour		
+Ball	2	step:GainUpToFour		
+Coin of the Realm	1	window:ActionResolved		
+Dungeon	1	step:Discard		
+Dungeon	2	step:Discard		
+Gear	1	step:SetAside		
+Guide	1	window:StartOfTurn		
+Guide	2	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Inheritance	1	step:Choose		
+Miser	1	step:Choose		
+Ratcatcher	1	window:StartOfTurn		
+Ratcatcher	2	step:TrashOne		
+Royal Carriage	1	window:ActionResolved		
+Trade	1	step:TrashUpToTwo		
+Transmogrify	1	window:StartOfTurn		
+Transmogrify	2	step:TrashOne		
+Transmogrify	3	step:GainUpTo		
+Apprentice	1	step:TrashOne		
+Transmute	1	step:TrashOne		
+University	1	step:GainAction		
+Barbarian	1	step:Cheaper		
+Carpenter	1	step:GainUpTo		
+Carpenter	2	step:TrashOne		
+Carpenter	3	step:GainUpTo		
+Courier	1	step:PlayOne		
+Hunter	1	step:Take		
+Hunter	2	step:Take		
+Hunter	3	step:Take		
+Hunter	4	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Innkeeper	1	step:Choose		
+Innkeeper	2	step:Discard		
+Marquis	1	step:DownToTen		
+Modify	1	step:TrashOne		
+Modify	2	step:Choose		
+Modify	3	step:GainUpTo		
+Sentinel	1	step:TrashLooked		
+Sentinel	2	step:Place		
+Town	1	step:Choose		
+Carnival	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Hamlet	1	step:ForAction		
+Hamlet	2	step:ForBuy		
+Horn of Plenty	1	step:Choose		
+Hunting Party	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Jester	1	step:Who		
+Remake	1	step:TrashOne		
+Remake	2	step:GainExactly		
+Remake	3	step:TrashOne		
+Remake	4	step:GainExactly		
+Shop	1	step:PlayOne		
+Altar	1	step:TrashOne		
+Altar	2	step:Gain		
+Armory	1	step:Gain		
+Band of Misfits	1	step:Choose		
+Beggar	1	window:AttackPlayed		
+Catacombs	1	step:Choose		
+Catacombs	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Catacombs	3	step:GainCheaper		
+Count	1	step:First		
+Count	2	step:Discard		
+Count	3	step:Topdeck		
+Count	4	step:Second		
+Forager	1	step:TrashOne		
+Hunting Grounds	1	step:Choose		
+Ironmonger	1	step:Keep		
+Junk Dealer	1	step:TrashOne		
+Market Square	1	window:Trash		
+Poor House	1	turn:MayAct	turn:MayAct	
+Rats	1	step:TrashOne		
+Sage	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Scavenger	1	step:Deck		
+Scavenger	2	step:FromDiscard		
+Squire	1	step:Choose		
+Squire	2	step:GainAttack		
+Storeroom	1	step:ForCards		
+Storeroom	2	step:ForCoins		
+Wandering Minstrel	1	step:Place		
+Wandering Minstrel	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Artisan	1	step:GainToHand		
+Artisan	2	step:PutBack		
+Bandit	1	step:TrashOne		
+Bandit	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Bureaucrat	1	step:PutBack		
+Cellar	1	step:Discard		
+Chapel	1	step:Trash		
+Harbinger	1	step:FromDiscard		
+Library	1	step:Skip		
+Library	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Militia	1	step:Discard		
+Mine	1	step:TrashTreasure		
+Mine	2	step:GainTreasure		
+Moat	1	window:AttackPlayed		
+Moneylender	1	step:TrashCopper		
+Poacher	1	step:DiscardPerEmpty		
+Remodel	1	step:TrashOne		
+Remodel	2	step:GainUpTo		
+Sentry	1	step:FateOf		
+Sentry	2	step:FateOf		
+Sentry	3	step:Order		
+Throne Room	1	step:Choose		
+Vassal	1	step:PlayIt		
+Workshop	1	step:GainUpTo		
+Advance	1	step:TrashAction		
+Advance	2	step:GainAction		
+Archive	1	step:Take		
+Archive	2	step:Take		
+Banquet	1	step:Choose		
+Legionary	1	step:ShowGold		
+Legionary	2	step:Discard		
+Overlord	1	step:Choose		
+Ritual	1	step:TrashOne		
+Sacrifice	1	step:TrashOne		
+Salt the Earth	1	step:Choose		
+Advisor	1	step:DiscardOne		
+Cartographer	1	step:DiscardLooked		
+Cartographer	2	step:Place		
+Develop	1	step:TrashOne		
+Develop	2	step:First		
+Develop	3	step:First,step:Second		
+Develop	4	step:First,step:Second		
+Haggler	1	step:Cheaper		
+Jack of All Trades	1	step:Top		
+Jack of All Trades	2	step:TrashOne		
+Margrave	1	step:Discard		
+Oasis	1	step:DiscardOne		
+Spice Merchant	1	step:TrashTreasure		
+Spice Merchant	2	step:Reward		
+Stables	1	step:DiscardTreasure		
+Wheelwright	1	step:DiscardOne		
+Wheelwright	2	step:GainAction		
+Witch's Hut	1	step:First,step:Second		
+Baron	1	step:Offer		
+Courtier	1	step:Show		
+Courtier	2	step:Choose		
+Courtyard	1	step:PutBack		
+Ironworks	1	step:GainUpTo		
+Mill	1	step:Offer,step:DiscardTwo		
+Minion	1	step:Choose		
+Minion	2	step:DiscardOwn		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Minion	3	step:DiscardTheirs		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Nobles	1	step:Choose		
+Pawn	1	step:First,step:Second		
+Replace	1	step:TrashOne		
+Replace	2	step:GainUpTo		
+Steward	1	step:Choose		
+Steward	2	step:TrashTwo		
+Swindler	1	step:Swap		
+Torturer	1	step:Choose		
+Torturer	2	step:DiscardTwo		
+Trading Post	1	step:TrashTwo		
+Upgrade	1	step:TrashOne		
+Upgrade	2	step:GainExactly		
+Wishing Well	1	step:Name		
+Bargain	1	step:Choose		
+Barge	1	step:Timing		
+Demand	1	step:Choose		
+Desperation	1	step:Take		
+Enhance	1	step:TrashOne		
+Enhance	2	step:GainUpTo		
+Gamble	1	step:PlayIt		
+Groom	1	step:GainUpTo		
+Hunting Lodge	1	step:Offer		
+Hunting Lodge	2	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+March	1	step:PlayOne		
+Populate	1	step:Next		
+Scrap	1	step:TrashOne		
+Scrap	2	step:Pick		
+Supplies	1	turn:Treasures		
+Toil	1	step:PlayOne		
+Way of the Butterfly	1	turn:ChooseWay		
+Way of the Butterfly	2	step:Offer		
+Way of the Butterfly	3	step:GainOneMore		
+Way of the Goat	1	turn:ChooseWay		
+Way of the Goat	2	step:TrashOne		
+Way of the Horse	1	turn:ChooseWay		
+Way of the Mole	1	turn:ChooseWay		
+Way of the Mole	2	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Way of the Monkey	1	turn:ChooseWay		
+Way of the Mouse	1	turn:ChooseWay		
+Way of the Mule	1	turn:ChooseWay		
+Way of the Otter	1	turn:ChooseWay		
+Way of the Owl	1	turn:ChooseWay		
+Way of the Ox	1	turn:ChooseWay		
+Way of the Pig	1	turn:ChooseWay		
+Way of the Rat	1	turn:ChooseWay		
+Way of the Rat	2	step:DiscardTreasure		
+Way of the Sheep	1	turn:ChooseWay		
+Way of the Squirrel	1	turn:ChooseWay		
+Cobbler	1	step:Gain		
+Conclave	1	step:Choose		
+Crypt	1	step:Hide		
+Crypt	2	step:Take		
+Cursed Gold	1	turn:Treasures		
+Druid	1	step:ChooseBoon		
+Famine	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Fear	1	step:DiscardOne		
+Fool	1	step:Next		
+Goat	1	step:TrashOne		
+Haunting	1	step:PutBack		
+Idol	1	turn:Treasures		
+Locusts	1	step:GainCheaper		
+Lost in the Woods	1	step:Discard		
+Lucky Coin	1	turn:Treasures		
+Pixie	1	step:Offer		
+Pooka	1	step:TrashTreasure		
+Poverty	1	step:DiscardDown		
+Raider	1	step:Discard		
+Shepherd	1	step:Discard		
+The Earth's Gift	1	step:DiscardTreasure		
+The Earth's Gift	2	step:GainUpTo		
+The Flame's Gift	1	step:TrashOne		
+The Moon's Gift	1	step:FromDiscard		
+The Sky's Gift	1	step:Offer		
+The Sky's Gift	2	step:DiscardThree		
+The Sun's Gift	1	step:DiscardLooked		
+The Sun's Gift	2	step:Place		
+The Wind's Gift	1	step:DiscardTwo		
+Tragic Hero	1	step:GainTreasure		
+War	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Werewolf	1	turn:ActionPhase,turn:NightPhase		
+Crucible	1	step:TrashOne		
+Enlarge	1	step:TrashNow		
+Enlarge	2	step:GainUpTo		
+Enlarge	3	step:TrashLater		
+Enlarge	4	step:GainUpTo		
+Figurine	1	step:DiscardAction		
+First Mate	1	step:First,step:Next		
+King's Cache	1	step:Choose		
+Maroon	1	step:TrashOne		
+Pilgrim	1	step:PutBack		
+Reckless	1	-	-	cannot matter: the only accepted card that reads coins, Poor House, gives four before it takes, so its own gap covers the second following
+Rope	1	step:MayTrash		
+Silver Mine	1	step:Gain		
+Tools	1	step:Gain		
+Anvil	1	step:DiscardTreasure		
+Anvil	2	step:GainUpToFour		
+Bishop	1	step:TrashOne		
+Bishop	2	step:MayTrash		
+Expand	1	step:TrashOne		
+Expand	2	step:GainUpTo		
+Forge	1	step:TrashAny		
+Forge	2	step:GainExactly		
+King's Court	1	step:Choose		
+Rabble	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Rabble	2	step:Place		
+Vault	1	step:DiscardForCoins		
+Vault	2	step:Offer,step:DiscardTwo		
+Ducat	1	step:MayTrash		
+Hideout	1	step:TrashOne		
+Old Witch	1	step:TrashCurse		
+Scholar	1	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Seer	1	step:Place		
+Amass	1	step:GainAction		
+Gather	1	step:GainExactly		
+Gather	2	step:GainExactly		
+Gather	3	step:GainExactly		
+Rice Broker	1	step:TrashOne		
+Sea Trade	1	step:Trash		
+Haven	1	step:SetAside		
+Island	1	step:PutOne		
+Lookout	1	step:TrashOne		
+Lookout	2	step:DiscardOne		
+Native Village	1	step:Choose		
+Salvager	1	step:TrashOne		
+Sea Witch	1	step:Discard		
+Tactician	1	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Tide Pools	1	step:Discard		
+Warehouse	1	step:Discard		
+Outpost	between-turns	-		cannot matter: the queue holds at most this turn and that of Possession, and their order is fixed by the errata
+Possession	between-turns	-		cannot matter: as for Outpost
+Possession	end-of-turn	-		cannot matter: the trashed cards come back before any other effect of this moment, and no accepted card reads the discard pile there
+Reckless	cleanup	-		cannot matter: the card goes back to its pile as it leaves play, and no other accepted effect takes it from there
+Set-up	1	-		not built: the Trait Inherited
+Start of turn	1	window:StartOfTurn,turn:WhichFirst		
+Start of turn	2	window:StartOfTurn		
+Start of turn	3	window:StartOfTurn		
+Action phase	1	turn:ActionPhase		
+Action phase	2	turn:ActionPhase		
+Action phase	3	turn:ActionPhase		
+Shadow	1	-		not built: no Shadow card
+Shadow	2	-		recorded: Q-0222 no Shadow card is built, and who orders them is open
+Playing a card	1	window:Played,turn:WhichFirst		
+Playing a card	2	turn:ChooseWay		
+Playing a card	3	turn:ActionPhase		recorded: Q-0351 cards of one kind are one choice, also where one copy has another past
+Playing a card	4	window:ActionResolved		
+Villagers	1	turn:ActionPhase		cannot matter: they are offered at the decision of the Action phase only, and no card reads the Actions left
+Coffers	1	always	-	not built: no place for an answer before an instruction that has no decision
+Debt	1	always	-	not built: no place for an answer before an instruction that has no decision
+Debt	2	turn:Buys		
+Debt	3	turn:Buys	-	not built: no effect of Clean-up gives Debt yet, and no place would open after it
+Start of Buy phase	1	window:BuyPhaseStart		
+Start of Buy phase	2	window:BuyPhaseStart		
+Buy phase: Treasures	1	turn:Treasures		
+Buy phase: Treasures	2	turn:Treasures		
+Buy phase: Treasures	3	turn:Treasures		
+Buy phase: purchases	1	turn:Buys		
+Buy phase: purchases	2	turn:Buys		
+Buy phase: purchases	3	-		not built: overpay
+Back to the Action phase	1	turn:ActionPhase		
+End of Buy phase	1	-		not built: no window for the end of the Buy phase
+End of Buy phase	2	-		not built: no window for the end of the Buy phase
+Night phase	1	turn:NightPhase		
+Gain	1	window:Gain,turn:WhichFirst		
+Gain	2	window:Gain		
+Gain	3	window:Gain		
+Gain	4	window:Gain		
+Exile	1	-		not built: the Exile mat
+Trash	1	window:Trash		
+Trash	2	window:Trash		
+Discard	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Discard	2	window:Discard		
+Discard	3	window:Discard		
+Reveal	1	-		not built: no accepted card does something when it is revealed
+Looking at cards	1	Cartographer:Place,Rabble:Place,Sentry:Order		
+Shuffle	1	window:Shuffle		
+Shuffle	2	window:Shuffle		
+Attack played	1	window:AttackPlayed		
+Attack played	2	window:AttackPlayed		
+Reaction played	1	-		not built: no accepted Reaction is played
+Duration	1	window:StartOfTurn		
+Clean-up	1	window:CleanupStart		not built: only the start of Clean-up has a window, the discard from play has none
+Clean-up	2	-		not built: the discard from play has no window
+Clean-up	3	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Clean-up	4	-		not built: the discard from play has no window
+End of turn	1	window:TurnEnd		
+Between turns	1	-		cannot matter: only Outpost and Possession give turns, and their order is fixed
+Possessed turn	1	turn:ActionPhase,turn:Treasures,turn:Buys,turn:NightPhase		
+Possessed turn	2	window:Gain		
+Possessed turn	3	-		cannot matter: no accepted effect of the end of the turn reads the discard pile
+Possessed turn	4	-		recorded: Q-0015 the returned cards lie in the order of their kinds
+Tavern mat	1	window:StartOfTurn,window:ActionResolved,window:Gain		
+Naming a card	1	Wishing Well:Name		
+Choosing at one time	1	-		not built: Masquerade
+Haven	forced	step:Return		cannot matter: one Haven holds one card

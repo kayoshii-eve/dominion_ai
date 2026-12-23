@@ -59,8 +59,9 @@ pub(super) struct ListenerRecord {
     owed: [u64; 3],
     acted: [u64; 3],
     /// The Golds that Market Squares of the turn's player brought since then: a gained Ducat may trash
-    /// a Copper, which a Market Square answers.
+    /// a Copper, which a Market Square answers. And whether the choice of the step was one.
     squares: u64,
+    square: bool,
     /// The card bought, until its gain shows; and the one Haggler's effects answer.
     paid: Option<CardId>,
     bought: Option<CardId>,
@@ -95,7 +96,9 @@ impl ListenerRecord {
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Buy), 0) if !info(card).types.has(Types::EVENT) => self.paid = Some(card),
             (Asker::Turn(_), 1) => {
-                self.squares += u64::from(card == id::MARKET_SQUARE && d.subject == s.turn.player);
+                let square = card == id::MARKET_SQUARE && d.subject == s.turn.player;
+                self.square |= square;
+                self.squares += u64::from(square);
                 if let Some(i) = HEARD.iter().position(|h| h.0 == card) {
                     self.acted[i] += 1;
                 }
@@ -128,8 +131,10 @@ impl ListenerRecord {
         self.made != [0; 3] || log.iter().any(plays)
     }
 
-    /// The first difference after the step from `before` to `s`, whose acts are `log`.
-    pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
+    /// The first difference after the step from `before` to `s`, whose acts are `log`, and `plain`
+    /// without what a Boon, a Hex or a gained Skulk did: the effects hear those gains too, but the
+    /// purchase does not owe them.
+    pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry], plain: &[Entry]) -> Option<String> {
         let player = before.turn.player;
         for e in log {
             match e {
@@ -141,7 +146,7 @@ impl ListenerRecord {
                         self.latest = Some((i, n));
                     }
                 }
-                Entry::Moved { player: p, verb: Verb::Gain, cards, top, .. } => {
+                Entry::Moved { player: p, verb: Verb::Gain, cards, .. } => {
                     for card in cards {
                         let bought = self.paid == Some(*card);
                         if bought {
@@ -149,13 +154,28 @@ impl ListenerRecord {
                         }
                         // What the possessor gains in the turn is not its player's gain.
                         if *p == player {
-                            self.gains.push((*card, *top == Some(*card)));
                             self.gained(before, *card, bought);
                         }
                     }
                 }
                 Entry::Moved { verb: Verb::ReturnFromPlay, cards, .. } if self.bought.is_some() => {
                     self.returned.extend(cards);
+                }
+                _ => {}
+            }
+        }
+        // One that answers a Boon's or a Hex's trash is not in `plain`, nor is its Gold.
+        let shown = |e: &Entry| {
+            matches!(e, Entry::Moved { player: p, verb: Verb::Discard, cards, .. }
+                if *p == player && cards.contains(&id::MARKET_SQUARE))
+        };
+        if std::mem::take(&mut self.square) && log.iter().any(shown) && !plain.iter().any(shown) {
+            self.squares -= 1;
+        }
+        for e in plain {
+            match e {
+                Entry::Moved { player: p, verb: Verb::Gain, cards, top, .. } if *p == player => {
+                    self.gains.extend(cards.iter().map(|&card| (card, *top == Some(card))));
                 }
                 _ => {}
             }
