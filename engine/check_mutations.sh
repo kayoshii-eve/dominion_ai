@@ -1227,7 +1227,7 @@ expect inn_leaves_the_deck_as_it_was "test result: FAILED" \
   "cards::hinterlands::inn::"
 expect inn_shows_the_discard_pile_to_both "test result: FAILED" \
   "edit src/cards/hinterlands/inn.rs 's/p\.look_discard\(f\.player\);/p.reveal_discard(f.player);/'" \
-  "cards::hinterlands::inn::the_rest_of_the_discard_pile_is_the_owner_s_to_know"
+  "cards::hinterlands::inn::tests::the_rest_of_the_discard_pile_is_the_owner_s_to_know"
 expect stack_bound_counts_one_cheap_souk "test result: FAILED" \
   "edit src/setup.rs 's/kingdom_pile_size\(id::SOUK\) as usize \} else/1 } else/'" \
   "a_cheap_souk_and_catacombs_stay_within_the_stack_bound"
