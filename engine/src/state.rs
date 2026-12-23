@@ -5,7 +5,7 @@ use crate::cards::Impl;
 use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, StateCard, Types};
-use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When};
+use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When, Window};
 use crate::zones::{Loc, PlayRef, Zones, IN_PLAY_CAP};
 
 /// Most card kinds one game can hold in its zones. Setup refuses a kingdom that needs more
@@ -393,7 +393,7 @@ impl KindTable {
 }
 
 /// A set of in-play records, by index: one bit per record of `InPlay`. Kept as words of bytes,
-/// not `u64`s, so that it adds no alignment to `PendingEffect` and `Move`.
+/// not `u64`s, so that it adds no alignment to `Listener` and `Move`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct HostSet(pub(in crate::kernel) [[u8; 8]; HOST_WORDS]);
 
@@ -505,18 +505,70 @@ impl HostSet {
     }
 }
 
-/// A later effect: run `frame` for `player` at `when`, `count` times. The cards in `hosts` stay
-/// in play while it waits (a Duration, and through `Zones::keep`, whatever played it).
-/// `next_turn`: a Duration's half that waits for its owner's next turn; otherwise it lasts until
-/// the end of this turn, after the `TurnEnd` window.
+/// Whose events a listener hears.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Hears {
+    /// Those of the player who registered it.
+    #[default]
+    Mine,
+}
+
+/// In whose window a listener stands, and so who picks its place among the others.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Acts {
+    /// In a window of the player who registered it.
+    #[default]
+    Owner,
+}
+
+/// How long a listener lasts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Life {
+    /// Until the end of this turn, after the `TurnEnd` window.
+    #[default]
+    ThisTurn,
+    /// A Duration's half that waits for the start of its owner's next turn.
+    NextStart,
+}
+
+/// How often each copy of a listener acts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Uses {
+    /// For the first event it wants; then the copy is gone.
+    #[default]
+    Once,
+    /// Once for every event it wants that comes after its registration (`Marks`).
+    EachTime,
+}
+
+/// What a listener hears, where it acts, how long it lasts and how often it acts. A value no
+/// card uses yet is not here; `card.rs` ("Later effects") says which are missing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Policy {
+    pub(crate) hears: Hears,
+    pub(crate) acts: Acts,
+    pub(crate) life: Life,
+    pub(crate) uses: Uses,
+}
+
+impl Policy {
+    const MINE: Policy = Policy { hears: Hears::Mine, acts: Acts::Owner, life: Life::ThisTurn, uses: Uses::Once };
+    pub(crate) const THIS_TURN: Policy = Policy::MINE;
+    pub(crate) const NEXT_START: Policy = Policy { life: Life::NextStart, ..Policy::MINE };
+    pub(crate) const EACH_TIME: Policy = Policy { uses: Uses::EachTime, ..Policy::MINE };
+}
+
+/// A later effect: run `frame` for `player` at `when`, as `policy` says, `count` times over. The
+/// cards in `hosts` stay in play while it waits (a Duration, and through `Zones::keep`, whatever
+/// played it).
 ///
 /// `frame: None` is an entry that only keeps its hosts in play (Outpost). It is never offered
 /// in a window, and the start of its player's next turn uses it up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(crate) struct PendingEffect {
+pub(crate) struct Listener {
     pub(crate) player: Player,
     pub(crate) when: When,
-    pub(crate) next_turn: bool,
+    pub(crate) policy: Policy,
     /// Copies merged into this entry. A `u16` sits in the padding before `hosts`, and plays of
     /// one kind in one turn stay far below its limit.
     pub(crate) count: u16,
@@ -524,27 +576,67 @@ pub(crate) struct PendingEffect {
     pub(crate) frame: Option<Frame>,
 }
 
-/// The pending effects. Two registrations with the same player, timing, lifetime and frame are
+impl Listener {
+    /// Whether an event of `w`'s kind and player is one this entry may act on, before its frame's
+    /// `wants` is asked.
+    pub(in crate::kernel) fn stands_in(&self, w: &Window) -> bool {
+        let heard = match self.policy.hears {
+            Hears::Mine => w.happened_to() == self.player,
+        };
+        let here = match self.policy.acts {
+            Acts::Owner => w.player == self.player,
+        };
+        self.when == w.when && self.frame.is_some() && heard && here
+    }
+}
+
+/// Most distinct `EachTime` listeners alive at once (`Kingdom::each_time_bound`): one byte each
+/// in `Marks`, which is a frame.
+pub(crate) const EACH_TIME_CAP: usize = 14;
+
+/// For one event, the copies of each `EachTime` listener that have not acted on it, by the
+/// entry's place among the `EachTime` entries of the table. Taken when the event happens and
+/// kept in the frame right below its window: a listener registered later is not in it, and a
+/// gain inside the window has its own. `EachTime` entries leave the table only at the end of the
+/// turn, when no window is open, so a place names the same entry while a window is. A byte holds
+/// 255 copies: an event that would owe a listener more panics, and no accepted kingdom is known
+/// to get there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Marks([u8; EACH_TIME_CAP]);
+
+impl Marks {
+    pub(in crate::kernel) const NONE: Marks = Marks([0; EACH_TIME_CAP]);
+
+    pub(in crate::kernel) fn left(&self, place: usize) -> u8 {
+        self.0[place]
+    }
+
+    /// One copy of the listener at `place` acts.
+    pub(in crate::kernel) fn take(&mut self, place: usize) {
+        self.0[place] -= 1;
+    }
+}
+
+/// The pending effects. Two registrations with the same player, timing, policy and frame are
 /// one entry: their hosts are united and the count goes up. They run in the same window and
 /// release their hosts at the same Clean-up, so nothing is lost by merging (B4). In a window an
 /// entry is named by its index (`Source::Pending`), shown as the card that registered it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(crate) struct Pending(Inline<PendingEffect, PENDING_CAP>);
+pub(crate) struct Pending(Inline<Listener, PENDING_CAP>);
 
 impl Pending {
-    /// Merges into the entry with equal (player, timing, lifetime, frame), or adds one. Setup's
+    /// Merges into the entry with equal (player, timing, policy, frame), or adds one. Setup's
     /// `pending_bound` keeps the table from filling; a full table here means that bound is wrong.
     pub(crate) fn add(
         &mut self,
         player: Player,
         when: When,
-        next_turn: bool,
+        policy: Policy,
         host: Option<PlayRef>,
         frame: Option<Frame>,
     ) {
         let hosts = HostSet::of(host);
-        let same =
-            |e: &PendingEffect| e.player == player && e.when == when && e.next_turn == next_turn && e.frame == frame;
+        let same = |e: &Listener| e.player == player && e.when == when && e.policy == policy && e.frame == frame;
         if let Some(e) = self.0.as_mut_slice().iter_mut().find(|e| same(e)) {
             e.hosts = e.hosts.union(hosts);
             e.count = e.count.saturating_add(1);
@@ -554,7 +646,7 @@ impl Pending {
             !self.0.is_full(),
             "pending effects would pass PENDING_CAP: the pending_bound row of the capacity table is wrong"
         );
-        self.0.push(PendingEffect { player, when, next_turn, count: 1, hosts, frame });
+        self.0.push(Listener { player, when, policy, count: 1, hosts, frame });
     }
 
     /// Every in-play card a pending effect keeps in play.
@@ -570,12 +662,28 @@ impl Pending {
         }
     }
 
-    pub(crate) fn entries(&self) -> &[PendingEffect] {
+    /// What the `EachTime` listeners owe the event of `w`, which happens now. `None` when none of
+    /// them may act on it: then the window has no `Marks` below it.
+    pub(in crate::kernel) fn marks(&self, w: &Window) -> Option<Marks> {
+        let mut marks = Marks::NONE;
+        let each = self.entries().iter().filter(|e| e.policy.uses == Uses::EachTime);
+        for (place, e) in each.enumerate().filter(|(_, e)| e.stands_in(w)) {
+            marks.0[place] = u8::try_from(e.count).expect("more copies of a listener than `Marks` holds");
+        }
+        (marks != Marks::NONE).then_some(marks)
+    }
+
+    /// The place of entry `i` in `Marks`.
+    pub(in crate::kernel) fn place(&self, i: usize) -> usize {
+        self.entries()[..i].iter().filter(|e| e.policy.uses == Uses::EachTime).count()
+    }
+
+    pub(crate) fn entries(&self) -> &[Listener] {
         self.0.as_slice()
     }
 
     /// The entries, to be rewritten in an observation's copy of the state (`State::observe`).
-    pub(in crate::kernel) fn entries_mut(&mut self) -> &mut [PendingEffect] {
+    pub(in crate::kernel) fn entries_mut(&mut self) -> &mut [Listener] {
         self.0.as_mut_slice()
     }
 
@@ -583,8 +691,8 @@ impl Pending {
         self.0.len()
     }
 
-    /// One copy of entry `i` resolves: the count drops, and the entry goes at zero.
-    pub(in crate::kernel) fn take_one(&mut self, i: usize) -> PendingEffect {
+    /// One copy of the `Once` entry `i` resolves: the count drops, and the entry goes at zero.
+    pub(in crate::kernel) fn take_one(&mut self, i: usize) -> Listener {
         let e = self.0.as_mut_slice()[i];
         if e.count > 1 {
             self.0.as_mut_slice()[i].count -= 1;
@@ -595,7 +703,7 @@ impl Pending {
     }
 
     /// Drops the entries `keep` refuses, keeping the order of the rest.
-    pub(in crate::kernel) fn retain(&mut self, keep: impl Fn(&PendingEffect) -> bool) {
+    pub(in crate::kernel) fn retain(&mut self, keep: impl Fn(&Listener) -> bool) {
         self.0.retain(keep);
     }
 }
