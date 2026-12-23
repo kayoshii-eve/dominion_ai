@@ -293,7 +293,8 @@ impl MenagerieRecord {
         let more = beside.added[before.turn.player.index()];
         let given = beside.gained.iter().filter(|&&c| c == id::SILVER).count() as u8;
         let due = (
-            before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8,
+            before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
+                - beside.landed,
             before.turn.buys + gives.buys + more.buys as u8,
             before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers + more.coins as u16),
             silvers(before).saturating_sub(was.silvers + gives.silvers + given),

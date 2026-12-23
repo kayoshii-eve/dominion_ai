@@ -113,6 +113,8 @@ pub(super) struct Beside {
     conclaves: Vec<usize>,
     /// How many of them waited on the stack before the step, and wait on it after it.
     pub(super) waiting: (u8, u8),
+    /// Conclave's Actions that came in the step.
+    pub(super) landed: u8,
 }
 
 impl Beside {
@@ -202,7 +204,8 @@ impl Beside {
         let had = self.conclaves.iter().filter(|&&at| before.stack.as_slice().get(at) == Some(&action)).count();
         self.conclaves.retain(|&at| s.stack.as_slice().get(at) == Some(&action));
         self.waiting = (had as u8, self.conclaves.len() as u8);
-        self.added[before.turn.player.index()].actions += (waited - self.conclaves.len()) as i64;
+        self.landed = (waited - self.conclaves.len()) as u8;
+        self.added[before.turn.player.index()].actions += i64::from(self.landed);
         let mut at = 0..;
         let mut rest = || log.iter().filter(|_| !taken.contains(&at.next().expect("endless"))).cloned().collect();
         let own = begins - taken.iter().filter(|&&i| i < begins).count();

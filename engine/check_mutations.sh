@@ -2717,6 +2717,10 @@ expect a_pixie_s_boon_not_kept "test result: FAILED" \
   "edit src/cards/nocturne/pixie.rs 's/self\.boon, gone\)/self.boon, false)/'" \
   "cards::nocturne::pixie"
 
+expect a_conclave_s_action_taken_for_the_picked_card_s "test result: FAILED" \
+  "edit src/selfcheck.rs 's/raised\.turn\.actions \+= self\.beside\.landed;/raised.turn.actions += 0;/'" \
+  "a_conclave_s_action_is_in_no_count_of_the_card_it_picks"
+
 expect a_known_card_under_the_one_put_back_passed "test result: FAILED" \
   "edit src/selfcheck.rs 's/placed\.iter\(\)\.rev\(\)\.nth\(usize::from\(i\)\) != Some\(&c\),/placed.iter().rev().nth(usize::from(i)).is_some_and(\|\&x\| x != c),/'" \
   "a_card_put_on_the_deck_after_a_hex_hides_no_other"

@@ -5647,6 +5647,14 @@ impl Game {
         let own = log.len() - if began { latest.len() } else { 0 };
         let (plain, plain_own) = rest.as_ref().map_or((&log[..], own), |(rest, own)| (&rest[..], *own));
         self.way_gifts.beside(s, &self.beside);
+        // The records from here on count a card's Actions: Conclave's, when it came in the step, is
+        // counted as there before it.
+        let before = {
+            let mut raised = before;
+            raised.turn.actions += self.beside.landed;
+            raised
+        };
+        let actions = actions.map(|n| n + self.beside.landed);
         self.trashes.owe(&steps.take_hits());
         let mut unshown = None;
         if call == Some(Call::Unknown) {
@@ -7693,6 +7701,21 @@ mod tests {
         g.set_hexes(hexes);
         g.action_phase();
         g
+    }
+
+    /// Conclave's Action comes in the step of the card it picked, whatever counts that card's.
+    #[test]
+    fn a_conclave_s_action_is_in_no_count_of_the_card_it_picks() {
+        for (picked, more) in [("Town", None), ("Crossroads", Some("Throne Room"))] {
+            let mut piles = vec!["Conclave", picked];
+            piles.extend(more);
+            let k = Kingdom::from_names(&piles, &[]).expect("cards the loop runs");
+            let c = CardId::by_name(picked).expect("a card");
+            let through = more.map(|n| CardId::by_name(n).expect("a card"));
+            let hand: Vec<CardId> = [id::CONCLAVE, c].into_iter().chain(through).chain([id::ESTATE]).collect();
+            let wanted: Vec<CardId> = [id::CONCLAVE].into_iter().chain(through).chain([c]).collect();
+            assert_eq!(said(fated(k, &hand, &[], &[]), &wanted, 1), None, "{picked}");
+        }
     }
 
     /// What a Boon, a Hex, a gained Skulk and Conclave add to a step is in no other card's count
