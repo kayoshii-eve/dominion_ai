@@ -603,6 +603,11 @@ impl Group {
         Group(Self::HAVEN << 1 | p.0)
     }
 
+    /// The group of number `n` of `p`; 0 is Haven's.
+    const fn numbered(p: Player, n: u8) -> Group {
+        Group(n << 1 | p.0)
+    }
+
     pub(crate) fn owner(self) -> Player {
         if self.0 & 1 == 0 {
             Player::P0
@@ -831,6 +836,15 @@ pub(crate) enum Move {
     SetAsideDown(Slot, Loc),
     /// From that group back to hand. Owner; a player who had seen the card knows it returned.
     Return(Slot, Group),
+    /// Deck top to a waiting effect's group, face down. Owner.
+    TopToWaiting(Group),
+    /// The selected cards of the player's in play to a group, face down. Which cards left play is
+    /// public.
+    PlayToWaiting(Group),
+    /// Every card of a group to hand. Owner: the other player's marks go with the cards.
+    ReturnGroup(Group),
+    /// Every card of a group to those no effect brings back. Owner, as `ReturnGroup`.
+    StrandGroup(Group),
     /// Looking at a face-down mat (`Own::face_down`), and at one card of a group: the player who controls a
     /// turn of their owner, whom the owner's right to look serves (`turn::look_face_down`). Owner.
     LookMat(Loc),
@@ -867,6 +881,9 @@ impl Move {
             | Move::VillageToHand
             | Move::SetAsideDown(..)
             | Move::Return(..)
+            | Move::TopToWaiting(_)
+            | Move::ReturnGroup(_)
+            | Move::StrandGroup(_)
             | Move::AsideToDeck(_, false)
             | Move::LookMat(_)
             | Move::LookWaiting(..) => Vis::Owner,
@@ -895,7 +912,8 @@ impl Move {
             | Move::LeavePlay(..)
             | Move::ReturnFromPlay(..)
             | Move::Inherit(_)
-            | Move::ToMat(..) => Vis::Public,
+            | Move::ToMat(..)
+            | Move::PlayToWaiting(_) => Vis::Public,
         }
     }
 }
@@ -1174,6 +1192,10 @@ impl Zones {
                 }
                 self.mv(at, card, Loc::Hand(p), l, pick)
             }
+            Move::TopToWaiting(group) => self.from_deck(p, 0, Loc::Waiting(group), l, pick),
+            Move::PlayToWaiting(group) => self.many(p, Loc::InPlay(p), Loc::Waiting(group), l, pick),
+            Move::ReturnGroup(group) => self.empty_group(group, Loc::Hand(p), l, pick),
+            Move::StrandGroup(group) => self.empty_group(group, Loc::Stranded(p), l, pick),
             Move::LookMat(at) => {
                 let (mat, seen) = self.own[p.index()].face_down(at);
                 if l.by(p.other()) {
@@ -1821,6 +1843,27 @@ impl Zones {
         self.uncover(from, pick);
         self.put(to, card, knows);
         did(1, Some(card))
+    }
+
+    /// The lowest number, from 1, of a group of `p` that holds no card. A play's effect waits
+    /// only while its group holds one, so no pending effect names a number this returns.
+    pub(in crate::kernel) fn free_group(&self, p: Player) -> Group {
+        let held = |g| self.waiting.as_slice().iter().any(|w| w.group == g);
+        let free = (1..=i8::MAX as u8).map(|n| Group::numbered(p, n)).find(|&g| !held(g));
+        free.expect("WAITING_CAP is below the number of groups")
+    }
+
+    /// Every card of group `g` to `to`, a place of its owner's.
+    fn empty_group(&mut self, g: Group, to: Loc, l: Seen, pick: &mut Picker<'_>) -> Done {
+        let mut done = 0;
+        loop {
+            let Some(card) = self.waiting_in(g).next().map(|(card, _)| card) else { break };
+            if self.mv(Loc::Waiting(g), card, to, l, pick).moved == 0 {
+                break;
+            }
+            done += 1;
+        }
+        did(done, None)
     }
 
     /// The deck position `i` from the top, fixed if unknown, to `to`. For a card that nobody is

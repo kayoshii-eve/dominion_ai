@@ -795,6 +795,34 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Return { card, group })
     }
 
+    // --- A play's own group of set-aside cards (Archive, Gear, Crypt). --------------------
+    //
+    // A play takes `State::free_group` when it has a card to set aside, moves cards there at
+    // once, and registers `at_next_turn` with a later struct that holds the group. The effect
+    // lasts while the group holds a card: register nothing for an empty group. A play whose
+    // effects are lost (`Hook::lasts`) uses `strand` or `strand_group` instead.
+
+    /// The top card of the group owner's deck, face down into `group` (Archive).
+    pub(crate) fn set_aside_top(&mut self, group: Group) -> Did<'_, 'a, C> {
+        self.step(Step::TopToWaiting { player: group.owner(), group })
+    }
+
+    /// The picked cards in play, face down into `group` (Crypt).
+    pub(crate) fn set_aside_played(&mut self, group: Group, sel: Selection) -> Spent {
+        self.step(Step::SetAsidePlayed { player: group.owner(), group });
+        Spent::of(sel)
+    }
+
+    /// Every card of `group` to its owner's hand (Gear).
+    pub(crate) fn return_group(&mut self, group: Group) -> Did<'_, 'a, C> {
+        self.step(Step::ReturnGroup { group })
+    }
+
+    /// Every card of `group` stays set aside to the end of the game.
+    pub(crate) fn strand_group(&mut self, group: Group) -> Did<'_, 'a, C> {
+        self.step(Step::StrandGroup { group })
+    }
+
     /// Moves this card, the one `me` played, from play back to its pile (Horse), as `to_tavern`.
     pub(crate) fn to_pile(&mut self, me: Me) -> Did<'_, 'a, C> {
         self.step(Step::MoveThis { me, to: Loc::Supply })
@@ -883,6 +911,13 @@ impl<'a, C> Plan<'a, C> {
     /// stays in play until it has run.
     pub(crate) fn at_next_turn<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L) {
         self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, true, Some(t.into()));
+    }
+
+    /// In the `resume` of a start-of-turn effect registered with `at_next_turn`: it comes back
+    /// at its owner's next turn after this one, and its cards stay in play until then. Call it
+    /// while the effect has something left (Archive, Crypt).
+    pub(crate) fn again_next_turn(&mut self) {
+        self.steps.again();
     }
 
     /// Keeps `me.host` in play until the start of `me`'s owner's next turn and does nothing
@@ -1119,8 +1154,8 @@ macro_rules! frames {
 
     (@size later $T:ty) => {
         const _: () = assert!(
-            ::core::mem::size_of::<$T>() == 0,
-            "a `later` frame carries nothing of its own; it takes its player from `Fired::player`"
+            ::core::mem::size_of::<$T>() <= 1,
+            "a `later` frame carries at most one byte of its own (a set-aside group); it takes its player from `Fired::player`"
         );
     };
     (@size $how:ident $T:ty) => {};

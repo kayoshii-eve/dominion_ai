@@ -6,7 +6,7 @@ use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, StateCard, Types};
 use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When};
-use crate::zones::{Loc, PlayRef, Zones, IN_PLAY_CAP};
+use crate::zones::{Group, Loc, PlayRef, Zones, IN_PLAY_CAP};
 
 /// Most card kinds one game can hold in its zones. Setup refuses a kingdom that needs more
 /// (`SetupError::TooManyKinds`). Landscapes, Boons, Hexes and States do not count. 63, not 64:
@@ -190,6 +190,11 @@ impl State {
     /// Calls `f` once for each kind with a card in `at` (Forager, Poor House).
     pub(crate) fn each_kind(&self, at: Loc, f: &mut dyn FnMut(Slot)) {
         self.zones.kinds_in(at, Slot::FIRST, f);
+    }
+
+    /// The group a play of `p`'s card takes for what it sets aside: one that holds no card.
+    pub(crate) fn free_group(&self, p: Player) -> Group {
+        self.zones.free_group(p)
     }
 
     pub(crate) fn size(&self, at: Loc) -> u16 {
@@ -587,6 +592,28 @@ impl Pending {
             self.0.remove(i);
         }
         e
+    }
+
+    /// The entry one copy of which has just run waits, with its cards in play, for its player's
+    /// turn after this one.
+    pub(in crate::kernel) fn again(&mut self, e: PendingEffect) {
+        let e = PendingEffect { when: When::Served, count: 1, ..e };
+        let same = |o: &&mut PendingEffect| {
+            (o.player, o.when, o.next_turn, o.frame) == (e.player, e.when, e.next_turn, e.frame)
+        };
+        if let Some(o) = self.0.as_mut_slice().iter_mut().find(same) {
+            o.hosts = o.hosts.union(e.hosts);
+            o.count = o.count.saturating_add(1);
+        } else {
+            self.0.push(e);
+        }
+    }
+
+    /// The turn is over: what has run in it waits for the start of a turn again.
+    pub(in crate::kernel) fn rearm(&mut self) {
+        for e in self.0.as_mut_slice().iter_mut().filter(|e| e.when == When::Served) {
+            e.when = When::StartOfTurn;
+        }
     }
 
     /// Drops the entries `keep` refuses, keeping the order of the rest.

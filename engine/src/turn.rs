@@ -64,6 +64,9 @@ pub(crate) enum When {
     /// After the Clean-up draw and before this turn's pending effects expire (The River's Gift,
     /// Dominion-Nocturne-Rules p.11).
     TurnEnd,
+    /// No window: a start-of-turn effect that comes back (`Plan::again_next_turn`) and has run
+    /// in this turn. At the turn's end it waits for the start of a turn again.
+    Served,
 }
 
 /// Something that can put an effect into a window (B2). Each is named in a decision by its
@@ -544,6 +547,24 @@ pub(crate) enum Step {
     /// A waiting effect's card back to its owner's hand.
     Return {
         card: Slot,
+        group: Group,
+    },
+    /// Deck top to a waiting effect's group, face down.
+    TopToWaiting {
+        player: Player,
+        group: Group,
+    },
+    /// The selected cards in play to a group, face down.
+    SetAsidePlayed {
+        player: Player,
+        group: Group,
+    },
+    /// Every card of a group back to its owner's hand.
+    ReturnGroup {
+        group: Group,
+    },
+    /// Every card of a group to those no effect brings back.
+    StrandGroup {
         group: Group,
     },
     ExtraTurn {
@@ -1462,8 +1483,12 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
             s.behavior(k).fire(i, &*s, steps, fired);
         }
         Source::Pending(i) => {
-            if let Some(f) = s.pending.take_one(i as usize).frame {
+            let e = s.pending.take_one(i as usize);
+            if let Some(f) = e.frame {
                 f.deliver(&*s, steps, Delivery::Fired(fired));
+                if steps.take_again() {
+                    s.pending.again(e);
+                }
             }
         }
         Source::Landscape(l) => {
@@ -1682,6 +1707,7 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
 /// waits for the turn to finish (Dominion2nd p.4, p.6).
 fn end_turn(s: &mut State, chance: &mut dyn Chance) {
     s.pending.retain(|e| e.next_turn);
+    s.pending.rearm();
     let p = s.turn.player;
     if s.turn.kind == TurnKind::Possessed {
         return_possessed_trash(s, p, chance);
@@ -2136,6 +2162,19 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::VillageToHand { player } => apply(s, player, Move::VillageToHand, chance),
         Step::SetAsideDown { player, card, to } => apply(s, player, Move::SetAsideDown(card, to), chance),
         Step::Return { card, group } => apply(s, group.owner(), Move::Return(card, group), chance),
+        Step::TopToWaiting { player, group } => {
+            if shuffle_first(s, steps, chance, player, 1, st) {
+                return None;
+            }
+            apply(s, player, Move::TopToWaiting(group), chance)
+        }
+        Step::SetAsidePlayed { player, group } => {
+            let o = apply(s, player, Move::PlayToWaiting(group), chance);
+            s.zones.clear_selected(player);
+            o
+        }
+        Step::ReturnGroup { group } => apply(s, group.owner(), Move::ReturnGroup(group), chance),
+        Step::StrandGroup { group } => apply(s, group.owner(), Move::StrandGroup(group), chance),
         Step::Inherit { player, card } => {
             let o = match card {
                 Some(k) => apply(s, player, Move::Inherit(k), chance),

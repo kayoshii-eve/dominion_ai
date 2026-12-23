@@ -62,6 +62,8 @@ pub(crate) struct Steps {
     /// With `measure`: the decisions the run loop answered itself (one legal choice, `auto_single`)
     /// and their answers, since the last `take_auto`, for the self-check's counts.
     auto: Vec<Auto>,
+    /// The later effect now running comes back at its player's next turn (`again_next_turn`).
+    again: bool,
     /// Whether what the running play sets up for a later turn stands (`lasts`).
     lasts: bool,
     /// With `measure`: the turns started since the last `take_started`, for the self-check's
@@ -215,6 +217,7 @@ impl Steps {
             measure: None,
             auto: Vec::new(),
             lasts: true,
+            again: false,
             started: Vec::new(),
             opened: Vec::new(),
             hits: Vec::new(),
@@ -340,6 +343,14 @@ impl Steps {
     /// Whether what the play now running sets up for a later turn stands (`EngineFrame::Playing`).
     pub(crate) fn lasts(&self) -> bool {
         self.lasts
+    }
+
+    pub(crate) fn again(&mut self) {
+        self.again = true;
+    }
+
+    pub(in crate::kernel) fn take_again(&mut self) -> bool {
+        core::mem::take(&mut self.again)
     }
 
     pub(crate) fn set_lasts(&mut self, lasts: bool) {
@@ -621,7 +632,11 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::ReceiveHex { player: _, hex: _ }
         | Step::DiscardHex(_)
         | Step::TakeState { player: _, state: _ }
-        | Step::ReturnState { player: _, state: _ } => {}
+        | Step::ReturnState { player: _, state: _ }
+        | Step::TopToWaiting { player: _, group: _ }
+        | Step::SetAsidePlayed { player: _, group: _ }
+        | Step::ReturnGroup { group: _ }
+        | Step::StrandGroup { group: _ } => {}
         Step::Replay { target, by } => {
             if let Some(t) = target {
                 v.record(t);

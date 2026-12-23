@@ -80,6 +80,11 @@ pub enum Verb {
     /// Native Village mat, the cards nothing brings back, or one card that waits set aside.
     LookFaceDown,
     ToTavern,
+    /// Cards in play set aside face down under a waiting effect; which left play is public
+    /// (Crypt).
+    SetAsidePlayed,
+    /// Every card of a waiting effect's group, to those none brings back.
+    Stranded,
 }
 
 /// What a player who does not know an act's cards sees of it.
@@ -139,7 +144,10 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::TopToVillage => (Verb::TopToVillage, Count),
         Move::VillageToHand => (Verb::VillageToHand, Count),
         Move::SetAsideDown(..) => (Verb::SetAsideDown, Count),
-        Move::Return(..) => (Verb::Return, Count),
+        Move::Return(..) | Move::ReturnGroup(_) => (Verb::Return, Count),
+        Move::TopToWaiting(_) => (Verb::SetAsideDown, Count),
+        Move::PlayToWaiting(_) => (Verb::SetAsidePlayed, All),
+        Move::StrandGroup(_) => (Verb::Stranded, Count),
         Move::LookMat(_) | Move::LookWaiting(..) => (Verb::LookFaceDown, Count),
     }
 }
@@ -505,6 +513,8 @@ fn rank(verb: Verb) -> u8 {
         Verb::TrashThis => 36,
         Verb::ToTavern => 37,
         Verb::AsideToHand => 38,
+        Verb::SetAsidePlayed => 39,
+        Verb::Stranded => 40,
     }
 }
 
@@ -731,7 +741,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 42;
+    const MOVES: usize = 46;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -780,6 +790,10 @@ mod tests {
             Move::DiscardFromTop(_) => 39,
             Move::AsideToDeck(_, false) => 40,
             Move::AsideToDeck(_, true) => 41,
+            Move::TopToWaiting(_) => 42,
+            Move::PlayToWaiting(_) => 43,
+            Move::ReturnGroup(_) => 44,
+            Move::StrandGroup(_) => 45,
         }
     }
 
