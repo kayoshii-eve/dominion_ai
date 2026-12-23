@@ -753,7 +753,8 @@ def endings(args: argparse.Namespace) -> list[Counted]:
     return [k for k, _ in kept if k.lost(most_points(k)) >= args.least or k.gap >= args.least]
 
 
-# The same answers, played out by the engine: every rule is asked of it and none of the sums above
+# The same answers, played out by the engine: the result of every line is the engine's, and none of the
+# sums above is used. In a draw the other player buys for the most ``points``.
 
 
 def _legal(g: dominion.Game) -> list[int]:
