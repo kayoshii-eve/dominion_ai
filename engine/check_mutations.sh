@@ -1001,7 +1001,7 @@ expect replayed_throne_room_s_pick_read_as_its_host_s "test result: FAILED" \
   "edit src/frame.rs 's/EngineFrame::Resolved \{ me, \.\. \} \| EngineFrame::NextPlay \{ me, \.\. \}/EngineFrame::Resolved { me, .. }/'" \
   "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
 expect owed_record_reads_no_discard_of_tactician_s "test result: FAILED" \
-  "edit src/selfcheck.rs 's/s\.slot_of\(id::TACTICIAN\)\.is_some\(\)/s.slot_of(id::TACTICIAN).is_some() \&\& false/'" \
+  "edit src/selfcheck.rs 's/\[id::TACTICIAN, id::HAVEN\]\.iter/[id::HAVEN].iter/'" \
   "a_second_play_by_a_throne_room_out_of_play_owes_nothing"
 expect owed_record_counts_a_play_by_the_way "test result: FAILED" \
   "edit src/selfcheck.rs 's/if card != id::TACTICIAN \&\& card != id::BARGE \{/if card != id::TACTICIAN \&\& card != id::BARGE \&\& false {/'" \
@@ -1019,7 +1019,7 @@ expect way_record_reads_the_hand_after_clean_up "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.turn\.phase == Phase::Cleanup \{\n                    \(has\[2\]/false {\n                    (has[2]/'" \
   "the_way_record_reads_no_hand_after_clean_up"
 expect started_turn_not_compared "test result: FAILED" \
-  "edit src/selfcheck.rs 's/steps\.take_started\(\)\.iter\(\)\.find_map/steps.take_started().iter().skip(1).find_map/'" \
+  "edit src/selfcheck.rs 's/turns\.iter\(\)\.find_map/turns.iter().skip(1).find_map/'" \
   "a_play_followed_in_the_step_that_starts_the_next_turn_is_owed"
 expect only_the_last_started_turn_kept "test result: FAILED" \
   "edit src/frame.rs 's/self\.started\.push\(/self.started.clear();\n            self.started.push(/'" \
