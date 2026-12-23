@@ -637,6 +637,10 @@ const LISTENING: [&str; 3] = ["Haggler", "Collection", "Hoard"];
 /// in, and those three: pool 58.
 pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIGGERS), &LISTENING);
 
+/// `LISTENER_POOL`, Groom and the cards of `MOVED`: pool 64. Cards that gain, discard and look at
+/// the deck beside every listener on a gain and those that act on the moved card itself.
+pub const MOVED_POOL: [&str; 93] = joined(&joined::<90>(&LISTENER_POOL, &["Groom"]), &MOVED);
+
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
@@ -655,7 +659,8 @@ pub const LISTENER_POOL: [&str; 89] = joined(&joined::<86>(&INTRIGUE_POOL, &TRIG
 /// each gain (58, `LISTENER_POOL`), those of 53 and the first cards of the
 /// spent tokens (59, `TOKEN_POOL`), those of 52 and Archive, Gear and Crypt (60, `GROUP_POOL`),
 /// those of 52 and the Menagerie Events (61, `MENAGERIE_EVENTS_POOL`), or those of 58 and seven
-/// more plain Ways (62, `WAYS_B_POOL`). Each draws, seed for seed,
+/// more plain Ways (62, `WAYS_B_POOL`), or those of 58, Groom, Watchtower, Den of Sin and Tunnel
+/// (64, `MOVED_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -692,6 +697,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         60 => Some(&GROUP_POOL),
         61 => Some(&MENAGERIE_EVENTS_POOL),
         62 => Some(&WAYS_B_POOL),
+        64 => Some(&MOVED_POOL),
         _ => None,
     }
 }
@@ -9037,7 +9043,8 @@ mod tests {
             game.failure
         };
         let both = Tokens::MINUS_COIN | Tokens::MINUS_CARD;
-        for name in ALLIES.iter().chain(&RENAISSANCE_RISING).chain(&WAYS_B) {
+        // Tunnel is never played.
+        for name in ALLIES.iter().chain(&RENAISSANCE_RISING).chain(&WAYS_B).chain(&MOVED[..2]) {
             let c = CardId::by_name(name).expect("a card");
             let types = info(c).types;
             let event = types.has(Types::EVENT);
