@@ -275,8 +275,15 @@ enum Owes {
 }
 
 impl MovingWays {
-    /// One answer of an agent, in the state it was given in; the card a Way sends back at it.
-    pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice, named: Option<(Types, Cost)>) -> Option<Slot> {
+    /// One answer of an agent, in the state it was given in; the card a Way sends back at it, and
+    /// whose it is.
+    pub(super) fn see(
+        &mut self,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        named: Option<(Types, Cost)>,
+    ) -> Option<(Player, Slot)> {
         self.back = None;
         let back = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 2, Choice::Card(id::WAY_OF_THE_HORSE)) => super::in_play_at_the_way(s),
@@ -303,7 +310,7 @@ impl MovingWays {
             let p = s.deciding_play().map_or(d.subject, |me| me.owner());
             (p, k, s.count(Loc::Supply, k), s.count(Loc::InPlay(p), k))
         });
-        back
+        self.back.map(|(p, k, ..)| (p, k))
     }
 
     /// An answer to what one of the two Ways asked, the run loop's own too.

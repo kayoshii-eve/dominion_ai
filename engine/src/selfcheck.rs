@@ -5054,13 +5054,16 @@ impl Game {
             self.owed.see(s, (s.turn.kind, s.turn.number), s.deciding_play(), d, c);
             self.counts.see(s, c);
             self.menagerie.see(s, s.turn.kind, d, c, named);
-            if let Some(card) = self.moving.see(s, d, c, named) {
+            if let Some((owner, card)) = self.moving.see(s, d, c, named) {
                 self.menagerie.sent_back(s, card);
                 self.traits.sent_back(s, card);
                 if let Some(r) = &mut self.druid {
                     r.sent_back(s, card);
                 }
                 self.resolving.left();
+                if let Some(r) = &mut self.mats {
+                    r.sent_back(s, owner, card);
+                }
             }
             self.counted.see(d, c, named);
             (self.counted.again, self.counted.mate_stopped) = (Vec::new(), false);

@@ -8,7 +8,7 @@ use super::TrashRecord;
 use crate::card::{Me, This};
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
-use crate::ids::{id, CardId, Player};
+use crate::ids::{id, CardId, Player, Slot};
 use crate::state::{Life, State};
 use crate::turn::TurnKind;
 use crate::view::{Entry, Verb};
@@ -114,6 +114,8 @@ enum Run {
 #[derive(Clone, Debug, Default)]
 pub(super) struct MatRecord {
     pub(super) counts: Mats,
+    /// Islands a Way sent from play back to their pile in the step: they left play, not for the mat.
+    sent: [u8; Player::COUNT],
     island: [Cards; Player::COUNT],
     village: [Cards; Player::COUNT],
     /// Every card Havens set aside and did not return, whether an effect returns it or none.
@@ -144,6 +146,11 @@ impl MatRecord {
     pub(super) fn of(s: &State) -> Option<MatRecord> {
         let has = [id::ISLAND, id::NATIVE_VILLAGE, id::HAVEN, id::TREASURE_MAP].iter().any(|&c| s.slot_of(c).is_some());
         has.then(|| MatRecord { counts: Mats { games: 1, ..Mats::default() }, ..MatRecord::default() })
+    }
+
+    /// A Way sent a card of `p` of kind `card` from play back to its pile.
+    pub(super) fn sent_back(&mut self, s: &State, p: Player, card: Slot) {
+        self.sent[p.index()] += u8::from(s.id(card) == id::ISLAND);
     }
 
     /// `play`: the play whose instructions asked `d`.
@@ -185,7 +192,10 @@ impl MatRecord {
         let gone = |e: &&Entry| {
             left_play(e).is_some_and(|c| Some(c) == reckless && [id::ISLAND, id::TREASURE_MAP].contains(&c))
         };
-        self.reckless_gone += logs[0].iter().filter(gone).count() as u64;
+        // Those a Way sent back are the trait record's to count.
+        let sent = std::mem::take(&mut self.sent).iter().map(|&n| u64::from(n)).sum::<u64>();
+        let sent = if reckless == Some(id::ISLAND) { sent } else { 0 };
+        self.reckless_gone += logs[0].iter().filter(gone).count() as u64 - sent;
         let maps = chosen.iter().filter(|(by, ..)| ![PUT, MAT, HOLD].contains(by)).count();
         let resolved = s.decision().is_none_or(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
         self.maps(before, &logs[0], maps, resolved, trashes)
@@ -232,7 +242,8 @@ impl MatRecord {
             add(&mut self.island[at], c, 1);
             self.counts.put += 1;
         }
-        for _ in logs[at].iter().filter(|e| player_of(e) == Some(p) && left_play(e) == Some(id::ISLAND)) {
+        let left = logs[at].iter().filter(|e| player_of(e) == Some(p) && left_play(e) == Some(id::ISLAND));
+        for _ in left.skip(usize::from(self.sent[at])) {
             add(&mut self.island[at], id::ISLAND, 1);
             self.counts.islands += 1;
         }
