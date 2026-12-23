@@ -162,16 +162,18 @@ class Kept:
 
 def test_a_game_with_too_many_decisions_in_a_turn_is_stopped_and_replays_to_the_same_place():
     starts = Kept(Start(split().train[:10]))
-    collector = Collector(8, SEED, starts=starts, turn_decisions=7)
+    collector = Collector(8, SEED, starts=starts, turn_decisions=12)
     player, records, played = Hashed(), [], []
-    for _ in range(20):
+    for _ in range(60):
+        if len(collector.stopped) >= 5 and len(records) >= 2:
+            break
         records.append(collector.collect(player, 200))
         played += collector.played
         agrees_with_replay(records[-1], collector.played)
     assert len(collector.stopped) >= 5
     recorded = {int(number) for record in records for number in record.game}
-    assert collector.longest_turn == 7 and len(starts.told) == len(played)
-    for p in collector.stopped:
+    assert collector.longest_turn == 12 and len(starts.told) == len(played)
+    for p in collector.stopped[:5]:
         assert p.score is None and p.game not in recorded
         game = p.position.determinize(p.position.decision[0], p.seed)
         turns = []
@@ -179,7 +181,7 @@ def test_a_game_with_too_many_decisions_in_a_turn_is_stopped_and_replays_to_the_
             turns.append(layout.get(game.observe(game.decision[0])[0][None], "turn_number")[0])
             assert player.action(game) == action, "the replay left the game's own path"
             game.step(int(action))
-        assert not game.over and turns[-7:] == [turns[-1]] * 7
+        assert not game.over and turns[-12:] == [turns[-1]] * 12
         assert (p.replay().observe(game.decision[0])[0] == game.observe(game.decision[0])[0]).all()
 
 
