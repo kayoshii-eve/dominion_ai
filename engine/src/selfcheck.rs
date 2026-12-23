@@ -8118,7 +8118,8 @@ mod tests {
     }
 
     /// Nomads gained or trashed at a turn's start: by Cobbler's gain, by The Earth's Gift that Lost
-    /// in the Woods brings, and from the deck by War, whose Hex came of Transmogrify's gain.
+    /// in the Woods brings, by the choice of The Flame's Gift, and from the deck by War, whose Hex
+    /// came of Transmogrify's gain.
     #[test]
     fn nomads_at_a_turn_s_start_are_in_its_coins() {
         let k = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("cards the loop runs");
@@ -8138,6 +8139,11 @@ mod tests {
         woods.hold(kit::P0, StateCard::LostInTheWoods);
         let wanted = [id::LOST_IN_THE_WOODS, silver, gold, nomads];
         assert_eq!(said(woods, &wanted, 3), None, "The Earth's Gift");
+        let flame = [id::THE_FLAMES_GIFT];
+        let mut woods = quiet(fated(k(&["Fool", "Nomads"]), &[], &flame, &[]), &[], &[silver, nomads]);
+        woods.hold(kit::P0, StateCard::LostInTheWoods);
+        let wanted = [id::LOST_IN_THE_WOODS, silver, nomads];
+        assert_eq!(said(woods, &wanted, 3), None, "The Flame's Gift");
         let (transmogrify, laboratory) = (id::TRANSMOGRIFY, id::LABORATORY);
         let war = fated(k(&["Transmogrify", "Cursed Village", "Laboratory", "Nomads"]), &[], &[], &[id::WAR]);
         let top = [laboratory, copper, copper, copper, copper, nomads];

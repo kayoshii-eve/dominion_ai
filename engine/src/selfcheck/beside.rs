@@ -78,8 +78,9 @@ pub(super) struct Added {
     pub(super) left: i64,
     /// The -1 Card token took a card of the gift's draw.
     pub(super) token: bool,
-    /// Coins of a Nomads the gift gained or trashed. `coins` leaves them out: most records read
-    /// Nomads' from `villages::gave`.
+    /// Coins of a Nomads the gift gained or trashed, The Flame's Gift's choice apart, which the
+    /// start-of-turn record reads itself. `coins` leaves them out: most records read Nomads' from
+    /// `villages::gave`.
     pub(super) nomads: i64,
 }
 
@@ -300,7 +301,8 @@ impl Beside {
             let place = o.place.filter(|_| o.player == player);
             let nomads = matches!(verb, Verb::Gain | Verb::Trash | Verb::TrashFromDeck)
                 && cards.contains(&id::NOMADS)
-                && player == before.turn.player;
+                && player == before.turn.player
+                && by != id::THE_FLAMES_GIFT;
             let nomads = 2 * i64::from(nomads);
             self.add(player, place, Added { hand: n * m.hand, left: n * m.left, nomads, ..Added::default() });
             if verb == Verb::Gain {
