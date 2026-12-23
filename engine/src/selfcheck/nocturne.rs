@@ -57,6 +57,7 @@ pub(super) struct NocturneRecord {
     received: [u32; 2],
     /// The Boons of the play counted last, taken back when a Way is used instead.
     last: [u32; 2],
+    /// Idols put into play in the turn in progress.
     idols: u32,
     lost: Option<Player>,
     /// The card the choice of the step takes from a hand to play it.
@@ -203,8 +204,9 @@ impl NocturneRecord {
                         id::BARD => (times, times),
                         id::PIXIE => (times, 0),
                         id::FOOL if self.lost != Some(*player) => (3, 3),
+                        // One played again is the same Idol in play.
                         id::IDOL => {
-                            self.idols += 1;
+                            self.idols += u32::from(*how == Play::Entered);
                             let odd = u32::from(self.idols % 2 == 1) * times;
                             (odd, odd)
                         }

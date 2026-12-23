@@ -163,7 +163,7 @@ impl Beside {
         }
         let ended = s.turn.number != before.turn.number;
         let begins = if ended { log.len() - of_latest } else { log.len() };
-        let (mut taken, mut gains) = (Vec::new(), false);
+        let mut taken = Vec::new();
         for (i, e) in log.iter().enumerate() {
             if i == begins {
                 self.begin_turn();
@@ -183,12 +183,9 @@ impl Beside {
                     self.fate_trashed = false;
                 }
                 Entry::Moved { player, verb, count, cards, .. } => {
-                    // The first gain of a step is what the card that asked was answered.
-                    let answers = self.asked.filter(|_| *verb == Verb::Gain && !gains);
                     let trashes = matches!(verb, Verb::Trash | Verb::TrashFromDeck);
-                    gains |= *verb == Verb::Gain;
                     self.fate_trashed &= !trashes;
-                    if self.takes(before, answers, *player, *verb, *count, cards) {
+                    if self.takes(before, *player, *verb, *count, cards) {
                         taken.push(i);
                         self.fate_trashed |= trashes;
                     }
@@ -260,17 +257,8 @@ impl Beside {
         }
     }
 
-    /// Whether the move belongs to what is open, the latest first. `answers`: the card whose
-    /// question it answers, when one did; a gain of any card is then that one's.
-    fn takes(
-        &mut self,
-        before: &State,
-        answers: Option<CardId>,
-        player: Player,
-        verb: Verb,
-        count: u16,
-        cards: &[CardId],
-    ) -> bool {
+    /// Whether the move belongs to what is open, the latest first.
+    fn takes(&mut self, before: &State, player: Player, verb: Verb, count: u16, cards: &[CardId]) -> bool {
         // What a possessed player would gain goes to the possessor.
         let owner = |o: &Open| {
             let possessed = verb == Verb::Gain && o.player == before.turn.player;
@@ -284,10 +272,10 @@ impl Beside {
             |m: &Moves| m.verb == verb && count <= m.most && m.card.is_none_or(|c| cards.iter().all(|&x| x == c));
         let (asked, older) = (self.asked, self.older);
         let found = self.open.iter().enumerate().rev().find_map(|(i, o)| {
-            // What a Hex of an earlier step left open takes no gain of another card's choice.
-            let theirs = i < older && asked.is_some_and(|by| by != o.by);
-            let gains = |m: &Moves| !(theirs && m.verb == Verb::Gain) && answers.is_none_or(|by| by == o.by);
-            let its = |m: &Moves| fits(m) && (m.card.is_some() || gains(m));
+            // What a Hex of an earlier step left open takes no gain of another card's choice, that
+            // of a card named by the Hex alone apart.
+            let theirs = verb == Verb::Gain && i < older && asked.is_some_and(|by| by != o.by);
+            let its = |m: &Moves| fits(m) && (m.card.is_some() || !theirs);
             let at = o.to_come.iter().position(its).filter(|_| owner(o) == player)?;
             Some((i, at))
         });

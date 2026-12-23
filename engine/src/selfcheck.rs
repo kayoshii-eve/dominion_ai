@@ -3483,14 +3483,23 @@ pub(crate) fn plays_picked(by: CardId, step: u8) -> Option<u8> {
     }
 }
 
-/// Whether a First Mate left the stack in the step from `before` to `s`: it draws up to six then,
-/// whatever card was played above it.
+/// Whether a First Mate finished in the step from `before` to `s`: it draws up to six then,
+/// whatever card was played above it. Its second time (Reckless) or next play can ask in the same
+/// step, so those still to come are counted with the ones on the stack.
 pub(crate) fn mate_left(before: &State, s: &State) -> bool {
-    let mates = |s: &State| {
-        let mate = |f: &&Frame| matches!(f, Frame::Card(c) if c.card_id() == id::FIRST_MATE);
-        s.stack.as_slice().iter().filter(mate).count()
+    let to_finish = |s: &State| {
+        let mate = |me: &Me| s.id(me.card()) == id::FIRST_MATE;
+        let times = |f: &Frame| match f {
+            Frame::Card(c) => u8::from(c.card_id() == id::FIRST_MATE),
+            Frame::Engine(EngineFrame::Playing { me, follow, .. }) if mate(me) => *follow,
+            Frame::Engine(
+                EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. },
+            ) if mate(me) => *plays_left,
+            _ => 0,
+        };
+        s.stack.as_slice().iter().map(times).sum::<u8>()
     };
-    mates(s) < mates(before)
+    to_finish(s) < to_finish(before)
 }
 
 /// Whether more than the play of `card` can have run in the step from `before` to `s`: the turn or
@@ -7755,6 +7764,13 @@ mod tests {
         let mut spent = fated(haggler(), &rich, &[], &[id::LOCUSTS]);
         spent.drain(id::CURSE, spent.count(Loc::Supply, id::CURSE));
         run("Locusts with no Curse to give", spent, &[id::HAGGLER, id::CURSED_VILLAGE, id::SILVER], 1);
+        // Locusts that found nothing to give stay open: neither Port that Haggler's pick brings is
+        // theirs.
+        let hand = [id::HAGGLER, gold, gold];
+        let mut ports = fated(k(&["Haggler", "Cursed Village", "Port"], &[]), &hand, &[], &[id::LOCUSTS]);
+        ports.drain(id::CURSE, ports.count(Loc::Supply, id::CURSE));
+        let wanted = [id::HAGGLER, id::CURSED_VILLAGE, id::CURSED_VILLAGE, id::PORT];
+        run("Locusts with nothing to give before two Ports", ports, &wanted, 1);
         // A card that gains when Locusts trash it does so before the Hex gives its own.
         let mut catacombs = fated(k(&["Haggler", "Cursed Village", "Catacombs"], &[]), &rich, &[], &[id::LOCUSTS]);
         catacombs.arrange(kit::P0, &rich, &[id::CATACOMBS; 3], &[], &[]);
@@ -7765,6 +7781,11 @@ mod tests {
         rat.arrange(kit::P0, &hand, &[id::MARKET_SQUARE; 3], &[], &[]);
         let wanted = [id::CURSED_VILLAGE, id::WAY_OF_THE_RAT, gold, id::MARKET_SQUARE];
         run("a Market Square that answers Locusts", rat, &wanted, 1);
+        // The Gold is not one that the purchase brings.
+        let hand = [gold, gold, id::MARKET_SQUARE];
+        let mut war = fated(k(&["Hoard", "Cursed Village", "Market Square"], &[]), &hand, &[], &[id::WAR]);
+        war.arrange(kit::P0, &hand, &[id::MARKET_SQUARE; 3], &[], &[]);
+        run("a Market Square that answers War", war, &[id::CURSED_VILLAGE, id::MARKET_SQUARE], 1);
         let banquet = fated(k(&["Cursed Village"], &["Banquet"]), &[gold], &[], &[id::GREED]);
         run("a Banquet's pick", banquet, &[id::BANQUET, id::CURSED_VILLAGE], 1);
         let ox = k(&["Conclave", "Village"], &["Way of the Ox"]);
@@ -7798,6 +7819,22 @@ mod tests {
             fool.action_phase();
             run("a Boon of Lost in the Woods", fool, &[id::FISHING_VILLAGE, id::FOOL, id::DUCHY], 4);
         }
+        // The draw of the Sea's Gift that the -1 Card token took leaves the Caravan its own.
+        let first = [id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::THE_MOUNTAINS_GIFT, seas];
+        let hand = [id::CARAVAN, id::FOOL, estate];
+        let mut fool = fated(k(&["Fool", "Caravan", "Relic"], &[]), &hand, &first, &[]);
+        fool.arrange(kit::P1, &[id::RELIC], &[id::SILVER; 8], &[], &[]);
+        let wanted = [id::CARAVAN, id::FOOL, id::RELIC, id::LOST_IN_THE_WOODS, copper, id::CARAVAN];
+        run("The Sea's Gift under the -1 Card token", fool, &wanted, 3);
+        // March plays the Village in the Buy phase, and the turn ends in that step; the next one
+        // opens with a question.
+        let mut march = fated(k(&["Cursed Village", "Guide"], &["March"]), &[], &[], &[]);
+        march.arrange(kit::P0, &[gold], &[copper; 12], &[], &[id::CURSED_VILLAGE]);
+        march.to_mat(kit::P1, id::GUIDE);
+        march.action_phase();
+        run("a Cursed Village that March plays", march, &[id::MARCH, id::CURSED_VILLAGE], 2);
+        let idol = fated(k(&["Idol", "King's Cache"], &[]), &[id::KINGS_CACHE, id::IDOL], &first[..3], &[]);
+        run("an Idol played three times", idol, &[id::KINGS_CACHE, id::IDOL], 1);
         // No other card costs five, so the Swindler's trash and War's come in one step.
         let mut swindler = fated(k(&["Swindler", "Cursed Village"], &[]), &[id::SWINDLER], &[], &[id::WAR]);
         swindler.arrange(kit::P1, &[copper; 5], &[id::DUCHY, id::SILVER, copper], &[], &[]);
@@ -7806,6 +7843,11 @@ mod tests {
         let hand = [id::FIRST_MATE, id::SHEPHERD, estate];
         let mate = fated(k(&["First Mate", "Shepherd"], &[]), &hand, &[], &[]);
         run("a Shepherd under a First Mate", mate, &hand, 1);
+        // Its second time asks in the step in which the first draws up to six.
+        let reckless = k(&["First Mate", "Shepherd"], &["Reckless"]).with_trait("Reckless", "First Mate");
+        let mut mate = fated(reckless.expect("a pile that takes the Trait"), &hand, &[], &[]);
+        mate.arrange(kit::P0, &hand, &[id::SHEPHERD; 6], &[], &[]);
+        run("a Shepherd under a Reckless First Mate", mate, &hand[..2], 1);
         let hand = [id::TRAGIC_HERO, id::MARKET_SQUARE, estate, estate, estate, estate];
         let hero = fated(k(&["Tragic Hero", "Market Square"], &[]), &hand, &[], &[]);
         run("a Market Square at a Tragic Hero's trash", hero, &[id::TRAGIC_HERO, id::MARKET_SQUARE, id::SILVER], 1);

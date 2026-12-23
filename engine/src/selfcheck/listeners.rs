@@ -59,8 +59,9 @@ pub(super) struct ListenerRecord {
     owed: [u64; 3],
     acted: [u64; 3],
     /// The Golds that Market Squares of the turn's player brought since then: a gained Ducat may trash
-    /// a Copper, which a Market Square answers.
+    /// a Copper, which a Market Square answers. And whether the choice of the step was one.
     squares: u64,
+    square: bool,
     /// The card bought, until its gain shows; and the one Haggler's effects answer.
     paid: Option<CardId>,
     bought: Option<CardId>,
@@ -95,7 +96,8 @@ impl ListenerRecord {
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Buy), 0) if !info(card).types.has(Types::EVENT) => self.paid = Some(card),
             (Asker::Turn(_), 1) => {
-                self.squares += u64::from(card == id::MARKET_SQUARE && d.subject == s.turn.player);
+                self.square = card == id::MARKET_SQUARE && d.subject == s.turn.player;
+                self.squares += u64::from(self.square);
                 if let Some(i) = HEARD.iter().position(|h| h.0 == card) {
                     self.acted[i] += 1;
                 }
@@ -160,6 +162,14 @@ impl ListenerRecord {
                 }
                 _ => {}
             }
+        }
+        // One that answers a Boon's or a Hex's trash is not in `plain`, nor is its Gold.
+        let shown = |e: &Entry| {
+            matches!(e, Entry::Moved { player: p, verb: Verb::Discard, cards, .. }
+                if *p == player && cards.contains(&id::MARKET_SQUARE))
+        };
+        if std::mem::take(&mut self.square) && log.iter().any(shown) && !plain.iter().any(shown) {
+            self.squares -= 1;
         }
         for e in plain {
             match e {

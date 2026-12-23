@@ -2532,6 +2532,15 @@ expect token_record_counts_no_coffers "test result: FAILED" \
 expect token_record_misses_way_of_the_sheep "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/if \[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE\]\.contains\(&way\) \{/if false {/'" \
   "selfcheck::tokens::"
+expect token_record_misses_a_card_that_gives_coins "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/    id::VASSAL,/    id::VILLAGE,/'" \
+  "a_vassal_played_as_the_turn_ends every_card_that_gives_coins_or_draws_one_is_listed"
+expect token_record_misses_a_card_that_draws_one "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/    id::PAWN,\n    id::SCRAP,/    id::SMITHY,\n    id::SCRAP,/'" \
+  "every_card_that_gives_coins_or_draws_one_is_listed"
+expect token_record_reads_an_older_clean_up "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/ \|\| s\.turn\.phase == Phase::Cleanup;/;/'" \
+  "a_clean_up_that_discards_nothing_and_stops_reads_the_card_token"
 expect listener_record_counts_no_market_square "test result: FAILED" \
   "edit src/selfcheck/listeners.rs 's/self\.squares \+= u64::from\(.*\);/self.squares += 0;/'" \
   "selfcheck::tests::the_listener_record_reports_each_difference"
@@ -2661,7 +2670,7 @@ expect beside_without_the_moves_at_a_turn_s_start "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(hand \+ f\.hand, left \+ f\.left\)/{ let _ = f; (hand, left) }/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_takes_the_gain_of_another_card "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/m\.card\.is_some\(\) \|\| gains\(m\)/true/'" \
+  "edit src/selfcheck/beside.rs 's/m\.card\.is_some\(\) \|\| !theirs/true/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_without_a_trashed_card_s_moves "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/TRASHED\.iter\(\)\.filter/TRASHED[..0].iter().filter/'" \
@@ -2681,6 +2690,29 @@ expect shepherd_counted_over_a_first_mate "test result: FAILED" \
 expect tragic_hero_counted_without_the_reaction "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/ \+ self\.reacted < 8/ < 8/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect a_draw_the_card_token_took_leaves_the_token "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if f\.left < 0 \|\| f\.token \{/if f.left < 0 {/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect a_cursed_village_read_in_the_next_turn "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/\(self\.village, self\.hero\) = \(None, None\);\n        \}\n        let asks/}\n        let asks/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect an_idol_played_again_counted_as_another "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/self\.idols \+= u32::from\(\*how == Play::Entered\);/self.idols += 1;/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect a_first_mate_s_second_time_not_to_come "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if mate\(me\) => \*follow,/if mate(me) => 0 * *follow,/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect a_market_square_after_a_hex_counted_for_the_purchase "test result: FAILED" \
+  "edit src/selfcheck/listeners.rs 's/self\.squares -= 1;/self.squares -= 0;/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+
+# A Hunting Lodge followed twice: its second Actions not counted, or not to come.
+expect the_lodge_record_counts_one_time "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/actions \+= 2 \* passes/actions += 2/'" \
+  "a_hunting_lodge_s_second_time_is_counted"
+expect the_lodge_record_forgets_the_second_time "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/actions \+= 2 \* follow/actions += 0 * follow/'" \
+  "a_hunting_lodge_s_second_time_is_counted"
 expect a_tragic_hero_counted_with_a_later_draw "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/let held = before.size\(Loc::Hand\(p\)\) - 1;/let held = before.size(Loc::Hand(p)) + 2;/'" \
   "a_draw_after_a_tragic_hero_is_not_the_hero_s"
