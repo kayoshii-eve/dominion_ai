@@ -3589,7 +3589,7 @@ mod rules {
         {
             let mut k = Kingdom::EMPTY;
             for &c in piles {
-                k.piles.push(c);
+                k.add_pile(c, piles.len()).expect("room");
             }
             let mut rng = Capped::test(8);
             let s = k.build(Rules { auto_single: false }, &mut rng).expect("built");

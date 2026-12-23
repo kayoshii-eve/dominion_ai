@@ -25,7 +25,7 @@ pub(crate) const LANDSCAPES: usize = 6;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Kingdom {
     /// Written by `add_pile` and, in tests, `set_pile`, which keep `kinds` with it.
-    pub(crate) piles: Inline<CardId, PILES>,
+    piles: Inline<CardId, PILES>,
     /// The kinds of the piles, pile by pile and from the top down: setup asks for them many times.
     kinds: Inline<CardId, KINGDOM_KINDS>,
     pub(crate) landscapes: Inline<CardId, LANDSCAPES>,
@@ -1052,8 +1052,13 @@ impl Kingdom {
         self.piles.as_slice().contains(&c) && (t.has(Types::ACTION) || t.has(Types::TREASURE))
     }
 
+    /// The kingdom piles, each by the card that names it.
+    pub(crate) fn piles(&self) -> &[CardId] {
+        self.piles.as_slice()
+    }
+
     /// Adds the pile that `c` names, one of `named`.
-    fn add_pile(&mut self, c: CardId, named: usize) -> Result<(), SetupError> {
+    pub(crate) fn add_pile(&mut self, c: CardId, named: usize) -> Result<(), SetupError> {
         push_once(&mut self.piles, c, "kingdom piles", named)?;
         kinds_in_pile(&c).iter().for_each(|&k| self.kinds.push(k));
         Ok(())

@@ -804,7 +804,7 @@ pub mod check {
     impl KingdomRule for PoolKingdoms {
         fn generate(&self, rng: &mut Rng) -> Result<Kingdom, SetupError> {
             let piles = self.piles.generate(rng)?;
-            let names: Vec<&str> = piles.piles.as_slice().iter().map(|c| c.name()).collect();
+            let names: Vec<&str> = piles.piles().iter().map(|c| c.name()).collect();
             let cards: Vec<&str> = self.cards.iter().map(String::as_str).collect();
             let ways: Vec<&str> = self.ways.iter().map(String::as_str).collect();
             Ok(with_ways(rng, &names, &cards, &ways))

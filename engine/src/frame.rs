@@ -1431,7 +1431,7 @@ mod paths {
     fn game(cards: &[CardId], hand: &[(CardId, u8)]) -> (State, Capped) {
         let mut k = Kingdom::EMPTY;
         for &c in cards {
-            k.piles.push(c);
+            k.add_pile(c, cards.len()).expect("room");
         }
         let mut rng = Capped::test(21);
         let mut s = k.build(Rules::default(), &mut rng).expect("built");
