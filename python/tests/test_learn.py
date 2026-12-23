@@ -20,7 +20,7 @@ FIRST_GAME = ["Cellar", "Market", "Merchant", "Militia", "Mine", "Moat", "Remode
 # Cards that ask at the start of a turn (Start phase), add a kind (Potion) for Possession, and one
 # played at Night.
 STARTING = ["Caravan", "Outpost", "Possession", "Ratcatcher", "Royal Carriage",
-            "Cellar", "Guardian", "Militia", "Moat", "Throne Room"]  # fmt: skip
+            "Cellar", "Cobbler", "Militia", "Moat", "Throne Room"]  # fmt: skip
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -34,9 +34,9 @@ def one_thread():
 @pytest.fixture(scope="module")
 def rows():
     """Rows of uniform self-play: random kingdoms, and one kingdom with start-of-turn cards where
-    Guardian, Potion and Possession are bought and played whenever offered."""
-    # Where two are offered the later one is taken: the cheap Night card gives way to the other two.
-    wanted = [choice_of(c) for c in ("Guardian", "Potion", "Possession")]
+    Cobbler, Potion and Possession are bought and played whenever offered."""
+    # Where two are offered the later one is taken. Cobbler, the Night card, costs more than Potion.
+    wanted = [choice_of(c) for c in ("Potion", "Cobbler", "Possession")]
     obs, mask = [], []
     for kingdom in (None, STARTING):
         env, uniform = dm.VecEnv(32, 1, kingdom), Uniform(1)
