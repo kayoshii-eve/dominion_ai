@@ -2620,6 +2620,9 @@ expect token_record_misses_a_card_that_draws_one "test result: FAILED" \
 expect token_record_reads_an_older_clean_up "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/ \|\| s\.turn\.phase == Phase::Cleanup;/;/'" \
   "a_clean_up_that_discards_nothing_and_stops_reads_the_card_token"
+expect token_record_misses_a_turn_passed_in_the_step "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/filter\(\|&p\| passed \|\| p == s\.turn\.player\)/filter(|&p| p == s.turn.player)/'" \
+  "a_coin_at_the_start_of_a_turn_passed_in_the_step_takes_the_token"
 expect listener_record_counts_no_market_square "test result: FAILED" \
   "edit src/selfcheck/listeners.rs 's/self\.squares \+= u64::from\(.*\);/self.squares += 0;/'" \
   "selfcheck::tests::the_listener_record_reports_each_difference"

@@ -430,19 +430,23 @@ impl TokenRecord {
     }
 
     /// After `read`: what the Durations gave at a start of turn in the step, by what `owed` holds of
-    /// them or by a play in the step itself.
+    /// them or by a play in the step itself. A turn that asked nothing began and ended in the step,
+    /// and the turn now open need not be its player's.
     pub(super) fn starts(&mut self, before: &State, s: &State, log: &[Entry], owed: &OwedRecord) {
         if s.turn.number == before.turn.number && before.turn.phase != Phase::Start {
             return;
         }
-        let p = s.turn.player;
-        let gives =
-            |c: &CardId| owed.owes(p, *c) || log.iter().any(|e| matches!(e, Entry::Played { card, .. } if card == c));
-        if DRAWS_ONE_LATER.iter().any(gives) {
-            self.card[p.index()].may_go();
-        }
-        if GIVES_COINS_LATER.iter().any(gives) {
-            self.coin[p.index()].may_go();
+        let passed = s.turn.number.wrapping_sub(before.turn.number) > 1;
+        for p in [Player::P0, Player::P1].into_iter().filter(|&p| passed || p == s.turn.player) {
+            let gives = |c: &CardId| {
+                owed.owes(p, *c) || log.iter().any(|e| matches!(e, Entry::Played { card, .. } if card == c))
+            };
+            if DRAWS_ONE_LATER.iter().any(gives) {
+                self.card[p.index()].may_go();
+            }
+            if GIVES_COINS_LATER.iter().any(gives) {
+                self.coin[p.index()].may_go();
+            }
         }
     }
 
