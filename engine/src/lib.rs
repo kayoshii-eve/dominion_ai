@@ -36,8 +36,9 @@ pub use kernel::{obscheck, selfcheck};
 
 pub use batch::check as batchcheck;
 pub use batch::{
-    accepted_kingdom_cards, actor_row, game_seeds, outcome, random_kingdoms, BatchError, Buffers, Ended, FixedKingdom,
-    GameSeeds, Timing, VecEnv, Written, DEFAULT_TURN_LIMIT, MAX_TURN_LIMIT,
+    accepted_kingdom_cards, actor_row, cut_result, game_seeds, outcome, random_kingdoms, BatchError, Buffers, Ended,
+    FixedKingdom, GameSeeds, ListedKingdoms, Placed, Timing, VecEnv, Written, DEFAULT_TURN_LIMIT, FIRST_PLACED_GAME,
+    MAX_TURN_LIMIT,
 };
 pub use chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 pub use decision::{Asker, Choice, Decision, DecisionKind, GameResult, Illegal, Legal, Status};

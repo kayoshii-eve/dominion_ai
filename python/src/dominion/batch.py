@@ -20,11 +20,10 @@ class Batch:
     ``agent_score`` and ``agent_outcome`` give the same by agent (column 0 is agent A).
 
     A game whose turn number passed the environment's ``turn_limit`` ends there: its row is
-    ``done`` with ``ended_limit`` true, and its ``score`` and ``outcome`` are 0. That 0 means
-    "no result", not a tie and not zero points: the engine gives no public reader of the points
-    of a game in progress, so such a game was not scored. Never sum, average or compare the
-    ``score`` or ``outcome`` of a row with ``ended_limit`` true; select ``done & ~ended_limit``
-    first.
+    ``done`` with ``ended_limit`` true. Its ``score`` is the engine's own score of the position it
+    was cut at. The rules did not end that game, so those points alone decide its ``outcome``:
+    level points are a tie at every limit, whoever has had fewer turns. A caller for whom the points
+    at the cut are not a result selects ``done & ~ended_limit``.
 
     The last position of a game is never returned. Its final Supply, which both players see, is
     in ``ended_card`` and ``ended_supply`` of the row, by the card slots of the game that ended,
@@ -42,13 +41,13 @@ class Batch:
     mask: np.ndarray  # (n, ACTIONS) bool
     seat: np.ndarray  # (n,) uint8, the deciding player
     seat_a: np.ndarray  # (n,) uint8, the seat agent A takes in this game
-    game: np.ndarray  # (n,) uint64, the game's number in the run's seed stream
+    game: np.ndarray  # (n,) uint64, the game's number in the run's seed stream, or from FIRST_PLACED_GAME on
     done: np.ndarray  # (n,) bool, the step ended this row's game; a new game is shown
-    score: np.ndarray  # (n, 2) int16, final points by seat of the game that ended; 0 and no result if ended_limit
-    outcome: np.ndarray  # (n, 2) int8, 1 win, 0 tie, -1 loss by seat; 0 and no result if ended_limit
+    score: np.ndarray  # (n, 2) int16, points by seat of the game that ended, at the cut if ended_limit
+    outcome: np.ndarray  # (n, 2) int8, 1 win, 0 tie, -1 loss by seat, on the points at the cut if ended_limit
     ended_game: np.ndarray  # (n,) uint64, the number of the game that ended
     ended_seat_a: np.ndarray  # (n,) uint8, the seat agent A took in the game that ended
-    ended_limit: np.ndarray  # (n,) bool, the game that ended passed the turn limit: score and outcome are no result
+    ended_limit: np.ndarray  # (n,) bool, the game that ended passed the turn limit and was cut there
     ended_card: np.ndarray  # (n, KINDS) int16, the card numbers of the game that ended; -1 for no card
     ended_supply: np.ndarray  # (n, KINDS) int16, cards left in its Supply, by the slots of ended_card
     ended_trash: np.ndarray  # (n, KINDS) int16, cards in its trash, by the slots of ended_card
@@ -88,15 +87,13 @@ class Batch:
     @property
     def agent_outcome(self) -> np.ndarray:
         """(n, 2) int8: the outcome of the game that ended in each row, column 0 for agent A and
-        column 1 for agent B. 0 where ``done`` is false, and 0 where ``ended_limit`` is true,
-        where it means no result and not a tie."""
+        column 1 for agent B. 0 where ``done`` is false."""
         return self._by_agent(self.outcome)
 
     @property
     def agent_score(self) -> np.ndarray:
-        """(n, 2) int16: the final points of the game that ended in each row by agent, as
-        ``agent_outcome``: 0 where ``done`` is false, and 0 meaning no result where
-        ``ended_limit`` is true."""
+        """(n, 2) int16: the points of the game that ended in each row by agent, as
+        ``agent_outcome``: 0 where ``done`` is false."""
         return self._by_agent(self.score)
 
 
@@ -126,6 +123,26 @@ def _actions(actions: object, n: int) -> np.ndarray:
     return np.ascontiguousarray(a, dtype=np.uint16)
 
 
+def _naturals(values: object, what: str) -> np.ndarray:
+    """A private ``uint64`` copy of a one-dimensional array of integers from 0 to 2**64 - 1."""
+    a = np.array(values)
+    exact = a.dtype.kind in "iu"
+    if not exact and not isinstance(values, np.ndarray):
+        # NumPy makes floats of a list with integers on both sides of 2**63: read them as given.
+        given = np.array(values, dtype=object)
+        if all(type(v) is int or isinstance(v, np.integer) for v in given.flat):
+            a, exact = given, True
+    if a.size and not exact:
+        raise TypeError(f"{what} must be integers, got {a.dtype}")
+    if a.ndim != 1:
+        raise ValueError(f"{what} has shape {a.shape}, needs one dimension")
+    if a.size and a.min() < 0:
+        raise ValueError(f"{what} holds {int(a.min())}, below 0")
+    if a.size and a.max() > 2**64 - 1:
+        raise ValueError(f"{what} holds {int(a.max())}, above 2**64 - 1")
+    return np.ascontiguousarray(a, dtype=np.uint64)
+
+
 class VecEnv:
     """``n`` games stepped together, one row per game.
 
@@ -133,6 +150,9 @@ class VecEnv:
     from ``dominion.kingdom_cards()``. ``landscapes`` names the Events and Ways of a named
     kingdom ("Inheritance", "Way of the Mouse"), and ``mouse`` the kingdom card Way of the Mouse
     sets aside. ``traits`` maps each Trait to the kingdom pile it is on (``{"Cheap": "Village"}``).
+    ``kingdoms`` is a list of kingdoms of ten cards each, in place of ``kingdom``: every game draws
+    one of them, each entry equally likely, and no game has another, so that kingdoms kept out of
+    training stay out.
     A kingdom or a game the engine refuses raises ``ValueError`` with the engine's message when
     the environment is built. Random kingdoms have no landscape. With ``auto_single`` the engine answers a decision with
     one legal choice itself, except the first decision of a turn after a turn that returned
@@ -173,6 +193,7 @@ class VecEnv:
         landscapes: Sequence[str] = (),
         mouse: str | None = None,
         traits: dict[str, str] | None = None,
+        kingdoms: Sequence[Sequence[str]] | None = None,
     ):
         self._env = NativeVecEnv(
             n,
@@ -183,6 +204,7 @@ class VecEnv:
             list(landscapes),
             mouse,
             traits,
+            [list(k) for k in kingdoms] if kingdoms is not None else None,
         )
         self.seed = seed
 
@@ -216,6 +238,30 @@ class VecEnv:
         a = _actions(actions, self.n)
         out = self._out(out)
         self._env.step(a, *out.arrays())
+        return out
+
+    def place(self, rows: object, games: Sequence[Game], seeds: object, out: Batch) -> Batch:
+        """Puts the position of ``games[j]`` into row ``rows[j]``, in place of the game there, and
+        returns ``out``, the batch the last ``reset`` or ``step`` wrote. The game that was in the row
+        is dropped without a result; the handle is only read.
+
+        The placed game is dealt as ``games[j].determinize(actor, seeds[j])`` deals it for the
+        deciding player ``actor``: every card that player knows of stays where it is, the others
+        are dealt at random, and the chance source goes on from the same seed. The row is that
+        player's observation of ``games[j]``, whatever the seed.
+
+        Only ``obs``, ``mask``, ``seat``, ``seat_a`` and ``game`` of the named rows are written.
+        ``done``, ``score`` and the other results still tell of the game that ended in the row at the
+        last ``step``, so they can be read before or after. Placed games are numbered from
+        ``dominion.FIRST_PLACED_GAME`` in the order given, anew after each ``reset``; a row takes the
+        next game of the seed stream when its placed game ends. ``kingdoms`` does not limit what is
+        placed.
+
+        ``ValueError`` for a row outside ``0..n`` or named twice, for lengths that differ, and for a
+        position past ``turn_limit`` or of a game with another ``auto_single``; ``GameOverError`` for
+        a game that has ended; ``RuntimeError`` before ``reset``. Nothing is changed then."""
+        _check_out(out, self.n)
+        self._env.place(_naturals(rows, "rows"), list(games), _naturals(seeds, "seeds"), *out.arrays())
         return out
 
     def sample_game(self, i: int, seed: int) -> Game:
