@@ -11532,6 +11532,11 @@ pub(crate) mod kit {
     /// holds `hand` beside the card that plays, over `top`, and `x`'s instructions have run up to
     /// their first decision.
     pub(crate) fn commanded(x: CardId, hand: &[CardId], top: &[CardId]) -> Vec<(CardId, Game)> {
+        commanded_beside(&[], x, hand, top)
+    }
+
+    /// `commanded` in kingdoms that have the piles of `beside` too.
+    pub(crate) fn commanded_beside(beside: &[&str], x: CardId, hand: &[CardId], top: &[CardId]) -> Vec<(CardId, Game)> {
         let cost = crate::ids::info(x).cost.expect("a card with a cost").coins;
         let start = |mut g: Game, by: CardId| {
             g.arrange(P0, &[&[by], hand].concat(), top, &[], &[]);
@@ -11542,19 +11547,20 @@ pub(crate) mod kit {
         let mut out = Vec::new();
         for by in [id::OVERLORD, id::BAND_OF_MISFITS] {
             if cost <= if by == id::OVERLORD { 5 } else { 4 } {
-                let mut g = start(Game::new(&[x.name(), by.name(), "Village", "Moat"]), by);
+                let mut g = start(Game::new(&[&[x.name(), by.name(), "Village", "Moat"], beside].concat()), by);
                 g.play(x);
                 out.push((by, g));
             }
         }
         if cost <= 4 {
-            let mut g = Game::traits(&[x.name(), "Village", "Moat"], &["Inheritance"], &[]);
+            let mut g = Game::traits(&[&[x.name(), "Village", "Moat"], beside].concat(), &["Inheritance"], &[]);
             let k = g.slot(x);
             g.run_steps(&[crate::turn::Step::Inherit { player: P0, card: Some(k) }]);
             out.push((id::INHERITANCE, start(g, id::ESTATE)));
         }
         if (2..=3).contains(&cost) {
-            let mut g = start(Game::mouse(&["Village", "Moat"], x.name(), Rules::default(), 17), id::VILLAGE);
+            let piles = [&["Village", "Moat"], beside].concat();
+            let mut g = start(Game::mouse(&piles, x.name(), Rules::default(), 17), id::VILLAGE);
             g.step(card(id::WAY_OF_THE_MOUSE));
             out.push((id::WAY_OF_THE_MOUSE, g));
         }
@@ -11695,8 +11701,13 @@ pub(crate) mod kit {
     /// P0 has just started playing `card` through `host`, holding `hand` beside it, over `top`
     /// and then twelve Coppers.
     pub(crate) fn hosted(host: Host, card: CardId, hand: &[CardId], top: &[CardId]) -> Game {
+        hosted_beside(&[], host, card, hand, top)
+    }
+
+    /// `hosted` in a kingdom that has the piles of `beside` too.
+    pub(crate) fn hosted_beside(beside: &[&str], host: Host, card: CardId, hand: &[CardId], top: &[CardId]) -> Game {
         let piles = [card.name(), "Throne Room", "Royal Carriage", "Overlord", "Band of Misfits"];
-        let mut g = Game::traits(&piles, &["Inheritance"], &[]);
+        let mut g = Game::traits(&[&piles, beside].concat(), &["Inheritance"], &[]);
         let first = match host {
             Host::Hand | Host::Carriage => card,
             Host::Throne => id::THRONE_ROOM,

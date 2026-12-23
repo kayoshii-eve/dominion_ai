@@ -172,6 +172,84 @@ mod tests {
         }
     }
 
+    /// Played twice or by another card or Way, up to six in hand.
+    #[test]
+    fn every_way_of_playing_it_draws_up_to_six() {
+        for &host in Host::of(id::WATCHTOWER) {
+            let mut g = hosted(host, id::WATCHTOWER, &[id::COPPER], &[]);
+            host.again(&mut g);
+            assert_eq!(g.size(Loc::Hand(P0)), 6, "{host:?}");
+        }
+        let played = commanded(id::WATCHTOWER, &[id::COPPER], &[id::COPPER; 12]);
+        assert_eq!(played.len(), 4);
+        for (by, g) in played {
+            assert_eq!(g.size(Loc::Hand(P0)), 6, "{by:?}");
+        }
+    }
+
+    /// A gain made by a card that another card or Way plays opens the window, once for each of the
+    /// plays, and the Watchtower stays in hand.
+    #[test]
+    fn it_answers_each_gain_of_a_card_played_by_another() {
+        let answer = |g: &mut Game, how: &str| {
+            g.step(card(id::SILVER));
+            assert_eq!(offered(&g.legal()), vec![None, Some("Watchtower")], "{how}");
+            g.step(TOWER);
+            g.step(TRASH);
+        };
+        let beside = ["Watchtower"];
+        for &host in Host::of(id::WORKSHOP) {
+            let mut g = hosted_beside(&beside, host, id::WORKSHOP, &[id::WATCHTOWER], &[]);
+            for n in 0..host.plays() {
+                if n == 1 {
+                    host.again(&mut g);
+                }
+                answer(&mut g, &format!("{host:?}"));
+            }
+            assert_eq!(u16::from(g.count(Loc::Trash, id::SILVER)), host.plays(), "{host:?}");
+        }
+        for (by, mut g) in commanded_beside(&beside, id::WORKSHOP, &[id::WATCHTOWER], &[]) {
+            answer(&mut g, by.name());
+            assert_eq!(g.count(Loc::Trash, id::SILVER), 1, "{by:?}");
+        }
+    }
+
+    /// A Reckless Workshop gains twice and the window opens twice; a Reckless Watchtower draws up
+    /// to six and goes back to its pile.
+    #[test]
+    fn beside_reckless() {
+        let mut g = Game::traits(&["Watchtower", "Workshop"], &["Reckless"], &[("Reckless", "Workshop")]);
+        g.arrange(P0, &[id::WORKSHOP, id::WATCHTOWER], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.play(id::WORKSHOP);
+        for _ in 0..2 {
+            g.step(card(id::SILVER));
+            g.step(TOWER);
+            g.step(DECK);
+        }
+        assert_eq!(g.count(Loc::Deck(P0), id::SILVER), 2);
+
+        let mut g = Game::traits(&["Watchtower"], &["Reckless"], &[("Reckless", "Watchtower")]);
+        g.arrange(P0, &[id::WATCHTOWER], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        let pile = g.count(Loc::Supply, id::WATCHTOWER);
+        g.play(id::WATCHTOWER);
+        assert_eq!(g.size(Loc::Hand(P0)), 6);
+        g.next_turn();
+        assert_eq!(g.count(Loc::Supply, id::WATCHTOWER), pile + 1);
+    }
+
+    /// An Estate that inherited it plays it (`hosted`), and in hand is no Watchtower: Estates get
+    /// its play alone (`docs/rules/cards/adventures.md`, Inheritance).
+    #[test]
+    fn an_estate_that_inherited_it_does_not_react() {
+        let mut g = Game::inheriting(id::WATCHTOWER, &[id::ESTATE], &[id::COPPER; 6]);
+        let silver = g.slot(id::SILVER);
+        g.run_steps(&[Step::Gain { player: P0, card: silver, to: GainTo::Discard, own: true, bought: false }]);
+        assert_eq!(g.asks(), Some((P0, WINDOW, 0)), "no window");
+        assert_eq!(g.count(Loc::Discard(P0), id::SILVER), 1);
+    }
+
     /// The verbs for the cards to come: into the hand, played, set aside, and a gain from the trash.
     #[test]
     fn the_card_goes_to_the_hand_or_into_play() {
