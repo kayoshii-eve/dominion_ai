@@ -1264,7 +1264,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | ランドスケープ | 6 | 準備で拒否。 |
 | Trait `Kingdom::traits`、`Landscapes::traits` | 2 | 準備で拒否（`Kingdom::with_trait` の `SetupError::Capacity`）。 |
 | Supply の山 | 24 | 準備で拒否。 |
-| 分割の山の種類 `PileOrder::Runs` | 4 | 準備で拒否。M1 にはない。Castles の 8 は後の作業。 |
+| 何種類かの札の山の札 `Column` | 16 | ルールから。分割された山は 10 枚、2人戦の Castle は 8 枚で、戻る札は山から出た札なので超えない。 |
 | 1つの決定の手 `Legal::MAX` | 128 | ルールから。63 種類 + ランドスケープ 6 + モード 8 + Stop = 78。Wishing Well の名前は、そのゲームにある種類（`MAX_KINDS` の 63 まで）から選ぶので収まる。ゲームにない札まで名指す決定はない。 |
 | フレームの積み `STACK_CAP` | 512 | `Steps::flush` が積む前に実行時に確かめ、超えればこの行を名指しして止まる。準備の `stack_bound` は、ループが積むフレームから種類ごとに導く（`setup.rs` の `stack_bound_of`）: 使用の下の 2（財宝なら 3）、使用が開く窓と `Playing`、窓が源を解決する時の窓自身と源のフレーム（王国の種類の `fires` の最大）、フックと続きのフレーム（`RUNS` の `plan` と `cont`）、廃棄に働くもの（Tomb、Rats など。`on_trash`）のある王国では、一度に廃棄する札の窓（`trashes`。下の「Tomb と Pooka の単位」）、獲得した札自身のトリガーか、獲得のたびに働く効果のある王国では、獲得の窓の上のフレーム（`on_gain`。後の方は種類の和で、窓ごとの `Marks` を含む）。別の札を使う種類（`Impl::plays_cards`）の札1枚ごとに1段を足す。Throne Room と Vassal は、自分が始めた使用の下に `Resolved` しか残さないからである。基本セットで最も深い王国は 8 + 20 = 28 で、`STACK_CAP` より小さい（テスト `no_kingdom_of_the_base_set_is_refused_for_a_bound`）。512 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 477（Count の手札の廃棄を含まない。「場の記録の容量」の節）も、今の札の最悪の王国に Way に置いた Vassal、Inheritance、Reckless を全部足した 469 も持てる。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。測った値は「基本セットの単位で確かめたこと」にある。試金石の第1群の単位で、使用の外のもう1つの深い所として、ターンの始めの窓が保留効果を解決する所（Action の決定、`SetPhase`、窓、効果のフレーム。`RUNS` の `starts`、Caravan の引きとシャッフルで 2）を足した。3 + 2 = 5 は財宝の使用の 5 と等しく、上限を決めない。 |
 | 窓の使用済み | 64 + 8 ビット | 溢れない。手札と場の札は `Slot` ごと、ランドスケープは番号ごと。酒場の札と保留効果は印を使わない（マットの枚数と項目の数で消える）。 |
@@ -1369,7 +1369,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 直さず、後の単位で扱うもの。
 
-- 待てるもの: Castles のための `Runs` の 8（+96 バイト）。Ruins、Knights、Loot のような混ぜた非 Supply の山を引く `Chance` の形（公開の API に効く）。Divine Wind の途中で増える種類。`Autoplay` の「最後に出す」の順。サイトのログからの再生の埋め戻し。種類の順を `CardId` で決めること。ゲームにない札まで名指す決定と `Legal::MAX`。`PlayRef::gen` と `next_seq` の幅。タイミングごとのトリガーの印と、`selected` と `possessed_trash` を1つにして 128 バイト減らすこと。観測とサンプリングを見る側の決定点で定義すると、公開の文書に書くこと。
+- 待てるもの: Ruins、Knights、Loot のような混ぜた非 Supply の山を引く `Chance` の形（公開の API に効く）。Divine Wind の途中で増える種類。`Autoplay` の「最後に出す」の順。サイトのログからの再生の埋め戻し。種類の順を `CardId` で決めること。ゲームにない札まで名指す決定と `Legal::MAX`。`PlayRef::gen` と `next_seq` の幅。タイミングごとのトリガーの印と、`selected` と `possessed_trash` を1つにして 128 バイト減らすこと。観測とサンプリングを見る側の決定点で定義すると、公開の文書に書くこと。
 - Possession の所有者に見えるもの（B の指摘）: 「所有者は所有された人が見るものを見る」を字のとおりに取ると、所有者は相手の捨て札の中身と、相手だけが見た山札の上を知ってしまう。Dominion-Alchemy-Rules の PDF 5 ページ目はそのターンに見るカードとカードの効果で見るものを、Dominion2nd の PDF 9 ページ目は捨て札を調べないことを言う。所有者はそのターンの Clean-up で相手の次の手札を見るので、その後の `hand_seen` は手札全部になる。`Vis::Owner` は操る人にも数える。Q-0010 にした。2026-12-16 にユーザーが選択肢 A と答えた。
 - 再生（B の指摘）: G5 の別の乱数だけではサイトのログを再生できない。観測の単位で、抜けた結果は札のない出来事として位置を残す形にした（`Event::Drew { card: None }`）。相手がログに出ない札を後で使った時点で、`Script` は `Mismatch::Draw` を記録する。ログを読む道具が、後の公開の出来事から隠れた引きを埋め戻し、最後まで見えない札だけに別の乱数を使う必要がある。見る、公開する、山札から捨てる時の `Chance::card` の呼び出しも、ログの別の動詞と対応させる。
 - 一人のプレイヤーが見てよいログ: この版は定義しない。履歴をモデルに渡す単位、またはサイトのログと合わせる単位が、相手の決定点での選択を持たず、私的な答えが示す札の名前を持たない形を定義し、「ログと再生」の最初の項の組で確かめる。
@@ -1407,7 +1407,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 - Villager と Coffers: `Tokens` の数。使うのはアクションと財宝の段のモード。核の変更なし。
 - Exile: `Loc::Exile` と `Counts` をプレイヤーごとに。列挙の値を足す。
 - Horse: 非 Supply の山と、山へ戻す手順。核の変更なし。
-- 分割の山と回る山: `PileOrder::Runs`。Castles は大きさだけ変える。
+- 分割の山と Castle: `PileOrder::Column`（下の「順のある山」）。回る山も同じ列に載る。
 - Shelter: 準備の初期の山札。Overgrown Estate は動く札の `Live` を足す。
 - Ally と Favor: ランドスケープと `Tokens` の数。Cave Dwellers の始めの効果も `Source` で窓に並ぶ。
 - Shadow: シャッフルの後に山札の下に置く。山札の位置の列で表せる。
@@ -1707,7 +1707,7 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 規則は [cards/empires.md](../rules/cards/empires.md) の各項にある。動かすのは Bandit Fort、Fountain、Keep、Museum、Obelisk、Orchard、Palace、Tower、Triumphal Arch、Wall、Wolf Den である。
 
 - 得点: Landmark は `Behavior::SCORE` だけを持つ。`turn::score` が、対局の Landmark ごと、プレイヤーごとに1回呼ぶ。種別は印刷のもので読む（終了時は誰のターンでもないので、Inheritance の Estate は Action でない）。得点は 0 より下になる。
-- Obelisk の山: 準備が、王国の Action の山から1つを `Chance::fate`（`FateDeck::ObeliskPiles`、番号は王国の中の山の順）で引き、`Landscapes::obelisk` に山の種類で持つ。全員に見える（`Observation::obelisk`）。Action の山がない王国では持たない。分割された山と Ruins が動く時は、山の全部の種類を数える形に直す。
+- Obelisk の山: 準備が、王国の Action の山から1つを `Chance::fate`（`FateDeck::ObeliskPiles`、番号は王国の中の山の順）で引き、`Landscapes::obelisk` に山の種類で持つ。全員に見える（`Observation::obelisk`）。Action の山がない王国では持たない。分割された山と Castle の山は、山の全部の種類を `State::owned_of_pile` で数える。Ruins が動く時も同じ形にする。
 - 符号化: 版 5 の行には Obelisk の山の欄がないので、`encode::check_setup` は Obelisk のある対局を拒む。ほかの 10 個は `landscapes` の欄だけで通る。
 - 容量: `RUNS` の行はどれも 0 で、上限も拒む王国も変わらない。
 - 自己検査のプール 57（`LANDMARK_POOL`）: プール 52 とこの 11 個。王国を引く最後に、Tomb と合わせて 2 つまでの Landmark を引くので、ほかのプールの対局は変わらない。
@@ -1758,3 +1758,19 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 
 - 自己検査のプール 60（`GROUP_POOL`）: プール 52 の札とこの3枚。
 - 独立の記録（`GroupRecord`、`selfcheck/groups.rs`）: 公開のログから、使用ごとに置いた枚数を数え、Archive は使った時に1枚、ターンの始めごとに Archive と Crypt は1枚、Gear は全部を返すと数えて、区画の群ごとの枚数、ターンの始めに待つ効果の数、その札が場にあることと比べる。置いた枚数の上限（Archive 3、Gear 2）と、Crypt が置いた札の種別も見る。札を場に出した使用の群が、その札が場にあるまま戻す効果を失えば、誤りとする（場にない Throne Room が使い直した分は、札が場にあっても失う）。ターンの始めに手札が何枚増えたかは `OwedRecord` が比べる。
+
+## 順のある山
+
+分割された山と Castle の山は、札の種類が下から上へ並ぶ1本の列である（`zones.rs` の `Column`、`Supply::columns`、山は `PileOrder::Column`）。動くのは Settlers/Bustling Village、Patrician/Emporium、Castle の3つで、表は `setup.rs` の `COLUMN_PILES` にある。
+
+- 列は1枚ずつ持つ。戻した札は一番上に載り、同じ種類が離れて並ぶことがある。種類ごとの枚数（`Supply::counts`）は列の札も数える。
+- 山の種類は隣り合う `Slot` を持つ。山の名前は、始めに一番上にある種類である（`State::pile_of`）。Trait と Obelisk はその名前の山に付き、全部の種類に働く。
+- 「山が差し出す種類」は一番上の札だけである（`State::in_supply`）。購入の候補、Supply の札を選ぶ答え、Way of the Horse と Butterfly の戻し先の後の獲得は、ここを通る。札の名前を指す呼び出し側は、種類を指したままでよい。
+- 山そのものの種別が要る所（準備の Trait と Obelisk）は `State::pile_types` を読む。Castle の山は Victory・Castle で、Action の山でも Treasure の山でもない。
+- 順は公開である。`Observation::pile` が上からの順を返し、二つの世界の検査は順の違いを公開の違いとして比べる。サンプリングは列をそのまま写す。
+- 符号化: 版の行に列の順の欄がないので、`encode::check_setup` はこの3つの山のある対局を、山の一番上の札の名前と欄を挙げて拒む。次の版には、列ごとの札の並びの欄が要る。
+- 新しい山: `COLUMN_PILES` の行、札ごとの `RUNS` の行、自己検査の `selfcheck/columns.rs` の `COLUMNS` の行、プールへの先頭の札の名前を足す。
+- 自己検査: `selfcheck/columns.rs` が、準備の並びと公開のログだけから列を持ち、手ごとにエンジンの列、差し出す種類、空の山の数、札が与える勝利点トークンと比べる。植えた誤りは `check_mutations.sh` の `column_` と `crumbling_castle_token_` の行である。
+- 一度に捨てて全部を見せる: Opulent Castle は手札の勝利点の札を先に選び、まとめて捨てる（`Plan::discard_selected_shown`）。1枚ずつの公開の移動をしてから、捨てた時の窓を開く（Q-0421）。
+- 大きさと速さ（b1931bb と比べた実測）: `State` は 17,318 から 17,372 バイト（`print_sizes`）。この3つの山のない対局（`speed play 40 3000 1 5`）の命令数は 600.4 億から 615.9 億へ 2.6% 増え、`speed state 40 2000 50 5` は 0.6% 増えた（`/usr/bin/time -l`）。切り分けの実験で分かった所は、準備が王国の札の種類をたどる処理（約 1.1%、1局に1回）と、`in_supply` が列の一番上を見る処理（約 0.4%）で、残りは切り分けていない。
+- 上限（プール 65 の王国 20,000 個、テスト `column_bounds_and_the_kingdoms_setup_refuses`）: 準備が拒む王国はない。種類は、3つの山を全部入れて最も多くて 30（`MAX_KINDS` は 63）、スタックの上限は 277、待つ効果の上限は 14 である。
