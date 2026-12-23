@@ -43,7 +43,7 @@ from dominion.solitaire import GOALS, Driver, _provinces_shown, own_turn_of
 
 __all__ = ["Log", "Player", "Root", "Settings", "net_player", "play", "search"]
 
-PLAYERS = ("greedy", "sampled", "random-actions")
+PLAYERS = ("greedy", "sampled")
 FORMS = ("none", "buy", "all")
 """Which decisions are searched: none (the base player alone), the Buy phase's, or every one."""
 
@@ -112,9 +112,8 @@ def buying(obs: np.ndarray) -> np.ndarray:
 
 
 def net_player(model: PolicyValueNet, how: str, seconds: dict | None = None) -> Player:
-    """``model``'s most probable legal action (``greedy``), a draw from its policy (``sampled``),
-    or its most probable buy and a uniformly random legal choice everywhere else
-    (``random-actions``); all three play every Treasure at once. ``seconds`` collects the time of the features and of the network."""
+    """``model``'s most probable legal action (``greedy``) or a draw from its policy
+    (``sampled``); both play every Treasure at once. ``seconds`` collects the time of the features and of the network."""
     if how not in PLAYERS:
         raise ValueError(f"how must be one of {PLAYERS}, got {how!r}")
     seconds = seconds if seconds is not None else {}
@@ -139,12 +138,7 @@ def net_player(model: PolicyValueNet, how: str, seconds: dict | None = None) -> 
     def chosen(obs: np.ndarray, mask: np.ndarray, u: np.ndarray) -> np.ndarray:
         if how == "greedy":
             return prior(obs, mask).argmax(1)
-        if how == "sampled":
-            return drawn(np.exp(prior(obs, mask)), u)
-        out = drawn(mask.astype(np.float32), u)
-        if (buy := buying(obs)).any():
-            out[buy] = prior(obs[buy], mask[buy]).argmax(1)
-        return out
+        return drawn(np.exp(prior(obs, mask)), u)
 
     def act(obs: np.ndarray, mask: np.ndarray, u: np.ndarray) -> np.ndarray:
         out = np.full(len(obs), PLAY_ALL)

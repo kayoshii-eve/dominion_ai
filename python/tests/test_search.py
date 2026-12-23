@@ -55,7 +55,7 @@ def same(a, b) -> None:
         np.testing.assert_array_equal(x, y)
 
 
-@pytest.mark.parametrize("how", ["sampled", "random-actions"])
+@pytest.mark.parametrize("how", ["greedy", "sampled"])
 def test_two_games_equal_to_the_player_s_eye_give_the_same_verdict(how):
     env, i, batch = rows_where(choosing(5))
     seat = int(batch.seat[i])

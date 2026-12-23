@@ -1,18 +1,15 @@
-"""Plays ahead on a solitaire task (``dominion.learn.search``) and teaches a network what the
-search chose.
+"""Plays ahead on a solitaire task (``dominion.learn.search``) and compares what the search chose
+with what the network would have.
 
     uv run --locked --group learn python examples/search_solitaire.py play \\
         --checkpoint runs/base-fg/checkpoint.pt --form all --games 200 --out runs/search-fg
-    uv run --locked --group learn python examples/search_solitaire.py learn \\
-        --checkpoint runs/base-fg/checkpoint.pt --out runs/taught-fg-1 runs/data-fg-1
+    uv run --locked --group learn python examples/search_solitaire.py differ runs/search-fg
 
 ``play`` writes ``log.npz`` (every searched decision) and ``result.json`` into ``--out``. The same
 command goes on from the log of a run that stopped, whether ``--minutes`` or a kill stopped it.
 ``--form none`` is the base player alone. ``report`` prints runs side by side, each beside the
-first of its kingdom, seed and goal, game by game. ``show`` prints searched decisions that had a given card among the choices.
-``learn`` fits the checkpoint's network to the decisions of runs: cross-entropy against the
-search's choices and the value head against the returns of those games, and writes
-``checkpoint.pt``, which ``play`` and ``train_solitaire.py --init-from`` read.
+first of its kingdom, seed and goal, game by game. ``differ`` puts the run's network beside the
+search on the rows the search decided.
 """
 
 from __future__ import annotations
@@ -28,11 +25,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from dominion import STOP, card_name
-from dominion.learn.imitate import Examples, Imitation, fit
+from dominion import STOP, card_name, layout
 from dominion.learn.net import NetConfig, PolicyValueNet
-from dominion.learn.ppo import Config, Trainer
-from dominion.learn.search import FORMS, PLAYERS, Log, Settings, Verdict, net_player, play
+from dominion.learn.search import FORMS, PLAYERS, Log, Settings, Verdict, buying, net_player, play
 from dominion.policies import choice_of
 from dominion.solitaire import SETS
 
@@ -62,35 +57,17 @@ def arguments() -> argparse.Namespace:
     c = commands.add_parser("report")
     c.add_argument("runs", type=Path, nargs="+")
 
-    c = commands.add_parser("show")
+    c = commands.add_parser("differ")
     c.add_argument("run", type=Path)
-    c.add_argument("--card", required=True)
-    c.add_argument("--n", type=int, default=10)
-
-    c = commands.add_parser("learn")
-    c.add_argument("runs", type=Path, nargs="+", help="play outputs whose decisions are learned")
-    c.add_argument("--checkpoint", type=Path, required=True, help="the network the fit starts from")
-    c.add_argument("--epochs", type=int, default=Imitation.epochs)
-    c.add_argument("--minibatch", type=int, default=Imitation.minibatch)
-    c.add_argument("--lr", type=float, default=Imitation.lr)
-    c.add_argument("--seed", type=int, default=1)
-    c.add_argument("--out", type=Path, required=True)
+    c.add_argument("--line", help="cards, comma separated: counts the games whose buys hold them all")
     return p.parse_args()
 
 
-def load(path: Path) -> tuple[Config, PolicyValueNet]:
+def load(path: Path) -> PolicyValueNet:
     data = torch.load(path, weights_only=True)
-    saved = json.loads(data["config"])
-    # A run's settings that this version of the learner does not have do not change what its
-    # network computes, its value's unit or its bonus, which is all that is read here.
-    known = {f.name for f in dataclasses.fields(Config)}
-    config = Config(
-        **{k: v for k, v in saved.items() if k in known}
-        | {"kingdom": tuple(saved["kingdom"]), "net": NetConfig(**saved["net"])}
-    )
-    model = PolicyValueNet(config.net)
+    model = PolicyValueNet(NetConfig(**json.loads(data["config"])["net"]))
     model.load_state_dict(data["model"])
-    return config, model
+    return model
 
 
 def save(out: Path, log: Log) -> None:
@@ -133,7 +110,7 @@ def run_play(args: argparse.Namespace) -> None:
     if recorded.exists() and json.loads(recorded.read_text()) != given:
         raise SystemExit(f"{args.out} is of a run with other arguments: {recorded.read_text()}")
     recorded.write_text(json.dumps(given))
-    _, model = load(args.checkpoint)
+    model = load(args.checkpoint)
     log = resumed(args.out)
     seconds: dict = {}
     player = net_player(model, args.player, seconds)
@@ -207,51 +184,54 @@ def report(args: argparse.Namespace) -> None:
         print(f"{line} | playouts a decision {playouts:.0f}, s a game {r['seconds_a_game']:.2f} | buys {kingdom}")
 
 
-def show(args: argparse.Namespace) -> None:
+def differ(args: argparse.Namespace) -> None:
     given = json.loads((args.run / "arguments.json").read_text())
+    kingdom = given["kingdom"]
     a, _ = read(args.run)
-    action = choice_of(args.card)
-    tried = np.flatnonzero(a["samples"][:, action] > 0)
-    step = max(len(tried) // args.n, 1)
-    print(f"{len(tried)} searched decisions had {args.card}; chosen in {(a['action'][tried] == action).sum()}")
-    best = np.nanmin(a["mean"][tried], axis=1)
-    top = a["samples"][tried].max(axis=1)
-    finalist = a["samples"][tried, action] == top
-    gap = a["mean"][tried, action] - best
-    print(f"{args.card} stayed to the last round in {finalist.sum()}; its mean minus the lowest mean: "
-          f"{gap.mean():+.2f} over all, {gap[finalist].mean() if finalist.any() else float('nan'):+.2f} as a finalist")
-    for i in tried[::step][: args.n]:
-        legal = np.flatnonzero(a["mask"][i])
-        order = legal[np.argsort(a["mean"][i, legal])]
-        said = ", ".join(f"{named(int(x), given['kingdom'])} {a['mean'][i, x]:.2f}/{a['samples'][i, x]}" for x in order)
-        print(f"game {a['game'][i]} turn {a['turn'][i]} chose {named(int(a['action'][i]), given['kingdom'])}: {said}")
-
-
-def learn(args: argparse.Namespace) -> None:
-    config, model = load(args.checkpoint)
-    potential = Trainer(config).potential
-    parts = []
-    for run in args.runs:
-        a, meta = read(run)
-        turns = np.array([meta["turns"][str(g)] for g in a["game"].tolist()], np.float32)
-        since = np.where(a["number"] == 0, 0, a["turn"])
-        returns = -(turns - since).astype(np.float32) - potential(a["obs"])
-        parts.append(Examples(a["obs"], a["mask"], a["action"], returns.astype(np.float32)))
-    examples = Examples.concat(parts)
-    settings = Imitation(epochs=args.epochs, minibatch=args.minibatch, lr=args.lr)
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
-    generator = torch.Generator().manual_seed(args.seed)
-    measured = fit(model, optimizer, examples, settings, config.value_scale, generator)
-    args.out.mkdir(parents=True, exist_ok=True)
-    data = {"config": json.dumps(dataclasses.asdict(config)), "model": model.state_dict()}
-    torch.save(data, args.out / "checkpoint.pt")
-    print(f"fitted {len(examples)} decisions of {len(args.runs)} runs: {measured}")
+    obs, search, rows = a["obs"], a["action"], np.arange(len(a["action"]))
+    net = net_player(load(Path(given["checkpoint"])), "greedy").act(obs, a["mask"], np.zeros(len(rows)))
+    kind, asker = layout.get(obs, "asker_kind"), layout.get(obs, "asker")
+    phases = {"buy": buying(obs), "action": (kind == 0) & (asker == layout.PHASES.index("action")), "card": kind == 1}
+    # The samples' mean turns of the network's choice less that of the search's.
+    gap = a["mean"][rows, net] - a["mean"][rows, search]
+    for name, there in phases.items():
+        other = there & (search != net)
+        pairs = collections.Counter(
+            f"{named(x, kingdom)}->{named(y, kingdom)}" for x, y in zip(net[other].tolist(), search[other].tolist())
+        )
+        print(
+            f"{name}: {there.sum()} decisions, {other.sum()} differ, net's mean minus search's "
+            f"{np.nanmean(gap[other]):+.2f} | net->search {dict(pairs.most_common(10))}"
+        )
+    buys, plays = phases["buy"], phases["action"]
+    for card in (*SETS[kingdom], "Province", "Gold", "Silver"):
+        action = choice_of(card)
+        legal = buys & a["mask"][:, action]
+        above = a["mean"][legal, action] - np.nanmin(a["mean"][legal], axis=1) if legal.any() else [np.nan]
+        print(
+            f"{card}: buyable {legal.sum()}, net buys {(net[legal] == action).sum()}, search buys "
+            f"{(search[legal] == action).sum()}, mean above the best {np.mean(above):+.2f} | plays net "
+            f"{(net[plays] == action).sum()} search {(search[plays] == action).sum()}"
+        )
+    inside = phases["card"]
+    for number in np.unique(asker[inside]).tolist():
+        there = inside & (asker == number)
+        chose = collections.Counter(named(x, kingdom) for x in search[there].tolist())
+        print(f"inside {card_name(number)}: {there.sum()} decisions, {(there & (search != net)).sum()} differ, search {dict(chose)}")
+    games: dict[int, collections.Counter] = collections.defaultdict(collections.Counter)
+    for game, action in zip(a["game"][buys].tolist(), search[buys].tolist()):
+        games[game][named(action, kingdom)] += 1
+    for card in SETS[kingdom]:
+        print(f"games that bought {card}: {sum(bool(c[card]) for c in games.values())} of {given['games']}")
+    if args.line:
+        line = collections.Counter(args.line.split(","))
+        print(f"games that bought {args.line}: {sum(not line - c for c in games.values())} of {given['games']}")
 
 
 def main() -> None:
     args = arguments()
     torch.set_num_threads(args.threads)
-    {"play": run_play, "report": report, "show": show, "learn": learn}[args.command](args)
+    {"play": run_play, "report": report, "differ": differ}[args.command](args)
 
 
 if __name__ == "__main__":
