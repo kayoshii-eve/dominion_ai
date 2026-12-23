@@ -23,12 +23,14 @@ class NetConfig:
 
 
 SIZES = {
+    "xxs": NetConfig(width=32, layers=4, heads=4, feed=128),
     "xs": NetConfig(width=64, layers=4, heads=4, feed=256),
     "s": NetConfig(width=128, layers=4, heads=4, feed=512),
     "m": NetConfig(width=256, layers=5, heads=8, feed=1024),
     "l": NetConfig(width=384, layers=8, heads=8, feed=1536),
 }
-"""The rungs of the ladder (docs/design/selfplay-base.md, section 8), each about four times the last."""
+"""The rungs of the ladder (docs/design/selfplay-base.md, section 8), each about four times the last.
+``xxs`` is a point for the slopes; methods are tried at ``xs``."""
 
 
 class Output(NamedTuple):

@@ -7,7 +7,7 @@ torch = pytest.importorskip("torch", reason="PyTorch is in the dependency group 
 
 import dominion  # noqa: E402
 from dominion import layout  # noqa: E402
-from dominion.selfplay import kingdoms, net, tokens  # noqa: E402
+from dominion.selfplay import effects, kingdoms, net, tokens  # noqa: E402
 from dominion.selfplay.collect import TURN_CAP  # noqa: E402
 
 TINY = net.NetConfig(width=32, layers=2, heads=2, feed=64)
@@ -32,7 +32,7 @@ def rows():
 def model():
     torch.manual_seed(1)
     cards = np.array([dominion.card_number(c) for c in (*kingdoms.BASE, *kingdoms.BASICS)])
-    return net.EntityTransformer(TINY, cards, np.random.default_rng(1).normal(size=(len(cards), 32))).eval()
+    return net.EntityTransformer(TINY, cards, effects.rows(cards)).eval()
 
 
 def test_the_split_keeps_its_kingdoms_out_of_training():

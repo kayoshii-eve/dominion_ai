@@ -2,7 +2,8 @@
 
     uv run --group learn python bench/selfplay_budget.py ends --player uniform|untrained|money|smithy
     uv run python bench/selfplay_budget.py pairs
-    uv run python bench/selfplay_budget.py ladder --seeds 3 --games 2000 --noise 40
+    uv run python bench/selfplay_budget.py sizes
+    uv run python bench/selfplay_budget.py ladder --sizes xxs,xs,s,m,l --seeds 3 --games 1000
     uv run python bench/selfplay_budget.py engine
     uv run --group learn python bench/selfplay_budget.py speed --size s --device mps --seconds 2
     uv run python bench/selfplay_budget.py cost
@@ -40,15 +41,14 @@ def drawn(count: int, seed: int, card: str | None = None) -> list[kingdoms.Kingd
 
 
 def network(size: str, seed: int, device: str):
-    """An untrained network of ``net.SIZES`` whose effect table is random numbers."""
+    """An untrained network of ``net.SIZES``."""
     import torch
 
-    from dominion.selfplay import net
+    from dominion.selfplay import effects, net
 
     torch.manual_seed(seed)
     cards = np.array([dominion.card_number(c) for c in (*kingdoms.BASE, *kingdoms.BASICS)])
-    effects = np.random.default_rng(seed).normal(size=(len(cards), 32))
-    return net.EntityTransformer(net.SIZES[size], cards, effects).to(device)
+    return net.EntityTransformer(net.SIZES[size], cards, effects.rows(cards)).to(device)
 
 
 def untrained(seed: int, device: str, size: str):
@@ -153,10 +153,10 @@ def pairs(args: argparse.Namespace) -> None:
           f"sd of the win rate between kingdoms {max(between, 0) ** 0.5:.3f}")  # fmt: skip
 
 
-PARAMETERS = np.log10([240_325, 931_205, 4_454_405, 15_298_181])  # of net.SIZES, less the cards never seen
+MOVING = {"xxs": 63_877, "xs": 240_389, "s": 931_333, "m": 4_454_661, "l": 15_298_565}  # from ``sizes``
 PLAY = np.log10([1, 2, 4, 8, 16])
 FLOOR = 50.0  # Elo per tenfold: below this a slope counts as flat
-STUDENT = {6: 2.447, 7: 2.365, 8: 2.306, 10: 2.228, 11: 2.201, 13: 2.160, 14: 2.145, 15: 2.131, 18: 2.101, 19: 2.093}
+STUDENT = {6: 2.447, 7: 2.365, 8: 2.306, 10: 2.228, 11: 2.201, 13: 2.160, 14: 2.145, 15: 2.131, 18: 2.101, 19: 2.093, 23: 2.069, 24: 2.064}
 
 
 def ratings(won: np.ndarray, played: np.ndarray) -> np.ndarray:
@@ -183,17 +183,17 @@ def verdict(mean: float, half: float) -> str:
 
 
 def ladder(args: argparse.Namespace) -> None:
-    """What the ladder can tell, by simulation: runs of ``--sizes`` sizes and ``--seeds`` seeds, each read at
+    """What the ladder can tell, by simulation: runs of the sizes ``--sizes`` and ``--seeds`` seeds, each read at
     five amounts of play a factor 2 apart, rated by ``--games`` games a checkpoint, half
     against its four nearest and half against four spread over the whole range: with the nearest
     alone the ratings form a chain whose ends are hardly tied together. ``--noise`` is the spread between seeds of one
     size in Elo, and half of it between the checkpoints of one run (both assumed, not measured)."""
     rng = np.random.default_rng(args.seed)
-    size = np.repeat(PARAMETERS[: args.sizes], args.seeds)
+    size = np.repeat(np.log10([MOVING[z] for z in args.sizes.split(",")]), args.seeds)
     runs = len(size)
     x = size - size.mean()
     y = PLAY - PLAY.mean()
-    print(f"{runs} runs, {runs * len(PLAY)} checkpoints, {args.games} games each, seed spread {args.noise} Elo")
+    print(f"sizes {args.sizes}: {runs} runs, {runs * len(PLAY)} checkpoints, {args.games} games each, seed spread {args.noise} Elo")
     for truth in (0, 50, 100, 200):
         said = {k: {"holds": 0, "flat": 0, "open": 0} for k in ("size", "play")}
         error, halves = [], []
@@ -268,6 +268,16 @@ def engine(args: argparse.Namespace) -> None:
         print(f"{name}: {1e6 * (time.perf_counter() - begin) / 5000:.2f} us")
 
 
+def sizes(args: argparse.Namespace) -> None:
+    """Weights of each size, and those of them that a base set game can move."""
+    from dominion.selfplay import net
+
+    for name, config in net.SIZES.items():
+        count = sum(p.numel() for p in network(name, 1, "cpu").parameters())
+        unseen = CARDS + 1 - len(kingdoms.BASE) - len(kingdoms.BASICS)
+        print(f"{name}: {count:,} weights, {count - unseen * config.width:,} move")
+
+
 def speed(args: argparse.Namespace) -> None:
     """Rows a second of one size on real rows, the move to the device and back included: the answer to
     a batch, and one learner's step (forward, backward, AdamW). Median of the repeats after the third."""
@@ -319,8 +329,8 @@ def speed(args: argparse.Namespace) -> None:
 
 # Microseconds, from ``engine``, ``search`` and ``speed --device mps`` (M4 Max, 2026-12-23, shared).
 ENGINE_US, TOKENS_US, DEAL_US, DEPTH, PYTHON_TREE_US = 4.42, 3.91, 2.20, 1.84, 33.8
-ANSWER = {"xs": 122_431, "s": 85_878, "m": 24_305, "l": 6_551}  # rows a second, the best batch up to 1,024
-LEARN = {"xs": 63_226, "s": 23_096, "m": 7_913, "l": 2_319}  # rows a second, batch of 1,024
+ANSWER = {"xxs": 177_131, "xs": 122_431, "s": 85_878, "m": 24_305, "l": 6_551}  # rows a second, the best batch up to 1,024
+LEARN = {"xxs": 81_586, "xs": 63_226, "s": 23_096, "m": 7_913, "l": 2_319}  # rows a second, batch of 1,024
 TREE_THREADS = 8  # assumed, of a tree in Rust
 
 
@@ -393,13 +403,13 @@ def search(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("ends", "pairs", "ladder", "engine", "speed", "cost", "search"))
+    parser.add_argument("what", choices=("ends", "pairs", "ladder", "sizes", "engine", "speed", "cost", "search"))
     parser.add_argument("--player", choices=("uniform", "untrained", "money", "smithy"), default="uniform")
     parser.add_argument("--games", type=int, default=512)
     parser.add_argument("--kingdoms", type=int, default=64)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--seeds", type=int, default=3)
-    parser.add_argument("--sizes", type=int, choices=(3, 4), default=4)
+    parser.add_argument("--sizes", default="xxs,xs,s,m,l")
     parser.add_argument("--noise", type=float, default=40)
     parser.add_argument("--trials", type=int, default=200)
     parser.add_argument("--seconds", type=float, default=10)
@@ -407,7 +417,7 @@ def main() -> None:
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--size", default="xs")
     args = parser.parse_args()
-    {"ends": ends, "pairs": pairs, "ladder": ladder, "engine": engine, "speed": speed, "cost": cost, "search": search}[args.what](args)
+    {"ends": ends, "pairs": pairs, "ladder": ladder, "sizes": sizes, "engine": engine, "speed": speed, "cost": cost, "search": search}[args.what](args)
 
 
 if __name__ == "__main__":
