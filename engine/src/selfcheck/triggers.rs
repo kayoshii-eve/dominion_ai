@@ -24,7 +24,7 @@ const GAINED: [CardId; 7] = [id::LOST_CITY, id::PORT, id::NOMADS, id::BORDER_VIL
 /// Those of the piles of several kinds, whose effects `ColumnRecord` counts: only that each trigger
 /// fires once a move is compared here.
 const TRASHED_APART: [CardId; 1] = [id::CRUMBLING_CASTLE];
-const GAINED_APART: [CardId; 9] = [
+const GAINED_APART: [CardId; 10] = [
     id::DUCAT,
     id::SKULK,
     id::CURSED_VILLAGE,
@@ -34,6 +34,7 @@ const GAINED_APART: [CardId; 9] = [
     id::HAUNTED_CASTLE,
     id::SPRAWLING_CASTLE,
     id::GRAND_CASTLE,
+    id::FORUM,
 ];
 
 /// The Reactions that leave the hand, and what each brings its player.

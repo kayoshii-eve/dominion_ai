@@ -563,6 +563,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::LoseCoins(n)))
     }
 
+    /// Debt taken by an instruction, not by a purchase (Craftsman): it adds to what is held, and
+    /// in a possessed turn the possessor takes it (Possession, Debt).
+    pub(crate) fn take_debt(&mut self, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::Debt(n)))
+    }
+
     /// Potions to spend this turn (Potion, Dominion-Alchemy-Rules p.2).
     pub(crate) fn add_potions(&mut self, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::Potions(n)))

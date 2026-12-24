@@ -8,11 +8,13 @@
 //! Gold a Market Square, a Tunnel or a gained Skulk brings, and Conclave's Action are taken out of
 //! the log the other records read, and added here (`docs/rules/cards/nocturne.md`). The rest stays
 //! in it: a record that counts a hand, a pile or a run of gains asks here what caused each.
+//! Forum's Buy, which its own gain brings beside whatever gained it, is counted here too.
 
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Player, Types, HEXES};
 use crate::state::State;
+use crate::turn::{About, When, Window};
 use crate::turn::{Counter, EngineFrame, Step};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
@@ -176,6 +178,13 @@ pub(super) struct Beside {
     pub(super) waiting: (u8, u8),
     /// Conclave's Actions that came in the step.
     pub(super) landed: u8,
+    /// The Buys of Forum that came in the step to the turn's player, in a turn that went on.
+    pub(super) landed_buys: u8,
+    /// Whether a Forum's gain window of the other player acted in such a step.
+    pub(super) forum_elsewhere: bool,
+    /// The Forum Buys of the turn in progress, and of the turn before.
+    pub(super) forum_of_turn: u8,
+    pub(super) forum_of_last_turn: u8,
 }
 
 impl Beside {
@@ -298,6 +307,7 @@ impl Beside {
         self.waiting = (had as u8, self.conclaves.len() as u8);
         self.landed = (waited - self.conclaves.len()) as u8;
         self.added[before.turn.player.index()].actions += i64::from(self.landed);
+        self.forum(before, s, log, begins);
         let mut at = 0..;
         let mut rest = || log.iter().filter(|_| !taken.contains(&at.next().expect("endless"))).cloned().collect();
         let own = begins - taken.iter().filter(|&&i| i < begins).count();
@@ -307,8 +317,33 @@ impl Beside {
     fn begin_turn(&mut self) {
         self.next_rivers = Some([0; Player::COUNT]);
         self.of_last_turn = std::mem::take(&mut self.of_turn);
+        self.forum_of_last_turn = std::mem::take(&mut self.forum_of_turn);
         self.open.clear();
         self.windows.clear();
+    }
+
+    /// Forum gives its gainer a Buy when the gain's window reaches it, which may be a step after
+    /// the gain, and only the gainer who has the turn can use one (`docs/rules/cards/empires.md`,
+    /// Forum): the windows that acted are the gains the log shows, less those still waiting.
+    fn forum(&mut self, before: &State, s: &State, log: &[Entry], begins: usize) {
+        (self.landed_buys, self.forum_elsewhere) = (0, false);
+        if s.slot_of(id::FORUM).is_none() {
+            return;
+        }
+        let (had, waits) = (forum_waits(before), forum_waits(s));
+        let turn = before.turn.player;
+        if s.turn.number == before.turn.number {
+            let acted = |p: Player| had[p.index()] + forum_gains(log, p) - waits[p.index()];
+            self.landed_buys = acted(turn);
+            self.forum_elsewhere = acted(turn.other()) > 0;
+            self.forum_of_turn += self.landed_buys;
+            self.added[turn.index()].buys += i64::from(self.landed_buys);
+        } else {
+            // No window waits across the end of a turn.
+            let next = s.turn.player;
+            self.forum_of_last_turn += had[turn.index()] + forum_gains(&log[..begins], turn);
+            self.forum_of_turn += forum_gains(&log[begins..], next) - waits[next.index()];
+        }
     }
 
     fn received(&mut self, player: Player, fate: CardId, lost: u16) {
@@ -505,6 +540,38 @@ impl Beside {
         }
         Ok(())
     }
+}
+
+/// The Forums among the cards `p` gained.
+fn forum_gains(log: &[Entry], p: Player) -> u8 {
+    let gained = |e: &Entry| match e {
+        Entry::Moved { player, verb: Verb::Gain, cards, .. } if *player == p => {
+            cards.iter().filter(|&&c| c == id::FORUM).count() as u8
+        }
+        _ => 0,
+    };
+    log.iter().map(gained).sum()
+}
+
+/// The gain windows on the stack of `s` in which a Forum's own Buy has still to come, by gainer.
+fn forum_waits(s: &State) -> [u8; Player::COUNT] {
+    let mut waits = [0; Player::COUNT];
+    for f in s.stack.as_slice() {
+        match *f {
+            Frame::Engine(EngineFrame::Window(Window { when: When::Gain, player, about: About::Moved(m), .. }))
+                if m.own && s.id(m.card) == id::FORUM =>
+            {
+                waits[player.index()] += 1;
+            }
+            Frame::Engine(EngineFrame::WindowEach { when: When::Gain, player, card, n, .. })
+                if s.id(card) == id::FORUM =>
+            {
+                waits[player.index()] += n;
+            }
+            _ => {}
+        }
+    }
+    waits
 }
 
 #[cfg(test)]

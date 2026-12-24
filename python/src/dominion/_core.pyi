@@ -118,6 +118,18 @@ class Game:
         {"Cheap": "Village"}: an Action or Treasure pile, one Trait a pile. A Trait named there
         need not be in landscapes too; one named only in landscapes has no pile and is refused.
         ValueError with the engine's message for a kingdom it refuses."""
+    @staticmethod
+    def later(
+        kingdom: list[str],
+        seed: int,
+        turn: int,
+        decks: tuple[list[tuple[str, int]], list[tuple[str, int]]],
+        trash: list[tuple[str, int]] = ...,
+        turn_limit: int = 1000,
+    ) -> Game:
+        """A game taken up at the start of turn ``turn``: each player owns the cards of ``decks``,
+        just shuffled, ``trash`` lies in the trash and the rest is in the Supply. ValueError for
+        cards the game does not have."""
     @property
     def decision(self) -> tuple[int, int, int, int, int] | None:
         """(actor, subject, asker_kind, asker, step), or None once the game is over."""

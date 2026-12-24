@@ -763,7 +763,8 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
     for (i, p) in [P0, P1].into_iter().enumerate() {
         row[f::DECK_SHOWN.offset + i] = obs.deck_shown(p) as i16;
         row[f::DISCARD_TOP.offset + i] = obs.discard_top(p).map_or(-1, card_number);
-        row[f::DEBT.offset + i] = i16::from(obs.debt(p));
+        // The row holds no more: no choice differs between Debts that large.
+        row[f::DEBT.offset + i] = obs.debt(p).min(i16::MAX as u32) as i16;
         row[f::COFFERS.offset + i] = int(obs.coffers(p).into(), "the Coffers")?;
         row[f::VILLAGERS.offset + i] = int(obs.villagers(p).into(), "the Villagers")?;
         row[f::MINUS_CARD.offset + i] = obs.minus_card(p) as i16;
@@ -999,8 +1000,8 @@ impl<'a> Decoded<'a> {
         (v >= 0).then(|| card(v as usize))
     }
 
-    pub fn debt(&self, p: Player) -> u8 {
-        field::DEBT.of(self.row)[p.index()] as u8
+    pub fn debt(&self, p: Player) -> u32 {
+        field::DEBT.of(self.row)[p.index()] as u32
     }
 
     pub fn coffers(&self, p: Player) -> u16 {
@@ -1235,7 +1236,7 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
     for p in [P0, P1] {
         check(&|| format!("deck_shown of {p:?}"), d.deck_shown(p) == obs.deck_shown(p));
         check(&|| format!("discard_top of {p:?}"), d.discard_top(p) == obs.discard_top(p));
-        check(&|| format!("debt of {p:?}"), d.debt(p) == obs.debt(p));
+        check(&|| format!("debt of {p:?}"), d.debt(p) == obs.debt(p).min(i16::MAX as u32));
         check(&|| format!("coffers of {p:?}"), d.coffers(p) == obs.coffers(p));
         check(&|| format!("villagers of {p:?}"), d.villagers(p) == obs.villagers(p));
         check(&|| format!("minus_card of {p:?}"), d.minus_card(p) == obs.minus_card(p));
@@ -1671,6 +1672,19 @@ mod tests {
         for viewer in [P0, P1] {
             let (_, row) = row_of(&s, &kinds, viewer);
             assert_eq!(field::DEBT.of(&row), &want, "viewer {viewer:?}");
+        }
+    }
+
+    /// The row's field is an `i16`: a larger Debt reads as its largest number, never as a smaller
+    /// or a negative one.
+    #[test]
+    fn a_debt_past_the_row_reads_as_the_largest_number_it_holds() {
+        let mut g = crate::selfcheck::kit::Game::new(&["Smithy"]);
+        let kinds = Kinds::of(&g.s.observe(P0));
+        for (held, shown) in [(32_767, 32_767), (32_768, 32_767), (65_536, 32_767), (u32::MAX, 32_767)] {
+            g.set_debt(P0, held);
+            let (_, row) = row_of(&g.s, &kinds, P0);
+            assert_eq!(field::DEBT.of(&row), &[shown, 0], "{held}");
         }
     }
 
