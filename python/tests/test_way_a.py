@@ -1,6 +1,7 @@
 """Way A's learner (dominion.selfplay.ppo) and its run (dominion.selfplay.run)."""
 
 import json
+import subprocess
 import sys
 from dataclasses import replace
 
@@ -296,6 +297,28 @@ def test_the_trace_of_the_command_line_is_the_one_a_run_estimates_with(tmp_path,
     monkeypatch.setattr(sys, "argv", ["run", str(tmp_path), "--size", "xxs", "--rows", "4", "--trace", "0.5"])
     way_a.main()
     assert asked == [0.5]
+
+
+def test_the_seconds_of_a_run_leave_out_the_time_its_process_stood_still():
+    """A process that stops itself for four seconds in the middle of an update."""
+    code = """
+import os, signal, subprocess, time
+from dominion.selfplay import run as way_a
+from dominion.selfplay.ppo import Settings
+
+def stood_still(*args):
+    subprocess.Popen(["sh", "-c", f"sleep 4; kill -CONT {os.getpid()}"])
+    os.kill(os.getpid(), signal.SIGSTOP)
+    return estimate(*args)
+
+estimate, way_a.estimate = way_a.estimate, stood_still
+run = way_a.Run(way_a.Config("xxs", 3, rows=4, settings=Settings(decisions=500, minibatch=256)), "cpu")
+start = time.monotonic()
+said = run.update()["seconds"]
+print(said, time.monotonic() - start - said)
+"""
+    said, left_out = map(float, subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120).stdout.split())
+    assert said > 0 and left_out > 2.5
 
 
 def test_a_run_is_measured_against_every_fixed_player_on_kingdoms_that_hold_its_cards(monkeypatch):
