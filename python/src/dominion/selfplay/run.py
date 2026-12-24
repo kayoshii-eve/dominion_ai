@@ -61,7 +61,8 @@ class Config:
     kingdom: Kingdom | None = None  # None: drawn anew for every game
     rows: int = 1024  # games side by side
     settings: Settings = Settings()
-    foresee: bool = False  # as in ``net.NetConfig``
+    facts: bool = False  # ``net.NetConfig.facts``
+    foresee: bool = False  # ``net.NetConfig.foresee``
 
 
 class _Awake:
@@ -91,7 +92,7 @@ class Run:
     def __init__(self, config: Config, device: str):
         self.config = config
         torch.manual_seed(config.seed)
-        self.net = EntityTransformer(replace(SIZES[config.size], foresee=config.foresee)).to(device)
+        self.net = EntityTransformer(replace(SIZES[config.size], facts=config.facts, foresee=config.foresee)).to(device)
         self.draws, self.orders = (np.random.default_rng([config.seed, i]) for i in (1, 2))
         self.player = Sampler(self.net, self.draws)
         self.learner = Learner(self.net, config.settings, self.orders)
@@ -245,6 +246,7 @@ def main() -> None:
     p.add_argument("--device", default="cpu")
     p.add_argument("--rows", type=int, default=Config.rows)
     p.add_argument("--trace", type=float, default=Settings.trace, help="the lambda of GAE")
+    p.add_argument("--facts", action="store_true", help="the network reads tokens.FACTS")
     p.add_argument("--foresee", action="store_true", help="the network also says at every decision how the game will end")
     p.add_argument("--kingdom", help="ten cards with commas between: every game is on them")
     p.add_argument("--every", type=int, default=16, help="updates from one evaluation to the next")
@@ -255,7 +257,7 @@ def main() -> None:
     stop: list[bool] = []
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.append(True))
-    config = Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace), args.foresee)
+    config = Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace), args.facts, args.foresee)
     run = Run(config, args.device)
     go(run, args.out, args.decisions, args.every, args.all_every, args.games, stop)
 

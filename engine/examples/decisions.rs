@@ -8,7 +8,8 @@
 //! observations are a pair the deciding player can tell apart and a reader of the row cannot.
 //! Prints, by what asks and by what differs, how many pairs were met and one of them
 //! (docs/design/decisions.md). `row` compares whole rows, `net` leaves out the fields that
-//! `python/src/dominion/selfplay/tokens.py` does not read.
+//! `python/src/dominion/selfplay/tokens.py` does not read (its `FACTS` are read by a network that
+//! is told to: `net.NetConfig.facts`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -18,7 +19,7 @@ use dominion_engine::selfcheck::{choose, pool, random_kingdom_with, seeds, Agent
 use dominion_engine::{Asker, CardId, Choice, Decision, Phase, Rng, Rules, State};
 
 /// The fields `tokens.py` reads, beside the legal choices.
-const NET_READS: [&str; 24] = [
+const NET_READS: [&str; 31] = [
     "viewer",
     "asker_kind",
     "asker",
@@ -43,6 +44,13 @@ const NET_READS: [&str; 24] = [
     "turn_bought",
     "turn_played",
     "legal_len",
+    "picked",
+    "answered",
+    "plays_owed",
+    "owed_at",
+    "hand_shown",
+    "discard_shown",
+    "deck_shown",
 ];
 const LEAVES: usize = 6000;
 
