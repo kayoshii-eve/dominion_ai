@@ -2865,7 +2865,7 @@ expect start_record_without_a_watchtower_s_coins "test result: FAILED" \
   "edit src/selfcheck.rs 's/if coins \|\| c == Choice/if coins \&\& false || c == Choice/'" \
   "a_card_trashed_as_a_turn_starts_brings_what_its_trash_does"
 expect start_record_without_the_card_of_a_trashed_rats "test result: FAILED" \
-  "edit src/selfcheck.rs 's/if sent == Some\(id::RATS\) =>/if sent == Some(id::RATS) \&\& false =>/'" \
+  "edit src/selfcheck.rs 's/if sent\.is_some_and\(\|c\| draws_when_trashed\(c\) > 0\) =>/if false =>/'" \
   "a_card_trashed_as_a_turn_starts_brings_what_its_trash_does"
 expect start_record_counts_the_possessor_s_hand "test result: FAILED" \
   "edit src/selfcheck.rs 's/_ if possessor \&\& /_ if false \&\& possessor \&\& /'" \

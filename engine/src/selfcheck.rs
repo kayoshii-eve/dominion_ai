@@ -10446,7 +10446,13 @@ mod tests {
     fn a_map_that_a_knight_trashes_is_counted_once() {
         let (map, anna) = (id::TREASURE_MAP, id::DAME_ANNA);
         let cases = [
-            (id::SIR_MARTIN, [id::COPPER; 1], [map, id::SILVER], vec![kit::card(id::SIR_MARTIN), kit::card(map)], [0, 1]),
+            (
+                id::SIR_MARTIN,
+                [id::COPPER; 1],
+                [map, id::SILVER],
+                vec![kit::card(id::SIR_MARTIN), kit::card(map)],
+                [0, 1],
+            ),
             (anna, [map], [id::COPPER; 2], vec![kit::card(anna), kit::card(map), Choice::Stop], [1, 0]),
         ];
         for (knight, held, deck, choices, trashed) in cases {
