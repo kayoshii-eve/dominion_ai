@@ -18,13 +18,16 @@ SEER = NetConfig(32, 2, foresee=True)
 POINTS = {"Estate": 1, "Duchy": 3, "Province": 6, "Curse": -1}
 
 
-def network(config=SEER):
-    """A network whose readouts are drawn too: what it says then depends on its input."""
+def new(config):
     torch.manual_seed(1)
-    net = EntityTransformer(config)
-    for name in ("card_score", "mode_scores", "win", "last_cards", "last_turn"):
-        if hasattr(net, name):
-            torch.nn.init.normal_(getattr(net, name).weight, std=0.3)
+    return EntityTransformer(config)
+
+
+def network():
+    """A network whose readouts are drawn too: what it says then depends on its input."""
+    net = new(SEER)
+    for readout in (net.card_score, net.mode_scores, net.win, net.last_cards, net.last_turn):
+        torch.nn.init.normal_(readout.weight, std=0.3)
     return net
 
 
@@ -67,16 +70,15 @@ def test_what_came_is_what_the_games_replayed_one_by_one_show(played):
 
 
 def test_the_other_weights_are_the_same_with_the_prediction_and_without_it():
-    a, b = network(PLAIN).state_dict(), network(SEER).state_dict()
+    a, b = new(PLAIN).state_dict(), new(SEER).state_dict()
     assert set(b) - set(a) == {f"{name}.{part}" for name in ("last_cards", "last_turn") for part in ("weight", "bias")}
     assert all(torch.equal(a[name], b[name]) for name in a)
 
 
 def test_an_untrained_network_says_that_everybody_ends_with_what_is_owned_now(played):
     record, _ = played
-    torch.manual_seed(1)
     with torch.no_grad():
-        said = EntityTransformer(SEER)(to_torch(record.tokens)).ending
+        said = new(SEER)(to_torch(record.tokens)).ending
     numbers = record.tokens.card_numbers
     own = sum(numbers[:, :, CARD_NUMBERS.index(f"me_{place}")] for place in ("hand", "deck", "discard", "in_play", "aside"))
     other = sum(numbers[:, :, CARD_NUMBERS.index(f"other_{place}")] for place in ("hand", "deck", "discard", "in_play", "aside", "unknown"))
@@ -113,7 +115,7 @@ def test_the_prediction_adds_its_part_to_the_losses(played):
 def test_the_end_is_foreseen_better_by_a_network_that_was_taught_it(played):
     record, games = played
     learned = estimate(record, 0.99)._replace(ending=endings(record, games))
-    learner = Learner(network(SEER), Settings(minibatch=256), np.random.default_rng(1))
+    learner = Learner(network(), Settings(minibatch=256), np.random.default_rng(1))
     first = learner.learn(record, learned).ending
     for _ in range(4):
         last = learner.learn(record, learned).ending
