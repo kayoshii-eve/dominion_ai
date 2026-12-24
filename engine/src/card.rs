@@ -168,7 +168,12 @@ pub(crate) struct TraitRule {
 pub(crate) enum Companion {
     /// Replaces one starting Copper of each player (Dominion-Nocturne-Rules p.2).
     Heirloom(CardId),
-    /// A non-Supply pile set out beside the Supply.
+    /// Replaces a starting Estate of each player: one of the three Shelters, which come together
+    /// with the game's setting (`Kingdom::with_shelters`) and not with a card. It has no pile.
+    Shelter(CardId),
+    /// A non-Supply pile set out beside the Supply, of the size `setup::BESIDE` gives it (Horse,
+    /// Spoils). Its cards are gained with `Plan::gain` and go back with `Plan::to_pile`; no choice
+    /// of a Supply card offers them.
     Pile(CardId),
     /// An Artifact the card gives; nobody holds it at first. It is no kind.
     Artifact(Artifact),
@@ -177,7 +182,7 @@ pub(crate) enum Companion {
 impl Companion {
     pub(crate) fn card(self) -> CardId {
         match self {
-            Companion::Heirloom(c) | Companion::Pile(c) => c,
+            Companion::Heirloom(c) | Companion::Shelter(c) | Companion::Pile(c) => c,
             Companion::Artifact(a) => a.card(),
         }
     }
@@ -185,7 +190,7 @@ impl Companion {
     /// The kind it adds to the game, if it is a card.
     pub(crate) fn kind(self) -> Option<CardId> {
         match self {
-            Companion::Heirloom(c) | Companion::Pile(c) => Some(c),
+            Companion::Heirloom(c) | Companion::Shelter(c) | Companion::Pile(c) => Some(c),
             Companion::Artifact(_) => None,
         }
     }

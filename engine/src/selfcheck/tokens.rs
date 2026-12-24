@@ -22,7 +22,8 @@ use crate::zones::Loc;
 use super::{has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 50] = [
+const DRAWS_ONE: [CardId; 51] = [
+    id::BANDIT_CAMP,
     id::SIR_BAILEY,
     id::RUINED_LIBRARY,
     id::SETTLERS,
@@ -100,7 +101,8 @@ const MAY_DRAW_ONE: [CardId; 17] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 81] = [
+const GIVES_COINS: [CardId; 82] = [
+    id::SPOILS,
     id::DAME_SYLVIA,
     id::ABANDONED_MINE,
     id::EMPORIUM,
@@ -406,7 +408,9 @@ impl TokenRecord {
                         cleaned = true;
                     }
                     Verb::Gain if cards.contains(&id::LOST_CITY) => self.card[player.other().index()] = Lies::No,
-                    Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether if cards.contains(&id::RATS) => {
+                    Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether
+                        if [id::RATS, id::OVERGROWN_ESTATE].iter().any(|c| cards.contains(c)) =>
+                    {
                         self.card[player.index()] = Lies::No;
                     }
                     // Acting Troupe's trash is no choice.
@@ -484,7 +488,7 @@ impl TokenRecord {
         if self.card[other] != Lies::No && OTHER_DRAWS_ONE.contains(&card) {
             self.card[other].may_go();
         }
-        if [id::COPPER, id::SILVER, id::GOLD].contains(&card) {
+        if [id::COPPER, id::SILVER, id::GOLD, id::PLATINUM].contains(&card) {
             self.coin[i] = Lies::No;
         } else if self.coin[i] != Lies::No && GIVES_COINS.contains(&card) {
             self.coin[i].may_go();
@@ -741,7 +745,7 @@ mod tests {
         let coins = [
             &GIVES_COINS[..],
             &GIVES_COINS_LATER,
-            &[id::COPPER, id::SILVER, id::GOLD, id::MERCHANT],
+            &[id::COPPER, id::SILVER, id::GOLD, id::PLATINUM, id::MERCHANT],
             &[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE],
             &[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::DESPERATION, id::KEY],
         ]

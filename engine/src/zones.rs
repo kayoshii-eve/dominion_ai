@@ -380,9 +380,9 @@ pub(crate) struct Supply {
     /// down in a column (`Column::hidden`), every copy that can be there: the ten Ruins of a game
     /// are out of fifty, and nobody knows which. `Zones::left_in_pile` counts the pile.
     counts: Counts,
-    piles: Inline<Pile, 24>,
+    piles: Inline<Pile, { crate::setup::ALL_PILES }>,
     /// One for each `PileOrder::Column`, at most one for each kingdom pile and the Ruins.
-    columns: Inline<Column, 12>,
+    columns: Inline<Column, { crate::setup::COLUMNS }>,
 }
 
 /// The cards of a pile of several kinds, from the bottom up. A card put back lies on top, so equal
@@ -1727,8 +1727,8 @@ impl Zones {
         Some(z)
     }
 
-    /// Setup: a pile of the Supply, or beside it when `in_supply` is false. At most 24 piles
-    /// (capacity table), which setup checks before it adds them.
+    /// Setup: a pile of the Supply, or beside it when `in_supply` is false. At most
+    /// `setup::ALL_PILES`, the piles of every kind of setup together.
     pub(in crate::kernel) fn add_pile(&mut self, kind: Slot, in_supply: bool) {
         self.supply.piles.push(Pile { order: PileOrder::Uniform(kind), in_supply, tokens: [0; 2] });
     }

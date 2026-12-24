@@ -31,6 +31,9 @@ class NativeVecEnv:
         mouse: str | None = None,
         traits: dict[str, str] | None = None,
         kingdoms: list[list[str]] | None = None,
+        added: dict[str, str] | None = None,
+        colony: bool = False,
+        shelters: bool = False,
     ) -> None: ...
     @property
     def n(self) -> int: ...
@@ -113,10 +116,17 @@ class Game:
         landscapes: list[str] = ...,
         mouse: str | None = None,
         traits: dict[str, str] | None = None,
+        added: dict[str, str] | None = None,
+        colony: bool = False,
+        shelters: bool = False,
     ) -> None:
         """traits maps each Trait's name to the name of the kingdom pile it is on, for example
         {"Cheap": "Village"}: an Action or Treasure pile, one Trait a pile. A Trait named there
         need not be in landscapes too; one named only in landscapes has no pile and is refused.
+        added maps each card whose setup adds a pile to that pile: {"Young Witch": "Hamlet"} is the
+        Bane, an eleventh pile, without which a kingdom with Young Witch is refused. colony puts
+        Platinum and Colony in the Supply; with shelters each player starts with the three
+        Shelters in place of the Estates.
         ValueError with the engine's message for a kingdom it refuses."""
     @staticmethod
     def later(

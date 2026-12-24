@@ -362,6 +362,12 @@ impl State {
         self.zones.column(self.slot_of(id::ABANDONED_MINE)?)?.last().copied()
     }
 
+    /// Whether `k` is a card of the pile that setup added for `by` (Young Witch: the Bane), wherever
+    /// the card is now. Of a pile of several kinds every card is.
+    pub(crate) fn added_for(&self, by: CardId, k: Slot) -> bool {
+        self.landscapes.added.as_slice().contains(&(by, self.pile_of(k)))
+    }
+
     /// The kind that names the pile of `k`, for what belongs to the whole pile (a Trait, Obelisk's
     /// choice, a pile gained from already): of a split pile the card on top as the game starts.
     pub(crate) fn pile_of(&self, k: Slot) -> Slot {
@@ -966,6 +972,9 @@ pub(crate) struct Landscapes {
     pub(crate) traits: Inline<(Slot, u8), 2>,
     /// Obelisk's pile, by its kind, chosen at setup.
     pub(crate) obelisk: Option<Slot>,
+    /// The piles setup added, each by the kind that names it, and the card it was added for: Young
+    /// Witch's Bane (`State::added_for`).
+    pub(crate) added: Inline<(CardId, Slot), { crate::setup::ADDED }>,
     /// Who holds each Artifact, by `Artifact`: one player or nobody. One that is not in the game
     /// is held by nobody.
     pub(crate) artifacts: [Option<Player>; Artifact::COUNT],
@@ -978,6 +987,7 @@ impl Landscapes {
         mouse: None,
         traits: Inline::filled((Slot::FIRST, 0)),
         obelisk: None,
+        added: Inline::filled((CardId(0), Slot::FIRST)),
         artifacts: [None; Artifact::COUNT],
     };
 }

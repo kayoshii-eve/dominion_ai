@@ -764,7 +764,8 @@ pub mod check {
             }
             unseen.retain(|&n| {
                 let c = CardId::by_name(n).expect("a card");
-                obs.known(Zone::Supply, c) == 0 && !obs.landscapes().contains(&c)
+                let shelter = crate::ids::info(c).types.has(crate::ids::Types::SHELTER) && obs.kinds().contains(&c);
+                obs.known(Zone::Supply, c) == 0 && !obs.landscapes().contains(&c) && !shelter
             });
             if unseen.is_empty() {
                 return None;
@@ -804,7 +805,8 @@ pub mod check {
     impl KingdomRule for PoolKingdoms {
         fn generate(&self, rng: &mut Rng) -> Result<Kingdom, SetupError> {
             let piles = self.piles.generate(rng)?;
-            let names: Vec<&str> = piles.piles().iter().map(|c| c.name()).collect();
+            // `with_ways` draws the piles that setup adds itself.
+            let names: Vec<&str> = piles.piles().iter().take(10).map(|c| c.name()).collect();
             let cards: Vec<&str> = self.cards.iter().map(String::as_str).collect();
             let ways: Vec<&str> = self.ways.iter().map(String::as_str).collect();
             Ok(with_ways(rng, &names, &cards, &ways))
