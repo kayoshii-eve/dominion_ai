@@ -1570,6 +1570,10 @@ impl Kingdom {
     /// opens keeps marks for the listeners below it (`EngineFrame::Marks`).
     ///
     /// With Sewers, an own trigger that trashes (Ducat's) has all of `sewers_bound` over it.
+    ///
+    /// Growth brings a cheaper Treasure for a Treasure, which brings the next one: each Treasure of
+    /// the Supply is there once, with its window and marks, and the last one's question is over them
+    /// (`Runs::on_gain`). What starts that chain again inside itself is `growth_bound`'s.
     fn gain_bound(&self, table: &[Runs]) -> usize {
         self.gain_bound_with(table, self.sewers_bound(table))
     }
@@ -1595,7 +1599,7 @@ impl Kingdom {
         // The own triggers that can open a window inside their own are one inside another, each
         // once (Farmland is not gained by its trigger, and a Border Village gains only cheaper
         // cards), and what one trashes has its trigger over the trash window.
-        let singles = || rows().filter(|r| !acts_each_time(r.card));
+        let singles = || rows().filter(|r| !acts_each_time(r.card) && r.card != id::GROWTH);
         // Sewers' loop takes another card at each of its levels (`sewers_bound`), so along one stack
         // its frames are there once, however many own triggers trash.
         let over = |r: &Runs| if r.trashes > 0 { sewers } else { 0 };
@@ -1620,7 +1624,45 @@ impl Kingdom {
                 levels * (frames(r) + marks * over_trash)
             })
             .sum();
-        each + chained + chain_sewers + leaf
+        let growth = rows().find(|r| r.card == id::GROWTH);
+        let growth = growth.map_or(0, |r| marks * (self.supply_treasures() - 1) + r.on_gain);
+        each + chained + chain_sewers + leaf + growth
+    }
+
+    /// The Treasure kinds of the Supply.
+    fn supply_treasures(&self) -> usize {
+        self.pile_kinds().into_iter().filter(|&c| info(c).types.has(Types::TREASURE)).count()
+    }
+
+    /// The frames of Growth's chains (`gain_bound`) that start inside another, 0 without Growth.
+    ///
+    /// All that a chain gains are Treasures, each cheaper than the one before, so only a trash above
+    /// one of them brings a dear one again: a Market Square's Gold, or what a card that Sewers
+    /// trashes gains. A Watchtower trashes any Treasure gained; each level of `moved_bound` then has
+    /// a chain, whose first window is in the level. Without one, a Treasure that trashes as it is
+    /// gained is needed (Ducat), one copy a level, and the level's own windows are counted here.
+    fn growth_bound(&self, table: &[Runs]) -> usize {
+        if !self.landscapes.as_slice().contains(&id::GROWTH) {
+            return 0;
+        }
+        let kinds = self.kinds();
+        let rows = || kinds.iter().filter_map(|&c| find(table, c));
+        let marks = if rows().any(|r| acts_each_time(r.card) && r.on_gain > 0) { 2 } else { 1 };
+        if kinds.contains(&id::WATCHTOWER) {
+            return self.moved_levels(table) * marks * (self.supply_treasures() - 1);
+        }
+        let copies = |c: CardId| kingdom_pile_size(c) as usize;
+        let trashers = || rows().filter(|r| info(r.card).types.has(Types::TREASURE) && r.on_gain > 0 && r.trashes > 0);
+        let sewers = self.landscapes.as_slice().contains(&id::SEWERS);
+        let square = kinds.contains(&id::MARKET_SQUARE);
+        let gains = |c: CardId| TRASH_GAINS.iter().any(|&(of, gains)| of == c && gains.is_some());
+        // Sewers trashes a Rats too, whose draw can bring back a spent Market Square.
+        let starts = |c: CardId| c == id::MARKET_SQUARE || sewers && (gains(c) || square && c == id::RATS);
+        let starters: usize = kinds.iter().copied().filter(|&c| starts(c)).map(copies).sum();
+        let levels = starters.min(trashers().map(|r| copies(r.card)).sum());
+        let (fires, window) = self.trash_fires(table);
+        let trashes = trashers().map(|r| marks * r.on_gain).max().unwrap_or(0);
+        levels * (marks * self.supply_treasures() + trashes + window * (1 + usize::from(sewers)) + fires)
     }
 
     /// The frames that firing triggers adds where `r` trashes: the windows of the cards trashed at
@@ -1721,7 +1763,8 @@ impl Kingdom {
     /// How many levels: a kind that gains when trashed gains a cheaper card (Catacombs), an Attack
     /// (Squire) or a plain Victory card (Hunting Grounds), so each kind is there once. The gain
     /// triggers between them, with what they trash from the hand, are `gain_bound`'s. A Market Square
-    /// is there once a copy: it brings a Gold, so all above it are Golds gained and trashed, and what
+    /// is there once a copy: it brings a Gold, so all above it are Golds gained and trashed (with
+    /// Growth, Treasures: `growth_bound`), and what
     /// hears those draws and discards nothing (`nothing_that_hears_a_gold_draws_or_discards`): the
     /// copies spent stay in the discard pile, for no Inn is gained above them. For the same reason the windows of the Tunnels
     /// discarded at once, one a copy, are there once, below the Golds of the one that acts.
@@ -1748,19 +1791,7 @@ impl Kingdom {
         let mut add = 0;
         if kinds.contains(&id::WATCHTOWER) {
             let sewers = self.landscapes.as_slice().contains(&id::SEWERS);
-            let gains = |c: CardId| TRASH_GAINS.iter().any(|&(of, gains)| of == c && gains.is_some());
-            let gaining = || rows().filter(|r| r.on_trash > 0 && (!sewers || gains(r.card)));
-            let copies = |r: &Runs| {
-                let each = sewers || r.card == id::MARKET_SQUARE;
-                if each {
-                    kingdom_pile_size(r.card) as usize
-                } else {
-                    1
-                }
-            };
-            let drawn = [id::MARKET_SQUARE, id::RATS].iter().all(|c| kinds.contains(c));
-            let drawn = if sewers && drawn { kingdom_pile_size(id::RATS) as usize } else { 0 };
-            let levels = gaining().map(copies).sum::<usize>() + usize::from(sewers) + drawn;
+            let levels = self.moved_levels(table);
             let deepest = rows().map(|r| r.on_trash).max().unwrap_or(0);
             let tower = find(table, id::WATCHTOWER).map_or(0, |r| r.on_gain);
             let through = find(table, id::SEWERS).filter(|_| sewers).map_or(0, |r| 2 + r.on_trash);
@@ -1777,6 +1808,26 @@ impl Kingdom {
             add += shown + fired + 2 + gain;
         }
         add
+    }
+
+    /// The levels a Watchtower's trashes make (`moved_bound`).
+    fn moved_levels(&self, table: &[Runs]) -> usize {
+        let kinds = self.kinds();
+        let sewers = self.landscapes.as_slice().contains(&id::SEWERS);
+        let gains = |c: CardId| TRASH_GAINS.iter().any(|&(of, gains)| of == c && gains.is_some());
+        let gaining =
+            kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_trash > 0 && (!sewers || gains(r.card)));
+        let copies = |r: &Runs| {
+            let each = sewers || r.card == id::MARKET_SQUARE;
+            if each {
+                kingdom_pile_size(r.card) as usize
+            } else {
+                1
+            }
+        };
+        let drawn = [id::MARKET_SQUARE, id::RATS].iter().all(|c| kinds.contains(c));
+        let drawn = if sewers && drawn { kingdom_pile_size(id::RATS) as usize } else { 0 };
+        gaining.map(copies).sum::<usize>() + usize::from(sewers) + drawn
     }
 
     /// The Ways of the kingdom: landscapes, so no kind of the game holds one.
@@ -2142,7 +2193,7 @@ impl Kingdom {
         };
         let chain = deepest + levels + self.heir_levels(&plays) + self.again_levels(table, &plays);
         let chain = chain + self.under_levels(table) + self.moved_bound(table);
-        chain.max(self.sea_trade_bound(table))
+        chain.max(self.sea_trade_bound(table)) + self.growth_bound(table)
     }
 
     /// Sea Trade trashes as many cards as there are Actions in play, each with its own window
@@ -3176,6 +3227,10 @@ mod tests {
             "Sewers on_trash",
             "Sewers trashes",
             "Cave Dwellers starts",
+            "Rustic Village cont",
+            "Poet cont",
+            "Kind Emperor starts",
+            "Great Leader fires",
             "Acting Troupe trashes",
             "Acting Troupe plan",
         ];
@@ -4122,8 +4177,10 @@ mod tests {
     fn nothing_that_hears_a_gold_draws_or_discards() {
         // Watchtower and Trappers' Lodge move the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
         // card, Collection an Action. Sewers draws nothing itself, but the Rats it trashes from the
-        // hand does, which `moved_bound` counts a level each.
+        // hand does, which `moved_bound` counts a level each. Growth brings a Treasure, and no
+        // Treasure draws or discards as it is gained.
         let known = [
+            id::GROWTH,
             id::MARKET_SQUARE,
             id::WATCHTOWER,
             id::TOMB,
@@ -4150,6 +4207,9 @@ mod tests {
         for when in moves {
             assert!(!has_own_trigger(id::GOLD, when));
         }
+        let treasures = (0..crate::CARD_COUNT as u16).map(CardId).filter(|&c| info(c).types.has(Types::TREASURE));
+        let own = treasures.filter(|&c| Impl::of(c).is_some() && has_own_trigger(c, When::Gain));
+        assert_eq!(sorted(own.collect()), ["Ducat"], "Ducat trashes a Copper from the hand");
     }
 
     /// A climb from the kingdoms of the five cards that set the most aside, one pile or the Trait

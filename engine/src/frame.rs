@@ -680,6 +680,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         Step::Gain { player: _, card: _, to: _, own: _, bought: _ } => {}
         // The trash is face up.
         Step::GainFromTrash { player: _, card: _, to: _ } => {}
+        // A play is public.
+        Step::Replayed { player: _, card: _ } => {}
         // The card is the window's, declared there.
         Step::TakeMoved { to: _ } | Step::PlayMoved | Step::RevealMoved => {}
         // Every player was shown the card where it lies.

@@ -178,7 +178,7 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### R 持ち主のあるランドスケープ
 
-- Project は、人ごとのビット（ランドスケープの番号）で持ち、窓は `Live::Table` に「持ち主だけ」を足した `Live::Owned` で聞く。Ally は両者の `Live::Table` で、Favor を払える時だけ候補になる。札を使う単位が書くのは、`WANTS` で `State::favors` を読むことと、始めの手順の `Plan::spend_favors` である（engine-architecture.md の「Ally と Favor の単位」）。Prophecy は、Sun が 0 になった後だけ候補になる。どれも表に写さない。
+- Project は、人ごとのビット（ランドスケープの番号）で持ち、窓は `Live::Table` に「持ち主だけ」を足した `Live::Owned` で聞く。Ally は両者の `Live::Table` で、Favor を払える時だけ候補になる。札を使う単位が書くのは、`WANTS` で `State::favors` を読むことと、始めの手順の `Plan::spend_favors` である（engine-architecture.md の「Ally と Favor の単位」）。Prophecy は、最後の Sun を取った時に聞き手のビットが立ち、その時に開いている窓には並ばない（`turn::come_true`、Q-0229、Q-0620）。取った時に働く分は `Behavior::LAST_SUN` に書く。どれも表に写さない。
 - Artifact は持ち主の番号で、`Live::Held` を State と同じ形で使う。
 - 問い: Q-0200、Q-0203、Q-0214、Q-0215、Q-0225、Q-0229。
 - 観測は公開の欄だけである。行のランドスケープの欄に、持ち主とトークンを足す。

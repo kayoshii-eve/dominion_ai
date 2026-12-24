@@ -58,3 +58,156 @@ frames!(Growth => enum Frame {
     ask Cheaper(Cheaper),
 });
 holds!(Cheaper { owner } cards { than });
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+    use crate::setup::Kingdom;
+    use crate::turn::{GainTo, Step};
+
+    const GROWTH: Asker = Asker::Card(id::GROWTH);
+
+    fn game(piles: &[&str]) -> Game {
+        let k = Kingdom::from_names(&[&["Poet"], piles].concat(), &["Growth"]).expect("cards the loop runs");
+        Game::of(k, Rules::default(), 17)
+    }
+
+    /// P0's Buy decision with 8 coins, the Prophecy true when `come` is.
+    fn buying(piles: &[&str], come: bool) -> Game {
+        let mut g = game(piles);
+        g.arrange(P0, &[], &[id::CURSE; 8], &[], &[]);
+        if come {
+            come_true(&mut g);
+        }
+        g.until(P0, Phase::Buy);
+        g.add_coins(8);
+        g
+    }
+
+    fn come_true(g: &mut Game) {
+        g.set_sun(1);
+        g.run_steps(&[Step::TakeSun { player: P0 }]);
+    }
+
+    fn gain(player: Player, g: &Game, c: CardId) -> Step {
+        Step::Gain { player, card: g.slot(c), to: GainTo::Discard, own: true, bought: false }
+    }
+
+    /// A Gold brings a cheaper card, a Silver the next, and a Copper none; another card brings none. Each
+    /// is required.
+    #[test]
+    fn a_treasure_brings_a_cheaper_card_until_none_is_cheaper() {
+        let mut g = buying(&["Village"], true);
+        g.step(card(id::GOLD));
+        assert_eq!(g.asks(), Some((P0, GROWTH, 0)));
+        g.accepted(&[id::COPPER, id::SILVER, id::ESTATE, id::DUCHY, id::CURSE, id::POET, id::VILLAGE].map(card));
+        g.step(card(id::SILVER));
+        g.accepted(&[id::COPPER, id::ESTATE, id::CURSE].map(card));
+        g.step(card(id::COPPER));
+        assert_eq!([id::GOLD, id::SILVER, id::COPPER].map(|c| g.count(Loc::Discard(P0), c)), [1, 1, 1]);
+        assert_eq!(g.asks().map(|a| a.1), Some(Asker::Turn(Phase::Treasure)), "the next turn: nothing else came");
+
+        let mut g = buying(&["Village"], true);
+        g.step(card(id::GOLD));
+        g.step(card(id::DUCHY));
+        assert_eq!((g.count(Loc::Discard(P0), id::DUCHY), g.turn().0), (1, P1), "a Duchy brings nothing");
+
+        for (c, come) in [(id::DUCHY, true), (id::GOLD, false)] {
+            let mut g = buying(&["Village"], come);
+            let had = g.size(Loc::Supply);
+            g.step(card(c));
+            assert_eq!(g.size(Loc::Supply), had - 1, "{c:?} {come}");
+        }
+    }
+
+    /// A Potion or Debt in the cost makes a card no cheaper than a Silver.
+    #[test]
+    fn a_potion_or_debt_is_not_cheaper_than_coins() {
+        let mut g = buying(&["Transmute", "Engineer", "Moat"], true);
+        g.step(card(id::SILVER));
+        g.accepted(&[id::COPPER, id::ESTATE, id::CURSE, id::MOAT].map(card));
+    }
+
+    /// Who gains the Treasure gains the card, in the other player's turn too.
+    #[test]
+    fn it_is_the_gainer_s_in_anybody_s_turn() {
+        let mut g = game(&["Village"]);
+        come_true(&mut g);
+        g.run_steps(&[gain(P1, &g, id::SILVER)]);
+        assert_eq!((g.turn().0, g.asks()), (P0, Some((P1, GROWTH, 0))));
+        g.step(card(id::ESTATE));
+        assert_eq!((g.count(Loc::Discard(P1), id::ESTATE), g.count(Loc::Discard(P0), id::ESTATE)), (1, 0));
+    }
+
+    /// What the possessor gains is the possessor's event: a Silver bought in the possessed turn.
+    #[test]
+    fn in_a_possessed_turn_the_possessor_gains_both() {
+        let k = Kingdom::from_names(&["Poet", "Possession"], &["Growth"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.arrange(P1, &[], &[id::CURSE; 8], &[], &[]);
+        come_true(&mut g);
+        g.next_turn();
+        g.until(P1, Phase::Buy);
+        g.add_coins(3);
+        let had = [id::SILVER, id::ESTATE].map(|c| g.s.owned_named(P0, c));
+        g.step(card(id::SILVER));
+        assert_eq!(g.asks(), Some((P0, GROWTH, 0)));
+        g.step(card(id::ESTATE));
+        assert_eq!([id::SILVER, id::ESTATE].map(|c| g.s.owned_named(P0, c)), had.map(|n| n + 1));
+    }
+
+    /// Beside a Watchtower the gainer picks the order. A Treasure trashed by it has been gained.
+    #[test]
+    fn it_acts_on_a_treasure_that_a_reaction_took_away() {
+        let mut g = buying(&["Watchtower"], true);
+        g.to_hand(P0, id::WATCHTOWER);
+        g.step(card(id::SILVER));
+        g.accepted(&[id::WATCHTOWER, id::GROWTH].map(card));
+        g.step(card(id::WATCHTOWER));
+        g.step(Choice::Mode(0));
+        assert_eq!((g.count(Loc::Trash, id::SILVER), g.asks()), (1, Some((P0, GROWTH, 0))));
+    }
+
+    /// A chain keeps the window of each Treasure below the next, and a Ducat's trash starts it again by
+    /// a Market Square. The bound of the stack holds both.
+    #[test]
+    fn the_bound_of_the_stack_holds_the_chains() {
+        let k = Kingdom::from_names(&["Poet", "Ducat", "Market Square"], &["Growth"]).expect("runs");
+        let bound = k.stack_bound();
+        let mut g = buying(&["Ducat", "Market Square"], true);
+        g.to_hand(P0, id::COPPER);
+        g.to_hand(P0, id::MARKET_SQUARE);
+        g.step(card(id::GOLD));
+        let gone = g.count(Loc::Trash, id::COPPER);
+        let first = [id::SILVER, id::DUCAT, id::MARKET_SQUARE, id::COPPER].map(card);
+        for _ in 0..40 {
+            if g.turn().0 == P1 {
+                break;
+            }
+            let legal = g.legal();
+            let next = first.into_iter().chain([Choice::Mode(0), Choice::Stop]).find(|c| legal.contains(c));
+            g.step(next.expect("one of them"));
+        }
+        assert_eq!(
+            (g.turn().0, g.count(Loc::Trash, id::COPPER) - gone, g.count(Loc::Discard(P0), id::GOLD)),
+            (P1, 1, 2)
+        );
+        println!("reached {}, bound {bound}", g.max.stack);
+        assert!(g.max.stack <= bound);
+    }
+
+    /// The last Sun taken while the window of a gain is open: that card was gained before (Q-0620).
+    #[test]
+    fn a_treasure_gained_before_the_last_sun_brings_nothing() {
+        let mut g = buying(&["Watchtower"], false);
+        g.to_hand(P0, id::WATCHTOWER);
+        g.step(card(id::SILVER));
+        come_true(&mut g);
+        g.accepted(&[card(id::WATCHTOWER), Choice::Stop]);
+        g.step(Choice::Stop);
+        assert_eq!(g.turn().0, P1);
+    }
+}

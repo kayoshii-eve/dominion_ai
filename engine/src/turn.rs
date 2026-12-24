@@ -799,6 +799,11 @@ pub(crate) enum Step {
         player: Player,
         state: StateCard,
     },
+    /// A replay of `player`'s `card` has resolved: the window of a landscape that hears each play.
+    Replayed {
+        player: Player,
+        card: Slot,
+    },
     /// Takes a Sun from the Prophecy; the last one makes it come true (`come_true`).
     TakeSun {
         player: Player,
@@ -1225,7 +1230,8 @@ pub(crate) struct Window {
     /// p.11). Pending effects are not marked here either: a copy of a `Once` entry resolves once
     /// and is gone, and what an `EachTime` entry owes is in the frame below (`Marks`).
     pub(crate) used: [u8; STAYING_CAP / 8],
-    /// Landscape sources already used, and a Prophecy that came true with this window open, a bit per landscape index, `ARTIFACT_USED` and `STAYING_STATE`.
+    /// Landscape sources already used, and a Prophecy that came true with this window open: a bit per
+    /// landscape index, `ARTIFACT_USED` and `STAYING_STATE`.
     pub(crate) used_landscapes: u8,
 }
 
@@ -3001,8 +3007,16 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             // landscape that hears a play has acted in that window perhaps, and this is another play:
             // it has a window of its own.
             plan_one(s, steps, Me::new(owner, r, This::InPlay, card), card, true);
+            // It opens after the replay, which can take the last Sun: so any landscape of the game counts here.
+            let mut ids = s.landscapes.ids.as_slice().iter().filter_map(|&l| Impl::of(l));
+            if ids.any(|imp| triggers(imp).any(|t| t.when == When::ActionResolved)) {
+                steps.push(Frame::Engine(EngineFrame::Step(Step::Replayed { player: owner, card })));
+            }
+            none
+        }
+        Step::Replayed { player, card } => {
             if landscape_hears(s, When::ActionResolved) {
-                steps.push(Frame::Engine(window(When::ActionResolved, owner, About::InPlace(card))));
+                steps.push(Frame::Engine(window(When::ActionResolved, player, About::InPlace(card))));
             }
             none
         }

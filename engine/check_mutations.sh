@@ -2799,7 +2799,10 @@ expect beside_without_skulk_s_gold "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/id::SKULK => opens\(.*?\),\n/id::SKULK => {}\n/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_without_conclave_s_action "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/\(waited - self\.conclaves\.len\(\)\) as u8/0 * waited as u8/'" \
+  "edit src/selfcheck/beside.rs 's/waited - self\.conclaves\.len\(\) \+ leads/0 * waited + leads/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
+expect beside_without_great_leader_s_action "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/(waited - self\.conclaves\.len\(\)) \+ leads/\${1} + 0 * leads/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_without_the_river_s_gift "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/\[player\.index\(\)\] \+= 1;/[player.index()] += 0;/'" \
@@ -3351,13 +3354,13 @@ expect a_kept_card_discarded_in_clean_up "test result: FAILED" \
   "edit src/zones.rs 's/\(0\.\.n\)\.for_each\(\|_\| _ = hand\.remove\(card\)\);/_ = (card, n);/'" \
   "cards::allies::coastal_haven::"
 expect the_window_of_an_ally_offers_the_tavern_mat "test result: FAILED" \
-  "edit src/turn.rs 's/!self\.for_an_ally\(\) && s\.count/s.count/'" \
+  "edit src/turn.rs 's/!self\.for_a_landscape\(\) && s\.count/s.count/'" \
   "cards::allies::circle_of_witches::"
 expect a_replay_opens_no_window_for_the_ally "test result: FAILED" \
-  "edit src/turn.rs 's/(plan_one\(s, steps, Me::new\(owner, r, This::InPlay, card\), card, true\);\n\s+if )landscape_hears\(s, When::ActionResolved\)/\${1}false/'" \
+  "edit src/turn.rs 's/(Step::Replayed \{ player, card \} => \{\n\s+if )landscape_hears\(s, When::ActionResolved\)/\${1}false/'" \
   "cards::allies::circle_of_witches::"
 expect a_second_ally_accepted "test result: FAILED" \
-  "edit src/setup.rs 's/self\.allies\(\)\.nth\(1\)/self.allies().nth(2)/'" \
+  "edit src/setup.rs 's/landscapes_of\(Types::ALLY\)\.nth\(1\)/landscapes_of(Types::ALLY).nth(2)/'" \
   "a_game_has_one_ally_exactly_when_it_has_a_liaison"
 expect a_liaison_without_an_ally_accepted "test result: FAILED" \
   "edit src/setup.rs 's/\(Some\(card\), None\) => return Err\(SetupError::Ally \{ card, why: \"a Liaison[^\n]*/(Some(_), None) => {}/'" \

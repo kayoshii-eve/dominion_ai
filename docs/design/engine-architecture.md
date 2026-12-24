@@ -1448,7 +1448,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 - 山とプレイヤーのトークン: `Pile::tokens` と `Tokens`。+1 カードなどの山のトークンは `When::Played` で働く。核の変更なし。
 - 交換する Traveller: 場から捨てる時の窓と、交換の手順。核の変更なし。
-- Ally と Prophecy: 窓では `Source::Landscape` で名前を持つ。Ally は両者の `Live::Table` で Favor を払える時だけ、Prophecy は Sun が 0 になった後だけ候補にする。
+- Ally と Prophecy: 窓では `Source::Landscape` で名前を持つ。Ally は両者の `Live::Table` で Favor を払える時だけ、Prophecy は最後の Sun を取った後だけ候補にする。
 - Villager と Coffers: `Tokens` の数。使うのはアクションと財宝の段のモード。核の変更なし。
 - Exile: `Loc::Exile` と `Counts` をプレイヤーごとに。列挙の値を足す。
 - Horse: 非 Supply の山と、山へ戻す手順。核の変更なし。
