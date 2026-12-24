@@ -1387,7 +1387,7 @@ expect replace_leaves_the_card_in_the_discard "test result: FAILED" \
   "edit src/cards/intrigue/replace.rs 's/p\.discard_to_deck_shown\(owner, card, 1\);/p.add_coins(0);/'" \
   "cards::intrigue::replace::"
 expect replace_curses_for_any_card "test result: FAILED" \
-  "edit src/cards/intrigue/replace.rs 's/if types\.has\(Types::VICTORY\)/if types.has(Types::VICTORY) || lies/'" \
+  "edit src/cards/intrigue/replace.rs 's/if types\.has\(Types::VICTORY\)/if types.has(Types::VICTORY) || did.lies()/'" \
   "cards::intrigue::replace::"
 expect swindler_swaps_for_a_cheaper_card "test result: FAILED" \
   "edit src/cards/intrigue/swindler.rs 's/s\.cost_of\(card\) == self\.cost/s.cost_of(card).le(self.cost)/'" \
