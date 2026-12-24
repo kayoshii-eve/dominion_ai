@@ -1117,6 +1117,11 @@ const TRASH_GAINS: [(CardId, Gains); 10] = [
     (id::NOMADS, None),
 ];
 
+/// Whether a card gained brings a cheaper one with Growth: a Treasure, or a Border Village by itself.
+fn brings_a_cheaper(c: CardId) -> bool {
+    info(c).types.has(Types::TREASURE) || c == id::BORDER_VILLAGE
+}
+
 /// The least levels an Action copy counts for in a chain of plays where every Action copy can use a
 /// Way whose card plays a card: its own play and the set-aside card's.
 const ACTION_LEVELS: usize = 2;
@@ -1637,7 +1642,6 @@ impl Kingdom {
     /// card dearer than another, but at 0 coins a card can cost less than one with Debt or a Potion that
     /// it was not comparable to.
     fn links_from(&self, starts: impl Fn(CardId, &dyn Fn(CardId) -> Cost) -> bool) -> usize {
-        let brings = |c: CardId| info(c).types.has(Types::TREASURE) || c == id::BORDER_VILLAGE;
         let printed = |c: CardId| {
             let cost = info(c).cost.unwrap_or_default();
             let cheap = usize::from(self.traits.as_slice().contains(&(id::CHEAP, heading(c))));
@@ -1652,7 +1656,7 @@ impl Kingdom {
             by_cost.sort_by_key(|&c| cost(c).coins as u16 + cost(c).debt as u16 + u16::from(cost(c).potion));
             let mut links: Vec<(CardId, usize)> = Vec::with_capacity(by_cost.len());
             for c in by_cost {
-                let cheaper = links.iter().filter(|&&(k, _)| brings(c) && cost(k).lt(cost(c)));
+                let cheaper = links.iter().filter(|&&(k, _)| brings_a_cheaper(c) && cost(k).lt(cost(c)));
                 links.push((c, cheaper.map(|&(_, n)| n + 1).max().unwrap_or(0)));
             }
             links.iter().filter(|&&(c, _)| starts(c, &cost)).map(|&(_, n)| n).max().unwrap_or(0)
@@ -1664,9 +1668,11 @@ impl Kingdom {
     ///
     /// Along one stack each card gained is cheaper than the one before, but where something starts anew:
     /// - a card gained that brings a card as dear or dearer: a Skulk its Gold, a Castle, a Port or an
-    ///   Experiment the second one of its kind, a Cursed Village by its Hex. Each copy is gained once.
+    ///   Experiment the second one of its kind, a Cursed Village by its Hex, a Farmland for what it
+    ///   trashes. Each copy is gained once; a Farmland that no card brings is there once, bought, and
+    ///   `gain_bound` has its frames and the chain after it.
     /// - a card trashed that gains (`TRASH_GAINS`), by a Watchtower, by Sewers, by a Hex or by what a
-    ///   Ducat or a Souk trashes as it is gained. Each copy is trashed once. A Market Square acts once
+    ///   Ducat, a Souk or a Farmland trashes as it is gained. Each copy is trashed once. A Market Square acts once
     ///   more for each Rats trashed, whose draw can bring it back to the hand.
     /// - a Tunnel that a Hex discards. Each copy is discarded once.
     ///
@@ -1695,7 +1701,10 @@ impl Kingdom {
         let hexes = copies(id::CURSED_VILLAGE);
         // Its window lies over those of the Tunnels discarded with it, one frame each, and `RevealMoved`.
         let tunnels = if hexes > 0 { copies(id::TUNNEL) * (2 + chain(gold)) } else { 0 };
+        let dearer = |k: CardId, cost: &dyn Fn(CardId) -> Cost| brings_a_cheaper(k) && cost(id::FARMLAND).lt(cost(k));
+        let farms = if has(id::FARMLAND) && self.links_from(dearer) > 0 { copies(id::FARMLAND) } else { 0 };
         let gained = copies(id::SKULK) * chain(gold)
+            + farms * (kept(id::FARMLAND) + chain(self.links_from(|_, _| true)))
             + twice(id::PORT)
             + twice(id::EXPERIMENT)
             + castles
@@ -1707,9 +1716,10 @@ impl Kingdom {
         let (_, window) = self.trash_fires(table);
         let tower = has(id::WATCHTOWER);
         let under = |c: CardId| row_of(c).map_or(0, |r| kept(c) + (r.trashes.max(1) - 1) * window);
-        let by = [id::WATCHTOWER, id::DUCAT, id::SOUK].map(under).into_iter().max().unwrap_or(0);
-        let times = if tower { usize::MAX } else { copies(id::DUCAT) + copies(id::SOUK) + hexes };
-        let any_card = tower || sewers || has(id::SOUK) || hexes > 0;
+        let by = [id::WATCHTOWER, id::DUCAT, id::SOUK, id::FARMLAND].map(under).into_iter().max().unwrap_or(0);
+        let times =
+            if tower { usize::MAX } else { copies(id::DUCAT) + copies(id::SOUK) + copies(id::FARMLAND) + hexes };
+        let any_card = tower || sewers || has(id::SOUK) || has(id::FARMLAND) || hexes > 0;
         let trash = by + window * (1 + usize::from(sewers));
         let mut starts: Vec<usize> = Vec::new();
         for &(c, gains) in TRASH_GAINS.iter().filter(|t| has(t.0) && (any_card || t.0 == id::MARKET_SQUARE)) {
@@ -4281,10 +4291,20 @@ mod tests {
             id::PORT,
             id::EXPERIMENT,
             id::CURSED_VILLAGE,
+            id::FARMLAND,
         ];
         let trashes = [id::DUCAT, id::SOUK];
-        // A Border Village's card is cheaper: a link of the chain (`links_from`).
-        let nothing_dearer = [id::BORDER_VILLAGE];
+        // A Border Village's card is cheaper: a link of the chain (`links_from`). The others gain nothing.
+        let nothing_dearer = [
+            id::BORDER_VILLAGE,
+            id::EMPORIUM,
+            id::FLAG_BEARER,
+            id::FORUM,
+            id::GRAND_CASTLE,
+            id::INN,
+            id::LOST_CITY,
+            id::NOMADS,
+        ];
         let own = |c: &CardId| Impl::of(*c).is_some() && has_own_trigger(*c, When::Gain);
         let mut found: Vec<&str> = (0..crate::CARD_COUNT as u16).map(CardId).filter(own).map(CardId::name).collect();
         let known = anew.iter().chain(&trashes).chain(&nothing_dearer).map(|c| c.name());
@@ -4313,7 +4333,7 @@ mod tests {
         for (more, bound) in [(&["Growth"][..], 912), (&["Growth", "Sewers"], 978)] {
             let k = Kingdom::from_names(&piles, more).expect("cards the loop runs");
             assert_eq!(k.stack_bound(), bound, "{more:?}");
-            assert!(k.check().is_err());
+            assert!(k.capacity().is_err());
         }
         let names: Vec<&str> = crate::selfcheck::EVERY_CARD
             .into_iter()
@@ -5001,10 +5021,11 @@ mod tests {
     /// One chain of replays under an Ally that hears each play and under one that hears none: each replay
     /// keeps a window of the Ally below it, which the bound counts once for each copy.
     #[test]
-    fn an_ally_that_hears_each_play_adds_a_window_for_each_replay() {
+    fn a_landscape_that_hears_each_play_adds_a_window_for_each_replay() {
         use crate::selfcheck::kit::{card, Choice, Game};
-        let piles = ["Royal Carriage", "Throne Room", "Underling"];
         let run = |ally: &str| {
+            let prophecy = info(CardId::by_name(ally).expect("a landscape")).types.has(Types::PROPHECY);
+            let piles = ["Royal Carriage", "Throne Room", if prophecy { "Poet" } else { "Underling" }];
             let k = Kingdom::from_names(&piles, &[ally]).expect("runs");
             let bound = k.stack_bound();
             let mut g = Game::of(k, Rules::default(), 17);
@@ -5013,6 +5034,14 @@ mod tests {
             }
             g.arrange(P0, &[id::THRONE_ROOM; 10], &[], &[id::COPPER; 6], &[]);
             g.action_phase();
+            if prophecy {
+                g.set_sun(1);
+                g.run_steps(&[crate::turn::Step::TakeSun { player: P0 }]);
+                // Kind Emperor's gain.
+                if g.legal().contains(&card(id::POET)) {
+                    g.step(card(id::POET));
+                }
+            }
             g.play(id::THRONE_ROOM);
             // A Throne Room plays nothing until a Royal Carriage replays it: then it plays the next one,
             // so each replay goes on inside the last.
@@ -5036,6 +5065,10 @@ mod tests {
         assert!(heard.0 >= unheard.0 + 8, "a window for each replay under the deepest: {heard:?} {unheard:?}");
         // One for each copy, and the frame by which Circle's trigger is deeper than Royal Carriage's.
         assert_eq!(heard.1, unheard.1 + 10 + 1);
+        // A Prophecy that came true is asked as an Ally is, by the windows and by the bound alike.
+        let (heard, unheard) = (run("Great Leader"), run("Kind Emperor"));
+        assert!(heard.0 >= unheard.0 + 8, "a window for each replay under the deepest: {heard:?} {unheard:?}");
+        assert!(heard.1 >= unheard.1 + 10, "{heard:?} {unheard:?}");
     }
 
     /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card
