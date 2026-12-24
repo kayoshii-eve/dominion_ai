@@ -89,8 +89,8 @@ impl LooksRecord {
         }
         let cost = |card: Option<CardId>| card.and_then(|c| before.slot_of(c)).map_or(0, |k| before.cost_of(k).coins);
 
-        // Quest's price, chosen with the hand it is paid from.
-        if let (Asker::Card(id::QUEST), 0, Choice::Mode(price)) = (d.kind.asker, d.kind.step, c) {
+        // Quest's price, chosen with the hand it is paid from. A token spent here is a mode too.
+        if let (Asker::Card(id::QUEST), 0, Choice::Mode(price @ 0..=2)) = (d.kind.asker, d.kind.step, c) {
             let hand = before.size(Loc::Hand(player));
             let curses = before.slot_of(id::CURSE).map_or(0, |k| u16::from(before.count(Loc::Hand(player), k)));
             let (discards, paid) = match price {
