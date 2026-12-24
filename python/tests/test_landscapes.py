@@ -56,7 +56,7 @@ def rows(g: dm.Game):
 
 
 def test_the_encoding_names_the_landscape_fields():
-    assert dm.ENCODING_VERSION == 5
+    assert dm.ENCODING_VERSION == 7
     names = list(layout.FIELDS)
     for name in ("debt", "landscapes", "mouse", "inherited_bought", "inherited_card"):
         assert name in names
@@ -67,7 +67,7 @@ def test_the_encoding_names_the_landscape_fields():
     assert layout.ZONES[-2:] == ["possessed_trash0", "possessed_trash1"]
     assert sum(f.length for f in layout.FIELDS.values()) == dm.OBS_LEN
     first = rows(build(1))[0]
-    assert first.shape == (dm.OBS_LEN,) and field(first, "version") == 5
+    assert first.shape == (dm.OBS_LEN,) and field(first, "version") == 7
 
 
 def test_a_game_with_overlord_the_way_and_the_event_runs_to_its_end_from_python():
@@ -80,7 +80,7 @@ def test_a_game_with_overlord_the_way_and_the_event_runs_to_its_end_from_python(
                 break
             actor = g.decision[0]
             obs, mask = g.observe(actor)
-            assert obs.shape == (dm.OBS_LEN,) and field(obs, "version") == 5
+            assert obs.shape == (dm.OBS_LEN,) and field(obs, "version") == 7
             assert list(field(obs, "landscapes")) == sorted(dm.card_number(c) for c in (WAY, EVENT)) + [-1] * 4
             assert field(obs, "mouse") == dm.card_number(MOUSE)
             debts += int(field(obs, "debt").any())
@@ -152,7 +152,7 @@ def test_the_batch_environment_names_landscapes_and_steps_them():
     done = 0
     for _ in range(600):
         assert batch.obs.shape == (8, dm.OBS_LEN)
-        assert (field(batch.obs, "version") == 5).all()
+        assert (field(batch.obs, "version") == 7).all()
         assert (field(batch.obs, "mouse") == dm.card_number(MOUSE)).all()
         assert (field(batch.obs, "landscapes")[:, 0] == dm.card_number(EVENT)).all()
         batch = env.step(policy(batch.obs, batch.mask))

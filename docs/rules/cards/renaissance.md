@@ -1,6 +1,6 @@
 # Renaissance の王国カード、Artifact、Project（全50種）
 
-2人戦の対局に入る Renaissance の札を全部扱う。王国カード 25 種、王国カードに付く Artifact 5 種、Project 20 種である。このうちエンジンが動かすのは Acting Troupe と Ducat の 2 種である。カードの文面は写さず、私たちの言葉で書く。コストと種別は `data/cards/renaissance/` による。
+2人戦の対局に入る Renaissance の札を全部扱う。王国カード 25 種、王国カードに付く Artifact 5 種、Project 20 種である。このうちエンジンが動かすのは、王国カードの Acting Troupe、Ducat、Flag Bearer、Hideout、Old Witch、Scholar、Seer、Artifact の Flag、Project の Barracks、Fair、Sewers である（Key はエンジンにあるが、与える札がまだないので対局には出ない）。カードの文面は写さず、私たちの言葉で書く。コストと種別は `data/cards/renaissance/` による。
 
 主な出典は `sources/rulebooks/text/Renaissance~Rulebook~English~2021.txt` と同じ PDF で、以下「p.N」は PDF のページ番号である。コインの数は PDF の画像で読んだ。このルールブックより後の変更は、次の資料に従う。どれもリポジトリに入れない。
 
@@ -128,6 +128,8 @@
   - 山に戻すのは獲得でも廃棄でもない。戻した札で山は空でなくなり、終了判定はその時の Supply の山で行う（Supply の外の山は数えない）。
 - **Flag Bearer**（コスト 4、Action、p.5）: +2 コイン。この札を獲得した時と廃棄した時、Flag を取る。
   - 廃棄した人が取る。誰のターンでも同じである（p.5）。Possession のターンに獲得した時は、操る人が取る（[alchemy.md](alchemy.md) の Possession の今の規則 9）。相手の Attack で廃棄させられた時の扱いは Silk Merchant と同じ読みである。
+  - 1つの効果の中で2人が順に取る時は、後に能力を処理した人のもとに残る。相手の廃棄の窓の中で獲得した時も同じである（Q-0431）。
+  - すでに持っている人がもう一度取っても何も起きず、ログに出ない（Q-0430）。
 
 ### 手札や山札を動かす札
 

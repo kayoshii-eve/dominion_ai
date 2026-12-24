@@ -137,6 +137,8 @@ impl NocturneRecord {
                 }
                 self.hero_asked = true;
             }
+            // The trash of the Hero itself wakes Sewers, which takes a card before the Treasure.
+            (Asker::Card(id::SEWERS), _, Choice::Card(_)) => self.reacted += 1,
             (Asker::Card(id::SHEPHERD), _, _) => {
                 if let Some(s) = s {
                     let n = u32::from(s.selected_count(p)) + u32::from(c != Choice::Stop);

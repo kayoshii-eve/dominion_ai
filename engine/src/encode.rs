@@ -12,13 +12,14 @@
 
 use core::fmt;
 
-use crate::ids::id;
+pub use crate::answers::EFFECT_MODES;
+use crate::ids::{id, Artifact};
 use crate::setup::SetupError;
 use crate::{Asker, CARD_COUNT};
 use crate::{CardId, Choice, Decision, DecisionKind, GameResult, Legal, Observation, Phase, Player, Position, Zone};
 
 /// Bumped whenever a field moves, changes meaning, or changes size. Every row carries it.
-pub const VERSION: i16 = 5;
+pub const VERSION: i16 = 7;
 /// Kinds one game can hold (ADR 0010: a deck position keeps its kind in 6 bits, one value is
 /// the unknown marker).
 pub const KINDS: usize = 63;
@@ -34,6 +35,11 @@ pub const MAX_TURN: u16 = i16::MAX as u16;
 /// Landscapes one game can hold: the capacity of the engine's list of them, which `encode`
 /// asserts (a game cannot hold more, and no kingdom setup accepts has more than two).
 pub const MAX_LANDSCAPES: usize = 6;
+/// Cubes a player can have on Projects.
+pub const PROJECT_CUBES: usize = crate::state::Tokens::CUBES as usize;
+
+/// The plays still owed whose order a row holds: what an `i16` holds as bits.
+pub const OWED_PLAYS: usize = 15;
 
 const P0: Player = Player::P0;
 const P1: Player = Player::P1;
@@ -106,7 +112,7 @@ impl Field {
 
 /// The layout. Each field starts where the one before it ends; `FIELDS` lists them in order.
 pub mod field {
-    use super::{Field, DECK, KINDS, MAX_LANDSCAPES, ZONES};
+    use super::{Artifact, Field, DECK, EFFECT_MODES, KINDS, MAX_LANDSCAPES, PROJECT_CUBES, ZONES};
     use crate::Legal;
 
     pub const VERSION: Field = Field {
@@ -354,8 +360,80 @@ pub mod field {
         "journey_face_down",
         "1 when the player's Journey token lies face down",
     );
+    pub const PROJECTS: Field = Field::after(
+        &JOURNEY,
+        "projects",
+        2 * PROJECT_CUBES,
+        "(2,2)",
+        "projects",
+        "card numbers of the Projects each player has a cube on, ascending; -1 past the last",
+    );
+    pub const ARTIFACTS: Field = Field::after(
+        &PROJECTS,
+        "artifacts",
+        Artifact::COUNT,
+        "(5,)",
+        "holder",
+        "player who holds each Artifact (Flag, Horn, Key, Lantern, Treasure Chest); -1 when nobody",
+    );
+    pub const PICKED: Field = Field::after(
+        &ARTIFACTS,
+        "picked",
+        KINDS,
+        "(63,)",
+        "picked",
+        "cards of each kind slot the actor has already picked in the set the decision takes; they still lie where they were",
+    );
+    pub const ANSWERED: Field = Field::after(
+        &PICKED,
+        "answered",
+        EFFECT_MODES,
+        "(6,)",
+        "answered",
+        "times the actor has already chosen each mode in the effect that asks (Sentry's first card); 0 for the other player",
+    );
+    pub const PLAYS_OWED: Field = Field::after(
+        &ANSWERED,
+        "plays_owed",
+        KINDS,
+        "(63,)",
+        "plays_owed",
+        "times effects in progress will still play the card of each kind slot again (Throne Room)",
+    );
+    pub const OWED_AT: Field = Field::after(
+        &PLAYS_OWED,
+        "owed_at",
+        KINDS,
+        "(63,)",
+        "plays_owed",
+        "which of the next 15 plays still owed are of the kind slot's card: bit i for the play that i others come before",
+    );
+    pub const HAND_SHOWN: Field = Field::after(
+        &OWED_AT,
+        "hand_shown",
+        KINDS,
+        "(63,)",
+        "hand_shown",
+        "cards of each kind slot in the viewer's own hand that the other player knows are there",
+    );
+    pub const DISCARD_SHOWN: Field = Field::after(
+        &HAND_SHOWN,
+        "discard_shown",
+        KINDS,
+        "(63,)",
+        "discard_shown",
+        "cards of each kind slot in the viewer's own discard pile that the other player knows are there",
+    );
+    pub const DECK_SHOWN: Field = Field::after(
+        &DISCARD_SHOWN,
+        "deck_shown",
+        2,
+        "(2,)",
+        "deck_shown",
+        "which of the top 15 cards of each deck the player who is not the viewer has seen: bit i for position i from the top",
+    );
 
-    pub const ALL: [Field; 49] = [
+    pub const ALL: [Field; 58] = [
         VERSION,
         VIEWER,
         DECIDING,
@@ -405,13 +483,22 @@ pub mod field {
         MINUS_CARD,
         MINUS_COIN,
         JOURNEY,
+        PROJECTS,
+        ARTIFACTS,
+        PICKED,
+        ANSWERED,
+        PLAYS_OWED,
+        OWED_AT,
+        HAND_SHOWN,
+        DISCARD_SHOWN,
+        DECK_SHOWN,
     ];
 }
 
 /// Every field in row order.
-pub const FIELDS: [Field; 49] = field::ALL;
+pub const FIELDS: [Field; 58] = field::ALL;
 /// Entries in one row.
-pub const LEN: usize = field::JOURNEY.offset + field::JOURNEY.len;
+pub const LEN: usize = field::DECK_SHOWN.offset + field::DECK_SHOWN.len;
 
 /// The kinds of one game, ascending by card number. A game's kinds never change, so a caller
 /// finds them once, from the game's first observation, and passes them to every `encode` of
@@ -420,6 +507,8 @@ pub const LEN: usize = field::JOURNEY.offset + field::JOURNEY.len;
 pub struct Kinds {
     len: u8,
     ids: [CardId; KINDS],
+    /// Where each kind is in `Observation::kinds`.
+    at: [u8; KINDS],
 }
 
 /// The card with number `n`, `n < CARD_COUNT`.
@@ -431,27 +520,23 @@ fn card(n: usize) -> CardId {
 }
 
 impl Kinds {
-    /// Every card number the observation places or counts somewhere. Every card of the game is
-    /// in some zone or among the other player's `unknown` cards, and every kind starts with a
-    /// pile or, an Heirloom, with a card in each player's deck, so a kind of the game always
-    /// shows up here.
+    /// Every kind of the game that the observation places or counts somewhere. Every card of the
+    /// game is in some zone or among the other player's `unknown` cards, and every kind starts with a
+    /// pile or, an Heirloom, with a card in each player's deck, so only Way of the Mouse's card,
+    /// which no zone holds, is left out.
     pub fn of(obs: &Observation) -> Kinds {
-        let mut zones = [Zone::Supply; ZONES.len()];
-        let mut live = 0;
-        for z in ZONES {
-            if obs.size(z) > 0 {
-                zones[live] = z;
-                live += 1;
+        let mut there = obs.unknown_by_kind();
+        for zone in ZONES.into_iter().filter(|&z| obs.size(z) > 0) {
+            for (sum, n) in there.iter_mut().zip(obs.known_by_kind(zone)) {
+                *sum |= n;
             }
         }
-        let mut k = Kinds { len: 0, ids: [card(0); KINDS] };
-        for n in 0..CARD_COUNT {
-            let c = card(n);
-            if obs.unknown(c) > 0 || zones[..live].iter().any(|&z| obs.known(z, c) > 0) {
-                assert!((k.len as usize) < KINDS, "a game with more than {KINDS} kinds");
-                k.ids[k.len as usize] = c;
-                k.len += 1;
-            }
+        let of_game = obs.kinds().iter().enumerate().filter(|&(i, _)| there[i] > 0);
+        let mut found: Vec<(CardId, u8)> = of_game.map(|(i, &c)| (c, i as u8)).collect();
+        found.sort_unstable();
+        let mut k = Kinds { len: found.len() as u8, ids: [card(0); KINDS], at: [0; KINDS] };
+        for (j, (c, i)) in found.into_iter().enumerate() {
+            (k.ids[j], k.at[j]) = (c, i);
         }
         k
     }
@@ -478,17 +563,17 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
 const NO_FIELD: [(CardId, &str); 11] = [
-    (id::ISLAND, "encoding version 5 has no field for the Island mats"),
-    (id::HAVEN, "encoding version 5 has no field for cards that wait set aside"),
-    (id::ARCHIVE, "encoding version 5 has no field for cards that wait set aside"),
-    (id::GEAR, "encoding version 5 has no field for cards that wait set aside"),
-    (id::CRYPT, "encoding version 5 has no field for cards that wait set aside"),
-    (id::NATIVE_VILLAGE, "encoding version 5 has no field for the Native Village mats"),
-    (id::HIGHWAY, "encoding version 5 has no field for the turn's cost reduction"),
-    (id::BRIDGE, "encoding version 5 has no field for the turn's cost reduction"),
-    (id::FOOL, "encoding version 5 has no field for the States"),
-    (id::HAGGLER, "encoding version 5 has no field for the effects that act on each gain of the turn"),
-    (id::HOARD, "encoding version 5 has no field for the effects that act on each gain of the turn"),
+    (id::ISLAND, "encoding version 7 has no field for the Island mats"),
+    (id::HAVEN, "encoding version 7 has no field for cards that wait set aside"),
+    (id::ARCHIVE, "encoding version 7 has no field for cards that wait set aside"),
+    (id::GEAR, "encoding version 7 has no field for cards that wait set aside"),
+    (id::CRYPT, "encoding version 7 has no field for cards that wait set aside"),
+    (id::NATIVE_VILLAGE, "encoding version 7 has no field for the Native Village mats"),
+    (id::HIGHWAY, "encoding version 7 has no field for the turn's cost reduction"),
+    (id::BRIDGE, "encoding version 7 has no field for the turn's cost reduction"),
+    (id::FOOL, "encoding version 7 has no field for the States"),
+    (id::HAGGLER, "encoding version 7 has no field for the effects that act on each gain of the turn"),
+    (id::HOARD, "encoding version 7 has no field for the effects that act on each gain of the turn"),
 ];
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
@@ -501,7 +586,8 @@ const NO_FIELD: [(CardId, &str); 11] = [
 /// refused: no field holds the States, nor which Hexes are left. So are
 /// Haven, Archive, Gear, Crypt, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
 /// cards on the players' mats, nor those that wait set aside. Highway and Bridge are refused: no field holds how
-/// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. Haggler and
+/// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. A pile of
+/// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler and
 /// Hoard are refused, and Collection by its tokens: no field holds how many effects of theirs act
 /// on a gain of the turn. Desperation is refused: no field says
 /// it was bought this turn. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
@@ -511,29 +597,35 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
     let in_game =
         |&c: &CardId| obs.landscapes().contains(&c) || obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c);
     if let Some(&card) = TOKEN_GIVERS.iter().find(|&c| in_game(c)) {
-        return Err(SetupError::NotEncoded { card, why: "encoding version 5 has no field for victory tokens" });
+        return Err(SetupError::NotEncoded { card, why: "encoding version 7 has no field for victory tokens" });
     }
     if in_game(&id::OBELISK) {
         return Err(SetupError::NotEncoded {
             card: id::OBELISK,
-            why: "encoding version 5 has no field for Obelisk's pile",
+            why: "encoding version 7 has no field for Obelisk's pile",
+        });
+    }
+    if let Some(card) = obs.first_of_columns() {
+        return Err(SetupError::NotEncoded {
+            card,
+            why: "encoding version 7 has no field for the order of a pile of several kinds",
         });
     }
     if obs.druid_boons().next().is_some() {
         return Err(SetupError::NotEncoded {
             card: id::DRUID,
-            why: "encoding version 5 has no field for Druid's Boons",
+            why: "encoding version 7 has no field for Druid's Boons",
         });
     }
     if obs.landscapes().contains(&id::DESPERATION) {
         return Err(SetupError::NotEncoded {
             card: id::DESPERATION,
-            why: "encoding version 4 has no field for the Events bought this turn",
+            why: "encoding version 7 has no field for the Events bought this turn",
         });
     }
     if obs.has_hexes() {
         let card = [id::WEREWOLF, id::SKULK, id::CURSED_VILLAGE].into_iter().find(in_game).unwrap_or(id::WEREWOLF);
-        return Err(SetupError::NotEncoded { card, why: "encoding version 5 has no field for the States" });
+        return Err(SetupError::NotEncoded { card, why: "encoding version 7 has no field for the States" });
     }
     let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c));
     if let Some(&(card, why)) = no_field {
@@ -545,7 +637,7 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
 fn fits(cards: usize) -> Result<(), SetupError> {
     if cards > DECK {
         return Err(SetupError::Capacity {
-            what: "cards in the game that a row of encoding version 5 can encode",
+            what: "cards in the game that a row of encoding version 7 can encode",
             need: cards,
             max: DECK,
         });
@@ -590,6 +682,33 @@ fn phase_number(p: Phase) -> i16 {
 
 fn card_number(c: CardId) -> i16 {
     c.index() as i16
+}
+
+/// Fills the per-kind `field` with 0 and adds each number of `counts` in its card's slot.
+fn kind_counts(row: &mut [i16], field: &Field, ids: &[CardId], counts: impl Iterator<Item = (CardId, u8)>) {
+    let slots = &mut row[field.offset..field.offset + KINDS];
+    slots.fill(0);
+    for (c, n) in counts {
+        let j = ids.iter().position(|&k| k == c).expect("a counted card is a kind of the game");
+        slots[j] += i16::from(n);
+    }
+}
+
+/// Fills `plays_owed` and `owed_at` from the plays owed, the next to come first.
+fn owed_plays(row: &mut [i16], ids: &[CardId], owed: impl Iterator<Item = (CardId, u8)>) {
+    let (counts, order) = row[field::PLAYS_OWED.offset..].split_at_mut(KINDS);
+    let order = &mut order[..KINDS];
+    counts.fill(0);
+    order.fill(0);
+    let mut before = 0;
+    for (c, n) in owed {
+        let j = ids.iter().position(|&k| k == c).expect("a card played again is a kind of the game");
+        counts[j] += i16::from(n);
+        for i in before..(before + usize::from(n)).min(OWED_PLAYS) {
+            order[j] |= 1 << i;
+        }
+        before += usize::from(n);
+    }
 }
 
 /// Writes `obs` into `row`, which holds exactly `LEN` entries. `kinds` are the kinds of the
@@ -639,6 +758,7 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
     row[f::TURN_PLAYER.offset] = player_number(obs.turn_player());
     row[f::TURN_NUMBER.offset] = int(obs.turn_number(), "the turn number")?;
     for (i, p) in [P0, P1].into_iter().enumerate() {
+        row[f::DECK_SHOWN.offset + i] = obs.deck_shown(p) as i16;
         row[f::DISCARD_TOP.offset + i] = obs.discard_top(p).map_or(-1, card_number);
         row[f::DEBT.offset + i] = i16::from(obs.debt(p));
         row[f::COFFERS.offset + i] = int(obs.coffers(p).into(), "the Coffers")?;
@@ -646,9 +766,17 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
         row[f::MINUS_CARD.offset + i] = obs.minus_card(p) as i16;
         row[f::MINUS_COIN.offset + i] = obs.minus_coin(p) as i16;
         row[f::JOURNEY.offset + i] = obs.journey_face_down(p) as i16;
+        let mut cubes: Vec<i16> = obs.projects(p).map(card_number).collect();
+        cubes.sort_unstable();
+        cubes.resize(PROJECT_CUBES, -1);
+        let at = f::PROJECTS.offset + i * PROJECT_CUBES;
+        row[at..at + PROJECT_CUBES].copy_from_slice(&cubes);
         let heir = obs.inherited(p);
         row[f::INHERITED_BOUGHT.offset + i] = heir.is_some() as i16;
         row[f::INHERITED_CARD.offset + i] = heir.flatten().map_or(-1, card_number);
+    }
+    for a in Artifact::ALL {
+        row[f::ARTIFACTS.offset + a as usize] = obs.holder(a).map_or(-1, |p| p.index() as i16);
     }
     let named = obs.landscapes();
     assert!(named.len() <= MAX_LANDSCAPES, "the engine holds at most {MAX_LANDSCAPES} landscapes");
@@ -663,6 +791,11 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
     row[f::MOUSE.offset] = obs.mouse().map_or(-1, card_number);
 
     let ids = kinds.as_slice();
+    let at = &kinds.at[..ids.len()];
+    debug_assert!(
+        ids.iter().zip(at).all(|(c, &i)| obs.kinds().get(usize::from(i)) == Some(c)),
+        "`Kinds` of a game with other cards, or with these in another order"
+    );
     row[f::KIND_COUNT.offset] = ids.len() as i16;
     let cards = &mut row[f::CARD.offset..f::CARD.offset + KINDS];
     cards.fill(-1);
@@ -676,15 +809,17 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
         if size == 0 {
             continue;
         }
+        let counts = obs.known_by_kind(zone);
         let known = &mut row[f::KNOWN.offset + z * KINDS..f::KNOWN.offset + (z + 1) * KINDS];
-        for (o, &c) in known.iter_mut().zip(ids) {
-            *o = obs.known(zone, c) as i16;
+        for (o, &i) in known.iter_mut().zip(at) {
+            *o = i16::from(counts[i as usize]);
         }
     }
     let unknown = &mut row[f::UNKNOWN.offset..f::UNKNOWN.offset + KINDS];
     unknown.fill(0);
-    for (o, &c) in unknown.iter_mut().zip(ids) {
-        *o = obs.unknown(c) as i16;
+    let counts = obs.unknown_by_kind();
+    for (o, &i) in unknown.iter_mut().zip(at) {
+        *o = i16::from(counts[i as usize]);
     }
     row[f::TURN_PLAYED.offset..f::TURN_PLAYED.offset + KINDS].fill(0);
     row[f::MOUSE_PLAYED.offset] = 0;
@@ -697,6 +832,13 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
             }
         };
         row[at] = i16::from(n);
+    }
+    kind_counts(row, &f::PICKED, ids, obs.picked());
+    owed_plays(row, ids, obs.plays_owed());
+    kind_counts(row, &f::HAND_SHOWN, ids, obs.hand_shown());
+    kind_counts(row, &f::DISCARD_SHOWN, ids, obs.discard_shown());
+    for (o, n) in row[f::ANSWERED.offset..].iter_mut().zip(obs.answered()) {
+        *o = i16::from(n);
     }
     let on_piles = &mut row[f::PILE_TRAIT.offset..f::PILE_TRAIT.offset + KINDS];
     on_piles.fill(-1);
@@ -878,6 +1020,17 @@ impl<'a> Decoded<'a> {
         field::JOURNEY.of(self.row)[p.index()] != 0
     }
 
+    /// The Projects `p` has a cube on, ascending by card number.
+    pub fn projects(&self, p: Player) -> Vec<CardId> {
+        let cubes = &field::PROJECTS.of(self.row)[p.index() * PROJECT_CUBES..][..PROJECT_CUBES];
+        cubes.iter().take_while(|&&v| v >= 0).map(|&v| card(v as usize)).collect()
+    }
+
+    pub fn holder(&self, a: Artifact) -> Option<Player> {
+        let held = field::ARTIFACTS.of(self.row)[a as usize];
+        [Player::P0, Player::P1].into_iter().find(|p| p.index() as i16 == held)
+    }
+
     /// The landscapes of the game, ascending by card number.
     pub fn landscapes(&self) -> Vec<CardId> {
         field::LANDSCAPES.of(self.row).iter().take_while(|&&v| v >= 0).map(|&v| card(v as usize)).collect()
@@ -954,6 +1107,45 @@ impl<'a> Decoded<'a> {
         plays
     }
 
+    /// The kinds with a number above 0 in the per-kind `f`, ascending by card number.
+    fn counted(&self, f: &Field) -> Vec<(CardId, u8)> {
+        let slots = field::CARD.of(self.row).iter().zip(f.of(self.row));
+        slots.filter(|(_, &n)| n > 0).map(|(&c, &n)| (card(c as usize), n as u8)).collect()
+    }
+
+    pub fn picked(&self) -> Vec<(CardId, u8)> {
+        self.counted(&field::PICKED)
+    }
+
+    /// The plays owed, summed by card.
+    pub fn plays_owed(&self) -> Vec<(CardId, u8)> {
+        self.counted(&field::PLAYS_OWED)
+    }
+
+    pub fn hand_shown(&self) -> Vec<(CardId, u8)> {
+        self.counted(&field::HAND_SHOWN)
+    }
+
+    pub fn discard_shown(&self) -> Vec<(CardId, u8)> {
+        self.counted(&field::DISCARD_SHOWN)
+    }
+
+    pub fn answered(&self) -> [u8; EFFECT_MODES] {
+        let mut times = field::ANSWERED.of(self.row).iter().map(|&n| n as u8);
+        [(); EFFECT_MODES].map(|()| times.next().expect("a mode"))
+    }
+
+    /// The cards of the plays owed, the next to come first: the first `OWED_PLAYS` of them.
+    pub fn owed_order(&self) -> Vec<CardId> {
+        let at = field::OWED_AT.of(self.row);
+        let of = |i: usize| at.iter().position(|&bits| bits >> i & 1 != 0);
+        (0..OWED_PLAYS).map_while(of).map(|j| card(field::CARD.of(self.row)[j] as usize)).collect()
+    }
+
+    pub fn deck_shown(&self, p: Player) -> u16 {
+        field::DECK_SHOWN.of(self.row)[p.index()] as u16
+    }
+
     /// Each Trait and the pile it is on, in the piles' kind order.
     pub fn traits(&self) -> Vec<(CardId, CardId)> {
         let piles = field::CARD.of(self.row).iter().zip(field::PILE_TRAIT.of(self.row));
@@ -974,6 +1166,15 @@ fn zone_index(zone: Zone) -> usize {
     ZONES.iter().position(|&z| z == zone).expect("every zone is in ZONES")
 }
 
+/// `counts` summed by card, ascending by card number.
+fn by_card(counts: Vec<(CardId, u8)>) -> Vec<(CardId, u8)> {
+    let mut sums = std::collections::BTreeMap::new();
+    for (c, n) in counts {
+        *sums.entry(c).or_insert(0) += n;
+    }
+    sums.into_iter().collect()
+}
+
 /// The first reader of `obs` whose value `row` does not give back, by name: every reader, every
 /// zone, every card number, every deck position up to `DECK`. `None` when the row is lossless.
 pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
@@ -992,6 +1193,8 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
     check(&|| "phase".into(), d.phase() == obs.phase());
     check(&|| "turn_player".into(), d.turn_player() == obs.turn_player());
     check(&|| "turn_number".into(), d.turn_number() == obs.turn_number());
+    let held = |a: &Artifact| d.holder(*a) == obs.holder(*a);
+    check(&|| "artifacts".into(), Artifact::ALL.iter().all(held));
     let mut landscapes = obs.landscapes().to_vec();
     landscapes.sort_unstable();
     check(&|| format!("landscapes {:?} against {landscapes:?}", d.landscapes()), d.landscapes() == landscapes);
@@ -1014,7 +1217,20 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
     let mut traits: Vec<(CardId, CardId)> = obs.traits().collect();
     traits.sort_unstable_by_key(|&(_, pile)| pile);
     check(&|| format!("traits {:?} against {traits:?}", d.traits()), d.traits() == traits);
+    let mut same_counts = |name: &str, row: Vec<(CardId, u8)>, obs: Vec<(CardId, u8)>| {
+        let obs = by_card(obs);
+        check(&|| format!("{name} {row:?} against {obs:?}"), row == obs);
+    };
+    same_counts("picked", d.picked(), obs.picked().collect());
+    same_counts("plays_owed", d.plays_owed(), obs.plays_owed().collect());
+    let order = obs.plays_owed().flat_map(|(c, n)| std::iter::repeat_n(c, n.into())).take(OWED_PLAYS);
+    let order: Vec<CardId> = order.collect();
+    same_counts("hand_shown", d.hand_shown(), obs.hand_shown().collect());
+    same_counts("discard_shown", d.discard_shown(), obs.discard_shown().collect());
+    check(&|| format!("owed_order {:?} against {order:?}", d.owed_order()), d.owed_order() == order);
+    check(&|| format!("answered {:?} against {:?}", d.answered(), obs.answered()), d.answered() == obs.answered());
     for p in [P0, P1] {
+        check(&|| format!("deck_shown of {p:?}"), d.deck_shown(p) == obs.deck_shown(p));
         check(&|| format!("discard_top of {p:?}"), d.discard_top(p) == obs.discard_top(p));
         check(&|| format!("debt of {p:?}"), d.debt(p) == obs.debt(p));
         check(&|| format!("coffers of {p:?}"), d.coffers(p) == obs.coffers(p));
@@ -1022,6 +1238,9 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
         check(&|| format!("minus_card of {p:?}"), d.minus_card(p) == obs.minus_card(p));
         check(&|| format!("minus_coin of {p:?}"), d.minus_coin(p) == obs.minus_coin(p));
         check(&|| format!("journey of {p:?}"), d.journey_face_down(p) == obs.journey_face_down(p));
+        let mut cubes: Vec<CardId> = obs.projects(p).collect();
+        cubes.sort_unstable();
+        check(&|| format!("projects of {p:?}"), d.projects(p) == cubes);
         check(&|| format!("inherited of {p:?}"), d.inherited(p) == obs.inherited(p));
         for i in 0..=DECK as u16 {
             check(&|| format!("deck_position {i} of {p:?}"), d.deck_position(p, i) == obs.deck_position(p, i));
@@ -1044,6 +1263,7 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
 mod tests {
     use super::*;
     use crate::ids::id;
+    use crate::selfcheck::kit::Game;
     use crate::{Kingdom, Rng, Rules, State};
 
     fn game(seed: u64, decisions: usize) -> (State, Kinds) {
@@ -1296,7 +1516,7 @@ mod tests {
             match check_setup(&tomb.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::TOMB);
-                    assert!(why.contains("encoding version 5") && why.contains("victory tokens"), "{why}");
+                    assert!(why.contains("encoding version 7") && why.contains("victory tokens"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1322,7 +1542,7 @@ mod tests {
             match check_setup(&g.s.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::DRUID);
-                    assert!(why.contains("encoding version 5") && why.contains("Druid's Boons"), "{why}");
+                    assert!(why.contains("encoding version 7") && why.contains("Druid's Boons"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1340,7 +1560,7 @@ mod tests {
             match check_setup(&g.s.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::WEREWOLF);
-                    assert!(why.contains("encoding version 5") && why.contains("the States"), "{why}");
+                    assert!(why.contains("encoding version 7") && why.contains("the States"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1362,7 +1582,7 @@ mod tests {
                 match check_setup(&g.s.observe(viewer)) {
                     Err(SetupError::NotEncoded { card, why }) => {
                         assert_eq!(card, want);
-                        assert!(why.contains("encoding version 5"), "{why}");
+                        assert!(why.contains("encoding version 7"), "{why}");
                     }
                     other => panic!("{other:?}"),
                 }
@@ -1451,6 +1671,44 @@ mod tests {
         }
     }
 
+    /// Setup accepts Projects and Flag Bearer. Two states that differ only in a cube, or only in
+    /// who holds an Artifact, give different rows to both players, in that field alone; a window
+    /// that offers a Project's trigger lists the Project.
+    #[test]
+    fn a_cube_and_a_holder_are_in_the_row() {
+        use crate::selfcheck::kit::{card, Game};
+        let k = Kingdom::from_names(&["Flag Bearer", "Moneylender"], &["Barracks", "Sewers"]).expect("runs");
+        let mut g = Game::of(k, Rules::default(), 7);
+        g.arrange(P0, &[id::MONEYLENDER, id::COPPER, id::ESTATE], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        let kinds = Kinds::of(&g.s.observe(P0));
+        assert_eq!(check_setup(&g.s.observe(P0)), Ok(()));
+        let changed = |a: &[i16], b: &[i16]| (0..LEN).filter(|&i| a[i] != b[i]).collect::<Vec<_>>();
+        for viewer in [P0, P1] {
+            let (_, plain) = row_of(&g.s, &kinds, viewer);
+            for p in [P0, P1] {
+                let mut with = g;
+                with.own(p, id::BARRACKS);
+                let (_, row) = row_of(&with.s, &kinds, viewer);
+                assert_eq!(changed(&plain, &row), [field::PROJECTS.offset + p.index() * PROJECT_CUBES]);
+                assert_eq!(Decoded::new(&row).projects(p), [id::BARRACKS]);
+                for a in Artifact::ALL {
+                    let mut with = g;
+                    with.give(p, a);
+                    let (_, row) = row_of(&with.s, &kinds, viewer);
+                    assert_eq!(changed(&plain, &row), [field::ARTIFACTS.offset + a as usize]);
+                    assert_eq!(Decoded::new(&row).holder(a), Some(p));
+                }
+            }
+        }
+        g.own(P0, id::SEWERS);
+        g.play(id::MONEYLENDER);
+        g.step(card(id::COPPER));
+        let (_, row) = row_of(&g.s, &kinds, P0);
+        let legal = Decoded::new(&row).legal().expect("P0 decides");
+        assert!(legal.contains(&card(id::SEWERS)), "{legal:?}");
+    }
+
     /// The comparison sees a change in each of the landscape fields, in a game that has them.
     #[test]
     fn a_changed_entry_of_a_landscape_field_is_a_difference() {
@@ -1464,6 +1722,8 @@ mod tests {
         let changes = [
             ("landscapes", field::LANDSCAPES.offset, row[field::LANDSCAPES.offset] + 1),
             ("landscapes end", field::LANDSCAPES.offset + 2, card_number(id::VILLAGE)),
+            ("projects", field::PROJECTS.offset, card_number(id::VILLAGE)),
+            ("artifacts", field::ARTIFACTS.offset, 1),
             ("mouse", field::MOUSE.offset, row[field::MOUSE.offset] + 1),
             ("mouse_played", field::MOUSE_PLAYED.offset, row[field::MOUSE_PLAYED.offset] + 1),
             ("inherited_bought", field::INHERITED_BOUGHT.offset + b, 0),
@@ -1496,6 +1756,243 @@ mod tests {
                 assert!(difference(&view, &changed).is_some(), "{} changed", f.name);
             }
         }
+    }
+
+    /// The fields in which the rows of the players deciding `a` and `b` differ.
+    fn fields_apart(a: &State, b: &State) -> Vec<&'static str> {
+        let [x, y] = [a, b].map(|s| {
+            let actor = s.decision().expect("in progress").actor;
+            row_of(s, &Kinds::of(&s.observe(actor)), actor).1
+        });
+        FIELDS.iter().filter(|f| f.of(&x) != f.of(&y)).map(|f| f.name).collect()
+    }
+
+    /// The numbers above 0 of a per-kind field in the row of the player deciding `s`.
+    fn numbers(s: &State, f: Field) -> Vec<(CardId, u8)> {
+        let actor = s.decision().expect("in progress").actor;
+        let row = row_of(s, &Kinds::of(&s.observe(actor)), actor).1;
+        Decoded::new(&row).counted(&f)
+    }
+
+    /// Chapel with one and with two Coppers picked: the cards still lie in the hand and the legal
+    /// choices are the same, and the row tells the two apart. The other player's row holds no pick.
+    #[test]
+    fn a_row_holds_the_cards_already_picked() {
+        let mut one = Game::new(&["Chapel"]);
+        one.arrange(P0, &[id::CHAPEL, id::COPPER, id::COPPER, id::COPPER, id::ESTATE], &[], &[], &[]);
+        one.action_phase();
+        one.play(id::CHAPEL);
+        one.step(Choice::Card(id::COPPER));
+        let mut two = one;
+        two.step(Choice::Card(id::COPPER));
+        assert_eq!(fields_apart(&one.s, &two.s), ["picked"]);
+        assert_eq!(numbers(&two.s, field::PICKED), [(id::COPPER, 2)]);
+        assert_eq!(two.s.observe(P1).picked().count(), 0);
+    }
+
+    /// The decision of P0 after `play`, a card of the hand `hand` with the deck `deck`, and `answers`.
+    fn asked(hand: &[CardId], deck: &[CardId], answers: &[Choice]) -> Game {
+        let mut g = Game::new(&["Throne Room", "Sentry", "Scrap"]);
+        g.arrange(P0, hand, deck, &[], &[]);
+        g.action_phase();
+        g.play(hand[0]);
+        answers.iter().for_each(|&c| g.step(c));
+        g
+    }
+
+    /// Sentry asks for the fate of its second card after each fate of the first: the row counts the
+    /// modes chosen in the effect, none before the first, and the other player's row holds none.
+    #[test]
+    fn a_row_holds_the_modes_chosen_in_the_effect_that_asks() {
+        let sentry = |modes: &[u8]| {
+            let modes: Vec<Choice> = modes.iter().map(|&m| Choice::Mode(m)).collect();
+            asked(&[id::SENTRY], &[id::COPPER; 3], &modes)
+        };
+        let of = |g: &Game, p: Player| field::ANSWERED.of(&row_of(&g.s, &Kinds::of(&g.s.observe(p)), p).1).to_vec();
+        let first = sentry(&[]);
+        assert_eq!(of(&first, P0), [0; EFFECT_MODES]);
+        let after = [0, 1, 2].map(|m| sentry(&[m]));
+        for (m, g) in after.iter().enumerate() {
+            let mut want = [0; EFFECT_MODES];
+            want[m] = 1;
+            assert_eq!(of(g, P0), want);
+            assert_eq!(of(g, P1), [0; EFFECT_MODES], "the other player is not told");
+        }
+        for [a, b] in [[&first, &after[1]], [&first, &after[2]], [&after[1], &after[2]]] {
+            assert_eq!(fields_apart(&a.s, &b.s), ["answered"]);
+        }
+    }
+
+    /// A mode chosen twice counts twice: Sentry, both cards kept, asks which goes on top.
+    #[test]
+    fn a_row_counts_a_mode_chosen_twice() {
+        let g = asked(&[id::SENTRY], &[id::COPPER, id::GOLD, id::ESTATE], &[Choice::Mode(2); 2]);
+        assert_eq!(g.s.decision().map(|d| d.kind.asker), Some(Asker::Card(id::SENTRY)));
+        assert_eq!(g.s.observe(P0).answered(), [0, 0, 2, 0, 0, 0]);
+    }
+
+    /// Scrap's third pick after a card or an Action, then a coin: the choices left are the same.
+    #[test]
+    fn a_row_holds_the_benefits_already_picked() {
+        let [card, action] = [0, 1].map(|m| {
+            let picks = [Choice::Card(id::SILVER), Choice::Mode(m), Choice::Mode(3)];
+            asked(&[id::SCRAP, id::SILVER, id::ESTATE], &[id::COPPER], &picks)
+        });
+        assert_eq!(card.s.observe(P0).answered(), [1, 0, 0, 1, 0, 0]);
+        assert_eq!(fields_apart(&card.s, &action.s), ["answered"]);
+    }
+
+    /// A Throne Room's second play of Sentry is an effect of its own: it starts with no mode chosen.
+    #[test]
+    fn a_second_play_starts_with_no_mode_chosen() {
+        let answers = [Choice::Card(id::SENTRY), Choice::Mode(1), Choice::Mode(0)];
+        let mut g = asked(&[id::THRONE_ROOM, id::SENTRY], &[id::COPPER; 6], &answers);
+        assert_eq!(g.s.decision().map(|d| (d.kind.asker, d.kind.step)), Some((Asker::Card(id::SENTRY), 0)));
+        assert_eq!(g.s.observe(P0).answered(), [0; EFFECT_MODES]);
+        g.step(Choice::Mode(2));
+        assert_eq!(g.s.observe(P0).answered(), [0, 0, 1, 0, 0, 0]);
+    }
+
+    /// A Throne Room that plays Vassal, whose top card is Cellar, and a Vassal whose top card is a
+    /// Throne Room that plays Cellar: the same cards are in play with the same plays, and what comes
+    /// after the Cellar is another Vassal in one and another Cellar in the other.
+    #[test]
+    fn a_row_holds_the_plays_a_throne_room_still_owes() {
+        let start = |hand: CardId, top: CardId, order: [CardId; 3]| {
+            let mut g = Game::new(&["Throne Room", "Vassal", "Cellar"]);
+            let other = if hand == id::THRONE_ROOM { id::VASSAL } else { id::CELLAR };
+            g.arrange(P0, &[hand, other, id::COPPER, id::ESTATE], &[top], &[], &[]);
+            g.action_phase();
+            order.into_iter().for_each(|c| g.play(c));
+            g
+        };
+        let vassal = start(id::THRONE_ROOM, id::CELLAR, [id::THRONE_ROOM, id::VASSAL, id::CELLAR]);
+        let cellar = start(id::VASSAL, id::THRONE_ROOM, [id::VASSAL, id::THRONE_ROOM, id::CELLAR]);
+        assert_eq!(numbers(&vassal.s, field::PLAYS_OWED), [(id::VASSAL, 1)]);
+        assert_eq!(numbers(&cellar.s, field::PLAYS_OWED), [(id::CELLAR, 1)]);
+        assert_eq!(fields_apart(&vassal.s, &cellar.s), ["plays_owed", "owed_at"]);
+        let mut second = cellar;
+        second.step(Choice::Stop);
+        assert_eq!(numbers(&second.s, field::PLAYS_OWED), [], "the last play owes none");
+    }
+
+    /// The most coins P0 can have from here to the end of the Action phase, the Coppers held counted.
+    fn most_coins(g: &Game) -> u16 {
+        let view = g.s.observe(P0);
+        if view.phase() != Phase::Action {
+            return view.coins() + u16::from(view.known(Zone::Hand(P0), id::COPPER));
+        }
+        let after = |c: &Choice| {
+            let mut next = *g;
+            next.step(*c);
+            most_coins(&next)
+        };
+        let legal = g.legal();
+        let tried = if g.s.decision().is_some_and(|d| d.actor == P1) { &legal[..1] } else { &legal[..] };
+        tried.iter().map(after).max().expect("a choice")
+    }
+
+    /// Three Throne Rooms, Vassal and Artisan in two orders: after Artisan either Vassal or a Throne
+    /// Room comes next, and the other after it. The same cards lie in the same places with the same
+    /// plays, and the card Artisan does better to put back is Smithy in one and Militia in the other.
+    #[test]
+    fn a_row_holds_the_order_of_the_plays_owed() {
+        let (room, vassal, artisan) = (id::THRONE_ROOM, id::VASSAL, id::ARTISAN);
+        let after = |order: [CardId; 5]| {
+            let mut g = Game::new(&["Throne Room", "Vassal", "Artisan", "Smithy", "Militia"]);
+            let deck = [&[room][..], &[id::COPPER; 12]].concat();
+            g.arrange(P0, &[room, room, vassal, artisan, id::SMITHY], &deck, &[], &[]);
+            g.arrange(P1, &[id::ESTATE; 5], &[], &[], &[]);
+            g.action_phase();
+            // Artisan's first play gains a Copper and puts it back, its second gains a Militia.
+            order.into_iter().chain([id::COPPER, id::COPPER, id::MILITIA]).for_each(|c| g.play(c));
+            g
+        };
+        let vassal_last = after([room, vassal, room, room, artisan]);
+        let vassal_next = after([room, room, vassal, room, artisan]);
+        let order = |g: &Game| Decoded::new(&row_of(&g.s, &Kinds::of(&g.s.observe(P0)), P0).1).owed_order();
+        assert_eq!(order(&vassal_last), [room, vassal]);
+        assert_eq!(order(&vassal_next), [vassal, room]);
+        assert_eq!(fields_apart(&vassal_last.s, &vassal_next.s), ["owed_at"]);
+        let put_back = |g: &Game| {
+            [id::SMITHY, id::MILITIA].map(|c| {
+                let mut g = *g;
+                g.play(c);
+                most_coins(&g)
+            })
+        };
+        assert_eq!([put_back(&vassal_last), put_back(&vassal_next)], [[11, 9], [11, 12]]);
+    }
+
+    /// King's Court plays a Throne Room three times, which plays Smithy twice, and the other way round:
+    /// each play still owed has its place.
+    #[test]
+    fn a_row_holds_the_order_of_nested_replays() {
+        let (court, room, sentry) = (id::KINGS_COURT, id::THRONE_ROOM, id::SENTRY);
+        let start = |cards: [CardId; 2]| {
+            let mut g = Game::new(&["King's Court", "Throne Room", "Sentry"]);
+            g.arrange(P0, &[court, room, sentry, sentry], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            cards.into_iter().chain([sentry]).for_each(|c| g.play(c));
+            g
+        };
+        let mut g = start([court, room]);
+        let owed = |g: &Game| {
+            let row = row_of(&g.s, &Kinds::of(&g.s.observe(P0)), P0).1;
+            (Decoded::new(&row).owed_order(), numbers(&g.s, field::OWED_AT))
+        };
+        let (order, bits) = owed(&g);
+        assert_eq!(order, [sentry, room, room]);
+        assert_eq!(bits.iter().find(|b| b.0 == room), Some(&(room, 0b110)));
+        g.step(Choice::Mode(1));
+        g.step(Choice::Mode(1));
+        assert_eq!(owed(&g).0, [room, room], "Sentry's last play under this Throne Room");
+        assert_eq!(owed(&start([room, court])).0, [sentry, sentry, court]);
+    }
+
+    /// Two games with the same cards in the same places: in one the other player saw the card on top of
+    /// the deck and both cards of the discard pile, in the other the pile's top card alone. The rows
+    /// tell them apart, also once the card on top is in the hand.
+    #[test]
+    fn a_row_holds_what_the_other_player_knows_of_the_viewer_s_cards() {
+        let start = |shown: bool| {
+            let mut g = Game::new(&["Village"]);
+            g.arrange(P0, &[id::VILLAGE, id::VILLAGE], &[id::SILVER, id::COPPER], &[], &[id::ESTATE, id::GOLD]);
+            if shown {
+                g.show_top(P0, 1);
+            } else {
+                g.hide_discard(P0);
+            }
+            g.action_phase();
+            g
+        };
+        let (mut known, mut hidden) = (start(true), start(false));
+        assert_eq!(fields_apart(&known.s, &hidden.s), ["discard_shown", "deck_shown"]);
+        assert_eq!(numbers(&known.s, field::DISCARD_SHOWN), [(id::ESTATE, 1), (id::GOLD, 1)]);
+        assert_eq!(numbers(&hidden.s, field::DISCARD_SHOWN), [(id::GOLD, 1)]);
+        assert_eq!([known.s.observe(P0).deck_shown(P0), hidden.s.observe(P0).deck_shown(P0)], [1, 0]);
+        known.play(id::VILLAGE);
+        hidden.play(id::VILLAGE);
+        assert_eq!(fields_apart(&known.s, &hidden.s), ["hand_shown", "discard_shown"]);
+        assert_eq!(numbers(&known.s, field::HAND_SHOWN), [(id::SILVER, 1)]);
+        assert_eq!(numbers(&hidden.s, field::HAND_SHOWN), []);
+    }
+
+    /// The viewer sees that the other player looked at the top of a deck, and not the card.
+    #[test]
+    fn a_row_holds_which_top_cards_of_their_deck_the_other_player_has_seen() {
+        let deck = |top: CardId| {
+            let mut g = Game::new(&["Village"]);
+            g.arrange(P0, &[id::VILLAGE], &[], &[], &[]);
+            g.arrange(P1, &[id::COPPER], &[top, id::COPPER], &[id::ESTATE, id::SILVER, id::GOLD], &[]);
+            g.action_phase();
+            g
+        };
+        let (gold, silver) = (deck(id::GOLD), deck(id::SILVER));
+        let view = gold.s.observe(P0);
+        assert_eq!((view.deck_shown(P1), view.deck_position(P1, 0)), (0b11, Some(Position::Unknown)));
+        let row = |g: &Game| row_of(&g.s, &Kinds::of(&g.s.observe(P0)), P0).1;
+        assert_eq!(field::DECK_SHOWN.of(&row(&gold)), field::DECK_SHOWN.of(&row(&silver)));
     }
 
     /// A row of another encoding version is refused, not read.
@@ -1534,7 +2031,7 @@ mod tests {
         let actor = s.decision().expect("a game that never buys goes on").actor;
         let e = encode(&s.observe(actor), &kinds, &mut row).expect_err("the turn number does not fit");
         assert_eq!(e.field, "the turn number");
-        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 5", MAX_TURN as u32 + 1));
+        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 7", MAX_TURN as u32 + 1));
     }
 
     /// The comparison sees a change in any field: a row with one entry changed is not lossless.
@@ -1548,7 +2045,7 @@ mod tests {
         assert_eq!(difference(&view, &row), None);
         let supply = ZONES.iter().position(|&z| z == Zone::Supply).expect("in ZONES");
         let turn = |f: Field| (f.name, f.offset, row[f.offset] + 1);
-        let changes: [(&str, usize, i16); 29] = [
+        let changes: [(&str, usize, i16); 36] = [
             ("viewer", field::VIEWER.offset, 1 - row[field::VIEWER.offset]),
             ("actor", field::ACTOR.offset, 1 - row[field::ACTOR.offset]),
             ("step", field::STEP.offset, row[field::STEP.offset] + 1),
@@ -1585,6 +2082,13 @@ mod tests {
             turn(field::CLEANUP_DRAW),
             turn(field::TURN_PLAYED),
             ("pile_trait", field::PILE_TRAIT.offset, row[field::CARD.offset]),
+            turn(field::PICKED),
+            turn(field::ANSWERED),
+            turn(field::PLAYS_OWED),
+            turn(field::OWED_AT),
+            turn(field::HAND_SHOWN),
+            turn(field::DISCARD_SHOWN),
+            ("deck_shown", field::DECK_SHOWN.offset, row[field::DECK_SHOWN.offset] ^ 1),
         ];
         for (name, at, v) in changes {
             let mut changed = row.clone();

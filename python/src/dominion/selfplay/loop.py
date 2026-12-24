@@ -126,8 +126,8 @@ class Collector:
     (with no ``past``: all against itself). The decisions of ``past`` are not recorded. ``starts``
     chooses where games start; without it every game is new, on a training kingdom of ``kingdoms``.
 
-    ``played`` holds the finished games of the last ``collect``, ``stopped`` every game ever stopped
-    at ``turn_decisions``, and ``longest_turn`` the most decisions any turn has had.
+    ``played`` holds the finished games of the last ``collect``, ``stopped`` every game this
+    collector has stopped at ``turn_decisions``, and ``longest_turn`` the most decisions any turn has had.
     """
 
     def __init__(
@@ -284,7 +284,6 @@ class Collector:
             "acts": [np.array(acts, np.uint16) for acts in self._acts],
             "answered": np.array([[len(one) for one in seats] for seats in self._slots]),
             "answers": tuple(self._held.answers(slots)),
-            "stopped": [(p.game, p.acts) for p in self.stopped],
             "longest_turn": self.longest_turn,
         }
 
@@ -294,9 +293,6 @@ class Collector:
         if state["made"] != self._made() or self._batch is not None or self.starts is not None:
             raise ValueError(f"the state of {state['made']} needs a new collector made the same, not {self._made()}")
         self.longest_turn = state["longest_turn"]
-        for game, acts in state["stopped"]:
-            _, start, position, seed, seats = self._new(game)
-            self.stopped.append(Played(game, start, position, seed, acts, seats, None, False))
         self._k = state["games"].copy()
         if not self._k.any():
             return

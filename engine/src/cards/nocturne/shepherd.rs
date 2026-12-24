@@ -39,7 +39,7 @@ impl Selects<Shepherd> for Discard {
     fn take(self, h: Hook<'_, Shepherd>, sel: Selection) -> Spent {
         let n = sel.len();
         let mut p = h.plan();
-        let spent = p.discard_shown(sel);
+        let spent = p.discard_selected_shown(sel);
         p.draw(self.owner, n.saturating_mul(2));
         spent
     }

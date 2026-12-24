@@ -10,8 +10,18 @@ pub(crate) struct EnviousDeluded;
 impl Behavior for EnviousDeluded {
     const ID: CardId = id::ENVIOUS_DELUDED;
     const TRIGGERS: &'static [Trigger<Self>] = &[
-        Trigger { when: When::BuyPhaseStart, live: Live::Held(StateCard::Deluded), optional: false, fire: deluded },
-        Trigger { when: When::BuyPhaseStart, live: Live::Held(StateCard::Envious), optional: false, fire: envious },
+        Trigger {
+            when: When::BuyPhaseStart,
+            live: Live::Held(Held::State(StateCard::Deluded)),
+            optional: false,
+            fire: deluded,
+        },
+        Trigger {
+            when: When::BuyPhaseStart,
+            live: Live::Held(Held::State(StateCard::Envious)),
+            optional: false,
+            fire: envious,
+        },
     ];
 }
 

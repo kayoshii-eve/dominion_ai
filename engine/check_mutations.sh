@@ -363,7 +363,7 @@ expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
 expect self_move_this_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n            This::Supply\(_\) \| This::Aside => none,//'"
 expect call_zone_unhandled "error[E0004]" \
-  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Moved \| Live::Table \| Live::Held\(_\) => None,//'"
+  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Moved \| Live::Table \| Live::Owned \| Live::Held\(_\) => None,//'"
 expect card_reaims_its_self_move "error[E0451]" \
   "edit src/cards/adventures/ratcatcher.rs 's/p.to_tavern\(me\);/p.to_tavern(Me { owner: me.owner(), ..me });/'"
 expect card_calls_a_card "error[E0603]" \
@@ -629,7 +629,7 @@ expect aside_card_moves_itself "test result: FAILED" \
   "edit src/turn.rs 's/This::Supply\(_\) \| This::Aside => none,/This::Supply(_) => none, This::Aside => apply(s, me.owner, Move::LeavePlay(me.host, Loc::Tavern(me.owner)), chance),/'" \
   "a_set_aside_ratcatcher_does_not_go_to_the_mat"
 expect mouse_in_the_kingdom_accepted "test result: FAILED" \
-  "edit src/setup.rs 's/\} else if self\.piles\.as_slice\(\)\.contains\(&c\) \{/} else if false {/'" \
+  "edit src/setup.rs 's/\} else if self\.has\(c\) \{/} else if false {/'" \
   "setup_refuses_a_mouse_card_the_way_cannot_take"
 # The set-aside card's play inside a Royal Carriage replay left out of the turn's play count:
 # the Way kit's random turns compare every step's plays with an independent record.
@@ -791,13 +791,13 @@ expect the_way_followed_twice "test result: FAILED" \
   "edit src/card.rs 's/(let ran = crate::cards::Impl::of\(way\)\.is_some_and\(\|w\| w\.way\(self\.s, self\.steps, me\)\);)/\$1 if crate::turn::follow(self.s, me.card()) > 1 { let _ = crate::cards::Impl::of(way).map(|w| w.way(self.s, self.steps, me)); }/'" \
   "the_way_is_followed_once_and_the_card_returns"
 expect returned_card_also_in_the_discard_pile "test result: FAILED" \
-  "edit src/zones.rs 's/(self\.supply\.counts = self\.supply\.counts\.with\(card, self\.supply\.counts\.get\(card\) \+ n\);)/\$1 let o = \&mut self.own[p.index()]; o.discard = o.discard.with(card, o.discard.get(card) + n);/'" \
+  "edit src/zones.rs 's/(for _ in 0\.\.n \{\s*self\.supply\.put\(card\);\s*\})/\$1 let o = \&mut self.own[p.index()]; o.discard = o.discard.with(card, o.discard.get(card) + n);/'" \
   "row_return_from_play selfcheck_runs_clean_with_the_traits"
 expect a_staying_card_returned "test result: FAILED" \
   "edit src/turn.rs 's/Move::ReturnFromPlay\(hosts, pile\)/Move::ReturnFromPlay(Default::default(), pile)/'" \
   "caravan_draws_twice_now_and_twice_next_turn_then_returns"
 expect cheap_lowers_every_pile "test result: FAILED" \
-  "edit src/state.rs 's/filter\(move \|&&\(pile, _\)\| pile == s\)/filter(move |\&\&(pile, _)| pile == s || true)/'" \
+  "edit src/state.rs 's/filter\(move \|&&\(pile, _\)\| pile == self\.pile_of\(s\)\)/filter(move |\&\&(pile, _)| pile == self.pile_of(s) || true)/'" \
   "the_cards_of_the_pile_cost_one_less_and_never_below_zero"
 expect trait_on_a_victory_pile_accepted "test result: FAILED" \
   "edit src/setup.rs 's/self\.piles\.as_slice\(\)\.contains\(&c\) && \(t\.has\(Types::ACTION\) \|\| t\.has\(Types::TREASURE\)\)/self.piles.as_slice().contains(\&c) \&\& t.0 != 0/'" \
@@ -837,7 +837,7 @@ expect one_window_for_the_cards_trashed_at_once "test result: FAILED" \
   "edit src/turn.rs 's/if n > 1 \{\n(\s+)\/\/ The marks/if n > 99 {\n\$1\/\/ The marks/'" \
   "every_card_moves_first_then_each_has_its_own_window selfcheck_runs_clean_with_tomb_and_pooka"
 expect tomb_s_windows_missing_from_the_stack_bound "test result: FAILED" \
-  "edit src/setup.rs 's/min\(self\.trash_windows\(\)\)/min(1)/'" \
+  "edit src/setup.rs 's/min\(windows\)/min(1)/'" \
   "tomb_and_pooka_bounds_and_the_kingdoms_setup_refuses"
 expect heirloom_without_removing_a_copper "test result: FAILED" \
   "edit src/setup.rs 's/coppers -= 1;/coppers -= 0;/'" \
@@ -884,6 +884,36 @@ expect row_drops_the_plays_of_the_way_s_card "test result: FAILED" \
 expect row_names_no_pile_for_a_trait "test result: FAILED" \
   "edit src/encode.rs 's/on_piles\[j\] = card_number\(card\);/let _ = (j, card);/'" \
   "a_game_with_a_trait_is_accepted_and_its_row_names"
+# The decision in progress and what the other player knows, in the row: the other player's hand read
+# as what that player knows of the viewer's, the picks left out, the modes chosen shown to the other
+# player, and the deck cards the viewer has seen in place of those the other has.
+expect observation_reads_the_other_hand_into_the_marks "test result: FAILED" \
+  "edit src/observe.rs 's/(\n        Observation \{\n            viewer,)/\n        masked.zones.own[viewer.index()].hand_seen = self.zones.own[other.index()].hand;\$1/'" \
+  "two_worlds_the_viewer_cannot_tell_apart"
+expect row_drops_the_picks "test result: FAILED" \
+  "edit src/encode.rs 's/\n    kind_counts\(row, &f::PICKED, ids, obs\.picked\(\)\);//'" \
+  "a_row_holds_the_cards_already_picked"
+expect observation_shows_the_modes_chosen_to_both "test result: FAILED" \
+  "edit src/observe.rs 's/\n        masked\.answers\.keep_only\(viewer\);//'" \
+  "a_row_holds_the_modes_chosen"
+expect modes_chosen_shared_with_an_effect_inside "test result: FAILED" \
+  "edit src/answers.rs 's/position\(\|a\| \(a\.floor, a\.card, a\.by\) == \(floor, card, by\)\)/position(|a| (a.card, a.by) == (card, by))/'" \
+  "an_effect_inside_another_has_modes_of_its_own"
+expect modes_chosen_outlive_the_effect "test result: FAILED" \
+  "edit src/answers.rs 's/if own\.any\(\|f\| matches!\(f, Frame::Card\(_\)\)\)/if own.any(|_| true) || stack.len() > a.floor.into()/'" \
+  "an_effect_inside_another a_second_play_starts a_boon_received_twice"
+expect modes_chosen_kept_by_the_effect_below "test result: FAILED" \
+  "edit src/answers.rs 's/Frame::Card\(c\) => c\.card_id\(\) == card,/Frame::Card(_) => true,/'" \
+  "a_boon_received_twice_is_two_effects"
+expect modes_chosen_are_the_turn_player_s "test result: FAILED" \
+  "edit src/frame.rs 's/let by = s\.actor\(a\.subject\);/let by = s.turn.player;/'" \
+  "the_modes_are_of_the_player_who_chose"
+expect row_forgets_the_order_of_the_plays_owed "test result: FAILED" \
+  "edit src/encode.rs 's/\n        before \+= usize::from\(n\);//'" \
+  "a_row_holds_the_order_of"
+expect observation_calls_what_the_viewer_saw_shown "test result: FAILED" \
+  "edit src/observe.rs 's/seen\.by\(self\.viewer\.other\(\)\)/seen.by(self.viewer)/'" \
+  "a_row_holds_which_top_cards a_row_holds_what_the_other_player_knows"
 # Seaside, pool 40.
 expect bazaar_gives_one_action "test result: FAILED" \
   "edit src/cards/seaside/bazaar.rs 's/p\.add_actions\(2\);/p.add_actions(1);/'" \
@@ -1427,10 +1457,10 @@ expect druid_s_boon_replaced_from_the_deck "test result: FAILED" \
   "edit src/turn.rs 's/(imp\.receive\(&\*s, steps, player\);)/\$1 if let Some(b) = held { let new = Boon::take(\&mut s.fate.boons, chance); s.fate.boons_discard |= b.bit(); if let Some(t) = s.fate.druid.as_mut() { for x in t.iter_mut() { if *x == b { *x = new; } } } }/'" \
   "a_boon_must_be_chosen_and_stays_with_druid selfcheck_runs_clean_with_druid"
 expect river_s_gift_before_the_next_hand "test result: FAILED" \
-  "edit src/turn.rs 's/(    steps\.push\(step\(Step::Draw \{ player: p, left: s\.turn\.cleanup_draw, kind: Drawing::Cards \}\)\);\n)(    steps\.push\(Frame::Engine\(window\(When::TurnEnd, p, About::Nothing\)\)\);\n)/\$2\$1/'" \
+  "edit src/turn.rs 's/(    steps\.push\(step\(Step::Draw \{ player: p, left, kind: Drawing::Cards \}\)\);\n)(    steps\.push\(Frame::Engine\(window\(When::TurnEnd, p, About::Nothing\)\)\);\n)/\$2\$1/'" \
   "the_river_s_gift_draws_after_the_next_hand_once_for_each_receipt selfcheck_runs_clean_with_druid"
 expect empty_wisp_pile_ends_the_game "test result: FAILED" \
-  "edit src/zones.rs 's/p\.in_supply \&\& self\.emptied\(p\)/self.emptied(p)/'" \
+  "edit src/zones.rs 's/p\.in_supply \&\& self\.supply\.emptied\(p\)/self.supply.emptied(p)/'" \
   "will_o_wisps_come_from_the_swamp_s_gift_only_and_their_empty_pile_ends_nothing"
 expect wisps_offered_as_a_supply_card "test result: FAILED" \
   "edit src/decision.rs 's/if s\.in_supply\(k\) \{/if s.count(Loc::Supply, k) > 0 {/'" \
@@ -1523,7 +1553,7 @@ expect a_hex_for_each_player "test result: FAILED" \
   "edit src/turn.rs 's/(            steps\.push\(step\(Step::DiscardHex\(hex\)\)\);\n            none)/            if let Some(h) = next_hex(s, chance) { steps.push(step(Step::DiscardHex(h))); }\n\$1/'" \
   "moat_comes_before_the_hex_which_is_turned_over_for_nobody selfcheck_runs_clean_with_werewolf"
 expect deluded_returned_after_the_buy_phase "test result: FAILED" \
-  "edit src/cards/nocturne/envious_deluded.rs 's/when: When::BuyPhaseStart, live: Live::Held\(StateCard::Deluded\)/when: When::TurnEnd, live: Live::Held(StateCard::Deluded)/'" \
+  "edit src/cards/nocturne/envious_deluded.rs 's/when: When::BuyPhaseStart,(\s+live: Live::Held\(Held::State\(StateCard::Deluded\)\))/when: When::TurnEnd,\$1/'" \
   "deluded_keeps_actions_out_of_one_buy_phase selfcheck_runs_clean_with_werewolf"
 expect miserable_counted_again_when_turned_over "test result: FAILED" \
   "edit src/cards/nocturne/miserable_twice_miserable.rs 's/-4/-6/'" \
@@ -1896,7 +1926,7 @@ expect trade_record_reads_before_the_trashed_card_answered "test result: FAILED"
   "edit src/selfcheck.rs 's/Asker::Card\(_\) => true,/Asker::Card(_) => false,/'" \
   "trade_s_silvers_wait_for_what_the_trashed_card_asks"
 expect trade_record_leaves_out_a_catacombs_silver "test result: FAILED" \
-  "edit src/selfcheck.rs 's/=> self\.catacombs \+= 1/=> self.catacombs += 0/'" \
+  "edit src/selfcheck.rs 's/=> self\.brought \+= 1/=> self.brought += 0/'" \
   "trade_s_silvers_wait_for_what_the_trashed_card_asks"
 expect maroon_record_leaves_out_the_rats_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/i64::from\(before\.id\(k\) == id::RATS\)/i64::from(before.id(k) == id::RATS \&\& false)/'" \
@@ -1952,7 +1982,7 @@ expect enhance_gains_one_more "test result: FAILED" \
   "edit src/cards/menagerie/enhance.rs 's/\.plus\(2\);/.plus(3);/'" \
   "cards::menagerie::enhance::"
 expect populate_takes_any_pile "test result: FAILED" \
-  "edit src/cards/menagerie/populate.rs 's/ \&\& info\(s\.id\(card\)\)\.types\.has\(Types::ACTION\)//'" \
+  "edit src/cards/menagerie/populate.rs 's/ \&\& s\.pile_types\(card\)\.has\(Types::ACTION\)//'" \
   "cards::menagerie::populate::"
 expect event_record_takes_no_horse_for_stampede "test result: FAILED" \
   "edit src/selfcheck/events.rs 's/took = 5,/took = 0,/'" \
@@ -2044,8 +2074,30 @@ expect event_of_a_window_not_read "test result: FAILED" \
   "edit src/obscheck.rs 's/Window\(w\)\)\) => decision\.map/Window(w))) if w.player == viewer => decision.map/'" \
   "the_event_a_window_asks_about_is_read"
 expect waiting_windows_excused_at_the_viewer_s_own_decision "test result: FAILED" \
-  "edit src/obscheck.rs 's/if d\.actor == viewer \{ 0 \} else \{ w\.group\(s\)\.count\(\) \}/w.group(s).count()/'" \
+  "edit src/obscheck.rs 's/if theirs \{ w\.group\(s\)\.count\(\) \} else \{ 0 \}/w.group(s).count()/'" \
   "the_number_of_windows_waiting_is_read_at_the_other_player_s_decision_only"
+expect card_of_a_window_not_read "test result: FAILED" \
+  "edit src/obscheck.rs 's/theirs\.then_some\(\(w\.about, w\.used_landscapes\)\)/theirs.then_some((About::Nothing, 0))/'" \
+  "the_card_a_window_asks_about_is_read_at_the_other_player_s_decision"
+# Sewers between a Treasure Map's two trashes: the two records that read that step.
+expect treasure_map_record_deaf_to_sewers "test result: FAILED" \
+  "edit src/selfcheck/mats.rs 's/let window = sewers \&\&/let window = sewers \&\& false \&\&/'" \
+  "a_card_sewers_trashes_during_a_treasure_map_is_not_part_of_it"
+expect maps_own_copy_read_as_sewers_twice "test result: FAILED" \
+  "edit src/selfcheck/owned.rs 's/ \&\& cards\.first\(\) != Some\(\&id::TREASURE_MAP\)//'" \
+  "a_card_sewers_trashes_during_a_treasure_map_is_not_part_of_it"
+# The Key's coin at its holder's start of turn, in the two records that count coins there.
+expect key_s_coin_not_owed "test result: FAILED" \
+  "edit src/selfcheck.rs 's/holder\(crate::ids::Artifact::Key\) == Some\(next\)/holder(crate::ids::Artifact::Key) == Some(next) \&\& false/'" \
+  "the_key_s_coin_takes_the_coin_token"
+expect key_s_coin_leaves_the_coin_token "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/ \|\| s\.holder\(Artifact::Key\) == Some\(p\)//'" \
+  "the_key_s_coin_takes_the_coin_token"
+# A window left open below that only a hidden card explains: a reading of every open window
+# would excuse it.
+expect window_left_open_below_excused "test result: FAILED" \
+  "edit src/obscheck.rs 's/w\.group\(s\)\.count\(\) \} else/s.stack.as_slice().iter().filter(|f| matches!(f, Frame::Engine(EngineFrame::Window(_)))).count() } else/'" \
+  "the_card_a_window_asks_about_is_read_at_the_other_player_s_decision"
 expect rats_trashes_a_rats "test result: FAILED" \
   "edit src/cards/dark_ages/rats.rs 's/s\.id\(card\) != id::RATS/s.id(card) != id::CURSE/'" \
   "rats_brings_a_rats_and_trashes_a_card_that_is_not_one"
@@ -2265,7 +2317,7 @@ expect one_window_a_kind_of_a_large_set "test result: FAILED" \
   "edit src/turn.rs 's/if n > 1 \{\n(\s+)\/\/ The marks/if n > 99 {\n\$1\/\/ The marks/'" \
   "each_card_of_a_large_set_has_its_window"
 expect own_windows_of_a_large_set_out_of_the_stack_bound "test result: FAILED" \
-  "edit src/setup.rs 's/if own\(c\) \{ kingdom_pile_size\(c\) as usize \} else \{ 1 \}/if own(c) { 1 } else { 1 }/'" \
+  "edit src/setup.rs 's/if own\(c\) && !in_chain\(c\) \{ kingdom_pile_size\(c\) as usize \}/if own(c) \&\& !in_chain(c) { 1 }/'" \
   "prosperity_bounds_and_the_kingdoms_setup_refuses"
 expect prosperity_record_reads_costs_after_the_step "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/cost\(before, c\)/cost(s, c)/g'" \
@@ -2872,7 +2924,7 @@ expect museum_counts_cards_not_names "test result: FAILED" \
   "edit src/cards/empires/museum.rs 's/s\.owned_names\(p\)/s.owned(p)/'" \
   "cards::empires::museum::"
 expect obelisk_chooses_a_pile_that_is_no_action "test result: FAILED" \
-  "edit src/setup.rs 's/\&\(usize, \&CardId\)\| info\(c\)/\&(usize, \&CardId)| !info(c)/'" \
+  "edit src/setup.rs 's/\&\(usize, \&CardId\)\| pile_types\(c\)/\&(usize, \&CardId)| !pile_types(c)/'" \
   "cards::empires::obelisk::"
 expect obelisk_one_point_a_card "test result: FAILED" \
   "edit src/cards/empires/obelisk.rs 's/2 \* s\.owned_of/s.owned_of/'" \
@@ -2896,7 +2948,7 @@ expect tower_counts_piles_with_cards_left "test result: FAILED" \
   "edit src/cards/empires/tower.rs 's/ \&\& s\.from_empty_pile\(k\)//'" \
   "cards::empires::tower::"
 expect tower_counts_piles_beside_the_supply "test result: FAILED" \
-  "edit src/zones.rs 's/\.filter\(\|p\| p\.in_supply\)\.find\(holds\)/.find(holds)/'" \
+  "edit src/zones.rs 's/(let mut piles = self\.supply\.piles\.as_slice\(\)\.iter\(\))\.filter\(\|p\| p\.in_supply\);/\$1;/'" \
   "cards::empires::tower::"
 expect triumphal_arch_scores_the_first "test result: FAILED" \
   "edit src/cards/empires/triumphal_arch.rs 's/i16::from\(second\)/i16::from(most)/'" \
@@ -2928,6 +2980,83 @@ expect followed_record_fails_an_old_witch_without_a_curse "test result: FAILED" 
 expect followed_record_fails_a_curse_for_a_treasure "test result: FAILED" \
   "edit src/cards/renaissance/hideout.rs 's/has\(Types::VICTORY\)/has(Types::TREASURE)/'" \
   "hideout_scholar_and_old_witch_are_followed"
+expect owned_record_fails_a_project_that_does_not_act "test result: FAILED" \
+  "edit src/turn.rs 's/live == Live::Table \|\| live == Live::Owned && s\.owns\(self\.player, l\)/live == Live::Table/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_project_for_both_players "test result: FAILED" \
+  "edit src/turn.rs 's/live == Live::Owned && s\.owns\(self\.player, l\)/live == Live::Owned/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_project_that_acts_twice "test result: FAILED" \
+  "edit src/cards/renaissance/fair.rs 's/add_buys\(1\)/add_buys(2)/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_project_bought_twice "test result: FAILED" \
+  "edit src/state.rs 's/self\.projects >> l & 1 == 0 && //'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes a_player_buys_each_project_once_and_two_in_all"
+expect owned_record_fails_a_flag_that_draws_nothing "test result: FAILED" \
+  "edit src/turn.rs 's/ \+ u8::from\(s\.holder\(Artifact::Flag\) == Some\(p\)\)//'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_flag_that_draws_two "test result: FAILED" \
+  "edit src/turn.rs 's/u8::from\(s\.holder\(Artifact::Flag\) == Some\(p\)\)/2 * u8::from(s.holder(Artifact::Flag) == Some(p))/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_flag_left_with_its_first_holder "test result: FAILED" \
+  "edit src/turn.rs 's/if holder\.replace\(player\) != Some\(player\)/if holder.is_none() \&\& holder.replace(player) != Some(player)/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_sewers_that_trashes_nothing "test result: FAILED" \
+  "edit src/cards/renaissance/sewers.rs 's/h\.plan\(\)\.trash_unheard\(self\.owner, card, Loc::Hand\(self\.owner\), sewers\);/let _ = (card, sewers);/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect owned_record_fails_a_sewers_that_hears_itself "test result: FAILED" \
+  "edit src/cards/renaissance/sewers.rs 's/Loc::Hand\(self\.owner\), sewers\)/Loc::Hand(self.owner), sewers.filter(|_| false))/'" \
+  "selfcheck_runs_clean_with_the_owned_landscapes"
+expect trash_gainer_said_to_gain_nothing "test result: FAILED" \
+  "edit src/setup.rs 's/\(id::CATACOMBS, Some\(\|_\| true\)\)/(id::CATACOMBS, None)/'" \
+  "every_card_that_hears_a_trash_says_what_it_gains"
+# The record of the piles of several kinds: each of its effects not happening, and happening twice.
+expect column_card_back_not_on_the_pile "test result: FAILED" \
+  "edit src/zones.rs 's/column\.cards\.push\(k\);\n(\s*\}\n\s*self\.counts\.add)/\1/'" \
+  "selfcheck_runs_clean_with_the_columns"
+expect column_card_back_on_the_pile_twice "test result: FAILED" \
+  "edit src/zones.rs 's/(column\.cards\.push\(k\);)\n(\s*\}\n\s*self\.counts\.add)/\1 \1\n\2/'" \
+  "selfcheck_runs_clean_with_the_columns"
+expect column_card_gained_stays_on_the_pile "test result: FAILED" \
+  "edit src/zones.rs 's/column\.cards\.pop_filled\(Slot::FIRST\);\n/\n/'" \
+  "selfcheck_runs_clean_with_the_columns"
+expect column_card_gained_leaves_the_pile_twice "test result: FAILED" \
+  "edit src/zones.rs 's/(column\.cards\.pop_filled\(Slot::FIRST\);)\n/\1 \1\n/'" \
+  "selfcheck_runs_clean_with_the_columns"
+expect crumbling_castle_token_not_given "test result: FAILED" \
+  "edit src/cards/empires/crumbling_castle.rs 's/p\.add_vp\(f\.player, 1\);/p.add_vp(f.player, 0);/'" \
+  "selfcheck_runs_clean_with_the_columns"
+expect crumbling_castle_token_given_twice "test result: FAILED" \
+  "edit src/cards/empires/crumbling_castle.rs 's/p\.add_vp\(f\.player, 1\);/p.add_vp(f.player, 2);/'" \
+  "selfcheck_runs_clean_with_the_columns"
+expect opulent_castle_shows_one_of_the_discarded "test result: FAILED" \
+  "edit src/cards/empires/opulent_castle.rs 's/discard_selected_shown\(sel\)/discard_selected(sel)/'" \
+  "cards::empires::opulent_castle::"
+# The order in which the cards of a Reckless pile of two kinds go back: by the records' indices, lost
+# in the observation, lost where a record settles. Then a card that costs 4, a Silver, one kind.
+expect columns_go_back_by_the_records_and_not_the_plays "test result: FAILED" \
+  "edit src/zones.rs 's/self\.play\.order\.push\(ix as u8\);/\$& self.play.order.as_mut_slice().sort_unstable();/'" \
+  "the_columns_record_follows_the_order_of_play"
+expect order_of_play_lost_in_the_observation "test result: FAILED" \
+  "edit src/zones.rs 's/map_or\(0, \|i\| i as u64 \+ 1\)/map_or(0, |_| 1)/; s/(leaves the order with its record\"\) as u8;\n\s*\})/\$1 self.play.order.as_mut_slice().sort_unstable();/'" \
+  "obscheck_runs_clean_with_reckless_on_the_columns"
+expect placed_card_settles "test result: FAILED" \
+  "edit src/zones.rs 's/\.union\(placed\)/.union({ let _: HostSet = placed; HostSet::EMPTY })/'" \
+  "selfcheck_runs_clean_with_reckless_on_the_columns"
+expect patrician_takes_a_card_of_four "test result: FAILED" \
+  "edit src/cards/empires/patrician.rs 's/coins >= 5/coins >= 4/'" \
+  "cards::empires::patrician::"
+expect settlers_takes_a_silver "test result: FAILED" \
+  "edit src/cards/empires/settlers.rs 's/s\.id\(card\) == id::COPPER/[id::COPPER, id::SILVER].contains(\&s.id(card))/'" \
+  "without_a_copper_nothing_is_asked"
+expect obelisk_counts_one_kind_of_a_split_pile "test result: FAILED" \
+  "edit src/state.rs 's/self\.zones\.kinds_of_pile\(pile\)\.map/self.zones.kinds_of_pile(pile).filter(|\&k| k == pile).map/'" \
+  "both_kinds_of_a_split_pile_count"
+# Lost in the Woods and an Artifact each have a bit of their own in a window's used sources.
+expect lost_in_the_woods_marked_as_the_artifact "test result: FAILED" \
+  "edit src/turn.rs 's/const STAYING_STATE: u8 = 1 << 6;/const STAYING_STATE: u8 = 1 << 7;/'" \
+  "the_key_and_lost_in_the_woods_both_act_at_one_start_of_turn"
+
 if [[ $list == yes ]]; then
   exit 0
 fi
