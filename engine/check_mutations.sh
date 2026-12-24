@@ -3065,6 +3065,9 @@ expect shuffled_pile_turns_nothing_up "test result: FAILED" \
 expect shuffled_pile_keeps_the_hidden_count "test result: FAILED" \
   "edit src/zones.rs 's/column\.hidden -= 1;/column.hidden -= 0;/'" \
   "cards::dark_ages::abandoned_mine::"
+expect the_next_card_of_a_pile_is_known_too_early "test result: FAILED" \
+  "edit src/zones.rs 's/if column\.cards\.len\(\) == 0 \&\& column\.hidden > 0 \{/if column.cards.len() < 2 \&\& column.hidden > 0 {/; s/(column\.cards\.push\(k\);)(\s+column\.hidden -= 1;)/\$1 column.cards.as_mut_slice().rotate_right(1);\$2/'" \
+  "what_lies_under_the_top_of_a_shuffled_pile_tells_no_worlds_apart"
 expect cultist_gives_no_ruins "test result: FAILED" \
   "edit src/cards/dark_ages/cultist.rs 's/h\.plan\(\)\.gain\(victim, ruins, GainTo::Discard\);/let _ = (victim, ruins);/'" \
   "cards::dark_ages::cultist::"

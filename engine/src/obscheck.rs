@@ -563,7 +563,13 @@ fn visible(s: &State, viewer: Player) -> Visible {
     for at in [Loc::Supply, Loc::Trash] {
         public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
     }
-    public.extend(s.zones.columns().flatten().map(|k| k.index() as u8));
+    for column in s.zones.columns() {
+        // Over cards that lie face down only the top one is public by where it lies. What was public
+        // before lies under it in both worlds, so a card that the engine knows too early differs.
+        let shuffled = column.last().is_some_and(|&k| s.zones.face_down(k).0 > 0);
+        let shown = if shuffled { &column[column.len() - 1..] } else { column };
+        public.extend(shown.iter().map(|k| k.index() as u8));
+    }
     public.extend(s.kinds.slots().map(|k| s.zones.face_down(k).0));
     public.extend(s.zones.play_order().map(|(_, k)| k.index() as u8));
     let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer), Loc::VillageMat(viewer), Loc::Stranded(viewer)]
@@ -659,27 +665,35 @@ fn counter_differing(a: &State, b: &State) -> Option<&'static str> {
 /// so the viewer's own history is the same in both; the other player's deck cards come from the
 /// world's own stream, so their hand and deck differ; the card shown on top of the other
 /// player's discard pile is the lowest kind discarded, so that a pair that differs only in
-/// hidden cards often shows the same top and stays comparable.
+/// hidden cards often shows the same top and stays comparable. In half of the pairs the cards turned
+/// up on a shuffled pile come from the world's own stream too: those worlds differ in what lies under
+/// the top, and the viewer may tell them apart only when it is turned up.
 #[derive(Clone)]
 struct WorldChance {
     viewer: Player,
     shared: Rng,
     own: Rng,
+    piles_differ: bool,
 }
 
 impl WorldChance {
     /// The chances of the two worlds of a pair, seeded from `agent`.
     fn pair(viewer: Player, agent: &mut Rng) -> (WorldChance, WorldChance) {
-        let shared = Rng::new(agent.next_u64());
-        let a = WorldChance { viewer, shared, own: Rng::new(agent.next_u64()) };
-        let b = WorldChance { viewer, shared, own: Rng::new(agent.next_u64()) };
-        (a, b)
+        let seed = agent.next_u64();
+        let mut world = || WorldChance {
+            viewer,
+            shared: Rng::new(seed),
+            own: Rng::new(agent.next_u64()),
+            piles_differ: seed & 1 == 1,
+        };
+        (world(), world())
     }
 }
 
 impl Chance for WorldChance {
     fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
         match (ev.player == self.viewer, ev.kind) {
+            (_, DrawKind::Pile) if self.piles_differ => self.own.card(ev),
             (true, _) | (_, DrawKind::Pile) => self.shared.card(ev),
             (false, DrawKind::Top) => ev.nth(0),
             (false, DrawKind::Deck) => self.own.card(ev),
@@ -2252,8 +2266,12 @@ fn two_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorlds)
         let viewer = if i % 2 == 0 { Player::P0 } else { Player::P1 };
         let pick = if i % 3 == 0 { Agent::Uniform } else { Agent::Greedy };
         let (mut ca, mut cb) = WorldChance::pair(viewer, &mut agent);
+        // Both worlds start with the same card on top of a shuffled pile.
+        let differ = std::mem::take(&mut ca.piles_differ);
+        cb.piles_differ = false;
         let a = kingdom.start(rules, &mut ca).expect("a kingdom setup runs");
         let b = kingdom.start(rules, &mut cb).expect("a kingdom setup runs");
+        (ca.piles_differ, cb.piles_differ) = (differ, differ);
         step_both(Pair { i, worlds: [a, b], chances: (ca, cb), viewer, pick, script: Vec::new() }, &mut agent, r);
     }
 }
@@ -2953,6 +2971,16 @@ mod tests {
         assert_eq!((r.failures, r.panics), (0, 0), "{r}");
         assert_eq!((r.replays_equal, r.partial_equal), (r.replays, r.partial_replays), "{r}");
         assert!(r.replays > 0 && r.playouts > 0, "{r}");
+    }
+
+    /// Which card comes next on a shuffled pile is nobody's knowledge: worlds that differ in it alone
+    /// observe the same until it is turned up.
+    #[test]
+    fn what_lies_under_the_top_of_a_shuffled_pile_tells_no_worlds_apart() {
+        const PILES: [&str; 6] = ["Cultist", "Dame Anna", "Village", "Workshop", "Remodel", "Way of the Horse"];
+        for r in [two_worlds(PAIRS, 71, &PILES), sampled_worlds(PAIRS, 71, &PILES)] {
+            assert!(r.clean() && r.compared >= 20_000, "{r}");
+        }
     }
 
     /// A short run of the observation check in a debug build. The CI check runs the release
