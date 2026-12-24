@@ -6,7 +6,7 @@ use crate::card::{Companion, Live, TraitRule};
 use crate::cards::Impl;
 use crate::chance::{Chance, FateDeck, Rng};
 use crate::frame::Frame;
-use crate::ids::{id, info, Boon, CardId, Class, Hex, Player, StateCard, Types, BOONS, HEXES};
+use crate::ids::{id, info, Boon, CardId, Class, Cost, Hex, Player, StateCard, Types, BOONS, HEXES};
 use crate::state::{
     FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, Tokens, EACH_TIME_CAP, GROUPS_CAP, MAX_KINDS,
     PENDING_CAP, STACK_CAP,
@@ -1571,9 +1571,9 @@ impl Kingdom {
     ///
     /// With Sewers, an own trigger that trashes (Ducat's) has all of `sewers_bound` over it.
     ///
-    /// Growth brings a cheaper Treasure for a Treasure, which brings the next one: each Treasure of
-    /// the Supply is there once, with its window and marks, and the last one's question is over them
-    /// (`Runs::on_gain`). What starts that chain again inside itself is `growth_bound`'s.
+    /// Growth brings a cheaper card for a Treasure, a cheaper one for that if it is a Treasure too: the
+    /// longest such chain (`links_from`), each card with its window and marks, and the last question
+    /// over them (`Runs::on_gain`). What starts a chain again inside another is `growth_bound`'s.
     fn gain_bound(&self, table: &[Runs]) -> usize {
         self.gain_bound_with(table, self.sewers_bound(table))
     }
@@ -1625,44 +1625,107 @@ impl Kingdom {
             })
             .sum();
         let growth = rows().find(|r| r.card == id::GROWTH);
-        let growth = growth.map_or(0, |r| marks * (self.supply_treasures() - 1) + r.on_gain);
+        let growth = growth.map_or(0, |r| marks * self.links_from(|_, _| true) + r.on_gain);
         each + chained + chain_sewers + leaf + growth
     }
 
-    /// The Treasure kinds of the Supply.
-    fn supply_treasures(&self) -> usize {
-        self.pile_kinds().into_iter().filter(|&c| info(c).types.has(Types::TREASURE)).count()
+    fn has_growth(&self) -> bool {
+        self.landscapes.as_slice().contains(&id::GROWTH)
     }
 
-    /// The frames of Growth's chains (`gain_bound`) that start inside another, 0 without Growth.
+    /// The most cards that follow a card gained which `starts` takes, each for the one before it: a
+    /// Treasure brings a cheaper card by Growth, a Border Village by itself. `starts` is given the cost of
+    /// the card too, and the costs are those with the Trait and any number of Highways: these make no
+    /// card dearer than another, but at 0 coins a card can cost less than one with Debt or a Potion that
+    /// it was not comparable to.
+    fn links_from(&self, starts: impl Fn(CardId, &dyn Fn(CardId) -> Cost) -> bool) -> usize {
+        let brings = |c: CardId| info(c).types.has(Types::TREASURE) || c == id::BORDER_VILLAGE;
+        let printed = |c: CardId| {
+            let cost = info(c).cost.unwrap_or_default();
+            let cheap = usize::from(self.traits.as_slice().contains(&(id::CHEAP, heading(c))));
+            Cost { coins: cost.coins.saturating_sub(cheap as u8), ..cost }
+        };
+        let kinds = self.pile_kinds();
+        let mixed = kinds.iter().map(|&c| printed(c)).any(|c| c.potion || c.debt > 0);
+        let highways = if mixed { kinds.iter().map(|&c| printed(c).coins).max().unwrap_or(0) } else { 0 };
+        let longest = |n: u8| {
+            let cost = |c: CardId| Cost { coins: printed(c).coins.saturating_sub(n), ..printed(c) };
+            let mut by_cost: Vec<CardId> = kinds.clone();
+            by_cost.sort_by_key(|&c| cost(c).coins as u16 + cost(c).debt as u16 + u16::from(cost(c).potion));
+            let mut links: Vec<(CardId, usize)> = Vec::with_capacity(by_cost.len());
+            for c in by_cost {
+                let cheaper = links.iter().filter(|&&(k, _)| brings(c) && cost(k).lt(cost(c)));
+                links.push((c, cheaper.map(|&(_, n)| n + 1).max().unwrap_or(0)));
+            }
+            links.iter().filter(|&&(c, _)| starts(c, &cost)).map(|&(_, n)| n).max().unwrap_or(0)
+        };
+        (0..=highways).map(longest).max().unwrap_or(0)
+    }
+
+    /// The frames of the chains of Growth (`gain_bound`) that start inside another, 0 without Growth.
     ///
-    /// All that a chain gains are Treasures, each cheaper than the one before, so only a trash above
-    /// one of them brings a dear one again: a Market Square's Gold, or what a card that Sewers
-    /// trashes gains. A Watchtower trashes any Treasure gained; each level of `moved_bound` then has
-    /// a chain, whose first window is in the level. Without one, a Treasure that trashes as it is
-    /// gained is needed (Ducat), one copy a level, and the level's own windows are counted here.
+    /// Along one stack each card gained is cheaper than the one before, but where something starts anew:
+    /// - a card gained that brings a card as dear or dearer: a Skulk its Gold, a Castle, a Port or an
+    ///   Experiment the second one of its kind, a Cursed Village by its Hex. Each copy is gained once.
+    /// - a card trashed that gains (`TRASH_GAINS`), by a Watchtower, by Sewers, by a Hex or by what a
+    ///   Ducat or a Souk trashes as it is gained. Each copy is trashed once. A Market Square acts once
+    ///   more for each Rats trashed, whose draw can bring it back to the hand.
+    /// - a Tunnel that a Hex discards. Each copy is discarded once.
+    ///
+    /// Each start has the windows that stay open under it, what its trigger keeps, and the longest chain
+    /// from the card it gains. The last step of a trigger moves its card and is gone before the window
+    /// of that card opens, so of its frames (`Runs::on_gain`, `Runs::on_trash`) one is not kept.
     fn growth_bound(&self, table: &[Runs]) -> usize {
-        if !self.landscapes.as_slice().contains(&id::GROWTH) {
+        if !self.has_growth() {
             return 0;
         }
         let kinds = self.kinds();
-        let rows = || kinds.iter().filter_map(|&c| find(table, c));
-        let marks = if rows().any(|r| acts_each_time(r.card) && r.on_gain > 0) { 2 } else { 1 };
-        if kinds.contains(&id::WATCHTOWER) {
-            return self.moved_levels(table) * marks * (self.supply_treasures() - 1);
-        }
-        let copies = |c: CardId| kingdom_pile_size(c) as usize;
-        let trashers = || rows().filter(|r| info(r.card).types.has(Types::TREASURE) && r.on_gain > 0 && r.trashes > 0);
+        let has = |c: CardId| kinds.contains(&c);
         let sewers = self.landscapes.as_slice().contains(&id::SEWERS);
-        let square = kinds.contains(&id::MARKET_SQUARE);
-        let gains = |c: CardId| TRASH_GAINS.iter().any(|&(of, gains)| of == c && gains.is_some());
-        // Sewers trashes a Rats too, whose draw can bring back a spent Market Square.
-        let starts = |c: CardId| c == id::MARKET_SQUARE || sewers && (gains(c) || square && c == id::RATS);
-        let starters: usize = kinds.iter().copied().filter(|&c| starts(c)).map(copies).sum();
-        let levels = starters.min(trashers().map(|r| copies(r.card)).sum());
-        let (fires, window) = self.trash_fires(table);
-        let trashes = trashers().map(|r| marks * r.on_gain).max().unwrap_or(0);
-        levels * (marks * self.supply_treasures() + trashes + window * (1 + usize::from(sewers)) + fires)
+        let row_of = |c: CardId| find(table, c).filter(|_| has(c));
+        let copies = |c: CardId| if has(c) { kingdom_pile_size(c) as usize } else { 0 };
+        let each = kinds.iter().filter_map(|&c| find(table, c)).any(|r| acts_each_time(r.card) && r.on_gain > 0);
+        let marks = if each { 2 } else { 1 };
+        let gold = self.links_from(|c, _| c == id::GOLD);
+        // The window of a card gained, and those of the cards that follow it.
+        let chain = |links: usize| marks * (1 + links);
+        let kept = |c: CardId| row_of(c).map_or(0, |r| marks * r.on_gain.max(1) - 1);
+
+        let twice = |c: CardId| copies(c).div_ceil(2) * marks;
+        let castles = [id::CRUMBLING_CASTLE, id::HAUNTED_CASTLE, id::SPRAWLING_CASTLE];
+        let castles: usize = castles.map(|c| copies(c).min(1) * (kept(c) + chain(gold))).iter().sum();
+        let hexes = copies(id::CURSED_VILLAGE);
+        // Its window lies over those of the Tunnels discarded with it, one frame each, and `RevealMoved`.
+        let tunnels = if hexes > 0 { copies(id::TUNNEL) * (2 + chain(gold)) } else { 0 };
+        let gained = copies(id::SKULK) * chain(gold)
+            + twice(id::PORT)
+            + twice(id::EXPERIMENT)
+            + castles
+            + hexes * kept(id::CURSED_VILLAGE)
+            + tunnels;
+
+        // What trashes a card in a chain: Watchtower any number of times, the others once a copy (the
+        // frames of a Hex are in `gained`), and Ducat a Copper alone. Sewers answers a trash with one more.
+        let (_, window) = self.trash_fires(table);
+        let tower = has(id::WATCHTOWER);
+        let under = |c: CardId| row_of(c).map_or(0, |r| kept(c) + (r.trashes.max(1) - 1) * window);
+        let by = [id::WATCHTOWER, id::DUCAT, id::SOUK].map(under).into_iter().max().unwrap_or(0);
+        let times = if tower { usize::MAX } else { copies(id::DUCAT) + copies(id::SOUK) + hexes };
+        let any_card = tower || sewers || has(id::SOUK) || hexes > 0;
+        let trash = by + window * (1 + usize::from(sewers));
+        let mut starts: Vec<usize> = Vec::new();
+        for &(c, gains) in TRASH_GAINS.iter().filter(|t| has(t.0) && (any_card || t.0 == id::MARKET_SQUARE)) {
+            let Some(gains) = gains else { continue };
+            let links = self.links_from(|k, cost| gains(k) && (c != id::CATACOMBS || cost(k).lt(cost(c))));
+            let again = if c == id::MARKET_SQUARE && any_card { copies(id::RATS) } else { 0 };
+            let trigger = row_of(c).map_or(0, |r| r.on_trash.max(1) - 1);
+            starts.extend(std::iter::repeat_n(trash + trigger + chain(links), copies(c) + again));
+        }
+        starts.sort_by_key(|&n| std::cmp::Reverse(n));
+        let trashed = starts.iter().take(times).sum::<usize>();
+        // The last trash starts nothing, and over it is one trigger whole.
+        let own = kinds.iter().filter_map(|&c| find(table, c)).map(|r| r.on_trash).max().unwrap_or(0);
+        gained + trashed + if times > 0 { trash + own + 1 } else { 0 }
     }
 
     /// The frames that firing triggers adds where `r` trashes: the windows of the cards trashed at
@@ -1732,7 +1795,9 @@ impl Kingdom {
         let (fires, window) = self.trash_fires(table);
         // Without both halves there is no level, and `level` alone may be less than `in_chain`.
         let level = (2 * window - 1 + gains + marks + trashes).saturating_sub(in_chain);
-        level * gainers.min(gained) + window + fires + self.gain_bound_with(table, 0)
+        // With Growth `growth_bound` counts the levels of the loop.
+        let loops = if self.has_growth() { 0 } else { gainers.min(gained) };
+        level * loops + window + fires + self.gain_bound_with(table, 0)
     }
 
     /// Whether the set-aside card of Way of the Mouse plays a card (Vassal), so that every Action
@@ -1763,8 +1828,7 @@ impl Kingdom {
     /// How many levels: a kind that gains when trashed gains a cheaper card (Catacombs), an Attack
     /// (Squire) or a plain Victory card (Hunting Grounds), so each kind is there once. The gain
     /// triggers between them, with what they trash from the hand, are `gain_bound`'s. A Market Square
-    /// is there once a copy: it brings a Gold, so all above it are Golds gained and trashed (with
-    /// Growth, Treasures: `growth_bound`), and what
+    /// is there once a copy: it brings a Gold, so all above it are Golds gained and trashed, and what
     /// hears those draws and discards nothing (`nothing_that_hears_a_gold_draws_or_discards`): the
     /// copies spent stay in the discard pile, for no Inn is gained above them. For the same reason the windows of the Tunnels
     /// discarded at once, one a copy, are there once, below the Golds of the one that acts.
@@ -1782,6 +1846,9 @@ impl Kingdom {
     /// cards are none) and for the gain triggers that lead to it (Border Village, Souk), and the
     /// same before the first.
     ///
+    /// With Growth a Gold brings other cards, so none of these counts holds: `growth_bound` counts the
+    /// levels instead.
+    ///
     /// The gain triggers between two Hexes, or above the Tunnels, are `gain_bound_again`'s: the
     /// copies of a Souk that `gain_bound` stacks, and Sewers' loop, are there once already.
     fn moved_bound(&self, table: &[Runs]) -> usize {
@@ -1789,9 +1856,21 @@ impl Kingdom {
         let rows = || kinds.iter().filter_map(|&c| find(table, c));
         let gain = self.gain_bound_again(table);
         let mut add = 0;
-        if kinds.contains(&id::WATCHTOWER) {
+        if kinds.contains(&id::WATCHTOWER) && !self.has_growth() {
             let sewers = self.landscapes.as_slice().contains(&id::SEWERS);
-            let levels = self.moved_levels(table);
+            let gains = |c: CardId| TRASH_GAINS.iter().any(|&(of, gains)| of == c && gains.is_some());
+            let gaining = || rows().filter(|r| r.on_trash > 0 && (!sewers || gains(r.card)));
+            let copies = |r: &Runs| {
+                let each = sewers || r.card == id::MARKET_SQUARE;
+                if each {
+                    kingdom_pile_size(r.card) as usize
+                } else {
+                    1
+                }
+            };
+            let drawn = [id::MARKET_SQUARE, id::RATS].iter().all(|c| kinds.contains(c));
+            let drawn = if sewers && drawn { kingdom_pile_size(id::RATS) as usize } else { 0 };
+            let levels = gaining().map(copies).sum::<usize>() + usize::from(sewers) + drawn;
             let deepest = rows().map(|r| r.on_trash).max().unwrap_or(0);
             let tower = find(table, id::WATCHTOWER).map_or(0, |r| r.on_gain);
             let through = find(table, id::SEWERS).filter(|_| sewers).map_or(0, |r| 2 + r.on_trash);
@@ -1808,26 +1887,6 @@ impl Kingdom {
             add += shown + fired + 2 + gain;
         }
         add
-    }
-
-    /// The levels a Watchtower's trashes make (`moved_bound`).
-    fn moved_levels(&self, table: &[Runs]) -> usize {
-        let kinds = self.kinds();
-        let sewers = self.landscapes.as_slice().contains(&id::SEWERS);
-        let gains = |c: CardId| TRASH_GAINS.iter().any(|&(of, gains)| of == c && gains.is_some());
-        let gaining =
-            kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_trash > 0 && (!sewers || gains(r.card)));
-        let copies = |r: &Runs| {
-            let each = sewers || r.card == id::MARKET_SQUARE;
-            if each {
-                kingdom_pile_size(r.card) as usize
-            } else {
-                1
-            }
-        };
-        let drawn = [id::MARKET_SQUARE, id::RATS].iter().all(|c| kinds.contains(c));
-        let drawn = if sewers && drawn { kingdom_pile_size(id::RATS) as usize } else { 0 };
-        gaining.map(copies).sum::<usize>() + usize::from(sewers) + drawn
     }
 
     /// The Ways of the kingdom: landscapes, so no kind of the game holds one.
@@ -4210,6 +4269,76 @@ mod tests {
         let treasures = (0..crate::CARD_COUNT as u16).map(CardId).filter(|&c| info(c).types.has(Types::TREASURE));
         let own = treasures.filter(|&c| Impl::of(c).is_some() && has_own_trigger(c, When::Gain));
         assert_eq!(sorted(own.collect()), ["Ducat"], "Ducat trashes a Copper from the hand");
+    }
+
+    /// Every card with a trigger of its own gain, by what `growth_bound` holds of it. A card that comes
+    /// later and gains one as dear or dearer starts Growth's chain anew: it needs a term there.
+    #[test]
+    fn every_card_that_acts_as_it_is_gained_is_judged_for_growth() {
+        let anew = [
+            id::SKULK,
+            id::CRUMBLING_CASTLE,
+            id::HAUNTED_CASTLE,
+            id::SPRAWLING_CASTLE,
+            id::PORT,
+            id::EXPERIMENT,
+            id::CURSED_VILLAGE,
+        ];
+        let trashes = [id::DUCAT, id::SOUK];
+        // A Border Village's card is cheaper: a link of the chain (`links_from`).
+        let nothing_dearer = [id::BORDER_VILLAGE];
+        let own = |c: &CardId| Impl::of(*c).is_some() && has_own_trigger(*c, When::Gain);
+        let mut found: Vec<&str> = (0..crate::CARD_COUNT as u16).map(CardId).filter(own).map(CardId::name).collect();
+        let known = anew.iter().chain(&trashes).chain(&nothing_dearer).map(|c| c.name());
+        let mut known: Vec<&str> = known.collect();
+        found.sort_unstable();
+        known.sort_unstable();
+        assert_eq!(found, known);
+    }
+
+    /// The largest bound a climb over every card found with Growth, and the same with Sewers: setup
+    /// refuses both. Of 20,000 kingdoms that hold Watchtower, Market Square and Rats, none is refused.
+    #[test]
+    fn growth_s_bound_refuses_only_kingdoms_made_for_it() {
+        let piles = [
+            "Poet",
+            "Watchtower",
+            "Market Square",
+            "Rats",
+            "Cursed Village",
+            "Tunnel",
+            "Ducat",
+            "Hoard",
+            "Squire",
+            "Idol",
+        ];
+        for (more, bound) in [(&["Growth"][..], 912), (&["Growth", "Sewers"], 978)] {
+            let k = Kingdom::from_names(&piles, more).expect("cards the loop runs");
+            assert_eq!(k.stack_bound(), bound, "{more:?}");
+            assert!(k.check().is_err());
+        }
+        let names: Vec<&str> = crate::selfcheck::EVERY_CARD
+            .into_iter()
+            .filter(|n| CardId::by_name(n).is_some_and(|c| info(c).class == Class::Kingdom && heading(c) == c))
+            .collect();
+        for more in [&["Growth"][..], &["Growth", "Sewers"]] {
+            let mut rng = Rng::new(4);
+            let (mut seen, mut worst) = (0, 0);
+            for _ in 0..20_000 {
+                let mut piles = piles[..4].to_vec();
+                while piles.len() < 10 {
+                    let c = names[rng.below(names.len() as u32) as usize];
+                    if !piles.contains(&c) {
+                        piles.push(c);
+                    }
+                }
+                let Ok(k) = Kingdom::from_names(&piles, more) else { continue };
+                seen += 1;
+                worst = worst.max(k.stack_bound());
+            }
+            println!("{seen} kingdoms with {more:?}: the largest bound {worst}");
+            assert!(seen > 5_000 && worst <= STACK_CAP, "{seen}, {worst}");
+        }
     }
 
     /// A climb from the kingdoms of the five cards that set the most aside, one pile or the Trait

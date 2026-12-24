@@ -199,6 +199,81 @@ mod tests {
         assert!(g.max.stack <= bound);
     }
 
+    /// Buys a Gold with the Prophecy true and `hand` over a deck of `deck`, and answers each question with
+    /// the first of `first` it offers. How deep the stack got, and the bound.
+    fn deepest(piles: &[&str], more: &[&str], hand: &[CardId], deck: &[CardId], first: &[CardId]) -> (usize, usize) {
+        let k = Kingdom::from_names(&[&["Poet"], piles].concat(), &[&["Growth"], more].concat()).expect("runs");
+        let bound = k.stack_bound();
+        let mut g = Game::of(k, Rules::default(), 17);
+        if more.contains(&"Sewers") {
+            g.own(P0, id::SEWERS);
+        }
+        let haggler: &[CardId] = if piles.contains(&"Haggler") { &[id::HAGGLER] } else { &[] };
+        g.arrange(P0, haggler, &[id::CURSE; 8], &[], &[]);
+        come_true(&mut g);
+        if !haggler.is_empty() {
+            g.action_phase();
+            g.play(id::HAGGLER);
+        }
+        g.until(P0, Phase::Buy);
+        g.add_coins(8);
+        g.arrange(P0, hand, deck, &[], &[]);
+        g.step(card(id::GOLD));
+        for _ in 0..3000 {
+            let legal = g.legal();
+            if g.turn().0 != P0 || legal.is_empty() {
+                break;
+            }
+            let first = first.iter().map(|&c| card(c));
+            let next = first.chain([Choice::Mode(0), Choice::Stop]).find(|c| legal.contains(c));
+            g.step(next.unwrap_or(legal[0]));
+        }
+        (g.max.stack, bound)
+    }
+
+    /// A Skulk's Gold, a Squire's Attack, a Market Square, a Catacombs: each starts the chain anew
+    /// inside itself, and the bound holds the deepest stack these scenes reach.
+    #[test]
+    fn the_bound_holds_the_chains_that_start_anew() {
+        let skulk = [id::IDOL, id::SKULK, id::GROWTH, id::COPPER];
+        let squire = [id::GROWTH, id::IDOL, id::POTION, id::SILVER, id::SQUIRE, id::WATCHTOWER];
+        let square = [id::MARKET_SQUARE, id::GROWTH, id::IDOL, id::RATS, id::WATCHTOWER];
+        let long = [
+            id::GROWTH,
+            id::IDOL,
+            id::POTION,
+            id::SILVER,
+            id::DUCAT,
+            id::COPPER,
+            id::RATS,
+            id::CATACOMBS,
+            id::SQUIRE,
+            id::ESTATE,
+            id::SEWERS,
+            id::MARKET_SQUARE,
+            id::WATCHTOWER,
+        ];
+        let tower = [id::WATCHTOWER];
+        let squares = [&tower[..], &[id::MARKET_SQUARE; 9]].concat();
+        let rats = [&squares[..], &[id::RATS; 18]].concat();
+        let all = [&rats[..], &[id::CATACOMBS; 9], &[id::SQUIRE; 9]].concat();
+        let coppers = [id::COPPER; 8];
+        let few = ["Watchtower", "Market Square", "Rats", "Idol", "Philosopher's Stone", "Ducat"];
+        let most = [&few[..5], &["Haggler", "Catacombs", "Squire"]].concat();
+        for (piles, more, hand, deck, first, least) in [
+            (&["Skulk", "Idol"][..], &[][..], &[][..], &coppers[..], &skulk[..], 33),
+            (&["Skulk", "Idol", "Haggler", "Collection"], &[], &[], &coppers, &skulk, 65),
+            (&few[..4], &[], &squares, &coppers[..2], &square, 41),
+            (&["Watchtower", "Squire", "Idol", "Philosopher's Stone", "Ducat"], &[], &tower, &coppers[..2], &squire, 53),
+            (&few, &["Sewers"], &rats, &[id::ESTATE; 2], &long, 85),
+            (&most, &["Sewers"], &all, &[id::ESTATE; 2], &long, 130),
+        ] {
+            let (reached, bound) = deepest(piles, more, hand, deck, first);
+            println!("{piles:?} {more:?}: reached {reached}, bound {bound}");
+            assert!(least <= reached && reached <= bound, "{piles:?}: reached {reached}, bound {bound}");
+        }
+    }
+
     /// The last Sun taken while the window of a gain is open: that card was gained before (Q-0620).
     #[test]
     fn a_treasure_gained_before_the_last_sun_brings_nothing() {
