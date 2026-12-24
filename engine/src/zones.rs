@@ -520,20 +520,20 @@ impl Default for Pile {
 /// card code cannot build one (B6).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct PlayRef {
-    /// The record's index, little-endian: bytes, so that a frame that holds a `PlayRef` gains no
-    /// alignment (`FRAME_MAX`).
-    ix: [u8; 2],
+    /// The record's index: a byte, which `IN_PLAY_CAP` fits, because the largest frames hold up to
+    /// two handles (`FRAME_MAX`).
+    ix: u8,
     gen: u8,
 }
 
 impl PlayRef {
     /// What an unused entry of a table holds.
-    pub(in crate::kernel) const UNUSED: PlayRef = PlayRef { ix: [0; 2], gen: 0 };
+    pub(in crate::kernel) const UNUSED: PlayRef = PlayRef { ix: 0, gen: 0 };
 }
 
 impl PlayRef {
     pub(crate) fn ix(self) -> usize {
-        u16::from_le_bytes(self.ix) as usize
+        self.ix.into()
     }
 }
 
@@ -551,7 +551,7 @@ const NO: u16 = u16::MAX;
 /// handle that names no record becomes this one. The last index, so that it can be put in a
 /// `HostSet`; a generation no record there reaches before 255 records have been played into
 /// that index and left again, which needs all 256 records in play at once.
-const STALE: PlayRef = PlayRef { ix: [(IN_PLAY_CAP - 1) as u8, 0], gen: u8::MAX };
+const STALE: PlayRef = PlayRef { ix: (IN_PLAY_CAP - 1) as u8, gen: u8::MAX };
 
 /// The handles of the records `Zones::canonical_records` moved: the records that were live, and
 /// for each, by its rank among them, its new index and the generation it had (`to`, the low 16
@@ -567,7 +567,7 @@ impl Relabel<'_> {
     pub(crate) fn handle(&self, r: PlayRef) -> PlayRef {
         let ix = r.ix();
         match self.index(ix as u16) {
-            Some(to) if (self.to[self.live.rank(ix)] >> 16) as u8 == r.gen => PlayRef { ix: to.to_le_bytes(), gen: 0 },
+            Some(to) if (self.to[self.live.rank(ix)] >> 16) as u8 == r.gen => PlayRef { ix: to as u8, gen: 0 },
             _ => STALE,
         }
     }
@@ -704,7 +704,7 @@ pub(crate) struct InPlay {
     order: Inline<u8, COLUMN_CAP>,
 }
 
-const _: () = assert!(IN_PLAY_CAP <= 1 << 8, "`InPlay::order` holds an index in a byte");
+const _: () = assert!(IN_PLAY_CAP <= 1 << 8, "`PlayRef` and `InPlay::order` hold an index in a byte");
 
 impl InPlay {
     fn keeps_order(&self, k: Slot) -> bool {
@@ -1495,7 +1495,7 @@ impl Zones {
         if let Some(j) = chance.journal() {
             j.played(owner, kinds.id_of(card));
         }
-        Some(PlayRef { ix: (ix as u16).to_le_bytes(), gen })
+        Some(PlayRef { ix: ix as u8, gen })
     }
 
     /// A play of `r` is in progress or its after-play window is open (`true`), or neither.

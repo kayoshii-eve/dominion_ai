@@ -5,9 +5,8 @@
 use std::collections::BTreeMap;
 
 use super::TrashRecord;
-use crate::card::{Me, This};
+use crate::card::Me;
 use crate::decision::{Asker, Choice, Decision};
-use crate::frame::Frame;
 use crate::ids::{id, CardId, Player, Slot};
 use crate::state::{Life, State};
 use crate::turn::TurnKind;
@@ -175,7 +174,7 @@ impl MatRecord {
 
     /// `play`: the play whose instructions asked `d`.
     pub(super) fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
-        let in_place = play.is_some_and(|me| !matches!(me.this, This::InPlay(_)));
+        let in_place = play.is_some_and(|me| me.in_play().is_none());
         let again = match d.kind.asker {
             Asker::Card(id::THRONE_ROOM) => 1,
             Asker::Card(id::KINGS_COURT) => 2,
@@ -331,9 +330,7 @@ impl MatRecord {
             }
         }
         let waits = |e: &&crate::state::Listener| {
-            e.player == p
-                && e.policy.life == Life::NextStart
-                && matches!(e.frame, Some(Frame::Card(f)) if f.card_id() == id::HAVEN)
+            e.player == p && e.policy.life == Life::NextStart && matches!(e.frame, Some(f) if f.card_id() == id::HAVEN)
         };
         let to_come: i32 = s.pending.entries().iter().filter(waits).map(|e| i32::from(e.count)).sum();
         let asked = s.decision().is_some_and(|d| (d.kind.asker, d.kind.step, d.subject) == (HOLD, RETURN, p));
