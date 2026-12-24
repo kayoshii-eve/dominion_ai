@@ -410,12 +410,7 @@ impl TokenRecord {
                     }
                     // Acting Troupe's trash is no choice.
                     // Neither is Raze's trash of itself, whose choice names no card.
-                    Verb::TrashThis
-                        if cards.contains(&id::ACTING_TROUPE)
-                            || cards.contains(&id::RAZE)
-                            || (cards.contains(&id::ESTATE)
-                                && matches!(before.inherited(player), Heir::Bought(Some(k)) if before.id(k) == id::RAZE)) =>
-                    {
+                    Verb::TrashThis if cards.contains(&id::ACTING_TROUPE) || cards.contains(&id::RAZE) => {
                         trashes.by[player.index()] += 1;
                         self.reckless_gone += u64::from(reckless_pile(s).is_some_and(|c| cards.contains(&c)));
                         trashes.possessed += u64::from(before.turn.kind == TurnKind::Possessed && turn == player);

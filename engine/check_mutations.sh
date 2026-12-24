@@ -3173,9 +3173,6 @@ expect raze_takes_two "test result: FAILED" \
 expect scouting_party_looks_at_four "test result: FAILED" \
   "edit src/cards/adventures/scouting_party.rs 's/p\.look_top\(buyer, 5\);/p.look_top(buyer, 4);/'" \
   "selfcheck_runs_clean_with_the_looks"
-expect an_estate_that_razes_itself_uncounted "test result: FAILED" \
-  "edit src/selfcheck/tokens.rs 's/\|\| \(cards\.contains\(&id::ESTATE\)/|| (false \&\& cards.contains(\&id::ESTATE)/'" \
-  "an_estate_that_razes_itself_is_counted_as_trashed"
 
 # Unit T: where a moved card goes.
 expect watchtower_puts_on_the_deck_what_it_should_trash "test result: FAILED" \

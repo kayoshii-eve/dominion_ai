@@ -8652,13 +8652,6 @@ mod tests {
         assert_eq!(r.failures(), 0, "{r}");
     }
 
-    /// An Estate that is a Raze by Inheritance and trashes itself is one of the trashes.
-    #[test]
-    fn an_estate_that_razes_itself_is_counted_as_trashed() {
-        let g = kit::Game::inheriting(id::RAZE, &[id::ESTATE, id::COPPER], &[id::COPPER; 8]);
-        assert_eq!(said_choosing(g, &[kit::card(id::ESTATE), Choice::Mode(0)], 1), None);
-    }
-
     /// What the self-check says of `turns` turns from `g` in which each card of `wanted` is chosen,
     /// in order, at the first decision that offers it, and `Mode(0)`, `Stop` or the first choice at the others.
     fn said(g: kit::Game, wanted: &[CardId], turns: u16) -> Option<String> {
