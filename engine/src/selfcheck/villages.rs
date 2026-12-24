@@ -100,14 +100,14 @@ impl VillageRecord {
         inn_discards(before, d, log).or_else(|| inn_shuffles(s, d, c, log)).or_else(|| self.required(before, s))
     }
 
-    /// Both picks are required while a card fits. Read once the turn's own decision is back. A step
-    /// that ended the turn took its cost cuts along, and can have put cards back on their piles:
-    /// the costs, and the piles that were empty, are then those before it.
+    /// Both picks are required while a card fits. Read once the turn's own decision is back, or the turn
+    /// has ended: none of its windows is open then, whatever the next one asks first. That step took its
+    /// cost cuts along, and can have put cards back on their piles: the costs, and the piles that were
+    /// empty, are then those before it.
     fn required(&mut self, before: &State, s: &State) -> Option<String> {
-        // A turn that has ended left none of its windows open, and the next can start with one.
         let ended = !super::turn_goes_on(before, s);
-        let turn_asks = |k: DecisionKind| matches!(k.asker, Asker::Turn(_)) && (k.step == 0 || ended);
-        if !s.decision().is_some_and(|d| turn_asks(d.kind)) && s.status().over().is_none() {
+        let turn_asks = |k: DecisionKind| matches!(k.asker, Asker::Turn(_)) && k.step == 0;
+        if !ended && !s.decision().is_some_and(|d| turn_asks(d.kind)) && s.status().over().is_none() {
             return None;
         }
         let (gained, picked) = (std::mem::take(&mut self.gained), std::mem::take(&mut self.picked));

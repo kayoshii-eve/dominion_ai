@@ -1718,8 +1718,14 @@ expect any_card_that_left_a_deck_explains_any_mark "test result: FAILED" \
   "edit src/obscheck.rs 's/x\.get\(k\) <= y\.get\(k\) \+ lost_y\.get\(k\) && y\.get\(k\) <= x\.get\(k\) \+ lost_x\.get\(k\)/{ let _ = (x.get(k), y.get(k), lost_x, lost_y); true }/'" \
   "a_discard_from_the_deck_that_was_shuffled_away_explains_the_card_that_stayed"
 expect a_mark_of_a_waiting_card_is_its_own_evidence "test result: FAILED" \
-  "edit src/obscheck.rs 's/if p != viewer && x != y && !acts/if false \&\& p != viewer \&\& x != y \&\& !acts/'" \
+  "edit src/obscheck.rs 's/if p != viewer && unlike && !acts/if false \&\& p != viewer \&\& unlike \&\& !acts/'" \
   "a_waiting_card_only_the_marks_show_fails_the_pair"
+expect a_mark_must_stay_when_its_card_left_unseen "test result: FAILED" \
+  "edit src/obscheck.rs 's/in_x > in_y \+ left_y\.saturating_sub\(left_x\) \|\| in_y > in_x \+ left_x\.saturating_sub\(left_y\)/{ let _ = (left_x, left_y); in_x != in_y }/'" \
+  "a_card_that_leaves_a_group_unseen_takes_a_mark_of_its_kind"
+expect a_mark_of_a_waiting_card_goes_with_any_card "test result: FAILED" \
+  "edit src/obscheck.rs 's/in_x > in_y \+ left_y\.saturating_sub\(left_x\)/false/'" \
+  "a_card_that_leaves_a_group_unseen_takes_a_mark_of_its_kind"
 expect a_mark_of_a_waiting_card_tells_the_worlds_apart "test result: FAILED" \
   "edit src/obscheck.rs 's/&& groups\(waiting\) == groups\(&other\.waiting\)/\&\& groups(waiting) == groups(\&other.waiting) \&\& waiting == \&other.waiting/'" \
   "a_waiting_card_only_the_marks_show_fails_the_pair"
@@ -1799,8 +1805,11 @@ expect the_last_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
   "edit src/obscheck.rs 's/ == 1 && !unshown\[player\.index\(\)\];/ == 1 \&\& (!unshown[player.index()] || true);/'" \
   "the_order_of_two_cards_put_back_is_not_read"
 expect a_card_put_back_alone_forgotten_on_the_deck "test result: FAILED" \
-  "edit src/obscheck.rs 's/LOOK \| IN_PLACE \| PUT_BACK \| TOP_TO_DECK => e\.at\.map_or\(Place::Rest, Place::Deck\),/LOOK | IN_PLACE | TOP_TO_DECK => e.at.map_or(Place::Rest, Place::Deck),\n            PUT_BACK => Place::Nowhere,/'" \
+  "edit src/obscheck.rs 's/LOOK \| IN_PLACE \| PUT_BACK \| TOP_TO_DECK \| SHOWN_TO_DECK =>/PUT_BACK => Place::Nowhere,\n            LOOK | IN_PLACE | TOP_TO_DECK | SHOWN_TO_DECK =>/'" \
   "a_card_put_back_alone_that_stays_on_the_deck_is_compared"
+expect a_card_shown_to_the_deck_not_read_there "test result: FAILED" \
+  "edit src/obscheck.rs 's/ \| TOP_TO_DECK \| SHOWN_TO_DECK =>/ | TOP_TO_DECK =>/'" \
+  "a_card_shown_on_its_way_from_the_discard_pile_is_read_on_the_deck"
 expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
   "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
   "a_card_revealed_on_the_deck_is_read_where_it_lies"
@@ -2832,8 +2841,14 @@ expect beside_without_the_watchtower "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> about\(id::WATCHTOWER, Verb::Trash\)/=> None/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
 expect farmland_record_waits_for_the_next_turn_s_window "test result: FAILED" \
-  "edit src/selfcheck/villages.rs 's/\(k\.step == 0 \|\| ended\)/k.step == 0/'" \
+  "edit src/selfcheck/villages.rs 's/if !ended && !s/if (!ended || s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)))) \&\& !s/'" \
   "a_farmland_s_gain_is_judged_at_the_costs_of_its_own_turn"
+expect farmland_record_waits_for_a_card_s_question_of_the_next_turn "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/if !ended && !s/if (!ended || s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Card(_)))) \&\& !s/'" \
+  "a_farmland_s_gain_is_judged_when_its_turn_ends_at_a_card_s_question"
+expect followed_record_reads_the_log_at_its_question_only "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/\[id::AMASS, id::GATHER\]\.iter\(\)\.any\(\|&e\| super::has_landscape\(s, e\)\)/s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Card(id::AMASS | id::GATHER)))/'" \
+  "the_experiment_after_the_one_of_an_amass_is_read"
 expect an_answer_of_the_next_turn_names_a_gain "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ \&\& p\.turn <= turn/ \&\& p.turn < turn + 9/'" \
   "a_card_the_next_turn_returns_names_no_gain_of_this_one"

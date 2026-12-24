@@ -6289,7 +6289,8 @@ impl Game {
         let window = !self.owed.due.is_empty();
         let actions = self.counts.actions_after(s, d, c);
         let judged = self.tallies.judges(s, d, c);
-        // The log keeps the moves only where a record reads them: they cost time.
+        // The log keeps the moves only in the games where a record reads them: they cost time. In all
+        // of the game's steps or in none: `Beside` follows what one step leaves open into the next.
         let records = self.druid.is_some()
             || self.hexes.is_some()
             || self.nocturne.is_some()
@@ -6311,7 +6312,7 @@ impl Game {
             || NameRecord::reads_moves(s)
             || ProsperityRecord::reads_moves(s)
             || TokenRecord::reads_moves(s)
-            || Tallies::reads_moves(s, d)
+            || Tallies::reads_moves(s)
             || events::reads_moves(s)
             || looks::reads_moves(s)
             || s.slot_of(id::FORUM).is_some()

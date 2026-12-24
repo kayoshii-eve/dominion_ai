@@ -879,6 +879,7 @@ impl Read {
                     | PUT_ON_DECK
                     | GROUP_SHOWN_OUT
                     | GROUP_GONE
+                    | LEFT_GROUP
             ) {
                 continue;
             }
@@ -921,8 +922,8 @@ struct Shown {
     /// left a deck, whether the viewer had seen it there, 1 or 0.
     moved: u16,
     /// The deck position, counted from the bottom, of the one card an act showed in a deck
-    /// (`LOOK`, `IN_PLACE`, `PUT_BACK`, `TOP_TO_DECK`), or that a card left (`TAKEN`, `TAKEN_OPENLY`,
-    /// `TAKEN_TO_MAT`).
+    /// (`LOOK`, `IN_PLACE`, `PUT_BACK`, `TOP_TO_DECK`, `SHOWN_TO_DECK`), or that a card left (`TAKEN`,
+    /// `TAKEN_OPENLY`, `TAKEN_TO_MAT`). The number of the group for `LEFT_GROUP`.
     at: Option<u16>,
 }
 
@@ -1014,7 +1015,7 @@ fn followed(shown: &[Shown]) -> Vec<(Place, Option<usize>)> {
             }
         }
         let place = match e.verb {
-            LOOK | IN_PLACE | PUT_BACK | TOP_TO_DECK => e.at.map_or(Place::Rest, Place::Deck),
+            LOOK | IN_PLACE | PUT_BACK | TOP_TO_DECK | SHOWN_TO_DECK => e.at.map_or(Place::Rest, Place::Deck),
             IN_HAND | OPEN_HAND | DRAWN_POSSESSED | "reveal" | "reveal the hand" | "reveal into the hand" => {
                 Place::Hand
             }
@@ -1113,6 +1114,18 @@ fn last_put_back(st: Step, before: &State, after: &State, unshown: &[bool; 2]) -
     (last && cards.total() == 1).then_some(Shown { verb: PUT_BACK, player, cards, moved: 0, at: Some(at) })
 }
 
+/// The groups of waiting cards that a step took cards from.
+fn left_groups(before: &State, after: &State) -> Vec<Shown> {
+    let mut groups: Vec<Group> = before.zones.waiting.as_slice().iter().map(|w| w.group).collect();
+    groups.dedup();
+    let left = groups.into_iter().map(|g| {
+        let [was, is] = [before, after].map(|s| s.zones.size(Loc::Waiting(g)));
+        let at = Some(g.number().into());
+        Shown { moved: was.saturating_sub(is), at, ..Shown::mark(LEFT_GROUP, g.owner()) }
+    });
+    left.filter(|e| e.moved > 0).collect()
+}
+
 /// The marker for a player's open group that a step emptied: whether the acts that took its cards
 /// out, `e` the last of them, showed each. `unshown` keeps that for a group emptied card by card.
 fn group_emptied(e: Option<Shown>, before: &State, after: &State, unshown: &mut [bool; 2]) -> Option<Shown> {
@@ -1193,7 +1206,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         }
         Step::Reveal { player, card } => ("reveal", player, in_hand(player, card)),
         Step::RevealHand { player } => ("reveal the hand", player, all(Loc::Hand(player))),
-        Step::RevealTopdeck { player, card } => ("reveal onto the deck", player, in_hand(player, card)),
+        Step::RevealTopdeck { player, card } => (SHOWN_TO_DECK, player, in_hand(player, card)),
         Step::RevealTop { player, .. } => (REVEALED, player, arrived(before, after, Loc::Aside(player))),
         Step::TopToHand { player }
         | Step::ShownToHand { player, .. }
@@ -1203,7 +1216,9 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         }
         Step::RevealDiscard { player } => ("reveal the discard pile", player, all(Loc::Discard(player))),
         Step::DiscardToDeckShown { player, .. } => {
-            ("reveal onto the deck", player, arrived(after, before, Loc::Discard(player)))
+            let cards = arrived(after, before, Loc::Discard(player));
+            let at = (cards.total() == 1).then_some(before.zones.size(Loc::Deck(player)));
+            return (cards.total() > 0).then_some(Shown { verb: SHOWN_TO_DECK, player, cards, moved: 0, at });
         }
         Step::Gain { player, .. } => {
             let mut c = Counts::default();
@@ -1517,6 +1532,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     shown.extend(top);
                     shown.extend(left_the_pile(st, &before, s, viewer, top.is_some()));
                     shown.extend(left_the_hand(e, &before, s));
+                    shown.extend(left_groups(&before, s));
                 }
                 // Throne Room's later plays of its card, which is in play.
                 Frame::Engine(EngineFrame::NextPlay { me, .. }) => {
@@ -1706,6 +1722,9 @@ const LEFT_PILE: &str = "taken from the discard pile";
 /// The top of a discard pile put onto the deck by a move that shows its card to its owner only.
 const TOP_TO_DECK: &str = "the top of the discard pile put onto the deck";
 
+/// A card shown on its way onto the deck, from the hand or, with its position, from the discard pile.
+const SHOWN_TO_DECK: &str = "reveal onto the deck";
+
 /// The marker `step_seen` puts where cards left a hand by an act that shows them: played,
 /// discarded face up, trashed, set aside, or put onto the deck openly.
 const LEFT_HAND: &str = "taken from the hand face up";
@@ -1724,6 +1743,10 @@ const LOOKED_WAITING: &str = "look at the cards that wait set aside";
 
 /// The marker `step_seen` puts where the possessor saw such cards come back to the hand.
 const CAME_BACK: &str = "back from the cards set aside";
+
+/// The marker `step_seen` puts where cards left a group that waits set aside: how many, and the group's
+/// number.
+const LEFT_GROUP: &str = "taken from the cards set aside";
 
 /// What the possessor of a turn of `p` sees of `p`'s face-down cards when the turn starts.
 fn looked_face_down(s: &State, p: Player) -> impl Iterator<Item = Shown> {
@@ -1919,7 +1942,8 @@ enum Apart {
 /// the viewer before the step, so such a mark came from nothing it saw, whatever else tells the
 /// worlds apart. A deck that a shuffle of the step changed is not compared. The other
 /// player's cards that wait set aside are compared the same way: only a turn the viewer controls
-/// shows it one.
+/// shows it one. A card that leaves them unseen may be any of them, so a mark of each kind goes with it:
+/// a group that lost more cards in one world may have lost that many more marks of a kind there.
 fn marked_unshown(worlds: [&State; 2], viewer: Player, reads: [&Read; 2]) -> bool {
     [Player::P0, Player::P1].into_iter().any(|p| {
         let acts = || reads.iter().flat_map(|r| &r.shown).filter(|e| e.player == p);
@@ -1927,7 +1951,14 @@ fn marked_unshown(worlds: [&State; 2], viewer: Player, reads: [&Read; 2]) -> boo
             let of = s.zones.waiting.as_slice().iter().filter(|w| w.group.owner() == p);
             of.filter_map(|w| w.card.card().filter(|(_, seen)| seen.by(viewer)).map(|(k, _)| (w.group, k))).collect()
         }) as [Vec<(Group, Slot)>; 2];
-        if p != viewer && x != y && !acts().any(|e| matches!(e.verb, LOOKED_WAITING | DOWN_POSSESSED)) {
+        let unlike = x.iter().chain(&y).any(|mark| {
+            let [in_x, in_y] = [&x, &y].map(|marks| marks.iter().filter(|m| *m == mark).count() as u16);
+            let at = Some(mark.0.number().into());
+            let of = |e: &&Shown| e.verb == LEFT_GROUP && e.player == p && e.at == at;
+            let [left_x, left_y] = reads.map(|r| r.shown.iter().filter(of).map(|e| e.moved).sum::<u16>());
+            in_x > in_y + left_y.saturating_sub(left_x) || in_y > in_x + left_x.saturating_sub(left_y)
+        });
+        if p != viewer && unlike && !acts().any(|e| matches!(e.verb, LOOKED_WAITING | DOWN_POSSESSED)) {
             return true;
         }
         if acts().any(|e| matches!(e.verb, SHUFFLE | SHUFFLED_BACK | DECK_DISCARDED)) {
