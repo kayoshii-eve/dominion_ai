@@ -242,9 +242,10 @@ pub(crate) enum Live {
 }
 
 impl Live {
-    /// Choosing the source takes the card out of the place that offers it, before anything else.
-    pub(crate) fn leaves(self) -> bool {
-        matches!(self, Live::Tavern | Live::HandDiscard)
+    /// The card is still in the place that offers it once its trigger was chosen, so a window marks
+    /// its kind used (`Window::used`). From every other place of a player's cards it leaves first.
+    pub(crate) fn stays(self) -> bool {
+        matches!(self, Live::Hand | Live::InPlay)
     }
 }
 
@@ -348,16 +349,24 @@ impl Me {
     pub(crate) fn card(self) -> Slot {
         self.card
     }
+
+    /// The in-play card "this" is: `None` for a card played where it lies.
+    pub(crate) fn in_play(self) -> Option<PlayRef> {
+        match self.this {
+            This::InPlay => Some(self.host),
+            This::Supply | This::Aside => None,
+        }
+    }
 }
 
 /// The card "this" refers to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum This {
-    /// The card in play.
-    InPlay(PlayRef),
-    /// A Supply pile's top card that Band of Misfits plays and leaves in the pile: moving "this"
-    /// fails, and it is not in play (Dominion-Rules-DarkAges p.5).
-    Supply(Slot),
+    /// The card in play: `Me::host`.
+    InPlay,
+    /// A Supply pile's top card, of kind `Me::card`, that Band of Misfits plays and leaves in the
+    /// pile: moving "this" fails, and it is not in play (Dominion-Rules-DarkAges p.5).
+    Supply,
     /// A set-aside card played by Way of the Mouse and left set aside: moving "this" fails, and
     /// it is not in play (Dominion-Menagerie-Rules p.14).
     Aside,
@@ -1190,8 +1199,8 @@ impl<'a, C: PlaysCards> Plan<'a, C> {
     /// match is the one place both are decided.
     pub(crate) fn play(&mut self, owner: Player, card: Slot, from: Loc, by: Option<Me>, times: u8) -> Did<'_, 'a, C> {
         let (by, repeats_last) = match by.map(|m| (m.host, m.this)) {
-            Some((host, This::InPlay(_))) => (Some(host), true),
-            Some((_, This::Supply(_) | This::Aside)) => (None, false),
+            Some((host, This::InPlay)) => (Some(host), true),
+            Some((_, This::Supply | This::Aside)) => (None, false),
             None => (None, true),
         };
         self.step(Step::Play { owner, card, from, by, times, repeats_last })
@@ -1558,6 +1567,11 @@ macro_rules! registry {
             /// The `i`-th trigger, without its hook, for a window's candidate list.
             pub(crate) fn trigger(self, i: usize) -> Option<$crate::card::TriggerSpec> {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::TRIGGERS.get(i).map(|t| t.spec()) ),* }
+            }
+
+            /// Whether a trigger of the kind stays where it is when it is chosen (`Live::stays`).
+            pub(crate) fn stays(self) -> bool {
+                (0..).map_while(|i| self.trigger(i)).any(|t| t.live.stays())
             }
 
             /// Whether the event `f` builds concerns the kind's triggers (`Behavior::WANTS`).

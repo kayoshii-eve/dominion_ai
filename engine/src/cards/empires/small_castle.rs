@@ -44,7 +44,7 @@ impl Decide<SmallCastle> for Which {
 
     fn allows(&self, s: &State, a: From) -> bool {
         match a {
-            From::This => s.this_in_play(self.me),
+            From::This => s.still_in_play(self.me),
             From::Hand => s.hand_has(self.me.owner(), Types::CASTLE),
         }
     }

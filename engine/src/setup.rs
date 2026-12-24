@@ -11,7 +11,7 @@ use crate::state::{
     FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, Tokens, EACH_TIME_CAP, GROUPS_CAP, MAX_KINDS,
     PENDING_CAP, STACK_CAP,
 };
-use crate::turn::{EngineFrame, ExtraTurns, Turn, When};
+use crate::turn::{EngineFrame, ExtraTurns, Turn, When, STAYING_CAP};
 use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP, WAITING_CAP};
 
 /// Kingdom piles in one game: ten and a bane. `from_names` refuses more.
@@ -1254,6 +1254,7 @@ impl Kingdom {
             ("pending effects", self.pending_bound(), PENDING_CAP),
             ("set-aside groups", self.groups_bound(), GROUPS_CAP),
             ("effects that act each time", self.each_time_bound(), EACH_TIME_CAP),
+            ("cards whose trigger stays", self.staying_bound(), STAYING_CAP),
             ("pinned in-play records", self.pinned_bound(), IN_PLAY_CAP),
             ("cards that wait set aside", self.waiting_bound(), WAITING_CAP),
         ] {
@@ -2079,10 +2080,17 @@ impl Kingdom {
         (later + holds) * Player::COUNT
     }
 
-    /// Distinct `EachTime` entries (`state::Marks` has a byte for each): as `pending_bound`, of the
-    /// `each` structs only.
+    /// Distinct `EachTime` entries that stand in one player's windows (`state::Marks` has a byte for
+    /// each): as `pending_bound`, of the `each` structs only. An entry stands in the windows of the
+    /// player who registered it (`Acts::Owner`), so the other player's are not counted.
     pub(crate) fn each_time_bound(&self) -> usize {
-        self.bounded().iter().filter_map(|&c| Impl::of(c)).map(Impl::each_frames).sum::<usize>() * Player::COUNT
+        self.bounded().iter().filter_map(|&c| Impl::of(c)).map(Impl::each_frames).sum()
+    }
+
+    /// Kinds with a trigger that stays where it is when it is chosen (`Window::used` has a bit for
+    /// each): Moat and Watchtower.
+    pub(crate) fn staying_bound(&self) -> usize {
+        self.kinds().iter().filter_map(|&c| Impl::of(c)).filter(|i| i.stays()).count()
     }
 
     /// In-play records that cannot settle at once (`Zones::pinned`): busy, acting as another
@@ -2457,7 +2465,7 @@ mod tests {
                 assert!(Impl::of(r.card).expect("a card file").way(
                     &s,
                     &mut steps,
-                    Me::new(P0, host, This::InPlay(host), smithy)
+                    Me::new(P0, host, This::InPlay, smithy)
                 ));
                 assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
                 continue;
@@ -2534,7 +2542,7 @@ mod tests {
                 // Its play plays a card only under Inheritance: here a Village under P0's token.
                 s.tokens[0].inherited = crate::state::Heir::Bought(Some(slot(&s, id::VILLAGE)));
             }
-            let me = Me::new(P0, host, This::InPlay(host), k);
+            let me = Me::new(P0, host, This::InPlay, k);
             if r.card == id::MOUNTAIN_VILLAGE {
                 // Its longer hook looks through the discard pile.
                 let other = slot(&s, id::COPPER);
@@ -3459,7 +3467,7 @@ mod tests {
         assert_eq!([&["Haggler"][..], &["Collection"], &["Haggler", "Hoard", "Collection"]].map(gain), [3, 2, 8]);
         assert_eq!(gain(&["Haggler", "Port"]), 3 + 2 * port);
         let all = k(&["Haggler", "Hoard", "Collection"]);
-        assert_eq!((all.each_time_bound(), all.pending_bound()), (6, 6));
+        assert_eq!((all.each_time_bound(), all.pending_bound()), (3, 6));
         assert_eq!(k(&["Merchant", "Caravan"]).each_time_bound(), 0);
         let mut table = RUNS;
         table.iter_mut().filter(|r| r.card == id::COLLECTION).for_each(|r| r.on_trash = 2);
@@ -3486,6 +3494,19 @@ mod tests {
             assert!(heard > 100, "pool {n}: {heard}");
             println!("20,000 kingdoms of pool {n}, {heard} with a listener: none refused; worst (stack, pending, each time) {worst:?}");
         }
+    }
+
+    /// Each kind whose trigger stays has a bit of its own in a window's used set, whatever other
+    /// kinds are between them. All such cards together fit in it, so no kingdom is refused for it.
+    #[test]
+    fn each_kind_whose_trigger_stays_has_a_place_of_its_own() {
+        const PILES: [&str; 5] = ["Watchtower", "Village", "Moat", "Beggar", "Smithy"];
+        assert_eq!(Kingdom::from_names(&PILES, &[]).expect("runs").staying_bound(), 2);
+        let s = start(&PILES, 1);
+        let staying = s.kinds.slots().filter(|&c| [id::MOAT, id::WATCHTOWER].contains(&s.id(c)));
+        assert_eq!(staying.map(|c| s.kinds.staying_place(c)).collect::<Vec<_>>(), [0, 1]);
+        let all = (0..crate::ids::CARD_COUNT as u16).filter_map(|i| Impl::of(CardId(i))).filter(|i| i.stays()).count();
+        assert!((2..=STAYING_CAP).contains(&all), "{all}");
     }
 
     /// Way of the Mouse's bounds. Vassal set aside makes every Action copy a level of a chain
