@@ -1289,7 +1289,7 @@ expect souk_trashes_one "test result: FAILED" \
   "edit src/cards/hinterlands/souk.rs 's/max: 2/max: 1/'" \
   "cards::hinterlands::souk::"
 expect village_record_reads_the_costs_after_the_turn "test result: FAILED" \
-  "edit src/selfcheck/villages.rs 's/\{ s \} else \{ before \};/{ s } else { s };/'" \
+  "edit src/selfcheck/villages.rs 's/let at = if ended \{ before \} else \{ s \};/let at = s;/'" \
   "a_highway_of_the_ended_turn_still_lowers_what_the_village_record_reads"
 expect a_kept_mining_village_ends_in_no_window "test result: FAILED" \
   "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 9\] = \[/const MOVES_ITSELF: [CardId; 10] = [\n    id::MINING_VILLAGE,/'" \
