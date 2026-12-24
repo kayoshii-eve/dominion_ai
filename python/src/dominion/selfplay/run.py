@@ -15,7 +15,7 @@ import json
 import os
 import signal
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -58,13 +58,14 @@ class Config:
     kingdom: Kingdom | None = None  # None: drawn anew for every game
     rows: int = 1024  # games side by side
     settings: Settings = Settings()
+    facts: bool = False  # ``net.NetConfig.facts``
 
 
 class Run:
     def __init__(self, config: Config, device: str):
         self.config = config
         torch.manual_seed(config.seed)
-        self.net = EntityTransformer(SIZES[config.size]).to(device)
+        self.net = EntityTransformer(replace(SIZES[config.size], facts=config.facts)).to(device)
         self.draws, self.orders = (np.random.default_rng([config.seed, i]) for i in (1, 2))
         self.player = Sampler(self.net, self.draws)
         self.learner = Learner(self.net, config.settings, self.orders)
@@ -215,6 +216,7 @@ def main() -> None:
     p.add_argument("--device", default="cpu")
     p.add_argument("--rows", type=int, default=Config.rows)
     p.add_argument("--trace", type=float, default=Settings.trace, help="the lambda of GAE")
+    p.add_argument("--facts", action="store_true", help="the network reads tokens.FACTS")
     p.add_argument("--kingdom", help="ten cards with commas between: every game is on them")
     p.add_argument("--every", type=int, default=16, help="updates from one evaluation to the next")
     p.add_argument("--all-every", type=int, default=64, help="the same against every fixed player")
@@ -224,7 +226,8 @@ def main() -> None:
     stop: list[bool] = []
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.append(True))
-    run = Run(Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace)), args.device)
+    config = Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace), args.facts)
+    run = Run(config, args.device)
     go(run, args.out, args.decisions, args.every, args.all_every, args.games, stop)
 
 
