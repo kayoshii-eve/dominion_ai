@@ -955,7 +955,8 @@ impl Pending {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Landscapes {
     pub(crate) ids: Inline<CardId, 6>,
-    /// A bit per landscape index, set at setup for one with a trigger.
+    /// A bit per landscape index for one whose triggers the windows ask: set at setup, and for a
+    /// Prophecy when the last Sun is taken.
     pub(crate) triggers: u8,
     /// Way of the Mouse's set-aside card. The card itself is an identity record in the
     /// set-aside zone, seen by both players.
@@ -965,6 +966,9 @@ pub(crate) struct Landscapes {
     pub(crate) traits: Inline<(Slot, u8), 2>,
     /// Obelisk's pile, by its kind, chosen at setup.
     pub(crate) obelisk: Option<Slot>,
+    /// The Sun tokens left on the Prophecy, the same number for both players: 0 once it has come
+    /// true, and in a game without one.
+    pub(crate) sun: u8,
     /// Who holds each Artifact, by `Artifact`: one player or nobody. One that is not in the game
     /// is held by nobody.
     pub(crate) artifacts: [Option<Player>; Artifact::COUNT],
@@ -977,6 +981,7 @@ impl Landscapes {
         mouse: None,
         traits: Inline::filled((Slot::FIRST, 0)),
         obelisk: None,
+        sun: 0,
         artifacts: [None; Artifact::COUNT],
     };
 }

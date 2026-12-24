@@ -663,6 +663,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardHex(_)
         | Step::TakeState { player: _, state: _ }
         | Step::ReturnState { player: _, state: _ }
+        | Step::TakeSun { player: _ }
         | Step::TakeArtifact { player: _, artifact: _ }
         | Step::TopToWaiting { player: _, group: _ }
         | Step::SetAsideSelected { from: _, group: _ }

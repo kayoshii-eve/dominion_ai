@@ -51,8 +51,8 @@ pub(crate) enum When {
     /// A card was played: after it entered play, before its instructions (Merchant's Silver).
     Played,
     /// An Action played from a zone has finished resolving (Dominion-Adventures-Rules p.8, p.14),
-    /// in play still or not: `Fired::play` says which (`PlayId::in_play`). With an Ally that hears
-    /// it, every play, of a Treasure too, of a card where it lies and of a replay: its `WANTS` reads
+    /// in play still or not: `Fired::play` says which (`PlayId::in_play`). With an Ally or a
+    /// Prophecy that hears it, every play, of a Treasure too, of a card where it lies and of a replay: its `WANTS` reads
     /// the kind.
     ActionResolved,
     /// The Buy phase starts: when the Action phase ends, before the first Treasure decision.
@@ -106,7 +106,7 @@ pub(crate) enum About {
     /// Merchant.
     Play(PlayRef),
     /// A play of a card where it lies, by kind: it has no record in play (Band of Misfits'
-    /// Supply card). Its `Played` window is about it, and with an Ally that hears one its
+    /// Supply card). Its `Played` window is about it, and with a landscape that hears one its
     /// `ActionResolved` window.
     InPlace(Slot),
     /// The card a gain, trash or discard moved (Tomb, Market Square, Rats).
@@ -799,6 +799,10 @@ pub(crate) enum Step {
         player: Player,
         state: StateCard,
     },
+    /// Takes a Sun from the Prophecy; the last one makes it come true (`come_true`).
+    TakeSun {
+        player: Player,
+    },
     /// Nothing when `player` holds it already.
     TakeArtifact {
         player: Player,
@@ -1221,7 +1225,7 @@ pub(crate) struct Window {
     /// p.11). Pending effects are not marked here either: a copy of a `Once` entry resolves once
     /// and is gone, and what an `EachTime` entry owes is in the frame below (`Marks`).
     pub(crate) used: [u8; STAYING_CAP / 8],
-    /// Landscape sources already used, a bit per landscape index, `ARTIFACT_USED` and `STAYING_STATE`.
+    /// Landscape sources already used, and a Prophecy that came true with this window open, a bit per landscape index, `ARTIFACT_USED` and `STAYING_STATE`.
     pub(crate) used_landscapes: u8,
 }
 
@@ -1388,7 +1392,7 @@ impl Window {
             Live::Hand => s.count(Loc::Hand(p), k) > 0 && self.unused(s, k),
             Live::HandDiscard => s.count(Loc::Hand(p), k) > 0,
             Live::InPlay => s.count(Loc::InPlay(p), k) > 0 && self.unused(s, k),
-            Live::Tavern => !self.for_an_ally() && s.count(Loc::Tavern(p), k) > 0,
+            Live::Tavern => !self.for_a_landscape() && s.count(Loc::Tavern(p), k) > 0,
             Live::Moved | Live::Table | Live::Owned | Live::Held(_) => false,
         };
         let imp = s.behavior(k);
@@ -1398,9 +1402,9 @@ impl Window {
             .filter(|_| imp.wants(s, || self.fired(s, Source::Card(k), None)))
     }
 
-    /// A window after a play that only an Ally hears: the cards on the Tavern mat wait for the one
+    /// A window after a play that only an Ally or a Prophecy hears: the cards on the Tavern mat wait for the one
     /// after an Action played from its owner's cards, which asks about them once.
-    fn for_an_ally(&self) -> bool {
+    fn for_a_landscape(&self) -> bool {
         self.when == When::ActionResolved && matches!(self.about, About::InPlace(_))
     }
 
@@ -1869,9 +1873,9 @@ impl Paused for EngineFrame {
             }
             EngineFrame::Resolved { me, plays_left, repeats_last } => {
                 // A card played where it lies opens no window of its own: its host's play resolves
-                // right after it, with nothing between the two, and opens one (Q-0140). An Ally acts
-                // once for each play, that one and a Treasure's too, so with one that hears them each
-                // has its window (`Window::for_an_ally`).
+                // right after it, with nothing between the two, and opens one (Q-0140). An Ally or a
+                // Prophecy acts once for each play, that one and a Treasure's too, so with one that
+                // hears them each has its window (`Window::for_a_landscape`).
                 let heard = landscape_hears(s, When::ActionResolved);
                 let about = match me.in_play() {
                     Some(r) if s.types_of(me.card).has(Types::ACTION) => Some(About::Play(r)),
@@ -2096,14 +2100,14 @@ fn listens(s: &State, when: When) -> bool {
     let at = |imp: Impl| triggers(imp).any(|t| t.when == when);
     let held = || [Player::P0, Player::P1].into_iter().flat_map(|p| s.held(p));
     s.kinds.triggers && s.kinds.slots().any(|k| at(s.behavior(k)))
-        || s.landscapes.ids.as_slice().iter().filter_map(|&id| Impl::of(id)).any(at)
+        || landscape_hears(s, when)
         || held().filter_map(|h| Impl::of(h.card())).any(at)
         || s.pending.entries().iter().any(|e| e.when == when && e.frame.is_some())
         || when == When::StartOfTurn && !s.pending.groups().is_empty()
 }
 
 /// Whether a landscape has a trigger at `when`: for a moment that has a window only in the games of
-/// the Allies that hear it.
+/// the landscapes that hear it, a Prophecy once it has come true.
 fn landscape_hears(s: &State, when: When) -> bool {
     let l = &s.landscapes;
     let at = |i: usize| Impl::of(l.ids.as_slice()[i]).is_some_and(|imp| triggers(imp).any(|t| t.when == when));
@@ -2993,9 +2997,9 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             played_in_place(s, owner, card, Play::Again, chance);
             // One play and no `Resolved`: the replay runs inside the target's `ActionResolved`
             // window, which opens again after it and offers the next call, and the target's own
-            // `NextPlay`, below that window, keeps its record busy until its last play is done. An
-            // Ally that hears a play has acted in that window perhaps, and this is another play: it
-            // has a window of its own.
+            // `NextPlay`, below that window, keeps its record busy until its last play is done. A
+            // landscape that hears a play has acted in that window perhaps, and this is another play:
+            // it has a window of its own.
             plan_one(s, steps, Me::new(owner, r, This::InPlay, card), card, true);
             if landscape_hears(s, When::ActionResolved) {
                 steps.push(Frame::Engine(window(When::ActionResolved, owner, About::InPlace(card))));
@@ -3114,6 +3118,15 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             }
             none
         }
+        Step::TakeSun { player } => {
+            if s.landscapes.sun > 0 {
+                s.landscapes.sun -= 1;
+                if s.landscapes.sun == 0 {
+                    come_true(s, steps, player);
+                }
+            }
+            none
+        }
         Step::TakeArtifact { player, artifact } => {
             let holder = &mut s.landscapes.artifacts[artifact as usize];
             if holder.replace(player) != Some(player) {
@@ -3125,6 +3138,24 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
     };
     Some(o)
+}
+
+/// The last Sun has gone, by a play of `taker`: from now on windows ask the Prophecy too. One that is
+/// open is about an event before this moment (the start of the turn, a card gained, a play resolved),
+/// which the Prophecy does not hear (Q-0229, Q-0620).
+fn come_true(s: &mut State, steps: &mut Steps, taker: Player) {
+    let is_prophecy = |&l: &CardId| info(l).types.has(Types::PROPHECY);
+    let l = s.landscapes.ids.as_slice().iter().position(is_prophecy).expect("Suns lie on a Prophecy");
+    let imp = Impl::of(s.landscape_id(l as u8)).expect("setup refuses a landscape without a card file");
+    if imp.trigger(0).is_some() {
+        s.landscapes.triggers |= 1 << l;
+    }
+    for f in s.stack.as_mut_slice() {
+        if let Frame::Engine(EngineFrame::Window(w)) = f {
+            w.used_landscapes |= 1 << l;
+        }
+    }
+    imp.last_sun(&*s, steps, taker);
 }
 
 /// Reports to the journal a play of `owner`'s `card` that moves no card (`view::Play`): the

@@ -791,6 +791,11 @@ impl Observation {
         self.masked.favors(p)
     }
 
+    /// The Sun tokens left on the Prophecy: public. 0 once it has come true, and without one.
+    pub fn sun(&self) -> u8 {
+        self.masked.landscapes.sun
+    }
+
     /// Whether `p` holds their -1 Card token.
     pub fn minus_card(&self, p: Player) -> bool {
         self.masked.has_minus_card(p)

@@ -414,7 +414,7 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 291] = joined(&EVERY_CARD_BUT_FAVORS, &FAVORS);
+pub const EVERY_CARD: [&str; 296] = joined(&joined::<291>(&EVERY_CARD_BUT_FAVORS, &FAVORS), &OMENS);
 
 const EVERY_CARD_BUT_FAVORS: [&str; 286] = joined(
     &joined::<279>(
@@ -435,6 +435,12 @@ const FAVORS: [&str; 5] = ["Underling", "Cave Dwellers", "Circle of Witches", "T
 
 /// `VILLAGE_POOL`, the cards that act after an Action has resolved, and those five: pool 72.
 pub const FAVOR_POOL: [&str; 102] = joined(&joined::<97>(&VILLAGE_POOL, &["Baker"]), &FAVORS);
+
+/// The Omens and the Prophecies, one of which is in every game with an Omen.
+const OMENS: [&str; 5] = ["Rustic Village", "Poet", "Growth", "Great Leader", "Kind Emperor"];
+
+/// `FAVOR_POOL` and those five, so that a game can have an Ally and a Prophecy: pool 79.
+pub const OMEN_POOL: [&str; 107] = joined(&FAVOR_POOL, &OMENS);
 
 /// The cards that move the card just gained, that name their own place of gain, and that act when
 /// discarded.
@@ -822,7 +828,8 @@ fn has_both(cards: &[&str]) -> bool {
 /// Ducat, the Projects and Flag Bearer (66, `OWNED_POOL`), those of 62 and the cards around Debt
 /// (67, `DEBT_POOL`), those of 67 and cards and Events of Renaissance and Adventures (68,
 /// `LOOKS_B_POOL`), Watchtower and Sewers beside the cards that act when gained or trashed
-/// (69, `MOVED_AGAIN_POOL`), or those of 63, Underling and the Allies (72, `FAVOR_POOL`). Each draws, seed for seed,
+/// (69, `MOVED_AGAIN_POOL`), those of 63, Underling and the Allies (72, `FAVOR_POOL`), or those of 72,
+/// the Omens and the Prophecies (79, `OMEN_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -868,6 +875,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         68 => Some(&LOOKS_B_POOL),
         69 => Some(&MOVED_AGAIN_POOL),
         72 => Some(&FAVOR_POOL),
+        79 => Some(&OMEN_POOL),
         _ => None,
     }
 }
@@ -5249,8 +5257,8 @@ pub(crate) fn split_pool<'a>(pool: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
     pool.iter().copied().partition(|&n| !landscape(n) && !["Pooka", "Druid", "Werewolf"].contains(&n))
 }
 
-fn is_ally(n: &str) -> bool {
-    CardId::by_name(n).is_some_and(|c| info(c).types.has(Types::ALLY))
+fn has_type(n: &str, t: Types) -> bool {
+    CardId::by_name(n).is_some_and(|c| info(c).types.has(t))
 }
 
 /// The kingdom of `piles`; first, when `ways` holds Pooka, with one chance in two Pooka in place of
@@ -5258,7 +5266,8 @@ fn is_ally(n: &str) -> bool {
 /// one chance in two Druid in place of the second, and when it holds Werewolf, with one chance in two
 /// Werewolf in place of the third, and when it holds Allies, with one chance in two Underling in
 /// place of the fourth. A kingdom with a Liaison, the Mouse's card too, then draws one of the Allies,
-/// each equally likely, the next one when a capacity does not hold it. A Druid out of the piles is one of the cards the Way draws from.
+/// each equally likely, the next one when a capacity does not hold it. When it holds Prophecies, an Omen
+/// takes the place of the fifth in the same way, and a kingdom with one draws a Prophecy. A Druid out of the piles is one of the cards the Way draws from.
 /// Then, when `ways` holds Way of the Mouse, the Way with one chance in two and its card drawn from
 /// `cards`; then, when `ways` holds plain Ways and the kingdom has no Mouse, one of them with one
 /// chance in two; then, when `ways` holds Inheritance, the Event with one chance in two, left out of
@@ -5286,7 +5295,7 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
     if ways.contains(&"Werewolf") && rng.below(2) == 1 {
         piles[2] = "Werewolf";
     }
-    let allies: Vec<&str> = ways.iter().copied().filter(|n| is_ally(n)).collect();
+    let allies: Vec<&str> = ways.iter().copied().filter(|n| has_type(n, Types::ALLY)).collect();
     // A pool that lost its Liaison (`batch`'s, to what a row cannot say) has no use for the Allies.
     if !allies.is_empty()
         && cards.contains(&"Underling")
@@ -5295,6 +5304,16 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
         && rng.below(2) == 1
     {
         piles[3] = "Underling";
+    }
+    let prophecies: Vec<&str> = ways.iter().copied().filter(|n| has_type(n, Types::PROPHECY)).collect();
+    let omens: Vec<&str> = cards.iter().copied().filter(|n| has_type(n, Types::OMEN)).collect();
+    if !prophecies.is_empty()
+        && !omens.is_empty()
+        && piles.len() > 4
+        && !piles.iter().any(|n| has_type(n, Types::OMEN))
+        && rng.below(2) == 1
+    {
+        piles[4] = omens[rng.below(omens.len() as u32) as usize];
     }
     let piles = &piles[..];
     let k = Kingdom::from_names(piles, &[]).expect("the cards the run loop runs");
@@ -5317,14 +5336,15 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
             }
         }
     };
-    if k.liaison().is_some() {
-        let first = rng.below(allies.len() as u32) as usize;
+    let wants = [k.liaison().map(|_| &allies), k.omen().map(|_| &prophecies)];
+    for of in wants.into_iter().flatten() {
+        let first = rng.below(of.len() as u32) as usize;
         let with = |i: usize| {
-            let ally = allies[(first + i) % allies.len()];
-            k.clone().with_landscape(ally).expect("an Ally the run loop runs")
+            let l = of[(first + i) % of.len()];
+            k.clone().with_landscape(l).expect("a landscape the run loop runs")
         };
         let fits = |k: &Kingdom| k.capacity().is_ok();
-        k = (0..allies.len()).map(with).find(fits).unwrap_or_else(|| with(0));
+        k = (0..of.len()).map(with).find(fits).unwrap_or_else(|| with(0));
     }
     let plain: Vec<&str> = ways.iter().copied().filter(|w| PLAIN_WAYS.contains(w)).collect();
     if !plain.is_empty() && !k.has_mouse_way() && rng.below(2) == 1 {
@@ -5356,7 +5376,8 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
             }
         }
     }
-    if ways.contains(&"Tomb") && rng.below(2) == 1 {
+    // An Ally and a Prophecy beside the Way, Inheritance and both Traits leave no room.
+    if ways.contains(&"Tomb") && rng.below(2) == 1 && k.landscapes.len() < LANDSCAPES {
         let with = k.with_landscape("Tomb").expect("the Landmark the run loop runs");
         if with.capacity().is_ok() {
             k = with;
@@ -13983,10 +14004,13 @@ pub(crate) mod kit {
             Game::of(k, Rules::default(), 17)
         }
 
-        /// A kingdom with a Liaison that names no Ally has Circle of Witches, which hears each play.
+        /// A kingdom with a Liaison that names no Ally has Circle of Witches, which hears each play; one
+        /// with an Omen that names no Prophecy has Great Leader, which does too.
         pub(crate) fn of(k: Kingdom, rules: Rules, seed: u64) -> Game {
             let ally = k.liaison().and_then(|_| k.clone().with_landscape("Circle of Witches").ok());
             let k = ally.unwrap_or(k);
+            let prophecy = k.omen().and_then(|_| k.clone().with_landscape("Great Leader").ok());
+            let k = prophecy.unwrap_or(k);
             let mut rng = Capped::test(seed);
             let s = k.start(rules, &mut rng).expect("setup");
             Game { s, rng, max: Measure::default() }
@@ -14567,6 +14591,16 @@ pub(crate) mod kit {
         /// Test setup, not a game move: `p` holds `n` Favors.
         pub(crate) fn set_favors(&mut self, p: Player, n: u16) {
             self.s.tokens[p.index()].favors = n;
+        }
+
+        /// Test setup, not a game move: `n` Suns are left on a Prophecy that has not come true.
+        pub(crate) fn set_sun(&mut self, n: u8) {
+            assert!(n > 0 && self.sun() > 0, "the last Sun is taken by a play");
+            self.s.landscapes.sun = n;
+        }
+
+        pub(crate) fn sun(&self) -> u8 {
+            self.s.landscapes.sun
         }
 
         /// The Favors of P0 and of P1.

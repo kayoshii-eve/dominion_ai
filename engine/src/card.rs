@@ -45,6 +45,7 @@ use crate::zones::{Group, Loc, PlayRef};
 pub(crate) type PlayFn<C> = for<'a> fn(Hook<'a, C>, Me);
 pub(crate) type BuyFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type GroupFn<C> = for<'a> fn(Hook<'a, C>, Group);
+pub(crate) type SunFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type ReceiveFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type ScoreFn = fn(&State, Player) -> i16;
 pub(crate) type FireFn<C> = for<'a> fn(Hook<'a, C>, Fired);
@@ -86,6 +87,10 @@ pub(crate) trait Behavior: Sized + 'static {
     /// instead of going to the Boon discard pile (Dominion-Nocturne-Rules p.3). A Boon received
     /// through Druid stays with Druid either way (p.6).
     const KEEP_UNTIL_CLEANUP: bool = false;
+    /// Prophecy: what it does at the moment the last Sun is taken, for the player who took it, before
+    /// the next instruction of the Omen (Kind Emperor). `TRIGGERS` that are `Live::Table` do the rest:
+    /// no window offers them while a Sun is left, nor does one that was open when the last was taken.
+    const LAST_SUN: Option<SunFn<Self>> = None;
     /// Victory, Curse: the points one copy is worth to its owner at game end. State: the points
     /// to a player who holds it, counted once per player (Miserable). Landmark: the points it
     /// gives or takes from each player at game end, counted once per player (Wall).
@@ -232,7 +237,7 @@ pub(crate) enum Live {
     /// On the Tavern mat. Choosing it calls the card into play first (`turn::fire`).
     Tavern,
     /// Landscapes in the game, for both players (Tomb; an Ally, whose `WANTS` asks for a Favor to
-    /// spend, and a Prophecy, whose `WANTS` asks whether it has come true, when those run).
+    /// spend, and a Prophecy, which is offered once the last Sun is taken).
     Table,
     /// A Project, for a player who has a cube on it (Barracks, Sewers). A start-of-turn trigger
     /// of one bought this turn first acts at its owner's next turn: this turn's window is over.
@@ -616,6 +621,13 @@ impl<'a, C> Plan<'a, C> {
     /// plans no payment.
     pub(crate) fn spend_favors(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::SpendFavors(p, n)))
+    }
+
+    /// `p` takes a Sun from the Prophecy ("+1 Sun"): the first step of an Omen's `PLAY`, with
+    /// `me.owner()`, so that each time its instructions are followed takes one. With the last one the
+    /// Prophecy comes true, and its `LAST_SUN` runs before the next step. With none left it does nothing.
+    pub(crate) fn take_sun(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::TakeSun { player: p })
     }
 
     /// `p` returns `n` Coffers for no coin (Butcher). The card asks how many, at most
@@ -1587,6 +1599,15 @@ macro_rules! registry {
                 }
             }
 
+            pub(crate) fn last_sun(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, p: $crate::ids::Player) -> bool {
+                match self {
+                    $( Impl::$Name => match <$Name as $crate::card::Behavior>::LAST_SUN {
+                        Some(f) => { f($crate::card::Hook::new(s, steps), p); true }
+                        None => false,
+                    } ),*
+                }
+            }
+
             /// The `i`-th trigger, without its hook, for a window's candidate list.
             pub(crate) fn trigger(self, i: usize) -> Option<$crate::card::TriggerSpec> {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::TRIGGERS.get(i).map(|t| t.spec()) ),* }
@@ -1744,7 +1765,7 @@ pub(crate) use holds;
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
         frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, GroupFn, Hook, Live, Me, PlayFn, PlayId,
-        PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
+        PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, SunFn, TraitRule, Trigger, Victim, WantsFn,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then, Turned};
     pub(crate) use crate::ids::{id, Artifact, Boon, CardId, Cost, Held, Player, Slot, StateCard, Types};

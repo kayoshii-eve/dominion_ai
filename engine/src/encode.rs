@@ -567,7 +567,7 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 15] = [
+const NO_FIELD: [(CardId, &str); 17] = [
     (id::ISLAND, "encoding version 8 has no field for the Island mats"),
     (id::HAVEN, "encoding version 8 has no field for cards that wait set aside"),
     (id::ARCHIVE, "encoding version 8 has no field for cards that wait set aside"),
@@ -583,6 +583,8 @@ const NO_FIELD: [(CardId, &str); 15] = [
     (id::WATCHTOWER, WINDOW_CARD),
     (id::TUNNEL, WINDOW_CARD),
     (id::DEN_OF_SIN, WINDOW_CARD),
+    (id::RUSTIC_VILLAGE, "encoding version 8 has no field for the Suns left on the Prophecy"),
+    (id::POET, "encoding version 8 has no field for the Suns left on the Prophecy"),
 ];
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
@@ -601,6 +603,7 @@ const NO_FIELD: [(CardId, &str); 15] = [
 /// on a gain of the turn. Desperation is refused: no field says
 /// it was bought this turn. Trappers' Lodge is refused for Watchtower's reason: its window asks about
 /// a card gained that the row does not name. The other Allies are accepted: `favors` holds what pays them.
+/// The Omens are refused, and with them the Prophecies: no field holds the Suns left.
 /// Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
