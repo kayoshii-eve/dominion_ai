@@ -48,6 +48,9 @@ mod names;
 mod nocturne;
 #[path = "selfcheck/owned.rs"]
 mod owned;
+#[cfg(test)]
+#[path = "selfcheck/pile_scenes.rs"]
+mod pile_scenes;
 #[path = "selfcheck/prosperity.rs"]
 mod prosperity;
 #[path = "selfcheck/tallies.rs"]
@@ -6117,7 +6120,9 @@ fn check(s: &State, totals: &Counts, bounds: Bounds) -> Found {
 /// compared with `Zones::owned`, which scoring reads; the census reads every zone on its own.
 fn check_end(s: &State, measure: &Measure, pinned_bound: usize) -> Found {
     let owned: u16 = [Player::P0, Player::P1].map(|p| s.zones.owned(p).total()).iter().sum();
-    let (supply, trash, census) = (s.size(Loc::Supply), s.size(Loc::Trash), s.zones.census().total());
+    // The census has every card a shuffled pile can hold, more than the pile has (`Loc::Supply`'s size).
+    let supply: u16 = s.kinds.slots().map(|k| u16::from(s.count(Loc::Supply, k))).sum();
+    let (trash, census) = (s.size(Loc::Trash), s.zones.census().total());
     let mouse = s.landscapes.mouse.map_or(0, |m| u16::from(s.zones.unowned_aside().get(m)));
     if owned + supply + trash + mouse != census || mouse != u16::from(s.landscapes.mouse.is_some()) {
         let e = format!(

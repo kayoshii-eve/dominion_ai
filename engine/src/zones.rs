@@ -466,6 +466,15 @@ impl Supply {
         }
     }
 
+    /// The cards of every pile: `counts`, less what it holds more of a column's kinds than lie in it.
+    fn size(&self) -> u16 {
+        let more = |c: &Column| {
+            let kinds = (c.first.index()..=c.last.index()).filter_map(Slot::new);
+            kinds.map(|k| u16::from(self.counts.get(k))).sum::<u16>() - c.len() as u16
+        };
+        self.counts.total() - self.columns.as_slice().iter().map(more).sum::<u16>()
+    }
+
     fn emptied(&self, p: &Pile) -> bool {
         match p.order {
             PileOrder::Uniform(k) => self.counts.get(k) == 0,
@@ -1649,7 +1658,7 @@ impl Zones {
             Loc::Waiting(g) => self.waiting_in(g).count() as u16,
             Loc::Aside(p) => self.own[p.index()].aside.total(),
             Loc::PossessedTrash(p) => self.own[p.index()].possessed_trash.total(),
-            Loc::Supply => self.supply.counts.total(),
+            Loc::Supply => self.supply.size(),
             Loc::Trash => self.trash.total(),
         }
     }
