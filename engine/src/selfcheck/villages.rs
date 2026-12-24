@@ -38,8 +38,10 @@ pub(super) struct VillageRecord {
 
 impl VillageRecord {
     pub(super) fn reads_moves(s: &State) -> bool {
+        // The Ruins and the Knights give what `play_gives` counts; a Cultist stands for the Ruins.
+        let shuffled = [id::CULTIST, super::knights::KNIGHTS[0]];
         let cards = [id::BORDER_VILLAGE, id::BRIDGE, id::FARMLAND, id::INN, id::MINING_VILLAGE, id::NOMADS, id::SOUK];
-        cards.iter().any(|&c| s.slot_of(c).is_some())
+        cards.iter().chain(&shuffled).any(|&c| s.slot_of(c).is_some())
     }
 
     /// A choice, the run loop's own too. `s`: the state before the step; `named`: the types and
@@ -404,7 +406,7 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::selfcheck::kit::{card, Game, P0};
+    use crate::selfcheck::kit::{card, Game, P0, P1};
 
     /// With Debt the loss waits: the record counts the seven alone at the play, the payments, and
     /// the loss at the step that goes on.
@@ -424,6 +426,21 @@ mod tests {
             assert_eq!(counters(&before, &wrong, d, c, &log).is_some(), c != Choice::PAY_DEBT, "{c:?}");
         }
         assert_eq!(g.coins(), 4);
+    }
+
+    /// A kingdom whose only counted cards are Knights is read too: a Buy too few is reported.
+    #[test]
+    fn a_knight_s_play_is_counted_without_a_village() {
+        let mut g = Game::new(&["Dame Anna"]);
+        g.arrange(P0, &[id::SIR_MARTIN], &[], &[], &[]);
+        g.arrange(P1, &[], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        let (before, d) = (g.s, g.s.decision().expect("a decision"));
+        let log = g.logged(card(id::SIR_MARTIN));
+        let mut wrong = g.s;
+        wrong.turn.buys -= 1;
+        assert!(VillageRecord::default().differs(&before, &wrong, d, card(id::SIR_MARTIN), &log).is_some());
+        assert_eq!(VillageRecord::default().differs(&before, &g.s, d, card(id::SIR_MARTIN), &log), None);
     }
 
     /// A wrong coin of each kind of step is reported, and the engine's own step is not.
