@@ -191,7 +191,9 @@ impl OwnedRecord {
                     self.counts.captured += u64::from(self.flag.is_some());
                     self.flag = Some(player);
                 }
-                Entry::Moved { player, verb: Verb::Gain, cards, .. } if cards.contains(&id::FLAG_BEARER) => {
+                Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. }
+                    if cards.contains(&id::FLAG_BEARER) =>
+                {
                     self.movers.push(*player);
                 }
                 _ => {}

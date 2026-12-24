@@ -23,8 +23,9 @@ const TRASHED: [(CardId, Option<u8>); 5] = [
 const GAINED: [CardId; 7] = [id::LOST_CITY, id::PORT, id::NOMADS, id::BORDER_VILLAGE, id::FARMLAND, id::INN, id::SOUK];
 /// Those of the piles of several kinds, whose effects `ColumnRecord` counts: only that each trigger
 /// fires once a move is compared here.
-const TRASHED_APART: [CardId; 1] = [id::CRUMBLING_CASTLE];
-const GAINED_APART: [CardId; 10] = [
+const TRASHED_APART: [CardId; 2] = [id::CRUMBLING_CASTLE, id::FEODUM];
+const GAINED_APART: [CardId; 11] = [
+    id::MINT,
     id::DUCAT,
     id::SKULK,
     id::CURSED_VILLAGE,
@@ -200,7 +201,7 @@ impl TriggerRecord {
                     self.trashed(before, *player, cards);
                 }
                 Verb::RevealDiscarded => self.due[2][player.index()] += 1,
-                Verb::Gain => cards.iter().for_each(|&c| {
+                Verb::Gain | Verb::GainFromTrash => cards.iter().for_each(|&c| {
                     let city = super::cards_due(before, player.other(), &log[..i], 1);
                     self.gained(*player, c, causes[i], city.into());
                 }),

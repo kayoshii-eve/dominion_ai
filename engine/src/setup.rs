@@ -206,7 +206,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 338] = [
+const RUNS: [Runs; 346] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -862,6 +862,19 @@ const RUNS: [Runs; 338] = [
     row(id::ACTING_TROUPE, 2, 0, 0).trashes(1),
     // An Event: the gain over the second ask.
     row(id::BALL, 0, 0, 0),
+    // Trash-b. Raid: `Gains`, the gain it plans and its window, over the token still to give.
+    row(id::RAID, 2, 3, 0),
+    // Maelstrom: the trash of the set, then `Others` waiting below its windows.
+    row(id::MAELSTROM, 2, 2, 0).trashes(3),
+    row(id::FEODUM, 0, 0, 0).on_trash(3),
+    row(id::GRAVEROBBER, 1, 2, 0).trashes(1),
+    row(id::ROGUE, 2, 4, 0).trashes(1),
+    row(id::LURKER, 2, 1, 0).trashes(1),
+    // Mint: the gain trigger's pick, a window for each Treasure kind in play at once (at most 14:
+    // the four basic ones and ten piles) and the reaction's frames over the last.
+    row(id::MINT, 1, 2, 0).trashes(1).on_gain(16),
+    // Investment: `after Trashed`, the move and its window over `Deliver`.
+    row(id::INVESTMENT, 2, 3, 0).trashes(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1061,7 +1074,8 @@ type Gains = Option<fn(CardId) -> bool>;
 /// there. `Kingdom::sewers_bound` counts a card as a level of a loop when it can gain a card that
 /// trashes as it is gained. The test `every_card_that_hears_a_trash_says_what_it_gains` fails on a
 /// card left out, and on one that gains what its entry does not allow.
-const TRASH_GAINS: [(CardId, Gains); 10] = [
+const TRASH_GAINS: [(CardId, Gains); 11] = [
+    (id::FEODUM, Some(|c| c == id::SILVER)),
     // A cheaper card: any one.
     (id::CATACOMBS, Some(|_| true)),
     (id::SQUIRE, Some(|c| info(c).types.has(Types::ATTACK))),
@@ -2393,7 +2407,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 286, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 294, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2483,6 +2497,8 @@ mod tests {
                 id::GATHER,
                 id::SEA_TRADE,
                 id::BALL,
+                id::RAID,
+                id::MAELSTROM,
             ];
             if info(r.card).types.has(Types::EVENT) && r.plan > 0 {
                 // An Event whose row counts its `BUY` hook, bought beside a Smithy.
@@ -3064,6 +3080,20 @@ mod tests {
             "Sewers trashes",
             "Acting Troupe trashes",
             "Acting Troupe plan",
+            "Raid plan",
+            "Raid cont",
+            "Maelstrom plan",
+            "Graverobber trashes",
+            "Graverobber plan",
+            "Graverobber cont",
+            "Rogue plan",
+            "Lurker trashes",
+            "Lurker plan",
+            "Lurker cont",
+            "Mint trashes",
+            "Mint plan",
+            "Mint cont",
+            "Investment plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -4302,6 +4332,16 @@ mod tests {
         g.step(card(id::MINING_VILLAGE));
         g.step(crate::decision::Choice::Mode(1));
         assert_eq!(g.max.stack, 2 + 3 + 1);
+        // Investment waits for its trash of itself, a mode too, with no card left in hand.
+        let k = twice(&["Investment"]);
+        let bound = k.stack_bound();
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::INVESTMENT], &[id::COPPER; 3], &[], &[]);
+        g.until(P0, Phase::Treasure);
+        g.step(card(id::INVESTMENT));
+        g.step(crate::decision::Choice::Mode(1));
+        println!("Investment {:?}", (g.max.stack, bound));
+        assert!(g.max.stack <= bound);
         // Raze's trash of itself, with no other card in hand, reaches the same.
         let k = twice(&["Raze"]);
         let bound = k.stack_bound();

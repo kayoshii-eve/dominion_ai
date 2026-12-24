@@ -85,7 +85,7 @@ impl VillageRecord {
             return Some(wrong);
         }
         for e in log {
-            if let Entry::Moved { verb: Verb::Gain, cards, .. } = e {
+            if let Entry::Moved { verb: Verb::Gain | Verb::GainFromTrash, cards, .. } = e {
                 self.gained += cards.iter().filter(|&&c| c == id::BORDER_VILLAGE).count() as u32;
                 self.souks += cards.iter().filter(|&&c| c == id::SOUK).count() as u32;
             }
@@ -182,7 +182,11 @@ pub(super) fn gave(before: &State, s: &State, log: &[Entry]) -> u16 {
         .map(|e| match e {
             Entry::Moved { player, verb, cards, .. } if *player == before.turn.player => {
                 let pays = |c: CardId| match verb {
-                    Verb::Gain | Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck => c == id::NOMADS,
+                    Verb::Gain
+                    | Verb::GainFromTrash
+                    | Verb::Trash
+                    | Verb::TrashTogether
+                    | Verb::TrashFromDeck => c == id::NOMADS,
                     Verb::TrashThis => c == id::NOMADS || c == id::MINING_VILLAGE,
                     _ => false,
                 };

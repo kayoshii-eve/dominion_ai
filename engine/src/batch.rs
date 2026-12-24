@@ -1909,6 +1909,7 @@ mod tests {
             "Hoard",
             "Humble Castle",
             "Inventor",
+            "Investment",
             "Island",
             "Monument",
             "Native Village",

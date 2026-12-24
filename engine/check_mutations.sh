@@ -3265,6 +3265,38 @@ expect scouting_party_looks_at_four "test result: FAILED" \
   "edit src/cards/adventures/scouting_party.rs 's/p\.look_top\(buyer, 5\);/p.look_top(buyer, 4);/'" \
   "selfcheck_runs_clean_with_the_looks"
 
+# Trash-b: the cards that trash, or gain from the trash.
+expect raid_marks_its_buyer "test result: FAILED" \
+  "edit src/cards/adventures/raid.rs 's/p\.give_minus_card\(buyer\.other\(\)\);/p.give_minus_card(buyer);/'" \
+  "selfcheck::trash_b::"
+expect maelstrom_asks_a_hand_of_four "test result: FAILED" \
+  "edit src/cards/plunder/maelstrom.rs 's/const HOLDING: u16 = 5;/const HOLDING: u16 = 4;/'" \
+  "selfcheck::trash_b::"
+expect feodum_gains_two_silvers "test result: FAILED" \
+  "edit src/cards/dark_ages/feodum.rs 's/for _ in 0\.\.3 \{/for _ in 0..2 {/'" \
+  "selfcheck::trash_b::"
+expect feodum_pays_the_turns_player "test result: FAILED" \
+  "edit src/cards/dark_ages/feodum.rs 's/p\.gain\(f\.player, silver,/p.gain(f.player.other(), silver,/'" \
+  "selfcheck::trash_b::"
+expect graverobber_gains_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/dark_ages/graverobber.rs 's/h\.plan\(\)\.gain_from_trash\(self\.owner, card, GainTo::DeckTop\);/h.plan().gain_from_trash(self.owner, card, GainTo::Discard);/'" \
+  "selfcheck::trash_b::"
+expect rogue_reaches_seven "test result: FAILED" \
+  "edit src/cards/dark_ages/rogue.rs 's/cost\.le\(Cost::coins\(6\)\)/cost.le(Cost::coins(8))/'" \
+  "selfcheck::trash_b::"
+expect rogue_gains_and_attacks "test result: FAILED" \
+  "edit src/cards/dark_ages/rogue.rs 's/p\.ask\(FromTrash \{ owner: me\.owner\(\) \}\);\n    \} else \{/p.ask(FromTrash { owner: me.owner() });\n        p.attack_others(me, Hit);\n    } else {/'" \
+  "selfcheck::trash_b::"
+expect lurker_trashes_a_treasure "test result: FAILED" \
+  "edit src/cards/intrigue/lurker.rs 's/s\.types_of\(card\)\.has\(Types::ACTION\) && s\.count/s.types_of(card).has(Types::TREASURE) && s.count/'" \
+  "selfcheck::trash_b::"
+expect mint_trashes_durations "test result: FAILED" \
+  "edit src/cards/prosperity/mint.rs 's/ && !types\.has\(Types::DURATION\)//'" \
+  "selfcheck::trash_b::"
+expect investment_gives_two_coins "test result: FAILED" \
+  "edit src/cards/prosperity/investment.rs 's/p\.add_coins\(1\);/p.add_coins(2);/'" \
+  "selfcheck::trash_b::"
+
 # Unit T: where a moved card goes.
 expect watchtower_puts_on_the_deck_what_it_should_trash "test result: FAILED" \
   "edit src/cards/prosperity/watchtower.rs 's/Where::Trash => TakeTo::Trash,/Where::Trash => TakeTo::DeckTop,/'" \

@@ -1125,8 +1125,8 @@ fn outcome(moved: u16, card: Option<Slot>) -> Outcome {
 /// player's set-aside pile (Dominion-Alchemy-Rules p.5). By the Japanese Dominion wiki's page for
 /// Possession the card is trashed and then set aside, an on-trash effect the possessor orders
 /// with the others. Setting it aside in the move, before the Trash window opens, gives the same
-/// game while no card setup accepts moves a card out of the trash; one that does (Fortress, Lich)
-/// needs the set-aside as a candidate of that window.
+/// game while no card setup accepts takes the card from the trash in that window; one that does
+/// (Fortress, Lich) needs the set-aside as a candidate of that window.
 fn trash_for(owner: Player, controller: Player, from_owner: Option<Player>) -> Loc {
     if controller != owner && from_owner == Some(owner) {
         Loc::PossessedTrash(owner)

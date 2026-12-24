@@ -99,7 +99,8 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 79] = [
+const GIVES_COINS: [CardId; 80] = [
+    id::ROGUE,
     id::EMPORIUM,
     id::HUMBLE_CASTLE,
     id::OPULENT_CASTLE,
@@ -338,6 +339,10 @@ impl TokenRecord {
                 self.card[d.subject.index()] = Lies::No;
             }
         }
+        // Investment's coin comes at its mode, a step after its play.
+        if (d.kind.asker, d.kind.step, c) == (Asker::Card(id::INVESTMENT), 1, Choice::Mode(0)) {
+            self.coin[d.subject.index()] = Lies::No;
+        }
         // A Reaction can still save the victim while it is asked.
         let asked = |p: Player| same_turn && s.decision().is_some_and(|d| d.subject == p);
         if let Some(victim) = self.attacked {
@@ -384,7 +389,7 @@ impl TokenRecord {
                 // Nomads' two coins, in the other player's turn too.
                 Entry::Moved {
                     player,
-                    verb: Verb::Gain | Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether,
+                    verb: Verb::Gain | Verb::GainFromTrash | Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether,
                     ref cards,
                     ..
                 } if player != turn && cards.contains(&id::NOMADS) => {
@@ -404,7 +409,7 @@ impl TokenRecord {
                         self.begin_cleanup(before, player);
                         cleaned = true;
                     }
-                    Verb::Gain if cards.contains(&id::LOST_CITY) => self.card[player.other().index()] = Lies::No,
+                    Verb::Gain | Verb::GainFromTrash if cards.contains(&id::LOST_CITY) => self.card[player.other().index()] = Lies::No,
                     Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether if cards.contains(&id::RATS) => {
                         self.card[player.index()] = Lies::No;
                     }
@@ -736,12 +741,12 @@ mod tests {
     /// lists above, or here with what else tells the record of it.
     #[test]
     fn every_card_that_gives_coins_or_draws_one_is_listed() {
-        // The basic Treasures, Merchant with its Silver, the Ways at their choice, the Boons when
+        // The basic Treasures, Merchant with its Silver, Investment at its mode, the Ways at their choice, the Boons when
         // received, Desperation when bought, the Key at its holder's start of turn (`starts`).
         let coins = [
             &GIVES_COINS[..],
             &GIVES_COINS_LATER,
-            &[id::COPPER, id::SILVER, id::GOLD, id::MERCHANT],
+            &[id::COPPER, id::SILVER, id::GOLD, id::MERCHANT, id::INVESTMENT],
             &[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE],
             &[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::DESPERATION, id::KEY],
         ]

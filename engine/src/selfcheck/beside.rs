@@ -72,7 +72,8 @@ const MARKET_SQUARE: &[Moves] =
 const TUNNEL: &[Moves] = &[Moves { card: Some(id::TUNNEL), ..moves(Verb::RevealDiscarded, 1, 0, 0) }, gain(id::GOLD)];
 
 /// The moves a card makes when it is trashed (`docs/rules/cards/dark_ages.md`).
-const TRASHED: [(CardId, Moves); 5] = [
+const TRASHED: [(CardId, Moves); 6] = [
+    (id::FEODUM, Moves { most: 3, ..gain(id::SILVER) }),
     (id::CRUMBLING_CASTLE, gain(id::SILVER)),
     (id::RATS, Moves { required: false, ..draw(1) }),
     (id::SQUIRE, moves(Verb::Gain, 1, 0, 1)),
@@ -399,6 +400,8 @@ impl Beside {
         cards: &[CardId],
         token: impl Fn(Player) -> u16,
     ) -> (Option<CardId>, bool, u16) {
+        // A gain from the trash opens the same windows and sets off the same triggers.
+        let verb = if verb == Verb::GainFromTrash { Verb::Gain } else { verb };
         // What a possessed player would gain goes to the possessor.
         let owner = |o: &Open| {
             let possessed = verb == Verb::Gain && o.player == before.turn.player;
@@ -500,7 +503,8 @@ impl Beside {
             if let Some(&(_, m)) = TRASHED.iter().find(|t| trashes && t.0 == c) {
                 // The start-of-turn record reads the others from the choices.
                 let place = place.filter(|_| c == id::RATS && by != Some(id::THE_FLAMES_GIFT));
-                opens(c, player, m, place, taken);
+                // Feodum's Silvers are added here, so a record of the card in play does not count them.
+                opens(c, player, m, place, taken || c == id::FEODUM);
             }
             if verb != Verb::Gain {
                 continue;
