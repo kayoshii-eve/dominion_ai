@@ -4,7 +4,7 @@
 //! `State::stack` is the whole paused position. `step` answers the top frame and runs until the
 //! next decision that the caller must see.
 
-use crate::card::{Fired, Me, This};
+use crate::card::{Fired, Me};
 use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
@@ -32,8 +32,9 @@ impl Default for Frame {
 }
 
 /// Search copies the stack with every clone. A pause struct that grows `Frame` past this fails
-/// to compile.
-pub(crate) const FRAME_MAX: usize = 16;
+/// to compile. Of the 12 bytes the engine's tag and the card's take one each, so a card's `enum
+/// Frame` has 10: a `Me` takes 5 of them, a handle 2.
+pub(crate) const FRAME_MAX: usize = 12;
 const _: () = assert!(core::mem::size_of::<Frame>() <= FRAME_MAX);
 
 /// Steps one hook writes before `Steps` spills to the heap. `Steps` lives outside the state and
@@ -214,7 +215,7 @@ struct Deferred {
     when: When,
     policy: Policy,
     /// `None`: an entry that only keeps `host` in play (`Plan::hold_until_next_turn`).
-    frame: Option<Frame>,
+    frame: Option<CardFrame>,
 }
 
 impl Steps {
@@ -384,7 +385,7 @@ impl Steps {
         policy: Policy,
         frame: Option<CardFrame>,
     ) {
-        self.deferred.push(Deferred { owner, host, when, policy, frame: frame.map(Frame::Card) });
+        self.deferred.push(Deferred { owner, host, when, policy, frame });
     }
 
     /// Moves the planned steps onto the stack and the deferred effects into `State::pending`,
@@ -541,9 +542,6 @@ impl<T: Public> Public for Option<T> {
 impl Public for Me {
     fn records(&mut self, v: &mut dyn Hidden) {
         v.record(&mut self.host);
-        if let This::InPlay(r) = &mut self.this {
-            v.record(r);
-        }
     }
 }
 

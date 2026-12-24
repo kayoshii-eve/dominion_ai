@@ -2198,7 +2198,7 @@ impl OwedRecord {
             (d.kind.asker, d.kind.step, c)
         {
             let times = if by == id::THRONE_ROOM { 2 } else { 3 };
-            let in_place = play.is_some_and(|me| !matches!(me.this, This::InPlay(_)));
+            let in_place = play.is_some_and(|me| me.in_play().is_none());
             if by != id::KINGS_CACHE {
                 self.picks.push((card, in_place, times - 1));
             }
@@ -2404,7 +2404,7 @@ impl OwedRecord {
         owed.retain(|_, n| *n != 0);
         let mut held = BTreeMap::new();
         for e in t.pending.entries() {
-            if let (true, true, Some(Frame::Card(f))) = (e.player == next, e.policy.life == Life::NextStart, e.frame) {
+            if let (true, true, Some(f)) = (e.player == next, e.policy.life == Life::NextStart, e.frame) {
                 *held.entry(f.card_id()).or_insert(0) += i64::from(e.count);
             }
         }
@@ -3545,13 +3545,9 @@ impl Ways {
                 self.plain[i] += 1;
             }
         }
-        let played = match w.me.this {
-            This::InPlay(r) => s.zones.find(r).map_or(w.me.card(), |rec| rec.card()),
-            This::Supply(k) => k,
-            This::Aside => w.me.card(),
-        };
+        let played = w.me.in_play().and_then(|r| s.zones.find(r)).map_or(w.me.card(), |rec| rec.card());
         self.durations += u64::from(info(s.id(played)).types.has(Types::DURATION));
-        self.in_place += u64::from(matches!(w.me.this, This::Supply(_)));
+        self.in_place += u64::from(w.me.this == This::Supply);
         self.possessed += u64::from(s.turn.kind == TurnKind::Possessed);
     }
 
@@ -3570,8 +3566,7 @@ impl Ways {
 /// The card the Way choice in progress would send back to its pile: the played card while in play.
 fn in_play_at_the_way(s: &State) -> Option<crate::ids::Slot> {
     let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() else { return None };
-    let This::InPlay(r) = w.me.this else { return None };
-    s.zones.find(r).map(|rec| rec.card())
+    s.zones.find(w.me.in_play()?).map(|rec| rec.card())
 }
 
 /// What a plain Way gives, counted from the choice and the state before it, apart from the
@@ -4447,7 +4442,7 @@ impl Misfits {
             }
             Asker::Card(by) if by == id::THRONE_ROOM && d.kind.step == 0 => {
                 self.throne_room_plays += u64::from(id == id::BAND_OF_MISFITS);
-                let in_place = play.is_some_and(|me| matches!(me.this, This::Supply(_)));
+                let in_place = play.is_some_and(|me| me.this == This::Supply);
                 self.supply_throne_room_durations += u64::from(in_place && info(id).types.has(Types::DURATION));
             }
             _ => {}
@@ -5447,11 +5442,7 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
 /// The card whose play asks the Way choice in progress.
 fn chooses_way(s: &State) -> Option<crate::ids::Slot> {
     let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() else { return None };
-    Some(match w.me.this {
-        This::InPlay(r) => s.zones.find(r).map_or(w.me.card(), |rec| rec.card()),
-        This::Supply(k) => k,
-        This::Aside => w.me.card(),
-    })
+    Some(w.me.in_play().and_then(|r| s.zones.find(r)).map_or(w.me.card(), |rec| rec.card()))
 }
 
 /// `n` plays of `p`'s `card`. An Estate's play is an Estate's only in a turn where Estates are
@@ -5501,11 +5492,10 @@ fn owed(s: &State) -> Counts {
         let (card, n, owner) = match *f {
             Frame::Engine(
                 EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. },
-            ) => match me.this {
-                This::InPlay(r) => (s.zones.find(r).map_or(me.card(), |c| c.card()), plays_left, me.owner()),
-                This::Supply(card) => (card, plays_left, me.owner()),
-                This::Aside => (me.card(), plays_left, me.owner()),
-            },
+            ) => {
+                let there = me.in_play().and_then(|r| s.zones.find(r));
+                (there.map_or(me.card(), |c| c.card()), plays_left, me.owner())
+            }
             Frame::Engine(EngineFrame::Step(TurnStep::Play { card, times, owner, .. })) => (card, times, owner),
             Frame::Engine(EngineFrame::Step(TurnStep::PlayAside { card, me })) => (card, 1, me.owner()),
             _ => continue,
@@ -12623,7 +12613,7 @@ mod tests {
             }
             if let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = g.s.stack.as_slice().last() {
                 let way = c != Choice::Stop;
-                if let This::InPlay(r) = w.me.this {
+                if let Some(r) = w.me.in_play() {
                     let on = g.s.zones.find(r).map(|rec| rec.card());
                     if on == Some(caravan) && w.me.owner() == Player::P0 && g.s.turn.number == 1 {
                         let at = caravans.iter().position(|e| e.0 == r).unwrap_or_else(|| {
@@ -12642,7 +12632,7 @@ mod tests {
                 }
                 if way {
                     shapes.insert("way");
-                    if matches!(w.me.this, This::Supply(_)) {
+                    if w.me.this == This::Supply {
                         shapes.insert("way on a Supply card");
                     }
                     if after_call {
@@ -12881,8 +12871,10 @@ mod tests {
                 }
             }
             let estate_asks_way = match g.s.stack.as_slice().last() {
-                Some(&Frame::Engine(EngineFrame::ChooseWay(w))) => matches!(w.me.this,
-                    This::InPlay(r) if g.s.zones.find(r).is_some_and(|rec| g.s.id(rec.card()) == id::ESTATE)),
+                Some(&Frame::Engine(EngineFrame::ChooseWay(w))) => {
+                    let there = w.me.in_play().and_then(|r| g.s.zones.find(r));
+                    there.is_some_and(|rec| g.s.id(rec.card()) == id::ESTATE)
+                }
                 _ => false,
             };
             if estate_asks_way {
