@@ -2139,7 +2139,7 @@ const OWING: [(CardId, [i64; 5]); 22] = [
     (id::FAIR, [0, 1, 0, 0, 0]),
 ];
 
-/// A Duration a Throne Room or King's Cache in play picked: it stays with the card it played
+/// A Duration a Throne Room, King's Court, Crown, Specialist or King's Cache in play picked: it stays with the card it played
 /// while that card owes an effect (`docs/rules/cards/plunder.md`, 共通の決まり).
 #[derive(Clone, Copy, Debug)]
 struct Kept {
@@ -2186,6 +2186,8 @@ struct OwedRecord {
     /// the turn it was asked in: an answer the run loop gives itself is seen before the start of
     /// its turn is read, and one step can hold the choices of two turns.
     acts: Vec<(u16, Act)>,
+    /// The cards Specialists picked and have not yet asked about, the latest last.
+    once: Vec<CardId>,
     returns: GroupReturns,
 }
 
@@ -2251,15 +2253,28 @@ impl OwedRecord {
         some(&self.by[p.index()]) || self.due.values().any(|(owed, _)| some(owed))
     }
 
-    /// A choice of turn `number`, `play` the play whose card asks it: Throne Room's, King's
-    /// Court's and King's Cache's picks, Barge put off, and what a start-of-turn window does. A card gained in a
+    /// A choice of turn `number`, `play` the play whose card asks it: the picks of the cards that
+    /// play a card again, Barge put off, and what a start-of-turn window does. A card gained in a
     /// possessed turn goes to the possessor, so it changes neither hand nor discard pile of the
     /// player of the turn.
     fn see(&mut self, s: &State, (kind, number): (TurnKind, u16), play: Option<Me>, d: Decision, c: Choice) {
-        if let (Asker::Card(by @ (id::THRONE_ROOM | id::KINGS_COURT | id::KINGS_CACHE)), 0, Choice::Card(card)) =
-            (d.kind.asker, d.kind.step, c)
-        {
-            let times = if by == id::THRONE_ROOM { 2 } else { 3 };
+        // The card picked, the plays the picking card repeats it to, and whether the first is over.
+        let picked = match (d.kind.asker, d.kind.step, c) {
+            (Asker::Card(by @ (id::THRONE_ROOM | id::CROWN)), 0, Choice::Card(card)) => Some((by, card, 2, false)),
+            (Asker::Card(by @ (id::KINGS_COURT | id::KINGS_CACHE)), 0, Choice::Card(card)) => {
+                Some((by, card, 3, false))
+            }
+            // Specialist asks after the first play, which it does not stay for.
+            (Asker::Card(id::SPECIALIST), 0, Choice::Card(card)) => {
+                self.once.push(card);
+                None
+            }
+            (Asker::Card(by @ id::SPECIALIST), 2, Choice::Mode(m)) => {
+                self.once.pop().filter(|_| m == 0).map(|card| (by, card, 2, true))
+            }
+            _ => None,
+        };
+        if let Some((by, card, times, entered)) = picked {
             let in_place = play.is_some_and(|me| me.in_play().is_none());
             if by != id::KINGS_CACHE {
                 self.picks.push((card, in_place, times - 1));
@@ -2272,8 +2287,8 @@ impl OwedRecord {
                     by,
                     host: me.host,
                     card,
-                    left: times,
-                    entered: false,
+                    left: times - u8::from(entered),
+                    entered,
                     owes: 0,
                 });
             }
@@ -4153,6 +4168,12 @@ impl Resolving {
                         Choice::Card(card) if matches!(d.kind.asker, Asker::Turn(Phase::Action | Phase::Night)) => {
                             self.fresh_play(card, 1);
                         }
+                        // A Treasure that is an Action too (Crown).
+                        Choice::Card(card)
+                            if d.kind.asker == Asker::Turn(Phase::Treasure) && info(card).types.has(Types::ACTION) =>
+                        {
+                            self.fresh_play(card, 1);
+                        }
                         _ => {}
                     }
                     None
@@ -4173,12 +4194,26 @@ impl Resolving {
             }
             return None;
         }
+        // Which play ends next is not followed from here: the choice names no card (Crystal Ball), or
+        // it plays one again after its first play was seen to end (Specialist).
+        if let (id::CRYSTAL_BALL, 0, Choice::Mode(2)) | (id::SPECIALIST, 2, Choice::Mode(0)) = (by, d.kind.step, c) {
+            self.lost = true;
+            return None;
+        }
+        // King's Cache has no record; the Action it can play (Crown) has.
+        if let (id::KINGS_CACHE, 0, Choice::Card(card)) = (by, d.kind.step, c) {
+            if info(card).types.has(Types::ACTION) {
+                self.fresh_play(card, 3);
+            }
+            return None;
+        }
         let times = match (by, d.kind.step) {
             (b, 0) if b == id::THRONE_ROOM => 2,
+            (id::CROWN | id::PROCESSION, 0) => 2,
+            (id::SPECIALIST, 0) => 1,
             (b, 0) if b == id::KINGS_COURT => 3,
             (b, 0) if plays_in_place(b) => 1,
             (b, 1) if b == id::VASSAL => 1,
-            // King's Cache plays Treasures, which no Carriage replays: it needs no record.
             (b, 0 | 1) if b == id::FIRST_MATE => 1,
             (b, 0) if b == id::SHOP || b == id::CONCLAVE => 1,
             (b, 0) if b == id::COURIER => 1,
@@ -4222,9 +4257,9 @@ impl Resolving {
             Choice::Card(card) if plays_in_place(by) && !self.lost => {
                 self.open.push(Plays::new(Open { card, nth: 0 }, 1, false, self.follow(card)));
             }
-            // Courier also plays a Treasure, which no window follows: it gets no record, as a
+            // These also play a Treasure, which no window follows: it gets no record, as a
             // Treasure of the Treasure phase gets none.
-            Choice::Card(card) if by == id::COURIER => {
+            Choice::Card(card) if [id::COURIER, id::CROWN, id::SPECIALIST].contains(&by) => {
                 let types = before.and_then(|s| s.slot_of(card).map(|k| s.types_of(k)));
                 if types.unwrap_or(info(card).types).has(Types::ACTION) {
                     self.fresh_play(card, times);
@@ -12263,6 +12298,50 @@ mod tests {
             }
             let given_back = TrashRecord { possessed: 1, ..record };
             assert!(given_back.differs(&g.s, [0; 2]).is_some_and(|m| m.contains("the trash holds")));
+        }
+    }
+
+    /// Procession's trash comes from the public log: a card that left play for the trash, one for
+    /// each card picked for it, on its owner's side. A card that its own offer trashed is counted
+    /// there, and one that trashes itself by another record.
+    #[test]
+    fn the_trash_record_counts_what_procession_trashed() {
+        use kit::*;
+        let g = Game::traits(&["Procession", "Smithy", "Mining Village"], &["Reckless"], &[("Reckless", "Smithy")]);
+        let left = |player, c| Entry::Moved { player, verb: Verb::TrashThis, count: 1, cards: vec![c], top: None };
+        let hand = Entry::Moved { player: P0, verb: Verb::Trash, count: 1, cards: vec![id::SMITHY], top: None };
+        let (smithy, mine) = (left(P0, id::SMITHY), left(P0, id::MINING_VILLAGE));
+        let both = [mine.clone(), smithy.clone()];
+        for (picked, offers, log, by, reckless) in [
+            (1, 0, &[smithy.clone()][..], [1, 0], 1),
+            (1, 0, &[left(P1, id::SMITHY)], [0, 1], 1),
+            (0, 0, &[smithy.clone()], [0, 0], 0),
+            (1, 0, &[smithy.clone(), smithy.clone()], [1, 0], 1),
+            (1, 0, &[hand], [0, 0], 0),
+            (1, 1, &[mine.clone()], [0, 0], 0),
+            (1, 0, &[mine], [1, 0], 0),
+            (1, 1, &both, [1, 0], 1),
+            (1, 0, &[left(P0, id::TREASURE_MAP)], [0, 0], 0),
+        ] {
+            let mut record = TrashRecord { picked, offers, ..TrashRecord::default() };
+            record.see_log(&g.s, log);
+            assert_eq!((record.by, record.processions, record.offers), (by, reckless, 0), "{picked} {offers} {log:?}");
+        }
+    }
+
+    /// A Ducat gained in a possessed turn is the possessor's, who trashes a Copper of their own
+    /// hand: the start of turn owes that card to nobody's hand but the gainer's.
+    #[test]
+    fn a_possessors_ducat_takes_no_card_from_the_player_of_the_turn() {
+        use kit::*;
+        let g = Game::new(&["Ducat", "Possession"]);
+        let turn = g.s.turn.player;
+        let kind = crate::decision::DecisionKind { asker: Asker::Card(id::DUCAT), step: 0 };
+        for (gainer, takes) in [(turn, true), (turn.other(), false)] {
+            let mut record = OwedRecord::default();
+            let d = Decision { actor: turn.other(), subject: gainer, kind };
+            record.see(&g.s, (TurnKind::Possessed, 7), None, d, card(id::COPPER));
+            assert_eq!(record.acts.contains(&(7, Act::Trash)), takes, "{gainer:?}");
         }
     }
 
