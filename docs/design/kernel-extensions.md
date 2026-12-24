@@ -1,6 +1,6 @@
 # カーネルの拡張（残りのカードが要る仕組み）
 
-まだ動かないカードとランドスケープが要る仕組みを、1度ずつ作れる形に決め、作る順を書く。単位 L1 と T のコードがある。L の節と「聞き手の1つの形」のうち L1 の部分と、T の節は、作った形である。今のカーネルの決まりは [engine-architecture.md](engine-architecture.md)、手順の番号と窓の決まり W1 から W11 は [turn-structure.md](../rules/turn-structure.md)、カードの規則は [docs/rules/cards/](../rules/cards/) にある。
+まだ動かないカードとランドスケープが要る仕組みを、1度ずつ作れる形に決め、作る順を書く。単位 L1、L2、T、A のコードがある。L の節と「聞き手の1つの形」と、T の節と、A の節は、作った形である。今のカーネルの決まりは [engine-architecture.md](engine-architecture.md)、手順の番号と窓の決まり W1 から W11 は [turn-structure.md](../rules/turn-structure.md)、カードの規則は [docs/rules/cards/](../rules/cards/) にある。
 
 数には出し方を付ける。「実測」はこの文書を書いた木でコマンドが出した値、「計算」は実測の値からの計算、「見積り」は動かしていない値である。
 
@@ -45,11 +45,11 @@
 
 仕組みごとの枚数（実測）: - 92、L 34、T 31、C 17、P 27、K 23、Z 31、M 62、B 19、X 43、R 61、O 20、H 20、A 22、D 24、E 14、合計 540。
 
-「-」の 92 枚は、カーネルの単位を待たない。今のカードの単位と同じ形で、いつでも並べて作れる。小さい動詞が要るのは、ランドスケープの得点（Landmark 11 枚）、ターンに1回の Event の印（Alms、Desperation）、場の札の廃棄（Bonfire、Mint）、捨て札からの使用（March）、札を持たない登録で始めの窓より前に働くもの（Donate）である。Promo の4枚（Dismantle、Envoy、Governor、Marchland）は、規則の文書を先に書く。
+「-」の 92 枚は、カーネルの単位を待たない。今のカードの単位と同じ形で、いつでも並べて作れる。小さい動詞が要るのは、ランドスケープの得点（Landmark 11 枚）、ターンに1回の Event の印（Alms、Desperation）、場の札の廃棄（Bonfire、Mint）、捨て札からの使用（March）、札を持たない登録で始めの窓より前に働くもの（Donate）である。Promo の13枚の規則は [cards/promo.md](../rules/cards/promo.md) にあり、仕組みはこの表のとおりである。
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,172 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 19,785 バイトである。上限は、今の大きさに、下の表のうちまだ作っていない分を足した値で、和は表の下に書く。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,220 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 19,833 バイトである。上限は、今の大きさに、下の表のうちまだ作っていない分を足した値で、和は表の下に書く。
 
 フレームの積みの上限は `STACK_CAP` = 800 である。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
 
@@ -65,7 +65,7 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
-| L 聞き手の表 | `Listener` の `Policy`。`Moved` に人と購入の印 | +48（実測） | 窓1つに `Marks` 1段。相手の窓で獲得1回に +1 段。項目は 24、そのうち `EachTime` は1人の窓に 11 まで |
+| L 聞き手の表 | `Listener` の `Policy`。`Moved` に人と購入の印 | +96（実測、L1 と L2 で 48 ずつ） | 窓1つに `Marks` 1段。相手の窓で獲得1回に +1 段。項目は 24、そのうち `EachTime` は1人の窓に 11 まで |
 | T 動いた札の行き先 | `Moved` に「まだそこにある」の印。獲得先を変える手順 | 0 | 動いた札の使用で、獲得の窓の上に使用1回分の段 |
 | C 値段と種別 | `Turn` に種別ごとの値引き、種別を変える印 | +4 | なし |
 | P フェイズの境目 | `When` に 2 つ、`Turn` に「Action に戻る」の印 | +1 | Clean-up の窓 1 段。戻る時は Buy のフレームを積み残さない |
@@ -81,7 +81,7 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 | D 山札の順と名指し | Shadow の裏面の印（位置ごとに 1 ビット、2人分） | +256 | なし |
 | E 追加ターンと終わり | `TurnKind` を足し、飛ばす数と終わりの一巡 | +4 | 追加ターンの列の容量 4 を数え直す |
 
-L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、K の Favors の 4（人ごとの `u16`）、Z の追放のマットの 126、M の隠れた山の一番上の 3、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 613 バイトである（計算。Favors と Sun は見積り）。全部を作ると `State` は 19,785 バイトになる。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
+L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、K の Favors の 4（人ごとの `u16`）、Z の追放のマットの 126、M の隠れた山の一番上の 3、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 613 バイトである（計算。Favors と Sun は見積り）。全部を作ると `State` は 19,833 バイトになる。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
 
 以下、仕組みごとに、データ、手順、窓、誰が決めるか、誰が見るか、検査が覚えることを書く。
 
@@ -253,7 +253,7 @@ struct Listener {
 - これがないと2つの対局が誤る。Throne Room の Caravan の2回目を Way of the Horse にすると次の手札が6枚になり、次の Smithy が場に残る。Throne Room の使った Throne Room の2回目を同じ Way にすると次の手札が7枚になる。
 - 獲得、廃棄、使用の後には、出来事の本人でない人の窓も開く。上に来るのは手番の人の窓である（W2）。本人の trigger（`Moved::own`）は本人の窓だけが持つ。相手の窓は、相手の表の項目が今それを聞いている時だけ積む（`turn::open_both`）。まとめて動いた札の窓は1人のもので、2つ目を持たない。
 
-大きさ（実測。`print_sizes`）: 項目は 48 バイト、24 項目の表は 1,154 バイトである。
+大きさ（実測。`print_sizes`）: 項目は 50 バイト、24 項目の表は 1,202 バイトである。
 
 ### 待つ効果の欄（提案）
 
@@ -293,7 +293,7 @@ struct Listener {
 | | 案 1（勧める）: 状態から数える源と、登録した表 | 案 2: 全部を表に登録する |
 |---|---|---|
 | 登録するもの | Z が状態にないものだけ | 手札の Reaction、場の札、Project、山のトークンも |
-| 表の大きさ | 24 項目、+48 バイト（実測） | 手札と場の札の写しごとに1項目。128 項目で +5.8 KiB（計算） |
+| 表の大きさ | 24 項目、+96 バイト（実測） | 手札と場の札の写しごとに1項目。128 項目で +5.8 KiB（計算） |
 | 札が動く時 | 何もしない | 引く、捨てる、シャッフルするたびに登録と取り消し |
 | 隠れた情報 | 表は公開の登録だけを持つ | 手札の Reaction が表にあると、観測が隠す欄になる |
 | 速さ | 下の実測 | 複製が約 111 ns（35 パーセント）、`observe` が約 205 ns（28 パーセント）増える（計算）。動きごとの費用は測っていない |
@@ -329,7 +329,7 @@ struct Listener {
 | L2 | 同じ。ほかに `obscheck.rs` の相手の窓 | Swamp Hag、Lighthouse、Enchantress |
 | T | `turn.rs`、`zones.rs`、`card.rs`、`obscheck.rs` の `places` | Watchtower、Den of Sin、Tunnel |
 | P | `turn.rs`、`docs/rules/turn-structure.md`、`verify_turns.rs` | Villa、Treasury、Wine Merchant |
-| A | `turn.rs`、`card.rs`、`setup.rs` の段 | Crown、Procession、Crystal Ball |
+| A | `turn.rs`、`card.rs`、`setup.rs` の段 | Crown、Procession、Crystal Ball、Specialist |
 | O | `turn.rs`、`card.rs`、`observe.rs`、`obscheck.rs` | Guard Dog、Fool's Gold、Masquerade |
 | H | `turn.rs`、`state.rs`、`observe.rs` | Smugglers、Monastery |
 | E | `turn.rs` の `ExtraTurns`、`verify_turns.rs` | Mission、Seize the Day |
@@ -357,7 +357,6 @@ struct Listener {
 | Capitalism、Enlightenment | 種別がターンで変わるので、種別を読む全部の札と検査の記録に触る |
 | Shadow の 5 枚 | 裏面の情報が、観測、サンプリング、検査の3つに欄を足す。5 枚のために払う費用が最も大きい |
 | Fleet、Voyage、Island Folk、Seize the Day | ターンの順の検査を作り直す単位にまとめる |
-| Promo の 13 枚 | 規則の文書がまだない（`docs/rules/cards/` に promo がない）。文書があれば、4 枚は回 0 で作れる |
 
 ## 外れるとしたら
 

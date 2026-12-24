@@ -79,6 +79,8 @@ pub(super) struct NocturneRecord {
     lost: Option<Player>,
     /// The card the choice of the step takes from a hand to play it.
     picked: Option<CardId>,
+    /// The step's answer trades a Pixie for its Boon.
+    pixie: bool,
     /// A Cursed Village played where its own draws could not be counted, until the next decision
     /// of the turn.
     village: Option<Player>,
@@ -128,13 +130,25 @@ impl NocturneRecord {
     /// A choice made in `s`; `None` for one the run loop made inside a step.
     pub(super) fn see(&mut self, s: Option<&State>, d: Decision, c: Choice) {
         let p = d.subject;
+        if s.is_some() {
+            self.pixie = matches!((d.kind.asker, c), (Asker::Card(id::PIXIE), Choice::Card(_)));
+        }
         if c.is_token_move(d.kind) {
             return;
         }
         if let (Some(_), Choice::Card(card)) = (s, c) {
             let hand = match (d.kind.asker, d.kind.step) {
                 (Asker::Turn(Phase::Action), 0) => true,
-                (Asker::Card(by), 0) => [id::THRONE_ROOM, id::KINGS_COURT, id::SHOP, id::CONCLAVE].contains(&by),
+                (Asker::Card(by), 0) => [
+                    id::THRONE_ROOM,
+                    id::KINGS_COURT,
+                    id::CROWN,
+                    id::PROCESSION,
+                    id::SPECIALIST,
+                    id::SHOP,
+                    id::CONCLAVE,
+                ]
+                .contains(&by),
                 _ => false,
             };
             self.picked = hand.then_some(card);
@@ -214,13 +228,11 @@ impl NocturneRecord {
         &mut self,
         before: &State,
         s: &State,
-        d: Decision,
         (log, other): (&[Entry], Option<usize>),
     ) -> Option<String> {
         if s.turn.number != before.turn.number {
             self.idols = 0;
         }
-        let pixie = matches!(d.kind.asker, Asker::Card(id::PIXIE));
         let (picked, mut first) = (self.picked.take(), true);
         for (i, e) in log.iter().enumerate() {
             match e {
@@ -260,7 +272,7 @@ impl NocturneRecord {
                     }
                 }
                 Entry::Moved { verb: Verb::Trash | Verb::TrashThis, cards, .. }
-                    if pixie && cards.contains(&id::PIXIE) =>
+                    if self.pixie && cards.contains(&id::PIXIE) =>
                 {
                     self.received[0] += 2;
                 }

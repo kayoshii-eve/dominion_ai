@@ -207,7 +207,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 338] = [
+const RUNS: [Runs; 345] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -824,6 +824,19 @@ const RUNS: [Runs; 338] = [
     row(id::GOLD_MINE, 4, 2, 0),
     // Two asks; the trash keeps `Trashed`, `Deliver` and the window.
     row(id::ENGINEER, 2, 3, 0).trashes(1),
+    // Renaissance and Adventures. The ask and the cut under it; the answer's gain over the cut.
+    row(id::INVENTOR, 2, 2, 0),
+    // An Event: the larger next hand.
+    row(id::EXPEDITION, 1, 0, 0),
+    // Two Actions, the look and the ask; the answer's take.
+    row(id::MOUNTAIN_VILLAGE, 3, 1, 0),
+    // A gain brings one more, which brings none.
+    row(id::EXPERIMENT, 3, 0, 0).on_gain(1),
+    row(id::QUEST, 1, 2, 0),
+    // The take's three frames over the frame that keeps the look, which the trash's continuation
+    // wrote; more than the trash, its continuation and its window.
+    row(id::RAZE, 2, 4, 0).trashes(1),
+    row(id::SCOUTING_PARTY, 4, 3, 0),
     // Menagerie Events: `plan` counts the frames of the `BUY` hook (`bought_bound_of`).
     // A gain.
     row(id::RIDE, 1, 0, 0),
@@ -1373,8 +1386,9 @@ impl Kingdom {
     fn may_inherit(&self, c: CardId) -> bool {
         let on_c = self.traits.as_slice().iter().filter(|(_, pile)| kinds_in_pile(pile).contains(&c));
         let cheaper = on_c.filter_map(|&(t, _)| Impl::of(t).and_then(Impl::trait_rule)).map(|t| t.cheaper).sum::<u8>();
-        // Highway and Bridge take a coin off each time they are played, so they put no limit on the reach.
-        let highway = [id::HIGHWAY, id::BRIDGE].iter().any(|&c| self.has(c));
+        // Highway, Bridge and Inventor take a coin off each time they are played, so they put no limit on the
+        // reach.
+        let highway = [id::HIGHWAY, id::BRIDGE, id::INVENTOR].iter().any(|&c| self.has(c));
         lies_and_plays(c)
             && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (highway || cost.coins <= 4 + cheaper))
     }
@@ -2436,7 +2450,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 286, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 293, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2586,6 +2600,11 @@ mod tests {
                 s.tokens[0].inherited = crate::state::Heir::Bought(Some(slot(&s, id::VILLAGE)));
             }
             let me = Me::new(P0, host, This::InPlay, k);
+            if r.card == id::MOUNTAIN_VILLAGE {
+                // Its longer hook looks through the discard pile.
+                let other = slot(&s, id::COPPER);
+                s.zones.apply(&s.kinds, P0, P0, Move::Gain(other, crate::turn::GainTo::Discard), &mut rng);
+            }
             s.behavior(k).play(&s, &mut steps, me);
             assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
             assert_eq!(steps.holds() > 0, r.holds, "{}", r.card.name());
@@ -3081,6 +3100,14 @@ mod tests {
             "Craftsman cont",
             "Gold Mine cont",
             "Engineer plan",
+            "Inventor plan",
+            "Inventor cont",
+            "Expedition plan",
+            "Mountain Village cont",
+            "Quest plan",
+            "Quest cont",
+            "Raze plan",
+            "Scouting Party cont",
             // Events beside the base cards, at most the five frames of Copper's play from "play all".
             "Ride plan",
             "Bargain plan",
@@ -4210,6 +4237,22 @@ mod tests {
         }
     }
 
+    /// The kingdoms of pool 68: setup refuses none.
+    #[test]
+    fn looks_b_pool_bounds_and_the_kingdoms_setup_refuses() {
+        let mut rng = Rng::new(68);
+        let (mut refused, mut worst) = (0u32, 0);
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::LOOKS_B_POOL);
+            match k.capacity() {
+                Ok(()) => worst = worst.max(k.stack_bound()),
+                Err(_) => refused += 1,
+            }
+        }
+        println!("20,000 kingdoms of pool 68: refused {refused}; worst accepted stack bound {worst}");
+        assert_eq!(refused, 0);
+    }
+
     /// The kingdoms of pool 65, as drawn and with the three piles of several kinds put into each:
     /// setup refuses none, and the eight Castles leave the kinds well under `MAX_KINDS`.
     #[test]
@@ -4352,6 +4395,15 @@ mod tests {
         g.step(card(id::MINING_VILLAGE));
         g.step(crate::decision::Choice::Mode(1));
         assert_eq!(g.max.stack, 2 + 3 + 1);
+        // Raze's trash of itself, with no other card in hand, reaches the same.
+        let k = twice(&["Raze"]);
+        let bound = k.stack_bound();
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::RAZE], &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        g.step(card(id::RAZE));
+        println!("Raze {:?}", (g.max.stack, bound));
+        assert!(g.max.stack <= bound);
         // Engineer gains before its trash, so the trash reaches the same.
         let k = twice(&["Engineer"]);
         let mut g = Game::of(k, Rules::default(), 17);

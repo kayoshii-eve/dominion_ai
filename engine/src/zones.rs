@@ -888,8 +888,10 @@ pub(crate) enum Move {
     /// Public. A new top, when the last of its kind went, is drawn once all have left: what lies on
     /// top in between is not shown.
     DiscardToDeckShown(Slot, u8),
-    /// Discard pile to hand, revealed (Settlers' Copper). Public.
-    DiscardToHand(Slot),
+    /// Discard pile to hand after a search. Public when `true`, the card revealed (Settlers'
+    /// Copper); else the owner's (Mountain Village), and everybody sees which card it was only
+    /// when the top of the pile went.
+    DiscardToHand(Slot, bool),
     /// Hand to the open set-aside group. Public.
     SetAside(Slot),
     /// Hand to the Tavern mat (Miser's Copper). Public.
@@ -995,6 +997,7 @@ impl Move {
             | Move::LookDiscard
             | Move::Topdeck(_)
             | Move::DiscardToDeck(_)
+            | Move::DiscardToHand(_, false)
             | Move::PlaceKnown(..)
             | Move::TopToVillage
             | Move::VillageToHand
@@ -1024,7 +1027,7 @@ impl Move {
             | Move::Discard(..)
             | Move::RevealTopdeck(_)
             | Move::DiscardToDeckShown(..)
-            | Move::DiscardToHand(_)
+            | Move::DiscardToHand(_, true)
             | Move::SetAside(_)
             | Move::ToTavern(_)
             | Move::AsideToHand(_)
@@ -1274,7 +1277,7 @@ impl Zones {
             Move::Topdeck(card) | Move::RevealTopdeck(card) => self.mv(Loc::Hand(p), card, Loc::Deck(p), l, pick),
             Move::DiscardToDeck(card) => self.mv(Loc::Discard(p), card, Loc::Deck(p), l, pick),
             Move::DiscardToDeckShown(card, n) => self.discard_to_deck_shown(p, card, n, pick),
-            Move::DiscardToHand(card) => self.mv(Loc::Discard(p), card, Loc::Hand(p), l, pick),
+            Move::DiscardToHand(card, _) => self.mv(Loc::Discard(p), card, Loc::Hand(p), l, pick),
             Move::SetAside(card) => self.mv(Loc::Hand(p), card, Loc::Aside(p), l, pick),
             Move::ToTavern(card) => self.mv(Loc::Hand(p), card, Loc::Tavern(p), l, pick),
             Move::AsideToHand(card) => self.mv(Loc::Aside(p), card, Loc::Hand(p), l, pick),
@@ -2647,13 +2650,7 @@ impl Zones {
     pub(in crate::kernel) fn scribble_free_records(&mut self) {
         for ix in (0..IN_PLAY_CAP).filter(|&ix| !self.play.live.contains(ix)) {
             let c = &mut self.play.cards[ix];
-            *c = Played {
-                gen: c.gen.wrapping_add(ix as u8 | 1),
-                owner: Player::P1,
-                by: 0,
-                kept: 1,
-                ..*c
-            };
+            *c = Played { gen: c.gen.wrapping_add(ix as u8 | 1), owner: Player::P1, by: 0, kept: 1, ..*c };
         }
     }
 
@@ -3498,11 +3495,21 @@ mod tests {
         fx.om(P0).discard = counts(&[(COPPER, 1), (GOLD, 1)]);
         fx.om(P0).discard_seen = counts(&[(GOLD, 1)]);
         fx.om(P0).discard_top = Some(s(GOLD));
-        assert_eq!(fx.apply(P0, Move::DiscardToHand(s(COPPER))), outcome(1, Some(s(COPPER))));
+        assert_eq!(fx.apply(P0, Move::DiscardToHand(s(COPPER), true)), outcome(1, Some(s(COPPER))));
         assert_eq!(fx.o(P0).hand.get(s(COPPER)), hand.get(s(COPPER)) + 1);
         assert_eq!(fx.o(P0).hand_seen.get(s(COPPER)), 1, "the other player saw it come");
         assert_eq!((fx.o(P0).discard_top, fx.o(P0).discard.total()), (Some(s(GOLD)), 1));
-        assert_eq!(fx.apply(P0, Move::DiscardToHand(s(COPPER))), NOTHING, "none is left");
+        assert_eq!(fx.apply(P0, Move::DiscardToHand(s(COPPER), true)), NOTHING, "none is left");
+        // Unshown, a card from under the top stays the owner's; the top, the last of its kind, is
+        // known to both, for the pile shows another.
+        let mut fx = Fx::new();
+        fx.om(P0).discard = counts(&[(COPPER, 1), (GOLD, 1), (ESTATE, 1)]);
+        fx.om(P0).discard_seen = counts(&[(GOLD, 1)]);
+        fx.om(P0).discard_top = Some(s(GOLD));
+        fx.apply(P0, Move::DiscardToHand(s(COPPER), false));
+        assert_eq!(fx.o(P0).hand_seen.get(s(COPPER)), 0, "the other player saw nothing come");
+        fx.apply(P0, Move::DiscardToHand(s(GOLD), false));
+        assert_eq!(fx.o(P0).hand_seen.get(s(GOLD)), 1);
     }
 
     /// Two copies that go in one move leave one new top, and the other player learns of no card
@@ -4500,7 +4507,7 @@ mod tests {
                     }
                 }
                 "DiscardToHand" => match self.one_of(&self.present(Loc::Discard(p))) {
-                    Some(k) => Move::DiscardToHand(k),
+                    Some(k) => Move::DiscardToHand(k, self.below(2) == 1),
                     None => return false,
                 },
                 "GainFromTrash" => match self.one_of(&self.present(Loc::Trash)) {
@@ -4727,7 +4734,10 @@ mod tests {
                 }
                 "DiscardToDeck" => Move::DiscardToDeck(any(self, Loc::Discard(p))?),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(any(self, Loc::Discard(p))?, 1),
-                "DiscardToHand" => Move::DiscardToHand(any(self, Loc::Discard(p))?),
+                "DiscardToHand" => {
+                    let k = any(self, Loc::Discard(p))?;
+                    Move::DiscardToHand(k, self.below(2) == 1)
+                }
                 "PlaceKnown" => {
                     let at = self.below(3);
                     let seen = self.seen_from(p, at);
@@ -5000,7 +5010,7 @@ mod tests {
                 "RevealTopdeck" => Move::RevealTopdeck(card),
                 "DiscardToDeck" => Move::DiscardToDeck(card),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(card, n),
-                "DiscardToHand" => Move::DiscardToHand(card),
+                "DiscardToHand" => Move::DiscardToHand(card, n % 2 == 1),
                 "SetAside" => Move::SetAside(card),
                 "ToTavern" => Move::ToTavern(card),
                 "AsideToHand" => Move::AsideToHand(card),
@@ -5278,7 +5288,7 @@ mod tests {
                 "RevealTopdeck" => Move::RevealTopdeck(self.one_in(hand)?),
                 "DiscardToDeck" => Move::DiscardToDeck(self.one_in(Loc::Discard(P0))?),
                 "DiscardToDeckShown" => Move::DiscardToDeckShown(self.one_in(Loc::Discard(P0))?, 1),
-                "DiscardToHand" => Move::DiscardToHand(self.one_in(Loc::Discard(P0))?),
+                "DiscardToHand" => Move::DiscardToHand(self.one_in(Loc::Discard(P0))?, to % 2 == 0),
                 "TakeMoved" => {
                     let from = [hand, Loc::DiscardTop(P0)][at % 2];
                     Move::TakeMoved(self.one_in(from)?, from, Loc::Deck(P0))

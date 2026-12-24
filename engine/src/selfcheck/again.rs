@@ -28,21 +28,13 @@ const REPEATS: [(CardId, u8); 6] = [
 ];
 
 /// The cards whose own instructions trash them from play, some without a question (Small Castle with no
-/// Castle in hand). An Estate does what the
-/// card set aside for it does.
-const TRASH_THEMSELVES: [CardId; 7] = [
-    id::TREASURE_MAP,
-    id::TRAGIC_HERO,
-    id::PIXIE,
-    id::ACTING_TROUPE,
-    id::HORN_OF_PLENTY,
-    id::ESTATE,
-    id::SMALL_CASTLE,
-];
+/// Castle in hand). An Estate that plays the card set aside for it is not that card, and stays.
+const TRASH_THEMSELVES: [CardId; 6] =
+    [id::TREASURE_MAP, id::TRAGIC_HERO, id::PIXIE, id::ACTING_TROUPE, id::HORN_OF_PLENTY, id::SMALL_CASTLE];
 
 /// The cards that offer to trash themselves from play, with the answer that does.
-const OFFERS_TRASH: [(CardId, Choice); 2] =
-    [(id::MINING_VILLAGE, Choice::Mode(1)), (id::ENGINEER, Choice::Mode(1))];
+const OFFERS_TRASH: [(CardId, Choice); 3] =
+    [(id::MINING_VILLAGE, Choice::Mode(1)), (id::ENGINEER, Choice::Mode(1)), (id::RAZE, Choice::Mode(0))];
 
 /// Games with one of the cards, and what they did. Printed only when a game had one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -79,7 +71,11 @@ impl Again {
 #[derive(Clone, Copy, Debug)]
 enum Under {
     /// A play of `card`, which may still ask `asks` times. `owes`: its player had a card for it.
-    Play { card: CardId, asks: u8, owes: bool },
+    Play {
+        card: CardId,
+        asks: u8,
+        owes: bool,
+    },
     Pick(Pick),
 }
 
@@ -302,10 +298,14 @@ impl AgainRecord {
         }
         let asks = REPEATS.iter().any(|r| r.0 == card) || card == id::CRYSTAL_BALL;
         let times = if replaced || !asks { 0 } else { 1 + u8::from(reckless_pile(before) == Some(card)) };
-        // The card itself, or the same card just picked, may have been in the hand before the step.
+        // The card itself, or the same card just picked, may have been in the hand before the step. A
+        // turn that ended with the play leaves the next hand to read, which says nothing of this one.
         let phase = before.turn.phase;
-        let owes =
-            CARDS.contains(&card) && finds(before, phase, p, card, Some(card)) && finds(s, phase, p, card, None);
+        let ended = s.turn.number != before.turn.number || s.turn.phase == Phase::Cleanup;
+        let owes = CARDS.contains(&card)
+            && !ended
+            && finds(before, phase, p, card, Some(card))
+            && finds(s, phase, p, card, None);
         self.under.push(Under::Play { card, asks: times, owes });
         wrong
     }
@@ -313,9 +313,7 @@ impl AgainRecord {
     /// A card left play for the trash. `offer`: it answered its own offer.
     fn trash(&mut self, (before, s): (&State, &State), p: Player, card: CardId, offer: bool) -> Option<String> {
         let own = self.latest(|u| matches!(u, Under::Play { card: x, .. } if *x == card));
-        let ready = |u: &Under| {
-            matches!(u, Under::Pick(x) if x.by == id::PROCESSION && x.card == card && x.left == 0 && !x.trashed && !x.gone)
-        };
+        let ready = |u: &Under| matches!(u, Under::Pick(x) if x.by == id::PROCESSION && x.card == card && x.left == 0 && !x.trashed && !x.gone);
         if let (false, Some(i)) = (offer, self.latest(ready)) {
             let wrong = self.close(i + 1, before, s);
             let Under::Pick(x) = &mut self.under[i] else { unreachable!("a pick") };
@@ -369,10 +367,12 @@ impl AgainRecord {
             _ => None,
         };
         let mut call = called == Some(id::ROYAL_CARRIAGE);
-        let offered = match d.kind.asker {
+        // The run loop answers a Raze with no card in hand.
+        let mut answers_given = std::iter::once((d, c)).chain(autos.iter().copied());
+        let offered = answers_given.find_map(|(d, c)| match d.kind.asker {
             Asker::Card(by) if OFFERS_TRASH.contains(&(by, c)) => Some(by),
             _ => None,
-        };
+        });
         let mut offer = offered.is_some();
         for (i, e) in log.iter().enumerate() {
             if i == own && own < log.len() {
@@ -393,8 +393,7 @@ impl AgainRecord {
                 Entry::Moved { player, verb: Verb::TrashThis, cards, .. } => cards
                     .iter()
                     .filter_map(|card| {
-                        let mine = *card == id::ESTATE || offered == Some(*card);
-                        let own = mine && std::mem::take(&mut offer);
+                        let own = offered == Some(*card) && std::mem::take(&mut offer);
                         self.trash((state, after), *player, *card, own)
                     })
                     .next(),
@@ -538,7 +537,7 @@ impl Pick {
 #[cfg(test)]
 mod tests {
     use super::super::kit::*;
-    use super::super::{replaced, Watched};
+    use super::super::{replaced, run, Agent, Config, Watched};
     use super::*;
     use crate::frame::Steps;
     use crate::view::Journal;
@@ -634,12 +633,30 @@ mod tests {
         let (village, smithy) = (card(VILLAGE), card(SMITHY));
         let cases: &[Case] = &[
             (crown, top, &[card(CROWN), village], |_, log| log.retain(|e| !again(e)), "Crown owes 1 more plays"),
-            (crown, top, &[card(CROWN), village], |_, log| twice(log, again), "Village played again, which nothing owed"),
+            (
+                crown,
+                top,
+                &[card(CROWN), village],
+                |_, log| twice(log, again),
+                "Village played again, which nothing owed",
+            ),
             (crown, top, &[card(CROWN), village], |_, log| other(log, again, SMITHY), "Smithy played again for Crown"),
             (crown, top, &[card(CROWN), village], |_, log| other(log, |_| true, SMITHY), "Smithy played for Crown"),
             (crown, top, &[card(CROWN)], |g, _| g.step(Choice::Stop), "Crown had a card to ask about"),
-            (procession, top, &[card(PROCESSION), village], |_, log| log.retain(|e| !verb(e, Verb::TrashThis)), "still in play"),
-            (procession, top, &[card(PROCESSION), village], |_, log| twice(log, |e| verb(e, Verb::TrashThis)), "no Procession was due"),
+            (
+                procession,
+                top,
+                &[card(PROCESSION), village],
+                |_, log| log.retain(|e| !verb(e, Verb::TrashThis)),
+                "still in play",
+            ),
+            (
+                procession,
+                top,
+                &[card(PROCESSION), village],
+                |_, log| twice(log, |e| verb(e, Verb::TrashThis)),
+                "no Procession was due",
+            ),
             (
                 procession,
                 top,
@@ -655,14 +672,38 @@ mod tests {
                 |_, log| twice(log, |e| verb(e, Verb::Gain)),
                 "Procession gained 2 Smithy",
             ),
-            (mine, top, &[card(PROCESSION), card(MINING_VILLAGE), Choice::Mode(1)], |_, log| {
-                log.push(Entry::Moved { player: P0, verb: Verb::TrashThis, count: 1, cards: vec![MINING_VILLAGE], top: None })
-            }, "Procession"),
+            (
+                mine,
+                top,
+                &[card(PROCESSION), card(MINING_VILLAGE), Choice::Mode(1)],
+                |_, log| {
+                    log.push(Entry::Moved {
+                        player: P0,
+                        verb: Verb::TrashThis,
+                        count: 1,
+                        cards: vec![MINING_VILLAGE],
+                        top: None,
+                    })
+                },
+                "Procession",
+            ),
             (mines, top, &[card(PROCESSION), card(MINING_VILLAGE), Choice::Mode(0), Choice::Mode(0)], RIGHT, ""),
             (specialist, top, &[card(SPECIALIST), smithy, AGAIN], |_, log| log.clear(), "Specialist owes 1 more plays"),
             (specialist, top, &[card(SPECIALIST), smithy, AGAIN], |_, log| twice(log, again), "nothing owed"),
-            (specialist, top, &[card(SPECIALIST), smithy, COPY], |_, log| log.clear(), "Specialist gained 0 Smithy, 1 due"),
-            (specialist, top, &[card(SPECIALIST), smithy, COPY], |_, log| twice(log, |_| true), "gained 2 Smithy, 1 due"),
+            (
+                specialist,
+                top,
+                &[card(SPECIALIST), smithy, COPY],
+                |_, log| log.clear(),
+                "Specialist gained 0 Smithy, 1 due",
+            ),
+            (
+                specialist,
+                top,
+                &[card(SPECIALIST), smithy, COPY],
+                |_, log| twice(log, |_| true),
+                "gained 2 Smithy, 1 due",
+            ),
             (specialist, top, &[card(SPECIALIST), smithy], |g, _| g.step(COPY), "did not ask"),
             (crystal, &[GOLD, SILVER], &[card(CRYSTAL_BALL), PLAY], from_hand, "Crystal Ball took Gold"),
             (crystal, &[SILVER], &[card(CRYSTAL_BALL), PLAY], |_, log| other(log, |_| true, GOLD), "followed"),
@@ -691,6 +732,31 @@ mod tests {
                     assert!(name(&found).contains(what), "{choices:?}: {found:?}, not {what}");
                 }
             }
+        }
+    }
+
+    /// Procession trashes from play a card that another record would take for the trash its own text
+    /// asks for (Raze, Pixie), or that draws when trashed (Rats) after a Way's play; the last play of a
+    /// turn can be a card with nothing to pick. Games of few cards bring each about often.
+    #[test]
+    fn the_other_records_know_whose_trash_it_is() {
+        const POOL: [&str; 11] = [
+            "Procession",
+            "Rats",
+            "Raze",
+            "Pixie",
+            "Farmland",
+            "Market Square",
+            "Village",
+            "Festival",
+            "Way of the Mouse",
+            "Way of the Pig",
+            "Inheritance",
+        ];
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 580, agent, turn_cap: 400, pool: &POOL });
+            assert_eq!(r.failures(), 0, "{r}");
+            assert!(r.again.picks[1] > 100, "{r}");
         }
     }
 }

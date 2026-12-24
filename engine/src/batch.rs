@@ -1911,6 +1911,7 @@ mod tests {
             "Highway",
             "Hoard",
             "Humble Castle",
+            "Inventor",
             "Island",
             "Lighthouse",
             "Monument",

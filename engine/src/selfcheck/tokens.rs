@@ -15,7 +15,7 @@
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, Artifact, CardId, Player};
 use crate::state::{Heir, State};
-use crate::turn::{Phase, TurnKind};
+use crate::turn::{Flag, Phase, TurnKind};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
@@ -74,7 +74,7 @@ const DRAWS_ONE: [CardId; 48] = [
 ];
 
 /// The cards a play of which may draw one card for its player, by what is chosen or counted.
-const MAY_DRAW_ONE: [CardId; 17] = [
+const MAY_DRAW_ONE: [CardId; 18] = [
     id::APPRENTICE,
     id::ARTIST,
     id::CELLAR,
@@ -92,6 +92,7 @@ const MAY_DRAW_ONE: [CardId; 17] = [
     id::STOREROOM,
     id::SWAMP_SHACKS,
     id::TOWN,
+    id::MOUNTAIN_VILLAGE,
 ];
 
 /// The cards a play of which may draw one card for the other player.
@@ -256,7 +257,8 @@ pub(super) fn next_hand(before: &State, token: Lies, gifts: u16) -> Vec<u16> {
 /// `next_hand` with nothing said of the Flag.
 pub(super) fn hand_sizes(before: &State, token: Lies, gifts: u16) -> Vec<u16> {
     let usual = u16::from(before.turn.cleanup_draw);
-    let outpost = before.slot_of(id::OUTPOST).map_or(usual, |_| 3);
+    let can_outpost = before.slot_of(id::OUTPOST).is_some() && !before.turn.has(Flag::OutpostPlayed);
+    let outpost = if can_outpost { usual - 2 } else { usual };
     [usual, outpost].iter().flat_map(|n| token.takes().iter().map(move |less| n - less + gifts)).collect()
 }
 
@@ -317,6 +319,7 @@ impl TokenRecord {
         log: &[Entry],
         other: Option<usize>,
         trashes: &mut TrashRecord,
+        looked_taken: u16,
     ) {
         let turn = before.turn.player;
         let t = turn.index();
@@ -350,9 +353,9 @@ impl TokenRecord {
                 self.attacked = None;
             }
         }
-        // The cards Catacombs took from those looked at show as drawn, and are not.
+        // The cards Catacombs and Raze took from those looked at show as drawn, and are not.
         let takes = (d.kind.asker, d.kind.step, c) == (Asker::Card(id::CATACOMBS), 0, Choice::Mode(0));
-        let mut taken = if takes { u16::from(before.looked(d.subject)) } else { 0 };
+        let mut taken = if takes { u16::from(before.looked(d.subject)) } else { looked_taken };
         // The step can stop in the Clean-up, once the next hand is drawn (The River's Gift).
         let ended = !same_turn || s.result.is_some() || s.turn.phase == Phase::Cleanup;
         let mut cleaned = before.turn.phase == Phase::Cleanup;
@@ -377,9 +380,7 @@ impl TokenRecord {
                         self.played(before.has_way(), player, card);
                     }
                     let victim = player.other();
-                    // A Lighthouse stays in play for as long as it keeps Attacks off.
-                    let lit = before.slot_of(id::LIGHTHOUSE).is_some_and(|k| before.count(Loc::InPlay(victim), k) > 0);
-                    if card == id::RELIC && !lit {
+                    if card == id::RELIC && !super::shielded(before, victim) {
                         if asked(victim) {
                             self.attacked = Some(victim);
                         } else {
@@ -415,9 +416,10 @@ impl TokenRecord {
                         self.card[player.index()] = Lies::No;
                     }
                     // Acting Troupe's trash is no choice.
-                    Verb::TrashThis if cards.contains(&id::ACTING_TROUPE) => {
+                    // Neither is Raze's trash of itself, whose choice names no card.
+                    Verb::TrashThis if cards.contains(&id::ACTING_TROUPE) || cards.contains(&id::RAZE) => {
                         trashes.by[player.index()] += 1;
-                        self.reckless_gone += u64::from(reckless_pile(s) == Some(id::ACTING_TROUPE));
+                        self.reckless_gone += u64::from(reckless_pile(s).is_some_and(|c| cards.contains(&c)));
                         trashes.possessed += u64::from(before.turn.kind == TurnKind::Possessed && turn == player);
                     }
                     _ => {}
@@ -603,7 +605,7 @@ mod tests {
                 spoil(&mut g);
             }
             let log = watched.journal.in_order_seen_by(P0);
-            r.read(&before, &g.s, d, c, &log, None, &mut TrashRecord::default());
+            r.read(&before, &g.s, d, c, &log, None, &mut TrashRecord::default(), 0);
             if let Some(wrong) = r.differs(&before, &g.s, 0) {
                 return wrong;
             }
@@ -834,8 +836,28 @@ mod tests {
             let mut watched = Watched { inner: g.rng, journal: Journal::default() };
             g.s.step_with(Choice::Stop, &mut watched, &mut Steps::measuring()).expect("legal");
             let log = watched.journal.in_order_seen_by(P0);
-            r.read(&before, &g.s, d, Choice::Stop, &log, None, &mut TrashRecord::default());
+            r.read(&before, &g.s, d, Choice::Stop, &log, None, &mut TrashRecord::default(), 0);
             assert_eq!((g.size(Loc::Hand(P0)), g.s.turn.phase, r.at_cleanup), (hand, Phase::Cleanup, at_cleanup));
+        }
+    }
+
+    /// Relic's Attack reaches a player unless a Lighthouse lies before them.
+    #[test]
+    fn a_lighthouse_keeps_relics_token_off() {
+        let cases: [(CardId, fn(&mut Game)); 2] =
+            [(id::LIGHTHOUSE, |g| marks(g, P0, CARD)), (id::FESTIVAL, |g| marks(g, P0, 0))];
+        for (theirs, spoil) in cases {
+            let start = || {
+                let mut g = Game::new(&["Relic", "Lighthouse", "Festival"]);
+                g.arrange(P0, &[theirs], &[id::COPPER; 12], &[], &[]);
+                g.arrange(P1, &[id::RELIC, id::COPPER], &[id::COPPER; 5], &[], &[]);
+                g.action_phase();
+                g.play(theirs);
+                g.until(P1, Phase::Treasure);
+                g
+            };
+            assert_eq!(says(start(), &[Choice::Card(id::RELIC)], |_| {}), "", "{}", theirs.name());
+            assert_ne!(says(start(), &[Choice::Card(id::RELIC)], spoil), "", "{}", theirs.name());
         }
     }
 
