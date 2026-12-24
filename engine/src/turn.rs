@@ -425,6 +425,8 @@ pub(crate) enum Counter {
     LoseCoins(u8),
     /// Potions to spend (`Turn::potions`).
     Potions(u8),
+    /// Debt taken by an instruction. It goes to who controls the turn, as a bought card's does.
+    Debt(u8),
     /// Coins off every cost this turn.
     Cheaper(u8),
     /// Victory tokens for a player. In a possessed turn the possessed player keeps them: of the
@@ -2284,7 +2286,7 @@ fn pay(s: &mut State, cost: Cost) {
     t.buys = t.buys.saturating_sub(1);
     t.bought = true;
     let tokens = &mut s.tokens[t.controller.index()];
-    tokens.debt = tokens.debt.saturating_add(cost.debt);
+    tokens.debt = tokens.debt.saturating_add(cost.debt.into());
 }
 
 /// Buying an Event or a Project is not a gain and moves no card: the purchase is logged for both players, and
@@ -2664,6 +2666,10 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 Counter::Coins(n) => gain_coins(s, n),
                 Counter::LoseCoins(n) => t.coins = t.coins.saturating_sub(n as u16),
                 Counter::Potions(n) => t.potions = t.potions.saturating_add(n),
+                Counter::Debt(n) => {
+                    let debt = &mut s.tokens[t.controller.index()].debt;
+                    *debt = debt.saturating_add(n.into());
+                }
                 Counter::Cheaper(n) => t.cheaper = t.cheaper.saturating_add(n),
                 Counter::VpTokens(p, n) => {
                     let vp = &mut s.tokens[p.index()].vp;

@@ -253,6 +253,19 @@ def test_a_run_killed_or_told_to_stop_goes_on_as_if_it_had_not(tmp_path, monkeyp
         way_a.go(way_a.Run(way_a.Config("xxs", 4), "cpu"), tmp_path / "parts", 1e4, 2, 2, 4, [])
 
 
+def test_a_run_whose_card_vectors_start_from_their_effects_goes_on_from_its_save(tmp_path):
+    settings = Settings(decisions=500, minibatch=256)
+    config = way_a.Config("xxs", 3, KINGDOM, rows=4, settings=settings, card_vectors="effects")
+    way_a.go(way_a.Run(config, "cpu"), tmp_path, 1000, every=2, all_every=100, games=4, stop=[])
+    run = way_a.Run(config, "cpu")
+    way_a.go(run, tmp_path, 1500, every=2, all_every=100, games=4, stop=[])
+    assert run.decisions >= 1500 and run.net.card_map is not None
+    plain = way_a.Run(way_a.Config("xxs", 3, KINGDOM, rows=4, settings=settings), "cpu")
+    assert plain.net.card_map is None
+    with pytest.raises(ValueError, match="was started as"):
+        way_a.go(plain, tmp_path, 2000, every=2, all_every=100, games=4, stop=[])
+
+
 def test_the_buys_are_those_of_the_games_replayed():
     collector = Collector(4, SEED)
     record = collector.collect(Guesser(), 3000)

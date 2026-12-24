@@ -207,7 +207,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 328] = [
+const RUNS: [Runs; 334] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -801,6 +801,17 @@ const RUNS: [Runs; 328] = [
     row(id::GATHER, 0, 2, 0),
     // The draw and the pick. Its trash of many cards is `Kingdom::sea_trade_bound`.
     row(id::SEA_TRADE, 0, 0, 0),
+    // Cards around Debt. A draw, a counter and the Debt.
+    row(id::ROOT_CELLAR, 3, 0, 0),
+    row(id::IMPERIAL_ENVOY, 3, 0, 0),
+    // The draw, the Action and the pick; its gain gives a Buy.
+    row(id::FORUM, 3, 1, 0).on_gain(1),
+    // The Debt and the ask; the answer's gain.
+    row(id::CRAFTSMAN, 2, 1, 0),
+    // The draw, the Action, the Buy and the ask; the answer's gain over its Debt.
+    row(id::GOLD_MINE, 4, 2, 0),
+    // Two asks; the trash keeps `Trashed`, `Deliver` and the window.
+    row(id::ENGINEER, 2, 3, 0).trashes(1),
     // Menagerie Events: `plan` counts the frames of the `BUY` hook (`bought_bound_of`).
     // A gain.
     row(id::RIDE, 1, 0, 0),
@@ -1785,6 +1796,44 @@ impl Kingdom {
         self.build(rules, chance)
     }
 
+    /// A game taken up at the start of turn `turn` (both players' turns counted, from 1): each
+    /// player owns `decks`, just shuffled, `trash` lies in the trash and the rest is in the Supply.
+    /// `None` for cards the game does not have, or on turn 0.
+    pub fn start_later(
+        &self,
+        rules: Rules,
+        turn: u16,
+        decks: [&[(CardId, u8)]; Player::COUNT],
+        trash: &[(CardId, u8)],
+        chance: &mut dyn Chance,
+    ) -> Result<Option<State>, SetupError> {
+        let mut s = self.start(rules, chance)?;
+        let kinds = s.kinds;
+        let counts = |cards: &[(CardId, u8)]| {
+            cards.iter().try_fold(Counts::default(), |all, &(c, n)| {
+                let k = kinds.slots().find(|&k| kinds.id_of(k) == c)?;
+                Some(all.with(k, all.get(k).checked_add(n)?))
+            })
+        };
+        let dealt = || s.zones.dealt_out([counts(decks[0])?, counts(decks[1])?], counts(trash)?);
+        let Some((mut zones, before)) = dealt().zip(turn.checked_sub(1)) else {
+            return Ok(None);
+        };
+        for p in [Player::P0, Player::P1] {
+            for _ in 0..FIRST_HAND {
+                zones.apply(&kinds, p, p, Move::Draw, chance);
+            }
+        }
+        s.zones = zones;
+        s.turn = Turn { number: before, returned: true, ..Turn::default() };
+        s.tokens[0].normal_turns = before.div_ceil(2);
+        s.tokens[1].normal_turns = before / 2;
+        s.stack = Inline::default();
+        s.stack.push(Frame::Engine(EngineFrame::StartTurn));
+        s.run(chance);
+        Ok(Some(s))
+    }
+
     /// `start` without the check that the engine runs every card: for tests that need a card
     /// the loop does not run in a zone (Werewolf in hand).
     pub(in crate::kernel) fn build(&self, rules: Rules, chance: &mut dyn Chance) -> Result<State, SetupError> {
@@ -2338,7 +2387,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 276, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 282, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2969,6 +3018,11 @@ mod tests {
             "Artist plan",
             "Rice Broker plan",
             "Gather cont",
+            "Forum cont",
+            "Craftsman plan",
+            "Craftsman cont",
+            "Gold Mine cont",
+            "Engineer plan",
             // Events beside the base cards, at most the five frames of Copper's play from "play all".
             "Ride plan",
             "Bargain plan",
@@ -4072,6 +4126,22 @@ mod tests {
         assert_eq!(refused, 0);
     }
 
+    /// The kingdoms of pool 67: setup refuses none.
+    #[test]
+    fn debt_pool_bounds_and_the_kingdoms_setup_refuses() {
+        let mut rng = Rng::new(67);
+        let (mut refused, mut worst) = (0u32, 0);
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::DEBT_POOL);
+            match k.capacity() {
+                Ok(()) => worst = worst.max(k.stack_bound()),
+                Err(_) => refused += 1,
+            }
+        }
+        println!("20,000 kingdoms of pool 67: refused {refused}; worst accepted stack bound {worst}");
+        assert_eq!(refused, 0);
+    }
+
     /// The kingdoms of pool 65, as drawn and with the three piles of several kinds put into each:
     /// setup refuses none, and the eight Castles leave the kinds well under `MAX_KINDS`.
     #[test]
@@ -4212,6 +4282,15 @@ mod tests {
         g.arrange(P0, &[id::MINING_VILLAGE], &[id::COPPER; 3], &[], &[]);
         g.action_phase();
         g.step(card(id::MINING_VILLAGE));
+        g.step(crate::decision::Choice::Mode(1));
+        assert_eq!(g.max.stack, 2 + 3 + 1);
+        // Engineer gains before its trash, so the trash reaches the same.
+        let k = twice(&["Engineer"]);
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::ENGINEER], &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        g.step(card(id::ENGINEER));
+        g.step(card(id::SILVER));
         g.step(crate::decision::Choice::Mode(1));
         assert_eq!(g.max.stack, 2 + 3 + 1);
     }
@@ -4606,6 +4685,41 @@ mod tests {
             let k = crate::selfcheck::random_kingdom(&mut rng);
             assert!(k.start(Rules::default(), &mut Rng::new(1)).is_ok());
         }
+    }
+
+    /// Every card of the game is somewhere, each player holds a first hand of the deck given, and
+    /// the turn is the one asked for; cards the game does not have, and turn 0, are refused.
+    #[test]
+    fn a_game_taken_up_later_places_the_cards_named_and_no_others() {
+        let k = Kingdom::from_names(&["Village", "Smithy"], &[]).expect("runs");
+        let mut chance = crate::chance::Rng::new(7);
+        let mine = [(id::COPPER, 4), (id::VILLAGE, 3), (id::SMITHY, 2)];
+        let theirs = [(id::COPPER, 3), (id::ESTATE, 3)];
+        let all = k.start(Rules::default(), &mut chance).expect("starts").zones.census();
+        for (turn, mover) in [(1, Player::P0), (8, Player::P1), (9, Player::P0)] {
+            let s = k
+                .start_later(Rules::default(), turn, [&mine, &theirs], &[(id::COPPER, 5)], &mut chance)
+                .expect("starts")
+                .expect("the game has these cards");
+            assert_eq!((s.turn.number, s.turn.player), (turn, mover));
+            assert_eq!(s.zones.census(), all);
+            let of = |p, c| s.owned_named(p, c);
+            assert_eq!((s.owned(Player::P0), s.owned(Player::P1)), (9, 6));
+            assert_eq!(
+                (of(Player::P0, id::VILLAGE), of(Player::P0, id::SMITHY), of(Player::P1, id::ESTATE)),
+                (3, 2, 3)
+            );
+            for p in [Player::P0, Player::P1] {
+                assert_eq!(s.zones.size(Loc::Hand(p)), 5);
+            }
+        }
+        let mut refused = |turn, cards: &[(CardId, u8)]| {
+            let s = k.start_later(Rules::default(), turn, [cards, &[(id::VILLAGE, 5)]], &[], &mut chance);
+            assert!(s.expect("starts").is_none());
+        };
+        refused(3, &[(id::VILLAGE, 6)]);
+        refused(3, &[(id::WITCH, 1)]);
+        refused(0, &mine);
     }
 
     /// Merchant registers one later effect, so each player can hold one entry: 2. It registers
