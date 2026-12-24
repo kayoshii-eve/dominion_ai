@@ -53,7 +53,7 @@ pub(super) struct MovedBRecord {
     /// Effects registered in this turn, by player.
     standing: [u8; Player::COUNT],
     open: Vec<Gain>,
-    /// The gain of `open` the step in progress began with a yes to.
+    /// The gain of `open` whose card the answer of the step in progress moves, if the log has a move.
     yes: Option<usize>,
     /// The latest play of the log, if it was a Tracker, which a Way may replace.
     tracker: Option<Player>,
@@ -95,9 +95,10 @@ impl MovedBRecord {
         let Some(card) = super::moved::about(s) else { return };
         let at = self.open.iter().position(|g| g.by == p && g.card == card && g.asked < g.due);
         if !put {
-            // A Watchtower moved it, whatever its answer.
-            if let Some(i) = at {
-                self.open.remove(i);
+            // A Watchtower's trash moves it. Its deck does not move a card gained there (Q-0541).
+            match at {
+                Some(i) if m == 0 => drop(self.open.remove(i)),
+                at => self.yes = at,
             }
             return;
         }
@@ -169,6 +170,7 @@ impl MovedBRecord {
 #[cfg(test)]
 mod tests {
     use crate::selfcheck::kit::*;
+    use crate::turn::{GainTo, Step};
     use crate::Observation;
 
     const LEAVE: Choice = Choice::Mode(0);
@@ -565,6 +567,31 @@ mod tests {
             let open = vec![super::Gain { by: P0, card: id::SILVER, asked, due: 1, piled: Some(piled) }];
             let mut r = super::MovedBRecord { open, ..Default::default() };
             assert_eq!(r.differs(&g.s, &g.s, &[]).is_some(), missing, "asked {asked}, {piled} on the pile");
+        }
+    }
+
+    /// Q-0541: a Watchtower that "puts on the deck" a card gained there moves nothing, so the other
+    /// effects may still ask; its trash ends that.
+    #[test]
+    fn the_record_keeps_a_gain_a_watchtower_leaves_in_place() {
+        let mut g = Game::new(&["Watchtower"]);
+        g.arrange(P0, &[id::WATCHTOWER], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.run_steps(&[Step::Gain {
+            player: P0,
+            card: g.slot(id::SILVER),
+            to: GainTo::DeckTop,
+            own: true,
+            bought: false,
+        }]);
+        g.step(card(id::WATCHTOWER));
+        let d = g.s.decision().expect("trash or deck");
+        for (answer, kept) in [(DECK, 1), (LEAVE, 0)] {
+            let open = vec![super::Gain { by: P0, card: id::SILVER, asked: 0, due: 1, piled: None }];
+            let mut r = super::MovedBRecord { open, ..Default::default() };
+            r.see(&g.s, d, answer);
+            r.differs(&g.s, &g.s, &[]);
+            assert_eq!(r.open.len(), kept, "{answer:?}");
         }
     }
 }

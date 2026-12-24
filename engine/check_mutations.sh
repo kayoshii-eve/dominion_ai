@@ -3299,6 +3299,9 @@ expect the_moved_record_lets_any_number_of_questions "test result: FAILED" \
 expect the_moved_record_misses_no_question "test result: FAILED" \
   "edit src/selfcheck/moved_b.rs 's/g\.asked < g\.due && g\.piled/false \&\& g.piled/'" \
   "the_record_reports_a_question_missing"
+expect the_moved_record_drops_a_gain_a_watchtower_left "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/Some\(i\) if m == 0 =>/Some(i) =>/'" \
+  "the_record_keeps_a_gain_a_watchtower"
 expect sewers_bound_hears_no_landscape "test result: FAILED" \
   "edit src/setup.rs 's/usize::from\(self\.rows\(table\)\.any/usize::from(rows().any/'" \
   "sewers_loop_counts_the_marks"
