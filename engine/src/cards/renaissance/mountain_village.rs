@@ -1,7 +1,6 @@
 //! Two more Actions; then a card of the discard pile is taken into the hand, and only with none to
 //! take is a card drawn instead (`docs/rules/cards/renaissance.md`, Mountain Village). The card
-//! goes by way of the top of the deck, so the other player sees of it what Harbinger shows: the
-//! pile's top stays the same card unless that was the one taken.
+//! taken is not revealed: the pile's top stays the same card unless that was the one taken.
 
 use crate::card::prelude::*;
 
@@ -42,9 +41,7 @@ impl Decide<MountainVillage> for FromDiscard {
     }
 
     fn resume(self, h: Hook<'_, MountainVillage>, card: Slot) {
-        let mut p = h.plan();
-        p.discard_to_deck(self.owner, card);
-        p.take_looked(self.owner, 1);
+        h.plan().take_discard(self.owner, card);
     }
 }
 
@@ -115,5 +112,26 @@ mod tests {
         let mut g = village(&[id::GOLD, id::ESTATE]);
         g.step(card(id::ESTATE));
         assert_eq!((g.top_of_discard(P0), g.seen(P1, Loc::Hand(P0), id::ESTATE)), (Some(id::GOLD), 1));
+    }
+
+    /// A copy of the top's kind leaves that kind on top, so the other player learns nothing of it.
+    #[test]
+    fn a_copy_of_the_top_is_taken_unseen() {
+        let mut g = village(&[id::GOLD, id::ESTATE, id::ESTATE]);
+        assert_eq!(g.top_of_discard(P0), Some(id::ESTATE));
+        g.step(card(id::ESTATE));
+        assert_eq!((g.top_of_discard(P0), g.seen(P1, Loc::Hand(P0), id::ESTATE)), (Some(id::ESTATE), 0));
+        assert_eq!(g.size(Loc::Deck(P0)), 5, "the deck is not touched");
+    }
+
+    /// In a possessed turn the pile looked through is the possessed player's, and the card goes
+    /// to that hand.
+    #[test]
+    fn a_possessed_player_takes_from_its_own_pile() {
+        let mut g = possessed(&["Mountain Village"], &[id::MOUNTAIN_VILLAGE], &[id::COPPER; 6]);
+        g.arrange(P1, &[id::MOUNTAIN_VILLAGE], &[id::COPPER; 6], &[], &[id::SILVER, id::GOLD]);
+        g.play(id::MOUNTAIN_VILLAGE);
+        g.step(card(id::SILVER));
+        assert_eq!((g.count(Loc::Hand(P1), id::SILVER), g.size(Loc::Discard(P1))), (1, 1));
     }
 }

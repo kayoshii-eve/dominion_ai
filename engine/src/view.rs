@@ -127,7 +127,8 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::RevealTopdeck(_) => (Verb::RevealTopdeck, All),
         Move::DiscardToDeck(_) => (Verb::DiscardToDeck, Count),
         Move::DiscardToDeckShown(..) => (Verb::DiscardToDeckShown, All),
-        Move::DiscardToHand(_) => (Verb::DiscardToHand, All),
+        Move::DiscardToHand(_, true) => (Verb::DiscardToHand, All),
+        Move::DiscardToHand(_, false) => (Verb::DiscardToHand, Count),
         Move::SetAside(_) => (Verb::SetAside, All),
         Move::ToTavern(_) => (Verb::ToTavern, All),
         Move::AsideToHand(_) => (Verb::AsideToHand, All),
@@ -770,7 +771,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 48;
+    const MOVES: usize = 49;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -824,7 +825,8 @@ mod tests {
             Move::ReturnGroup(_) => 44,
             Move::StrandGroup(_) => 45,
             Move::ShownToHand(..) => 46,
-            Move::DiscardToHand(_) => 47,
+            Move::DiscardToHand(_, true) => 47,
+            Move::DiscardToHand(_, false) => 48,
         }
     }
 
@@ -900,7 +902,8 @@ mod tests {
             Move::AsideToHand(k),
             Move::DiscardFromTop(1),
             Move::ShownToHand(k, 2),
-            Move::DiscardToHand(k),
+            Move::DiscardToHand(k, true),
+            Move::DiscardToHand(k, false),
         ];
         let mut seen = [false; MOVES];
         for m in moves {

@@ -257,7 +257,88 @@ mod tests {
             pick(&mut g, &[id::CURSE, id::ESTATE, id::ESTATE, id::ESTATE, id::ESTATE, x]);
             g
         });
-        assert!(a.s.observe(P0) != b.s.observe(P0));
+        assert_eq!(a.top_of_discard(P0), b.top_of_discard(P0), "the public card is the same");
+        assert!(a.s.observe(P0) != b.s.observe(P0) && a.s.observe(P1) == b.s.observe(P1));
         assert_eq!(gold(&a), gold(&b));
+    }
+
+    /// The price paid for the Gold is shown: both Curses, not the top one alone.
+    #[test]
+    fn the_price_is_shown_to_the_other_player() {
+        let mut g = bought(&[id::CURSE, id::CURSE, id::ESTATE]);
+        g.step(CURSES);
+        pick(&mut g, &[id::CURSE, id::CURSE]);
+        assert_eq!(g.seen(P1, Loc::Discard(P0), id::CURSE), 2);
+        let mut g = bought(&[id::MILITIA, id::ESTATE]);
+        g.step(ATTACK);
+        pick(&mut g, &[id::MILITIA]);
+        assert_eq!(g.seen(P1, Loc::Discard(P0), id::MILITIA), 1);
+    }
+
+    /// Of the cards kept the other player learns nothing from an Attack or from two Curses.
+    #[test]
+    fn the_other_player_does_not_see_the_cards_kept() {
+        for (mode, paid) in [(ATTACK, vec![id::MILITIA]), (CURSES, vec![id::CURSE; 2])] {
+            let [a, b] = [(id::DUCHY, id::PROVINCE), (id::PROVINCE, id::DUCHY)].map(|(x, y)| {
+                let kingdom = Kingdom::from_names(&["Militia"], &["Quest"]).expect("a kingdom");
+                let mut g = Game::of(kingdom, Rules::default(), 17);
+                g.arrange(P0, &[&paid[..], &[x]].concat(), &[y, id::COPPER, id::COPPER], &[], &[]);
+                g.action_phase();
+                g.until(P0, Phase::Buy);
+                g.set_buys(2);
+                g.step(EVENT);
+                g.step(mode);
+                pick(&mut g, &paid);
+                g
+            });
+            assert!(a.s.observe(P0) != b.s.observe(P0) && a.s.observe(P1) == b.s.observe(P1), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn bought_twice_it_pays_twice() {
+        let mut g = bought(&[id::MILITIA, id::CURSE, id::CURSE, id::ESTATE]);
+        g.set_buys(3);
+        g.step(ATTACK);
+        pick(&mut g, &[id::MILITIA]);
+        g.step(EVENT);
+        g.step(CURSES);
+        pick(&mut g, &[id::CURSE, id::CURSE]);
+        assert_eq!((g.count(Loc::Discard(P0), id::GOLD), g.size(Loc::Hand(P0))), (2, 1));
+    }
+
+    #[test]
+    fn with_no_gold_left_it_gains_nothing() {
+        let kingdom = Kingdom::from_names(&["Militia"], &["Quest"]).expect("a kingdom");
+        let mut g = Game::of(kingdom, Rules::default(), 17);
+        g.drain(id::GOLD, g.count(Loc::Supply, id::GOLD));
+        g.arrange(P0, &[id::MILITIA], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Buy);
+        g.set_buys(2);
+        g.step(EVENT);
+        g.step(ATTACK);
+        pick(&mut g, &[id::MILITIA]);
+        assert_eq!((gold(&g), g.size(Loc::Hand(P0))), (0, 0));
+    }
+
+    /// In a possessed turn the possessed player pays and the possessor gains the Gold.
+    #[test]
+    fn in_a_possessed_turn() {
+        let kingdom = Kingdom::from_names(&["Militia", "Possession"], &["Quest"]).expect("a kingdom");
+        let mut g = Game::of(kingdom, Rules::default(), 17);
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.arrange(P1, &[id::MILITIA], &[id::COPPER; 6], &[], &[]);
+        g.next_turn();
+        g.action_phase();
+        g.until(P1, Phase::Buy);
+        g.set_buys(2);
+        g.step(EVENT);
+        g.step(ATTACK);
+        pick(&mut g, &[id::MILITIA]);
+        let [a, b] = [P0, P1].map(|p| g.count(Loc::Discard(p), id::GOLD));
+        assert_eq!((a, b, g.size(Loc::Hand(P1))), (1, 0, 0));
     }
 }

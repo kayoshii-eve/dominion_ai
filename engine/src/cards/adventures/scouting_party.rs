@@ -173,4 +173,62 @@ mod tests {
         assert_eq!(a.top_of_discard(P0), b.top_of_discard(P0), "the public card is the same");
         assert!(a.s.observe(P1) == b.s.observe(P1) && a.s.observe(P0) != b.s.observe(P0));
     }
+
+    #[test]
+    fn bought_twice_with_the_buys_and_coins_exactly() {
+        let kingdom = Kingdom::from_names(&["Village"], &["Scouting Party"]).expect("a kingdom");
+        let mut g = Game::of(kingdom, Rules::default(), 17);
+        g.arrange(P0, &[id::SILVER; 2], &TOP, &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        g.step(Choice::Mode(0));
+        g.step(EVENT);
+        discard(&mut g, &[id::ESTATE, id::CURSE, id::DUCHY]);
+        g.step(EVENT);
+        discard(&mut g, &[id::SILVER, id::GOLD, id::COPPER]);
+        assert_eq!((g.coins(), g.buys()), (0, 1), "the Buy the second gave");
+        assert!(g.asks().is_none_or(|a| a.1 != Asker::Turn(Phase::Treasure)), "no Treasure after it");
+        // The second look shuffled the first's discards back into the deck.
+        assert_eq!((g.size(Loc::Deck(P0)), g.size(Loc::Discard(P0))), (4, 3));
+    }
+
+    #[test]
+    fn with_no_card_it_gives_its_buy() {
+        let g = bought(&[], &[]);
+        assert_eq!((g.buys(), g.size(Loc::Discard(P0))), (1, 0));
+        assert!(g.asks().is_none_or(|a| a.1 != Asker::Card(id::SCOUTING_PARTY)));
+    }
+
+    /// The order the kept cards go back in is the buyer's alone.
+    #[test]
+    fn the_other_player_does_not_see_the_order() {
+        let [a, b] = [id::GOLD, id::SILVER].map(|first| {
+            let mut g = bought(&[id::GOLD, id::SILVER, id::ESTATE, id::ESTATE, id::ESTATE], &[]);
+            pick(&mut g, &[id::ESTATE; 3]);
+            assert!(g.legal().len() == 2, "an order to choose");
+            g.step(card(first));
+            g
+        });
+        assert!(a.s.observe(P0) != b.s.observe(P0) && a.s.observe(P1) == b.s.observe(P1));
+    }
+
+    /// In a possessed turn the possessed player's cards are looked at, and the possessor learns
+    /// them.
+    #[test]
+    fn in_a_possessed_turn() {
+        let kingdom = Kingdom::from_names(&["Possession"], &["Scouting Party"]).expect("a kingdom");
+        let mut g = Game::of(kingdom, Rules::default(), 17);
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.arrange(P1, &[id::SILVER], &TOP, &[], &[]);
+        g.next_turn();
+        g.action_phase();
+        g.until(P1, Phase::Treasure);
+        g.step(Choice::Mode(0));
+        g.step(EVENT);
+        discard(&mut g, &[id::ESTATE, id::CURSE, id::DUCHY]);
+        assert_eq!(g.size(Loc::Discard(P1)), 3);
+        assert!(g.known(P0, Loc::Deck(P1)) >= 2);
+    }
 }

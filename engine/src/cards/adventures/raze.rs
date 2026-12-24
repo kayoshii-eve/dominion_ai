@@ -45,8 +45,10 @@ impl Decide<Raze> for Choose {
 
     fn resume(self, h: Hook<'_, Raze>, a: Which) {
         let owner = self.me.owner();
+        // "This" moves only where it is the card of the kind that runs.
+        let coins = h.state().cost_of(self.me.card()).coins;
         match a {
-            Which::This => h.plan().trash_this(self.me).after(Look { owner }),
+            Which::This => h.plan().trash_this(self.me).after(Look { owner, coins }),
             Which::FromHand => h.plan().ask(FromHand { owner }),
         }
     }
@@ -69,19 +71,21 @@ impl Decide<Raze> for FromHand {
     }
 
     fn resume(self, h: Hook<'_, Raze>, card: Slot) {
-        h.plan().trash(self.owner, card, Loc::Hand(self.owner)).after(Look { owner: self.owner });
+        let coins = h.state().cost_of(card).coins;
+        h.plan().trash(self.owner, card, Loc::Hand(self.owner)).after(Look { owner: self.owner, coins });
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Look {
     owner: Player,
+    /// What the card cost when it was trashed, before anything its trash brought.
+    coins: u8,
 }
 
 impl After<Raze> for Look {
     fn resume(self, h: Hook<'_, Raze>, did: Outcome) {
-        let Some(card) = did.card else { return };
-        let n = h.state().cost_of(card).coins;
+        let n = self.coins;
         if did.moved > 0 && n > 0 {
             let mut p = h.plan();
             p.look_top(self.owner, n);
@@ -141,7 +145,7 @@ frames!(Raze => enum Frame {
 });
 holds!(Choose { me });
 holds!(FromHand { owner });
-holds!(Look { owner });
+holds!(Look { owner, coins });
 holds!(TakeOne { owner, n });
 holds!(Rest { owner, rest });
 
@@ -204,21 +208,71 @@ mod tests {
             let mut g = hosted(host, id::RAZE, &[id::ESTATE], &[id::GOLD; 9]);
             g.step(FROM_HAND);
             assert_eq!(g.count(Loc::Hand(P0), id::GOLD), 1, "{host:?}");
+            // The second play trashes Raze itself, which is in play.
+            if host.plays() == 2 {
+                host.again(&mut g);
+                g.step(THIS);
+                let gone = g.count(Loc::Trash, id::RAZE);
+                assert_eq!((g.count(Loc::Hand(P0), id::GOLD), gone), (2, 1), "{host:?}");
+            }
         }
     }
 
-    /// The other player sees neither which of the looked-at cards was taken nor the discards
-    /// under the pile's top.
+    /// A Command card, or an Estate, plays Raze without its being in play: choosing itself trashes
+    /// nothing and looks at nothing.
+    #[test]
+    fn a_raze_that_is_not_in_play_cannot_trash_itself() {
+        for host in [Host::Overlord, Host::Misfits, Host::Estate] {
+            let mut g = hosted(host, id::RAZE, &[id::ESTATE], &[id::GOLD; 9]);
+            let before = [Loc::Trash, Loc::Deck(P0)].map(|at| g.size(at));
+            g.step(THIS);
+            assert_eq!([Loc::Trash, Loc::Deck(P0)].map(|at| g.size(at)), before, "{host:?}");
+            assert_eq!(g.size(Loc::Hand(P0)), 1, "{host:?}");
+        }
+        let mut g = Game::mouse(&["Village"], "Raze", Rules::default(), 17);
+        g.arrange(P0, &[id::VILLAGE, id::ESTATE], &[id::GOLD; 9], &[], &[]);
+        g.action_phase();
+        g.play(id::VILLAGE);
+        g.step(card(id::WAY_OF_THE_MOUSE));
+        let trash = g.size(Loc::Trash);
+        g.step(THIS);
+        assert_eq!((g.size(Loc::Trash), g.size(Loc::Deck(P0)), g.actions()), (trash, 9, 1));
+    }
+
+    #[test]
+    fn a_short_deck_is_shuffled_in_the_look() {
+        let mut g = Game::new(&["Raze"]);
+        g.arrange(P0, &[id::RAZE], &[id::GOLD], &[], &[id::SILVER]);
+        g.action_phase();
+        g.play(id::RAZE);
+        g.step(card(id::SILVER));
+        assert_eq!((g.count(Loc::Hand(P0), id::SILVER), g.count(Loc::Discard(P0), id::GOLD)), (1, 1));
+        assert_eq!(g.size(Loc::Deck(P0)), 0);
+    }
+
+    /// The possessed player's card is set aside, not trashed for good, and its cards are looked at.
+    #[test]
+    fn in_a_possessed_turn() {
+        let mut g = possessed(&["Raze"], &[id::RAZE, id::ESTATE], &[id::GOLD, id::SILVER, id::COPPER]);
+        let trash = g.size(Loc::Trash);
+        g.play(id::RAZE);
+        g.step(FROM_HAND);
+        g.step(card(id::GOLD));
+        assert_eq!((g.count(Loc::Hand(P1), id::GOLD), g.count(Loc::Discard(P1), id::SILVER)), (1, 1));
+        assert_eq!((g.size(Loc::Trash), g.size(Loc::PossessedTrash(P1))), (trash, 1));
+    }
+
+    /// Two worlds that differ in which card was looked at and taken: the other player sees the
+    /// trashed card, the discard and the numbers, and no more.
     #[test]
     fn the_other_player_does_not_see_the_take() {
-        let [a, b] = [id::GOLD, id::SILVER].map(|taken| {
-            let mut g = razing(&[id::RAZE, id::PROVINCE], &[id::GOLD, id::SILVER, id::ESTATE]);
+        let [a, b] = [(id::GOLD, id::SILVER), (id::SILVER, id::GOLD)].map(|(x, y)| {
+            let mut g = razing(&[id::RAZE], &[x, id::ESTATE, y]);
             g.play(id::RAZE);
-            g.step(FROM_HAND);
-            g.step(card(taken));
+            g.step(card(x));
             g
         });
-        assert!(a.s.observe(P0) != b.s.observe(P0));
-        assert_eq!(a.size(Loc::Hand(P0)), b.size(Loc::Hand(P0)));
+        assert_eq!((a.top_of_discard(P0), b.top_of_discard(P0)), (Some(id::ESTATE), Some(id::ESTATE)));
+        assert!(a.s.observe(P0) != b.s.observe(P0) && a.s.observe(P1) == b.s.observe(P1));
     }
 }

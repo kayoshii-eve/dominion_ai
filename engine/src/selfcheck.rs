@@ -78,6 +78,8 @@ pub use triggers::Triggers;
 
 #[path = "selfcheck/events.rs"]
 mod events;
+#[path = "selfcheck/looks.rs"]
+mod looks;
 #[path = "selfcheck/menagerie.rs"]
 mod menagerie;
 
@@ -5685,6 +5687,7 @@ struct Game {
     inherited: [u64; Player::COUNT],
     /// The last turn an Expedition was bought in, and how many were, from the choices.
     expeditions: (u16, u8),
+    looks: looks::LooksRecord,
     /// `see_trash_to_gain`.
     trashed_potion: bool,
     end: Option<State>,
@@ -5873,6 +5876,7 @@ impl Game {
             tallies: Tallies::default(),
             inherited: [0; Player::COUNT],
             expeditions: (0, 0),
+            looks: looks::LooksRecord::default(),
             trashed_potion: false,
             end: None,
             measure: Measure::default(),
@@ -5998,6 +6002,7 @@ impl Game {
             || TokenRecord::reads_moves(s)
             || Tallies::reads_moves(s, d)
             || events::reads_moves(s)
+            || looks::reads_moves(s)
             || s.slot_of(id::FORUM).is_some()
             || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
@@ -6008,10 +6013,7 @@ impl Game {
         let autos = steps.take_auto();
         let looked_taken = std::iter::once((d, c))
             .chain(autos.iter().map(|a| (a.decision, a.choice)))
-            .filter(|&(d, c)| {
-                let take = [(id::MOUNTAIN_VILLAGE, 0), (id::RAZE, 3)].map(|(c, step)| (Asker::Card(c), step));
-                matches!(c, Choice::Card(_)) && take.contains(&(d.kind.asker, d.kind.step))
-            })
+            .filter(|&(d, c)| matches!(c, Choice::Card(_)) && (d.kind.asker, d.kind.step) == (Asker::Card(id::RAZE), 3))
             .count() as u16;
         self.tokens.read(&before, s, d, c, &log, &mut self.trashes, looked_taken);
         self.tokens.starts(&before, s, &log, &self.owed);
@@ -6061,6 +6063,8 @@ impl Game {
         let mut asks = Vec::new();
         // A choice with one legal answer is made by the run loop inside the step: Band of
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
+        let looks = self.looks.stepped(&before, s, d, c, &autos, &log);
+        self.failure = self.failure.take().or_else(|| looks.map(|e| (Failure::Invariant, e)));
         let mut wrong = self.adventures.see(d, c, named);
         for a in autos {
             self.counted.auto(a.decision, a.choice, a.card);

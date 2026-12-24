@@ -466,10 +466,11 @@ pub(crate) enum Step {
         card: Slot,
         n: u8,
     },
-    /// A card of the discard pile to hand, revealed (Settlers).
+    /// A card of the discard pile to hand: revealed (Settlers), or not (Mountain Village).
     DiscardToHand {
         player: Player,
         card: Slot,
+        shown: bool,
     },
     /// Hand to the open set-aside group, face up (Library's skipped card).
     SetAside {
@@ -2455,7 +2456,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::RevealTopdeck { player, card } => apply(s, player, Move::RevealTopdeck(card), chance),
         Step::DiscardToDeck { player, card } => apply(s, player, Move::DiscardToDeck(card), chance),
         Step::DiscardToDeckShown { player, card, n } => apply(s, player, Move::DiscardToDeckShown(card, n), chance),
-        Step::DiscardToHand { player, card } => apply(s, player, Move::DiscardToHand(card), chance),
+        Step::DiscardToHand { player, card, shown } => apply(s, player, Move::DiscardToHand(card, shown), chance),
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::HandToTavern { player, card } => apply(s, player, Move::ToTavern(card), chance),
         Step::AsideToHand { player, card } => apply(s, player, Move::AsideToHand(card), chance),

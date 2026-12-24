@@ -348,8 +348,7 @@ impl TokenRecord {
                 self.attacked = None;
             }
         }
-        // The cards Catacombs, Mountain Village and Raze took from those looked at show as drawn, and
-        // are not.
+        // The cards Catacombs and Raze took from those looked at show as drawn, and are not.
         let takes = (d.kind.asker, d.kind.step, c) == (Asker::Card(id::CATACOMBS), 0, Choice::Mode(0));
         let mut taken = if takes { u16::from(before.looked(d.subject)) } else { looked_taken };
         // The step can stop in the Clean-up, once the next hand is drawn (The River's Gift).

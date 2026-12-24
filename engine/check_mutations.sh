@@ -3099,7 +3099,7 @@ expect quest_pays_for_one_curse "test result: FAILED" \
   "edit src/cards/adventures/quest.rs 's/let paid = sel\.len\(\) == 2;/let paid = sel.len() >= 1;/'" \
   "cards::adventures::quest::"
 expect raze_looks_at_one_more "test result: FAILED" \
-  "edit src/cards/adventures/raze.rs 's/let n = h\.state\(\)\.cost_of\(card\)\.coins;/let n = h.state().cost_of(card).coins + 1;/'" \
+  "edit src/cards/adventures/raze.rs 's/let n = self\.coins;/let n = self.coins + 1;/'" \
   "cards::adventures::raze::"
 expect scouting_party_discards_two "test result: FAILED" \
   "edit src/cards/adventures/scouting_party.rs 's/\.min\(3\) as u8;/.min(2) as u8;/'" \

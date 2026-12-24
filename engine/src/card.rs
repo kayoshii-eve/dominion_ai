@@ -767,7 +767,13 @@ impl<'a, C> Plan<'a, C> {
     /// A card of `p`'s discard pile, chosen after `look_discard`, to `p`'s hand, revealed
     /// (Settlers, Bustling Village). Both players know it there.
     pub(crate) fn discard_to_hand(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
-        self.step(Step::DiscardToHand { player: p, card })
+        self.step(Step::DiscardToHand { player: p, card, shown: true })
+    }
+
+    /// `discard_to_hand` without the reveal (Mountain Village): the other player learns the card
+    /// only when it was the pile's top.
+    pub(crate) fn take_discard(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardToHand { player: p, card, shown: false })
     }
 
     /// Hand to the open set-aside group, face up.

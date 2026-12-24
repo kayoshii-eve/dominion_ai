@@ -1,0 +1,160 @@
+//! What a Quest, a Scouting Party and a Raze do by their numbers, read from the choices and the
+//! public log, never from their own frames: the cards a Quest discards and the Gold it gains, the
+//! Buy a Scouting Party leaves and the cards it discards, and how many cards a Raze looks at, by
+//! the cost its trashed card had (`docs/rules/cards/adventures.md`).
+
+use crate::decision::{Asker, Choice, Decision};
+use crate::frame::{Auto, Frame};
+use crate::ids::{id, info, CardId, Player};
+use crate::state::State;
+use crate::turn::{Phase, TurnKind};
+use crate::view::{Entry, Verb};
+use crate::zones::Loc;
+
+/// Whether the game has a card or an Event whose acts this record reads in the log.
+pub(super) fn reads_moves(s: &State) -> bool {
+    s.slot_of(id::RAZE).is_some() || [id::QUEST, id::SCOUTING_PARTY].iter().any(|&e| super::has_landscape(s, e))
+}
+
+/// A purchase whose text is not yet done.
+#[derive(Clone, Copy, Debug)]
+struct Bought {
+    event: CardId,
+    buyer: Player,
+    gainer: Player,
+    /// The cards its text discards, and those the log has shown.
+    discards: u16,
+    discarded: u16,
+    /// Quest's Gold, and the Golds the log has shown.
+    golds: u16,
+    gained: u16,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct LooksRecord {
+    bought: Option<Bought>,
+    /// The coins of the card a Raze trashed, or 0 for none, while its look has not come.
+    raze: Option<u8>,
+}
+
+/// The cards `p` can look at or draw.
+fn pile(s: &State, p: Player) -> u16 {
+    s.size(Loc::Deck(p)) + s.size(Loc::Discard(p))
+}
+
+impl LooksRecord {
+    /// The first difference after the choice `c` of `d`, made in `before`, led to `s` through the
+    /// answers `autos`.
+    pub(super) fn stepped(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        autos: &[Auto],
+        log: &[Entry],
+    ) -> Option<String> {
+        let player = before.turn.player;
+        let gainer = if before.turn.kind == TurnKind::Possessed { player.other() } else { player };
+        let mut wrong = None;
+        let by_player = |e: &Entry| match e {
+            Entry::Moved { player: p, verb, count, cards, .. } if *p == player => Some((*verb, *count, cards.clone())),
+            _ => None,
+        };
+        let trashed = |only: Option<CardId>| {
+            log.iter().filter_map(by_player).find_map(|(verb, _, cards)| {
+                let card = cards.first().copied()?;
+                (matches!(verb, Verb::Trash | Verb::TrashThis) && only.is_none_or(|o| o == card)).then_some(card)
+            })
+        };
+        let cost = |card: Option<CardId>| card.and_then(|c| before.slot_of(c)).map_or(0, |k| before.cost_of(k).coins);
+
+        // Quest's price, chosen with the hand it is paid from.
+        if let (Asker::Card(id::QUEST), 0, Choice::Mode(price)) = (d.kind.asker, d.kind.step, c) {
+            let hand = before.size(Loc::Hand(player));
+            let curses = before.slot_of(id::CURSE).map_or(0, |k| u16::from(before.count(Loc::Hand(player), k)));
+            let (discards, paid) = match price {
+                0 => (1, true),
+                1 => (curses.min(2), curses >= 2),
+                _ => (hand.min(6), hand >= 6),
+            };
+            let left = before.slot_of(id::GOLD).is_some_and(|k| before.count(Loc::Supply, k) > 0);
+            let golds = u16::from(paid && left);
+            self.bought =
+                Some(Bought { event: id::QUEST, buyer: player, gainer, discards, discarded: 0, golds, gained: 0 });
+        }
+        if log.iter().any(|e| matches!(e, Entry::Bought { event: id::SCOUTING_PARTY, .. })) {
+            let discards = pile(before, player).min(3);
+            let event = id::SCOUTING_PARTY;
+            self.bought = Some(Bought { event, buyer: player, gainer, discards, discarded: 0, golds: 0, gained: 0 });
+            if c == Choice::Card(event) && s.turn.number == before.turn.number && s.turn.phase == Phase::Buy {
+                let cost = info(event).cost.map_or(0, |c| u16::from(c.coins));
+                let (has, want) = ((s.turn.buys, s.turn.coins), (before.turn.buys, before.turn.coins - cost));
+                if has != want {
+                    wrong = Some(format!("Scouting Party left {has:?} Buys and coins, {want:?} by its text"));
+                }
+            }
+        }
+        if let Some(mut b) = self.bought.take() {
+            // What follows a Clean-up in the step is the next turn's.
+            let cleanup = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. });
+            for e in log.iter().take_while(|e| !cleanup(e)) {
+                let Entry::Moved { player: p, verb, count, cards, .. } = e else { continue };
+                if *p == b.buyer && matches!(verb, Verb::Discard | Verb::DiscardTogether) {
+                    b.discarded += count;
+                }
+                if *p == b.gainer && *verb == Verb::Gain {
+                    b.gained += cards.iter().filter(|&&c| c == id::GOLD).count() as u16;
+                }
+            }
+            let again = s.decision().is_some_and(|d| (d.kind.asker, d.kind.step) == (Asker::Turn(Phase::Buy), 0));
+            let done = again || s.result.is_some() || s.turn.number != before.turn.number || s.turn.phase != Phase::Buy;
+            if !done {
+                self.bought = Some(b);
+            } else if b.discarded != b.discards {
+                wrong = Some(format!("{:?} discarded {}, {} by its text", b.event, b.discarded, b.discards));
+            } else if b.gained < b.golds || b.gained > b.golds && before.slot_of(id::TUNNEL).is_none() {
+                // A Tunnel among the discards brings a Gold of its own.
+                wrong = Some(format!("{:?} gained {} Gold, {} by its text", b.event, b.gained, b.golds));
+            }
+        }
+
+        // Raze's trash: the choice's own, or the one the engine made with no card in hand.
+        let razed = match (d.kind.asker, d.kind.step, c) {
+            (Asker::Card(id::RAZE), 0, Choice::Mode(0)) | (Asker::Card(id::RAZE), 1, Choice::Card(_)) => {
+                Some(cost(trashed(None)))
+            }
+            _ => None,
+        };
+        let alone = autos.iter().any(|a| {
+            (a.decision.kind.asker, a.decision.kind.step, a.choice) == (Asker::Card(id::RAZE), 0, Choice::Mode(0))
+        });
+        for coins in razed.into_iter().chain(alone.then(|| cost(trashed(Some(id::RAZE))))) {
+            if self.raze.replace(coins).is_some_and(|old| old > 0 && pile(before, player) > 0) {
+                wrong = Some("a Raze looked at nothing for the card it trashed".to_string());
+            }
+        }
+        if let Some(coins) = self.raze {
+            // The card taken in this step left the deck or the discard pile it was looked at in.
+            let take = |d: Decision, c: Choice| {
+                matches!(c, Choice::Card(_)) && (d.kind.asker, d.kind.step) == (Asker::Card(id::RAZE), 3)
+            };
+            let taken = u16::from(take(d, c)) + autos.iter().filter(|a| take(a.decision, a.choice)).count() as u16;
+            let can = u16::from(coins).min(pile(s, player) + taken);
+            let looked = log.iter().filter_map(by_player).find(|(verb, ..)| *verb == Verb::Look);
+            let running = |f: &Frame| matches!(f, Frame::Card(f) if f.card_id() == id::RAZE);
+            if let Some((_, n, _)) = looked {
+                self.raze = None;
+                if n != can {
+                    wrong = Some(format!("Raze looked at {n} cards, {can} by the cost of its trash"));
+                }
+            } else if !s.stack.as_slice().iter().any(running) {
+                self.raze = None;
+                if can > 0 {
+                    wrong = Some(format!("Raze looked at no card, {can} by the cost of its trash"));
+                }
+            }
+        }
+        wrong
+    }
+}

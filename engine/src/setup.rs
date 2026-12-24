@@ -797,8 +797,8 @@ const RUNS: [Runs; 335] = [
     row(id::INVENTOR, 2, 2, 0),
     // An Event: the larger next hand.
     row(id::EXPEDITION, 1, 0, 0),
-    // The ask and, on top of it, the take from the deck.
-    row(id::MOUNTAIN_VILLAGE, 3, 2, 0),
+    // Two Actions, the look and the ask; the answer's take.
+    row(id::MOUNTAIN_VILLAGE, 3, 1, 0),
     // A gain brings one more, which brings none.
     row(id::EXPERIMENT, 3, 0, 0).on_gain(1),
     row(id::QUEST, 1, 2, 0),
@@ -3959,6 +3959,22 @@ mod tests {
             }
         }
         println!("20,000 kingdoms of pool 67: refused {refused}; worst accepted stack bound {worst}");
+        assert_eq!(refused, 0);
+    }
+
+    /// The kingdoms of pool 68: setup refuses none.
+    #[test]
+    fn looks_b_pool_bounds_and_the_kingdoms_setup_refuses() {
+        let mut rng = Rng::new(68);
+        let (mut refused, mut worst) = (0u32, 0);
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::LOOKS_B_POOL);
+            match k.capacity() {
+                Ok(()) => worst = worst.max(k.stack_bound()),
+                Err(_) => refused += 1,
+            }
+        }
+        println!("20,000 kingdoms of pool 68: refused {refused}; worst accepted stack bound {worst}");
         assert_eq!(refused, 0);
     }
 
