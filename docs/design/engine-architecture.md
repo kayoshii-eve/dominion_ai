@@ -1725,9 +1725,22 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Ally: `Live::Table` の任意のトリガーで、`WANTS` が `State::favors` を読み、払える人にだけ並ぶ。1つの窓で1度だけ選べる。何度でも使える Cave Dwellers は、1度選んだ後に自分で「もう1つ払うか」を尋ねる（Q-0490）。払った後に、することがなくてもよい。
 - `When::ActionResolved` は、それを聞く Ally のある対局では、Treasure の使用、置いたまま使った札の使用、Royal Carriage の使い直しの後にも開く。その窓（`About::InPlace`）は Ally だけを出し、酒場マットの札は出さない（`Window::for_an_ally`）。
 - `When::HandCleanup` は、手札を捨てる直前の時点で、それを聞く Ally のある対局だけで開く。`Plan::keep_selected` が印を付けた手札は、`Move::Cleanup` が手札に残す。Possession のターンでは、手札を見て選んだ相手は、残った札を知ったままである。
-- 積みの上限: 使い直しは Ally の窓を下に残すので、使用を聞くランドスケープがある時（`Kingdom::landscape_hears`。窓を開く側の `turn::landscape_hears` と同じ問い）、`Kingdom::under_levels` が Royal Carriage の1枚に1段を足す（テスト `an_ally_that_hears_each_play_adds_a_window_for_each_replay`）。
+- 積みの上限: 使い直しは Ally の窓を下に残すので、使用を聞くランドスケープがある時（`Kingdom::landscape_hears`。窓を開く側の `turn::landscape_hears` と同じ問い）、`Kingdom::under_levels` が Royal Carriage の1枚に1段を足す（テスト `a_landscape_that_hears_each_play_adds_a_window_for_each_replay`）。
 - 自己検査の独立の記録は `selfcheck/favors.rs` で、選択と、各決定が出す選択肢と、ログから、払った Favor が買ったものを1度ずつ確かめる。スタックから読むのは、見ている間デッキの脇にある札の数（`apart`）だけである。払える人に Ally が出ないまま時点が過ぎたことも、4枚のどれについても報告する（`not_offered`）。Favor の数は `TokenRecord` がほかのトークンと一緒に数える。
 - 自己検査のプール 72（`FAVOR_POOL`）: プール 63（`VILLAGE_POOL`）の札、Baker と、この5枚。
+
+## Omen と Prophecy の単位
+
+規則は [cards/rising_sun.md](../rules/cards/rising_sun.md) にある。動く札は Omen の Rustic Village と Poet、Prophecy の Great Leader、Growth、Kind Emperor である。
+
+- 準備: Omen のある対局には Prophecy がちょうど1枚ある。Omen は、何種類かの札でできた山の中の札と、Way of the Mouse の脇の札も数える。足りない時、余る時、2枚ある時は `SetupError::Prophecy` が札の名前で断る。
+- Sun: `Landscapes::sun` の数で、公開である。5 で始まり、`Plan::take_sun`（`Step::TakeSun`）が1つ取る。Omen の `PLAY` の最初の手順なので、使用の指示に従うたびに1つ取る。Reckless の山の Omen は2つ取り、Way を使えば取らない。
+- 最後の Sun: `turn::come_true` が聞き手のビットを立て、取った人のために `Behavior::LAST_SUN` を動かす。その時に開いている窓には Prophecy は並ばない（Q-0229、Q-0620）。その後は、ふつうの `Live::Table` のトリガーとして働く。
+- `When::ActionResolved` の窓は、Ally と同じ問い（`landscape_hears`）で開くので、Great Leader は、置いたまま使った札と使い直しの後にも働く。
+- 積みの上限: Growth は、獲得した Treasure より安い札を獲得させる。`Kingdom::links_from` がその列の長さを値段から数え、`Kingdom::growth_bound` が、列の途中で高い札がまた手に入る所を1つずつ足す。Skulk の Gold、Farmland や Cursed Village の獲得、Watchtower などが廃棄した Market Square、Squire、Catacombs がそれに当たる。獲得した時に働く札が増えると、テスト `every_card_that_acts_as_it_is_gained_is_judged_for_growth` が落ちる。
+- 符号化: 版 8 には残りの Sun の欄がないので、`encode::check_setup` は Omen のある対局を拒む。
+- 自己検査の独立の記録は `selfcheck/prophecy.rs` で、選択と公開のログから、取った Sun、Growth の獲得、Great Leader の Action、Kind Emperor の獲得を数える。Sun が残る間に働くこと、働かないこと、2度働くことを報告する。
+- 自己検査のプール 79（`OMEN_POOL`）: プール 72（`FAVOR_POOL`）の札と、この5枚。
 
 ## Dark Ages の単位
 

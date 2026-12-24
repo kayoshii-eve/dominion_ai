@@ -63,6 +63,8 @@
 
 Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる。`moved_bound` が、廃棄で札を得る札と Rats の1枚ごとに段を数えるからである。上の3つの王国の1山を Watchtower に替えた最大は、順に 678、762、1,107 である。Watchtower を残した局所探索（使い捨てのテスト）の最大は、Sewers ありで 1,527、Sewers なしで 746 である。超える王国は準備が拒む（`SetupError::Capacity`）。無作為に引いた Watchtower と Sewers の王国 100,000 個では超えるものがなく、最大は 634 だった（使い捨てのテスト。Inheritance も持つ 100,000 個では 553）。上の3つの王国は、Watchtower がないので、この段を持たない。
 
+Growth のある王国も超えうる。Sewers も Tomb もない王国で、局所探索の最大は 912、Sewers ありで 978、Tomb、Way of the Mouse の Vassal、Inheritance も持つと 1,200 である。Poet、Watchtower、Market Square、Rats を持つ無作為の王国 20,000 個では拒むものがなく、最大は Sewers なしで 708、ありで 764 である（テスト `growth_s_bound_refuses_only_kingdoms_made_for_it`）。実際の使用で作った最も深い積みは 130 フレームで、その王国の `stack_bound` は 756 である（テスト `the_bound_holds_the_chains_that_start_anew`）。
+
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
 | L 聞き手の表 | `Listener` の `Policy`。`Moved` に人と購入の印 | +48（実測） | 窓1つに `Marks` 1段。相手の窓で獲得1回に +1 段。項目は 24、そのうち `EachTime` は1人の窓に 11 まで |
@@ -179,6 +181,21 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 ### R 持ち主のあるランドスケープ
 
 - Project は、人ごとのビット（ランドスケープの番号）で持ち、窓は `Live::Table` に「持ち主だけ」を足した `Live::Owned` で聞く。Ally は両者の `Live::Table` で、Favor を払える時だけ候補になる。札を使う単位が書くのは、`WANTS` で `State::favors` を読むことと、始めの手順の `Plan::spend_favors` である（engine-architecture.md の「Ally と Favor の単位」）。Prophecy は、最後の Sun を取った時に聞き手のビットが立ち、その時に開いている窓には並ばない（`turn::come_true`、Q-0229、Q-0620）。取った時に働く分は `Behavior::LAST_SUN` に書く。どれも表に写さない。
+- まだ動かない Prophecy に要る動詞:
+
+  | Prophecy | 要るもの |
+  |---|---|
+  | Bureaucracy | 今の動詞で足りる。獲得の窓で、値段が 0 でない札なら Copper を獲得する |
+  | Sickness | 今の動詞で足りる。ターンの始めの窓で、Curse の獲得か 3 枚の捨てを選ぶ |
+  | Progress | 今の動詞で足りる。獲得の窓の `take_moved` で山札の上に置く |
+  | Good Harvest | 今の動詞で足りる。`When::Played` の窓は使用の指示より先に開き、そのターンの種類ごとの使用の数（`played_this_turn`）が最初の1回を見分ける |
+  | Panic | 使用の窓の +2 Buys は今の動詞で足りる。場から捨てる Treasure を元の山に戻す手順がない（`Plan::to_pile` が戻すのは、使った札自身だけである）（X） |
+  | Approaching Army | 準備で加える Attack の山（X）。Attack の使用が終わった後の窓は `When::ActionResolved` で足りる |
+  | Biding Time、Rapid Expansion | 次の自分のターンまで脇に置く群。Rapid Expansion は、その群の札の使用も要る（Z） |
+  | Divine Wind | `LAST_SUN` の中で Supply の山を入れ替える手順。種類の表と容量の確認が対局の途中で変わる |
+  | Enlightenment、Flourishing Trade | 種別と値段の読みが、Prophecy が働いているかを見る項（C）。Flourishing Trade は Action を Buy の代わりに使うことも要る |
+  | Harsh Winter | 山の上の Debt（B） |
+
 - Artifact は持ち主の番号で、`Live::Held` を State と同じ形で使う。
 - 問い: Q-0200、Q-0203、Q-0214、Q-0215、Q-0225、Q-0229。
 - 観測は公開の欄だけである。行のランドスケープの欄に、持ち主とトークンを足す。
