@@ -3919,6 +3919,22 @@ mod tests {
         assert_eq!(refused, 0);
     }
 
+    /// The kingdoms of pool 67: setup refuses none.
+    #[test]
+    fn debt_pool_bounds_and_the_kingdoms_setup_refuses() {
+        let mut rng = Rng::new(67);
+        let (mut refused, mut worst) = (0u32, 0);
+        for _ in 0..20_000 {
+            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::DEBT_POOL);
+            match k.capacity() {
+                Ok(()) => worst = worst.max(k.stack_bound()),
+                Err(_) => refused += 1,
+            }
+        }
+        println!("20,000 kingdoms of pool 67: refused {refused}; worst accepted stack bound {worst}");
+        assert_eq!(refused, 0);
+    }
+
     /// The kingdoms of pool 65, as drawn and with the three piles of several kinds put into each:
     /// setup refuses none, and the eight Castles leave the kinds well under `MAX_KINDS`.
     #[test]
