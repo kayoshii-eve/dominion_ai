@@ -156,9 +156,12 @@ def test_the_parts_of_a_minibatch_do_not_change_the_step(record):
 def test_an_update_is_ppo_under_its_settings(record):
     """Against the same update written out here: every epoch a new order, whole minibatches from its
     front and the rest left out, the mean loss of a minibatch, its gradient limited, a step of AdamW.
-    Every setting is away from its default, and the entropy weighs enough to be seen to win. One part
-    a minibatch: AdamW would blow the rounding of a sum of parts up to near the tolerance."""
-    s = Settings(epochs=3, minibatch=256, part=256, clip=0.1, entropy=3.0, rate=3e-3, decay=0.5, norm=0.5)
+    Every setting is away from its default.
+
+    AdamW gives a weight with hardly any gradient a whole step whose direction rounding decides, so the
+    two are held together as vectors: how far apart they end over how far the weights went.
+    Measured: at most 2e-4 with other parts, threads or kernels, at least 0.05 with a planted fault."""
+    s = Settings(epochs=3, minibatch=256, part=100, clip=0.01, entropy=0.3, rate=3e-3, decay=0.5, norm=0.5)
     learned, n = estimate(record, 0.99), len(record.column)
     net, plain = network(2), network(2)
     Learner(net, s, np.random.default_rng(4)).learn(record, learned)
@@ -180,8 +183,8 @@ def test_an_update_is_ppo_under_its_settings(record):
             torch.nn.utils.clip_grad_norm_(plain.parameters(), s.norm)
             adam.step()
 
-    for got, want in zip(net.parameters(), plain.parameters(), strict=True):
-        torch.testing.assert_close(got, want, rtol=0, atol=1e-4)
+    first, got, want = (torch.nn.utils.parameters_to_vector(x.parameters()).detach() for x in (network(2), net, plain))
+    assert (got - want).norm() / (want - first).norm() < 5e-3
     logs = (said(x, record.tokens)[0] for x in (network(2), net))
     start, after = (-(np.exp(q) * q).sum(1).mean() for q in (np.where(p > -np.inf, p, 0) for p in logs))
     assert after > start
