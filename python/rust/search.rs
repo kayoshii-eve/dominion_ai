@@ -9,7 +9,7 @@
 //!
 //! A node is one decision as its deciding player sees it: the encoded row, and how often this walk
 //! met the same row before. The second part keeps two decisions of one walk apart when the encoding
-//! leaves out what tells them apart (version 5 does not carry the cards already picked).
+//! leaves out what tells them apart, as version 7 does for some expansion cards.
 //!
 //! The row lists the legal actions, so all deals that meet in a node offer the same ones. An
 //! action's availability, which IS-MCTS counts where they differ (Cowling, Powley and Whitehouse

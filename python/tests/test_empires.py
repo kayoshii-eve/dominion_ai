@@ -73,6 +73,17 @@ def test_a_game_with_the_scoring_landmarks_is_played_and_encoded(landmarks):
         assert sorted(named) == sorted(card_number(name) for name in landmarks)
 
 
+@pytest.mark.parametrize("pile", ["Settlers", "Patrician", "Humble Castle"])
+def test_a_pile_of_several_kinds_is_refused(pile):
+    with pytest.raises(Exception, match=f"{pile}.*the order of a pile of several kinds"):
+        dm.Game([pile, *KINGDOM[1:]], 0)
+
+
+def test_a_pile_of_several_kinds_goes_by_its_first_card():
+    with pytest.raises(Exception, match="Bustling Village"):
+        dm.Game(["Bustling Village", *KINGDOM[1:]], 0)
+
+
 def test_obelisk_is_refused():
     with pytest.raises(Exception, match="Obelisk's pile"):
         dm.Game(KINGDOM, 0, landscapes=["Obelisk"])

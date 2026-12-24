@@ -313,7 +313,7 @@ mod tests {
     fn it_acts_without_its_card_in_play_and_ends_with_the_turn() {
         let mut g = haggling(&PILES, 1, &[id::SILVER]);
         let haggler = g.slot(id::HAGGLER);
-        g.run_steps(&[crate::turn::Step::Trash { player: P0, card: haggler, from: Loc::InPlay(P0) }]);
+        g.run_steps(&[crate::turn::Step::Trash { player: P0, card: haggler, from: Loc::InPlay(P0), unheard: None }]);
         assert_eq!(g.count(Loc::Trash, id::HAGGLER), 1);
         g.step(card(id::SILVER));
         assert_eq!(g.asks(), PICK);
