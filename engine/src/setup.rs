@@ -2234,10 +2234,9 @@ mod tests {
 
     /// A game with the piles that hold `cards`.
     fn start(cards: &[&str], seed: u64) -> State {
-        Kingdom::from_names(&piles_of(cards), &[])
-            .expect("cards the loop runs")
-            .start(Rules::default(), &mut crate::selfcheck::Capped::test(seed))
-            .expect("setup")
+        let k = Kingdom::from_names(&piles_of(cards), &[]).expect("cards the loop runs");
+        let ally = k.liaison().map(|_| k.clone().with_landscape("Circle of Witches").expect("an Ally"));
+        ally.unwrap_or(k).start(Rules::default(), &mut crate::selfcheck::Capped::test(seed)).expect("setup")
     }
 
     fn slot(s: &State, c: CardId) -> Slot {
@@ -3030,6 +3029,7 @@ mod tests {
             "Fair starts",
             "Sewers on_trash",
             "Sewers trashes",
+            "Cave Dwellers starts",
             "Acting Troupe trashes",
             "Acting Troupe plan",
         ];
@@ -3973,10 +3973,19 @@ mod tests {
     /// its first copies opened, and has to be counted there before it is added here.
     #[test]
     fn nothing_that_hears_a_gold_draws_or_discards() {
-        // Watchtower moves the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
+        // Watchtower and Trappers' Lodge move the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
         // card, Collection an Action. Sewers draws nothing itself, but the Rats it trashes from the
         // hand does, which `moved_bound` counts a level each.
-        let known = [id::MARKET_SQUARE, id::WATCHTOWER, id::TOMB, id::HAGGLER, id::HOARD, id::COLLECTION, id::SEWERS];
+        let known = [
+            id::MARKET_SQUARE,
+            id::WATCHTOWER,
+            id::TOMB,
+            id::HAGGLER,
+            id::HOARD,
+            id::COLLECTION,
+            id::SEWERS,
+            id::TRAPPERS_LODGE,
+        ];
         let moves = [When::Gain, When::Trash, When::Discard];
         let hears = |c: CardId| {
             let others = |imp: Impl| {

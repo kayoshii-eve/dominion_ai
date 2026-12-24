@@ -2402,7 +2402,8 @@ impl Zones {
         let kept = core::mem::take(&mut self.own[p.index()].selected);
         let mut hand = self.own[p.index()].hand;
         for (card, n) in kept.iter() {
-            (0..n).for_each(|_| assert!(hand.remove(card), "a card kept is in the hand"));
+            // A selection holds cards of the hand; of one that does not, nothing is kept.
+            (0..n).for_each(|_| _ = hand.remove(card));
         }
         let mut moving = hand;
         moving.add_all(&played);

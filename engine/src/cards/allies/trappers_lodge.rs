@@ -41,7 +41,7 @@ mod tests {
     fn a_favor_puts_the_card_gained_onto_the_deck() {
         let mut g = game(&["Village"]);
         g.buy_phase(P0, &[id::GOLD, id::GOLD]);
-        g.set_buys(3);
+        g.set_buys(4);
         g.set_favors(P0, 1);
         g.step(card(id::SILVER));
         g.accepted(&[LODGE, Choice::Stop]);
@@ -59,10 +59,31 @@ mod tests {
     fn an_empty_deck_gets_one_card() {
         let mut g = game(&["Village"]);
         g.buy_phase(P0, &[id::GOLD]);
-        g.arrange(P0, &[], &[], &[id::GOLD], &[id::ESTATE; 2]);
+        g.set_buys(2);
+        g.arrange(P0, &[], &[], &[], &[id::ESTATE; 2]);
         g.step(card(id::SILVER));
         g.step(LODGE);
         assert_eq!((g.size(Loc::Deck(P0)), g.count(Loc::Discard(P0), id::ESTATE)), (1, 2));
+    }
+
+    /// What the gained card itself does when it is gained comes also after the Favor moved the card.
+    #[test]
+    fn the_card_moved_still_does_what_its_gain_does() {
+        for lodge_first in [false, true] {
+            let mut g = game(&["Lost City"]);
+            g.buy_phase(P0, &[id::GOLD, id::GOLD]);
+            g.set_buys(2);
+            let before = g.size(Loc::Hand(P1));
+            g.step(card(id::LOST_CITY));
+            g.accepted(&[LODGE, card(id::LOST_CITY)]);
+            for c in if lodge_first { [LODGE, card(id::LOST_CITY)] } else { [card(id::LOST_CITY), LODGE] } {
+                if g.asks().is_some_and(|a| a.2 == 1) {
+                    g.step(c);
+                }
+            }
+            assert_eq!((top(&g, P0), g.favors()), (Some(id::LOST_CITY), [0, 1]), "{lodge_first}");
+            assert_eq!(g.size(Loc::Hand(P1)), before + 1, "{lodge_first}");
+        }
     }
 
     /// In the other player's turn the player who gains is asked, and pays.

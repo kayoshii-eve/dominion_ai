@@ -49,6 +49,8 @@ enum Answer {
     Trash(Player, CardId),
     Deck(Player, CardId),
     Tunnel(Player),
+    /// A Favor puts the gained card onto the deck (Trappers' Lodge); `FavorRecord` follows it.
+    Lodge(Player),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -103,6 +105,7 @@ impl MovedRecord {
                 let Some(card) = about(s) else { return };
                 self.answer = Some(if to == 0 { Answer::Trash(p, card) } else { Answer::Deck(p, card) });
             }
+            (Asker::Turn(_), 1, Choice::Card(id::TRAPPERS_LODGE)) => self.answer = Some(Answer::Lodge(p)),
             (Asker::Turn(_), 1, _) if s.legal().contains(Choice::Card(id::TUNNEL)) => {
                 self.unasked[p.index()] -= 1;
                 self.counts.tunnels += 1;
@@ -194,7 +197,7 @@ impl MovedRecord {
     fn answered(&mut self, before: &State, s: &State, logs: &[Vec<Entry>; Player::COUNT]) -> Option<String> {
         let answer = self.answer.take();
         let log = match answer {
-            Some(Answer::Trash(p, _) | Answer::Deck(p, _) | Answer::Tunnel(p)) => &logs[p.index()],
+            Some(Answer::Trash(p, _) | Answer::Deck(p, _) | Answer::Tunnel(p) | Answer::Lodge(p)) => &logs[p.index()],
             None => &logs[0],
         };
         let wrong = |what: &str| Some(format!("{what}: {answer:?}, {log:?}"));
@@ -249,6 +252,8 @@ impl MovedRecord {
                     return wrong("a Tunnel shown for no Gold");
                 }
             }
+            // A card gained onto the deck stays there.
+            Some(Answer::Lodge(_)) => due.0 = moves.min(1),
             None => {}
         }
         if (moves, shows) != due {

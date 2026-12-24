@@ -1385,7 +1385,7 @@ impl Window {
             Live::Hand => s.count(Loc::Hand(p), k) > 0 && self.unused(s, k),
             Live::HandDiscard => s.count(Loc::Hand(p), k) > 0,
             Live::InPlay => s.count(Loc::InPlay(p), k) > 0 && self.unused(s, k),
-            Live::Tavern => s.count(Loc::Tavern(p), k) > 0,
+            Live::Tavern => !self.for_an_ally() && s.count(Loc::Tavern(p), k) > 0,
             Live::Moved | Live::Table | Live::Owned | Live::Held(_) => false,
         };
         let imp = s.behavior(k);
@@ -1393,6 +1393,12 @@ impl Window {
             .map_while(|i| imp.trigger(i).map(|t| (i, t)))
             .find(|(_, t)| t.when == self.when && here(t.live))
             .filter(|_| imp.wants(s, || self.fired(s, Source::Card(k), None)))
+    }
+
+    /// A window after a play that only an Ally hears: the cards on the Tavern mat wait for the one
+    /// after an Action played from its owner's cards, which asks about them once.
+    fn for_an_ally(&self) -> bool {
+        self.when == When::ActionResolved && matches!(self.about, About::InPlace(_))
     }
 
     /// The own trigger of the card this window is about, while it may act. It is found by the
@@ -1862,11 +1868,11 @@ impl Paused for EngineFrame {
                 // A card played where it lies opens no window of its own: its host's play resolves
                 // right after it, with nothing between the two, and opens one (Q-0140). An Ally acts
                 // once for each play, that one and a Treasure's too, so with one that hears them each
-                // has its window.
+                // has its window (`Window::for_an_ally`).
                 let heard = landscape_hears(s, When::ActionResolved);
                 let about = match me.in_play() {
-                    Some(r) if heard || s.types_of(me.card).has(Types::ACTION) => Some(About::Play(r)),
-                    None if heard => Some(About::InPlace(me.card)),
+                    Some(r) if s.types_of(me.card).has(Types::ACTION) => Some(About::Play(r)),
+                    _ if heard => Some(About::InPlace(me.card)),
                     _ => None,
                 };
                 if let Some(about) = about {
@@ -2985,7 +2991,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             // has a window of its own.
             plan_one(s, steps, Me::new(owner, r, This::InPlay, card), card, true);
             if landscape_hears(s, When::ActionResolved) {
-                steps.push(Frame::Engine(window(When::ActionResolved, owner, About::Play(r))));
+                steps.push(Frame::Engine(window(When::ActionResolved, owner, About::InPlace(card))));
             }
             none
         }

@@ -423,7 +423,7 @@ const EVERY_CARD_BUT_FAVORS: [&str; 273] = joined(
 const FAVORS: [&str; 5] = ["Underling", "Cave Dwellers", "Circle of Witches", "Trappers' Lodge", "Coastal Haven"];
 
 /// `VILLAGE_POOL`, the cards that act after an Action has resolved, and those five: pool 72.
-pub const FAVOR_POOL: [&str; 103] = joined(&joined::<98>(&VILLAGE_POOL, &["Royal Carriage", "Baker"]), &FAVORS);
+pub const FAVOR_POOL: [&str; 102] = joined(&joined::<97>(&VILLAGE_POOL, &["Baker"]), &FAVORS);
 
 /// The cards that move the card just gained, that name their own place of gain, and that act when
 /// discarded.
@@ -968,6 +968,8 @@ struct DruidRecord {
     rivers: [u8; Player::COUNT],
     /// Plays by Way of the Squirrel in the turn in progress, two cards each when it ends.
     squirrels: u16,
+    /// The cards Coastal Haven keeps for the hand for the next turn.
+    kept: u16,
     drawn: [u8; Player::COUNT],
     /// The possessed player's cards trashed before the turn in progress (`TrashRecord`).
     possessed: u64,
@@ -1000,6 +1002,7 @@ impl DruidRecord {
             chosen: None,
             rivers: [0; 2],
             squirrels: 0,
+            kept: 0,
             drawn: [0; 2],
             possessed: 0,
             sent: 0,
@@ -1030,7 +1033,7 @@ impl DruidRecord {
             }
             (Asker::Turn(_), 1) if card == id::THE_RIVERS_GIFT => {
                 if let Some(s) = s {
-                    let full = next_hand(s, self.token, u16::from(self.drawn[p]));
+                    let full = next_hand(s, self.token, u16::from(self.drawn[p]) + self.kept);
                     let with: Vec<u16> =
                         (0..=self.squirrels).flat_map(|n| full.iter().map(move |f| f + 2 * n)).collect();
                     if !self.holds(s, d.subject, &with, trashes) {
@@ -1161,7 +1164,8 @@ impl DruidRecord {
         let p = before.turn.player;
         let (over, next) = (s.result.is_some(), s.turn.number.wrapping_sub(before.turn.number));
         let ended = over || next > 0;
-        let full = next_hand(before, self.token, u16::from(self.rivers[p.index()]) + 2 * self.squirrels);
+        let gifts = u16::from(self.rivers[p.index()]) + 2 * self.squirrels + self.kept;
+        let full = next_hand(before, self.token, gifts);
         let wrong = if let Some(wrong) = self.wrong {
             Some(wrong.to_string())
         } else if s.fate.druid.map(|three| three.map(|b| b.id())) != Some(self.three) {
@@ -2172,9 +2176,20 @@ enum Act {
     ToHand,
     /// A card discarded to Lost in the Woods for a Boon.
     Lost,
+    /// A Favor paid to Cave Dwellers: a card discarded, if there is one, then one drawn.
+    Cave,
 }
 
 impl OwedRecord {
+    /// The first turn opens inside setup: nothing is owed in it, and an Ally can act at its start.
+    fn of(s: &State) -> OwedRecord {
+        let mut r = OwedRecord::default();
+        if s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Start)) {
+            r.due.insert(s.turn.number, (BTreeMap::new(), Counters::of(s)));
+        }
+        r
+    }
+
     /// Whether the record of a game of `s` reads moves as well as plays: Tactician's discard and
     /// the cards Haven and the cards of a group set aside.
     fn reads_moves(s: &State) -> bool {
@@ -2266,6 +2281,8 @@ impl OwedRecord {
                 self.acts.remove(i);
                 Act::Drew
             }
+            (Asker::Turn(Phase::Start), _, Choice::Card(id::CAVE_DWELLERS))
+            | (Asker::Card(id::CAVE_DWELLERS), 1, Choice::Mode(0)) => Act::Cave,
             (Asker::Turn(Phase::Start), _, Choice::Card(card)) => Act::Took(card),
             (Asker::Card(id::AMULET), 0, Choice::Mode(0)) => Act::Coin,
             (Asker::Card(id::AMULET), 0, Choice::Mode(1))
@@ -2503,8 +2520,10 @@ impl OwedRecord {
         };
         let mut fates = fates.iter();
         for &act in &acts {
-            if act == Act::Lost {
-                (hand, left) = (hand - 1, left + 1);
+            match act {
+                Act::Lost => (hand, left) = (hand - 1, left + 1),
+                Act::Cave => (hand, left) = (hand - hand.min(1), left + hand.min(1)),
+                _ => {}
             }
             match act {
                 Act::Took(id::CURSED_VILLAGE) | Act::Lost => {
@@ -2532,6 +2551,10 @@ impl OwedRecord {
                 Act::Drew => {
                     let n = left.min(less(1));
                     (hand, left) = (hand + n, left - n);
+                }
+                Act::Cave => {
+                    let drawn = less(1).min(left);
+                    (hand, left) = (hand + drawn, left - drawn);
                 }
                 Act::Took(card) => {
                     let [_, _, _, drawn, discarded] = OWING.iter().find(|o| o.0 == card).map_or([0; 5], |o| o.1);
@@ -5136,7 +5159,8 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
             k = with;
         }
     }
-    if ways.contains(&"Trade") && rng.below(2) == 1 {
+    // An Ally beside the Way, Inheritance, both Traits and Tomb leaves no room.
+    if ways.contains(&"Trade") && rng.below(2) == 1 && k.landscapes.len() < LANDSCAPES {
         let with = k.with_landscape("Trade").expect("the Event the run loop runs");
         if with.capacity().is_ok() {
             k = with;
@@ -5886,7 +5910,7 @@ impl Game {
             trashes: TrashRecord { before: s.size(Loc::Trash).into(), ..TrashRecord::default() },
             prosperity: ProsperityRecord::default(),
             tokens: TokenRecord::of(s),
-            owed: OwedRecord::default(),
+            owed: OwedRecord::of(s),
             way_gifts: WayRecord::default(),
             menagerie: menagerie::MenagerieRecord::of(s),
             moving: menagerie::MovingWays::default(),
@@ -6217,14 +6241,17 @@ impl Game {
             self.failure = self.failure.take().or(wrong.map(|e| (Failure::Invariant, e)));
         }
         let rivers = self.beside.rivers[before.turn.player.index()];
-        let gifts = rivers + 2 * self.way_gifts.squirrels + self.favors.as_ref().map_or(0, FavorRecord::kept);
+        let kept = self.favors.as_ref().map_or(0, FavorRecord::kept);
+        let gifts = rivers + 2 * self.way_gifts.squirrels + kept;
         // The River's Gift record allows for the cards Way of the Squirrel drew in the same turn.
         if let Some(r) = &mut self.druid {
-            r.squirrels = self.way_gifts.squirrels;
+            (r.squirrels, r.kept) = (self.way_gifts.squirrels, kept);
         }
         if self.failure.is_none() {
-            self.failure =
-                self.way_gifts.differs(&before, s, rivers, coins_due(&before, gave)).map(|e| (Failure::Invariant, e));
+            self.failure = self
+                .way_gifts
+                .differs(&before, s, rivers + kept, coins_due(&before, gave))
+                .map(|e| (Failure::Invariant, e));
         }
         if let Some(wrong) = self.moving.stepped(&before, s) {
             self.failure = self.failure.take().or(Some((Failure::Invariant, wrong)));
@@ -6252,8 +6279,10 @@ impl Game {
         }
         if let (None, Some(r)) = (&self.failure, &mut self.triggers) {
             let fired = steps.measured().unwrap_or_default();
-            // A Watchtower asks in the window of a gain, before what the gained card does.
+            // A Watchtower and Trappers' Lodge ask in the window of a gain, before what the gained card
+            // does; when the window is over the draw must have come all the same.
             let listened = before.slot_of(id::WATCHTOWER).is_some()
+                || has_landscape(&before, id::TRAPPERS_LODGE)
                 || self.listeners.as_ref().is_some_and(|l| l.made_in(&before, &log));
             self.failure = r.differs(&before, s, &log, &fired, listened).map(|e| (Failure::Invariant, e));
         }
@@ -13834,6 +13863,18 @@ pub(crate) mod kit {
 
     /// `hosted` in a kingdom that has the piles of `beside` too.
     pub(crate) fn hosted_beside(beside: &[&str], host: Host, card: CardId, hand: &[CardId], top: &[CardId]) -> Game {
+        hosted_after(beside, host, card, hand, top, |_| {})
+    }
+
+    /// `hosted_beside`, with `ready` done to the game before the play.
+    pub(crate) fn hosted_after(
+        beside: &[&str],
+        host: Host,
+        card: CardId,
+        hand: &[CardId],
+        top: &[CardId],
+        ready: impl FnOnce(&mut Game),
+    ) -> Game {
         let piles = [card.name(), "Throne Room", "Royal Carriage", "Overlord", "Band of Misfits"];
         let mut g = Game::traits(&[&piles, beside].concat(), &["Inheritance"], &[]);
         let first = match host {
@@ -13860,6 +13901,7 @@ pub(crate) mod kit {
             g.s.zones.apply(&kinds, P0, P0, crate::zones::Move::Inherit(heir), &mut Capped::test(1));
             g.s.tokens[P0.index()].inherited = crate::state::Heir::Bought(Some(heir));
         }
+        ready(&mut g);
         g.action_phase();
         g.play(first);
         if !matches!(host, Host::Hand | Host::Carriage | Host::Estate) {

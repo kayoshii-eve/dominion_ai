@@ -231,13 +231,14 @@ mod tests {
     /// P1 sees the card discarded, and neither the one kept nor the one drawn.
     #[test]
     fn the_other_player_sees_the_discard_alone() {
-        let world = |kept: CardId, drawn: CardId| {
-            let mut g = start(2, &[id::ESTATE, kept], &[drawn, id::COPPER, id::COPPER]);
+        let world = |kept: CardId, drawn: CardId, deep: CardId| {
+            let mut g = start(2, &[id::ESTATE, kept], &[drawn, deep, id::COPPER]);
             g.step(CAVE);
             g.step(card(id::ESTATE));
             g.s
         };
-        let (a, b, c) = (world(id::DUCHY, id::GOLD), world(id::DUCHY, id::SILVER), world(id::GOLD, id::DUCHY));
+        let (d, g, s) = (id::DUCHY, id::GOLD, id::SILVER);
+        let (a, b, c) = (world(d, g, s), world(d, s, g), world(g, d, s));
         assert!(a.observe(P1) == b.observe(P1) && a.observe(P1) == c.observe(P1));
         assert!(a.observe(P0) != b.observe(P0));
         assert_eq!(a.observe(P1).favors(P0), 1);

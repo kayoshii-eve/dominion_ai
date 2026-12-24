@@ -7,13 +7,14 @@
 //! - Cave Dwellers: each Favor discards the card named and draws one card, once.
 //! - Circle of Witches: a Liaison played from the Action phase by a player with three Favors offers
 //!   it; taken up, the other player gains one Curse while there is one.
-//! - Trappers' Lodge: the card gained last lies on its player's deck.
+//! - Trappers' Lodge: one card its player gained this turn moves onto the deck, unless it lies there.
 //! - Coastal Haven: the cards named are in the next hand, beside the cards drawn for it.
 
 use crate::decision::{Asker, Choice, Decision};
+use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::state::State;
-use crate::turn::Phase;
+use crate::turn::{EngineFrame, Phase};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -61,8 +62,8 @@ pub(super) fn paid(d: Decision, c: Choice) -> u8 {
 pub(super) struct FavorRecord {
     pub(super) counts: Favors,
     ally: CardId,
-    /// The card each player gained last.
-    gained: [Option<CardId>; Player::COUNT],
+    /// The cards each player gained in the turn.
+    gained: [Vec<CardId>; Player::COUNT],
     /// The cards Coastal Haven keeps for the next hand of the player whose Clean-up it is.
     kept: Vec<CardId>,
 }
@@ -72,6 +73,15 @@ fn gain_of(e: &Entry) -> Option<(Player, CardId)> {
         Entry::Moved { player, verb: Verb::Gain, cards, .. } => cards.first().map(|&c| (*player, c)),
         _ => None,
     }
+}
+
+/// The cards `p` looks at, apart from the deck.
+fn apart(s: &State, p: Player) -> u8 {
+    let looked = |f: &Frame| match *f {
+        Frame::Engine(EngineFrame::Looked { player, n }) if player == p => n,
+        _ => 0,
+    };
+    s.stack.as_slice().iter().map(looked).max().unwrap_or(0)
 }
 
 fn moves_of(e: &Entry, p: Player) -> bool {
@@ -90,7 +100,7 @@ impl FavorRecord {
         ally.map(|&ally| FavorRecord {
             counts: Favors { games: 1, ..Favors::default() },
             ally,
-            gained: [None; Player::COUNT],
+            gained: Default::default(),
             kept: Vec::new(),
         })
     }
@@ -135,8 +145,11 @@ impl FavorRecord {
             (Asker::Turn(Phase::Action), 0, Choice::Card(card)) => self.not_offered(before, s, d.subject, card),
             _ => None,
         };
+        if s.turn.number != before.turn.number {
+            self.gained = Default::default();
+        }
         for (p, card) in log.iter().filter_map(gain_of) {
-            self.gained[p.index()] = Some(card);
+            self.gained[p.index()].push(card);
         }
         let wrong = wrong.or_else(|| self.not_kept(before, s, log, own));
         if s.turn.number != before.turn.number || s.result.is_some() {
@@ -174,11 +187,29 @@ impl FavorRecord {
             }
             id::TRAPPERS_LODGE => {
                 self.counts.out_of_turn += u64::from(before.turn.player != p);
-                let card = self.gained[p.index()]?;
-                // With another act in the step the deck may have changed since.
-                let alone = log.len() <= 1;
-                let on_top = s.known_top(p, 0).map(|k| s.id(k)) == Some(card);
-                (alone && !on_top).then(|| format!("{p:?} was to put the {} gained onto the deck", card.name()))
+                let taken = |e: Option<&Entry>| match e {
+                    Some(Entry::Moved { player, verb: Verb::TakeMoved, cards, .. }) if *player == p => {
+                        cards.first().copied()
+                    }
+                    _ => None,
+                };
+                let gained = &self.gained[p.index()];
+                // Cards looked at lie apart, and go back on top of it once their effect is over (W10
+                // of `docs/rules/turn-structure.md`).
+                let on_top = |s: &State, c: CardId| {
+                    (0..=apart(before, p)).any(|n| s.known_top(p, n).map(|k| s.id(k)) == Some(c))
+                };
+                let right = match taken(log.first()) {
+                    // With another act in the step the deck may have changed since; an Inn, gained,
+                    // shuffles it, which the log does not show.
+                    Some(c) => {
+                        let moved_since = log.len() > 1 || c == id::INN;
+                        gained.contains(&c) && taken(log.get(1)).is_none() && (moved_since || on_top(s, c))
+                    }
+                    // Gained onto the deck, it lies there already.
+                    None => gained.iter().any(|&c| on_top(before, c)),
+                };
+                (!right).then(|| format!("{p:?} was to put one of {gained:?} onto the deck: {log:?}"))
             }
             _ => None,
         }
@@ -327,7 +358,11 @@ mod tests {
             "Trappers' Lodge",
             g,
             &[card(id::SILVER), card(id::TRAPPERS_LODGE)],
-            &[("onto the deck", |g, _| g.onto_deck(P0, id::COPPER))],
+            &[
+                ("onto the deck", |g, _| g.onto_deck(P0, id::COPPER)),
+                ("onto the deck", |_, log| log.clear()),
+                ("onto the deck", |_, log| doubled(log, Verb::TakeMoved)),
+            ],
         );
 
         let mut g = game("Coastal Haven");

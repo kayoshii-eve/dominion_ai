@@ -22,7 +22,8 @@ use crate::zones::Loc;
 use super::{has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 47] = [
+const DRAWS_ONE: [CardId; 48] = [
+    id::UNDERLING,
     id::SETTLERS,
     id::BUSTLING_VILLAGE,
     id::PATRICIAN,
@@ -500,7 +501,12 @@ impl TokenRecord {
 
     /// The Favors the answer `c` pays the Ally.
     pub(super) fn paid(&mut self, d: Decision, c: Choice) {
-        self.favors[d.subject.index()] -= i64::from(super::favors::paid(d, c));
+        let n = super::favors::paid(d, c);
+        self.favors[d.subject.index()] -= i64::from(n);
+        // Cave Dwellers draws a card for each, if there is one to draw.
+        if n > 0 && (c == Choice::Card(id::CAVE_DWELLERS) || d.kind.asker == Asker::Card(id::CAVE_DWELLERS)) {
+            self.card[d.subject.index()].may_go();
+        }
     }
 
     /// The Coffers, Villagers and Favors a play of `card` gives `p`.
@@ -767,15 +773,15 @@ mod tests {
         ]
         .concat();
         // Lost City when gained, Sea Trade when bought, the Way at its choice, The Sea's Gift when
-        // received, The River's Gift after a next hand that took the token; the last three draw
-        // two or more, or none.
+        // received, The River's Gift after a next hand that took the token; the next three draw
+        // two or more, or none; Cave Dwellers at its payment (`paid`).
         let draws = [
             &DRAWS_ONE[..],
             &MAY_DRAW_ONE,
             &OTHER_DRAWS_ONE,
             &DRAWS_ONE_LATER,
             &[id::LOST_CITY, id::SEA_TRADE, id::WAY_OF_THE_PIG, id::THE_SEAS_GIFT, id::THE_RIVERS_GIFT],
-            &[id::CATACOMBS, id::MAROON, id::SHEPHERD],
+            &[id::CATACOMBS, id::MAROON, id::SHEPHERD, id::CAVE_DWELLERS],
         ]
         .concat();
         let sets = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cards")).expect("the cards");

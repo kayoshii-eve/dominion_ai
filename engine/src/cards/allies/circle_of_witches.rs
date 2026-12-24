@@ -92,9 +92,7 @@ mod tests {
     #[test]
     fn each_play_of_a_liaison_is_one_use() {
         for &host in Host::of(id::UNDERLING) {
-            let mut g = hosted(host, id::UNDERLING, &[], &[]);
-            let start = g.favors()[0];
-            g.set_favors(P0, 20);
+            let mut g = hosted_after(&[], host, id::UNDERLING, &[], &[], |g| g.set_favors(P0, 20));
             let mut uses = 0;
             // Royal Carriage is called with the first use taken; the replay offers another.
             while g.asks().is_some_and(|a| a.2 == 1) {
@@ -107,7 +105,6 @@ mod tests {
                     g.step(if legal.contains(&carriage) { carriage } else { Choice::Stop });
                 }
             }
-            assert!(start <= 3);
             assert_eq!((uses, u16::from(curses(&g, P1))), (host.plays(), host.plays()), "{host:?}");
         }
     }
@@ -123,6 +120,43 @@ mod tests {
         assert_eq!((g.favors(), offered(&g)), ([6, 1], true));
         g.step(CIRCLE);
         assert_eq!((g.favors(), curses(&g, P1), offered(&g)), ([3, 1], 1, false));
+    }
+
+    /// The Ally's use after a replay asks about no Reserve card: the window of the play itself, which
+    /// opens again, does, once.
+    #[test]
+    fn a_replay_asks_about_the_mat_once() {
+        let mut g = Game::new(&["Underling", "Royal Carriage"]);
+        g.arrange(P0, &[id::UNDERLING], &[id::COPPER; 8], &[], &[]);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.set_favors(P0, 1);
+        g.action_phase();
+        g.play(id::UNDERLING);
+        g.accepted(&[card(id::ROYAL_CARRIAGE), Choice::Stop]);
+        g.refused(CIRCLE);
+        g.step(card(id::ROYAL_CARRIAGE));
+        g.accepted(&[CIRCLE, Choice::Stop]);
+        g.refused(card(id::ROYAL_CARRIAGE));
+        g.step(Choice::Stop);
+        // The use of the first play is still there, with the Favor the replay gave.
+        g.accepted(&[CIRCLE, card(id::ROYAL_CARRIAGE), Choice::Stop]);
+        g.step(Choice::Stop);
+        assert_eq!((g.asks().map(|a| a.2), g.favors()), (Some(0), [3, 1]));
+    }
+
+    /// The Ally opens a window after a Treasure's play too, and no Reserve card that waits for an
+    /// Action can be called in it.
+    #[test]
+    fn a_treasure_lets_nobody_call_a_card_from_the_mat() {
+        let mut g = Game::new(&["Underling", "Coin of the Realm", "Royal Carriage"]);
+        g.arrange(P0, &[id::SILVER, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.to_mat(P0, id::COIN_OF_THE_REALM);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.set_favors(P0, 5);
+        g.until(P0, Phase::Treasure);
+        g.step(card(id::SILVER));
+        assert_eq!(g.asks(), Some((P0, Asker::Turn(Phase::Treasure), 0)));
     }
 
     /// The set-aside card of Way of the Mouse is a Liaison played, whatever card used the Way.
