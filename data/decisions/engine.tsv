@@ -8,9 +8,15 @@ Artificer	2	step:Gain
 Ball	1	step:GainUpToFour		
 Ball	2	step:GainUpToFour		
 Coin of the Realm	1	window:ActionResolved		
+Craftsman	1	step:GainUpTo		
 Dungeon	1	step:Discard		
 Dungeon	2	step:Discard		
+Engineer	1	step:GainUpTo		
+Engineer	2	step:Choose		
+Engineer	3	step:GainUpTo		
+Forum	1	step:Discard		
 Gear	1	step:SetAside		
+Gold Mine	1	step:Dig		
 Guide	1	window:StartOfTurn		
 Guide	2	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Inheritance	1	step:Choose		
