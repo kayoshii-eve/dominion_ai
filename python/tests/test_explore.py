@@ -96,7 +96,7 @@ def test_a_thinned_game_begins_like_a_new_one_without_the_same_starting_cards_of
         assert zones(game, "trash") == {c: 2 * n for c, n in zip(("Copper", "Estate"), lost) if n}
         supply = zones(game, "supply")
         assert (supply["Copper"], supply["Estate"], supply["Province"], supply["Village"]) == (46, 8, 8, 10)
-        assert game.decision[0] == 0 and sum(zones(game, "hand0").values()) == 5
+        assert game.decision[0] == 0 and sum(zones(game, "hand0").values()) == min(5, 10 - sum(lost))
         gone.add(lost)
     assert gone == {(c, e) for c in range(5) for e in range(4)} - {(0, 0)}
 
