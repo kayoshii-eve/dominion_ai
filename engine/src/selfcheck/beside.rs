@@ -125,7 +125,6 @@ fn unasked(by: CardId, verb: Verb, cards: &[CardId]) -> bool {
     let all = |of: &[CardId]| cards.iter().all(|c| of.contains(c));
     match (verb, by) {
         (Verb::Trash, _) => by == id::WAR,
-        (Verb::Gain, id::LOCUSTS) => all(&[id::CURSE]),
         (Verb::Gain, id::HUNTING_GROUNDS | id::SPRAWLING_CASTLE) => all(&[id::DUCHY, id::ESTATE]),
         (Verb::Gain, _) => false,
         _ => true,
@@ -415,6 +414,10 @@ impl Beside {
                 o.to_come[0].most -= count;
             } else {
                 o.to_come.remove(0);
+            }
+            // For a Copper or an Estate Locusts gives a Curse, and asks for no card.
+            if trashes && o.by == id::LOCUSTS && [[id::COPPER], [id::ESTATE]].iter().any(|c| cards == c) {
+                o.to_come.iter_mut().for_each(|m| m.card = Some(id::CURSE));
             }
             let (by, n) = (o.by, i64::from(count));
             // What the possessor gains is no card of the receiver's.

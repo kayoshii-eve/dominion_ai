@@ -11073,6 +11073,19 @@ mod tests {
         assert_eq!([id::SILVER, id::VILLAGE].map(|c| held(&s, Loc::Discard(kit::P0), c)), [1, 1]);
     }
 
+    /// Locusts finds nothing cheaper than the Curse it trashes, and the Curse that Haggler then gives
+    /// is Haggler's.
+    #[test]
+    fn a_curse_haggler_gives_is_not_the_hex_s() {
+        let k = Kingdom::from_names(&["Haggler", "Cursed Village"], &[]).expect("cards the loop runs");
+        let hand = [id::HAGGLER, id::GOLD, id::GOLD];
+        let mut g = fated(k, &hand, &[], &[id::LOCUSTS]);
+        g.arrange(kit::P0, &hand, &[id::CURSE; 4], &[], &[]);
+        let village = id::CURSED_VILLAGE;
+        let s = scene(g, &[id::HAGGLER, id::GOLD, id::GOLD, village, village, id::CURSE].map(kit::card));
+        assert_eq!(held(&s, Loc::Trash, id::CURSE), 1);
+    }
+
     /// Locusts trashes a Province for a Haunted Castle, whose Gold is not one the purchase brings.
     #[test]
     fn the_gold_of_a_haunted_castle_of_locusts_is_not_the_purchase_s() {

@@ -2828,8 +2828,11 @@ expect beside_without_the_watchtower "test result: FAILED" \
 expect beside_takes_every_watchtower_trash "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/let taken = by != id::WATCHTOWER;/let taken = true;/'" \
   "the_copper_after_a_squire_a_watchtower_trashes_is_haggler_s"
+expect a_haggler_s_curse_taken_for_the_hex_s "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/ \&\& \[\[id::COPPER\], \[id::ESTATE\]\]\.iter\(\)\.any\(\|c\| cards == c\)//'" \
+  "a_curse_haggler_gives_is_not_the_hex_s"
 expect a_castle_s_silver_taken_for_the_hex_s "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/\(Verb::Gain, id::LOCUSTS\) => all.*?,\n/(Verb::Gain, id::LOCUSTS) => true,\n/; s/id::CRUMBLING_CASTLE => opens/id::CRUMBLING_CASTLE if false => opens/; s/\(id::CRUMBLING_CASTLE, gain\(id::SILVER\)\)/(id::CRUMBLING_CASTLE, moves(Verb::Gain, 0, 0, 1))/'" \
+  "edit src/selfcheck/beside.rs 's/\(Verb::Gain, _\) => false/(Verb::Gain, _) => by == id::LOCUSTS/; s/id::CRUMBLING_CASTLE => opens/id::CRUMBLING_CASTLE if false => opens/; s/\(id::CRUMBLING_CASTLE, gain\(id::SILVER\)\)/(id::CRUMBLING_CASTLE, moves(Verb::Gain, 0, 0, 1))/'" \
   "the_silver_of_a_castle_sewers_trash_is_not_the_hex_s"
 expect beside_without_a_haunted_castle_s_gold "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/id::HAUNTED_CASTLE if /id::HAUNTED_CASTLE if false \&\& /'" \
