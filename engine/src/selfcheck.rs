@@ -7320,6 +7320,31 @@ mod tests {
             assert!(golds(wrong).contains("after buying Duchy"), "{wrong:?}: {}", golds(wrong));
         }
         assert!(golds(&[moved(P0, id::GOLD, None)]).contains("not onto the discard pile"));
+        // A Ducat gained trashes a Copper, and a Market Square of its buyer's answers with a Gold,
+        // which `Beside` reads out of the log before this record does.
+        let mut g = Game::new(&["Hoard", "Ducat", "Market Square"]);
+        g.buy_phase(P0, &[id::GOLD]);
+        let s = g.s;
+        let discard =
+            |player| Entry::Moved { player, verb: Verb::Discard, count: 1, cards: vec![id::MARKET_SQUARE], top: None };
+        let answered = |squares: &[Player], golds: usize| {
+            let mut r = ListenerRecord::of(&s).expect("a game with Hoard");
+            r.see(&s, buy, card(id::DUCAT), s.named(card(id::DUCAT)));
+            let mut beside = Beside::default();
+            let mut log = vec![gain(P0, id::DUCAT)];
+            for &subject in squares {
+                beside.see(&s, Decision { subject, ..window }, card(id::MARKET_SQUARE));
+                log.push(discard(subject));
+            }
+            log.extend(vec![gain(P0, id::GOLD); golds]);
+            let rest = beside.read(&s, &s, &log, log.len())?;
+            let rest = rest.map_or_else(|| log.clone(), |(rest, _)| rest);
+            r.differs(&s, &s, &log, &rest).map_or(Ok(()), Err)
+        };
+        assert_eq!(answered(&[P0], 1), Ok(()));
+        for (squares, golds) in [(&[][..], 1), (&[P1], 1), (&[P0, P0], 1), (&[P0], 2)] {
+            assert!(answered(squares, golds).is_err(), "{squares:?} {golds}");
+        }
     }
 
     /// The trigger record reports what differs from the moves of the log and the choices: a
