@@ -11493,6 +11493,34 @@ mod tests {
         assert_eq!(held(&s, Loc::Trash, id::MARKET), 1);
     }
 
+    /// The same Farmland while the next turn starts at a Rope's question, and the turn's own comes a step
+    /// later: at Lost City, trashed under an Inventor, too.
+    #[test]
+    fn a_farmland_s_gain_is_judged_when_its_turn_ends_at_a_card_s_question() {
+        use kit::*;
+        for (cut, trashed) in [(id::HIGHWAY, id::MARKET), (id::INVENTOR, id::LOST_CITY)] {
+            let mut g = Game::new(&["Rope", "Highway", "Inventor", "Farmland", "Market", "Lost City"]);
+            let bought = [cut, id::GOLD, id::GOLD, trashed, id::CURSE, id::CURSE];
+            g.arrange(P0, &[id::CURSE; 5], &bought, &[], &[]);
+            g.arrange(P1, &[id::ROPE, id::COPPER], &[id::COPPER; 12], &[], &[]);
+            let script = [id::ROPE, cut, id::GOLD, id::GOLD, id::FARMLAND, trashed, id::COPPER];
+            let s = scene_until(g, &script.map(card), 5);
+            assert_eq!(held(&s, Loc::Trash, trashed), 1, "{trashed:?}");
+        }
+    }
+
+    /// The second Experiment comes a step after the one Amass gains, in a game whose log no other record
+    /// reads.
+    #[test]
+    fn the_experiment_after_the_one_of_an_amass_is_read() {
+        use kit::*;
+        let k = Kingdom::from_names(&["Experiment"], &["Amass"]).expect("cards the loop runs");
+        let mut g = Game::of(k, Rules { auto_single: false }, 17);
+        g.arrange(P0, &[id::GOLD], &[id::COPPER; 8], &[], &[]);
+        let s = scene(g, &[id::GOLD, id::AMASS, id::EXPERIMENT, id::EXPERIMENT].map(card));
+        assert_eq!(held(&s, Loc::Discard(P0), id::EXPERIMENT), 2);
+    }
+
     /// Locusts trashes a Province for a Haunted Castle, whose Gold is not one the purchase brings.
     #[test]
     fn the_gold_of_a_haunted_castle_of_locusts_is_not_the_purchase_s() {

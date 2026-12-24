@@ -4808,6 +4808,77 @@ mod tests {
         assert_eq!(with([&[looked[0]], &[looked[1]]]), Ok(Some(Apart::Observed)));
     }
 
+    /// P1's Archive gives one of the two cards left, of which P0 knows a Copper. In world A both are
+    /// Coppers, one comes back unasked, and the mark goes with it; in world B P1 is asked. A mark that
+    /// is gone where no card left, and one more where a card did, come from no act.
+    #[test]
+    fn a_card_that_leaves_a_group_unseen_takes_a_mark_of_its_kind() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let (c, s, e) = (id::COPPER, id::SILVER, id::ESTATE);
+        let worlds = [(c, s), (s, c)].map(|(held, under)| {
+            let mut g = Game::with(&["Archive"], Rules { auto_single: true }, 17);
+            g.next_turn();
+            g.arrange(P1, &[id::ARCHIVE], &[c, held, e, under, c, c, c, c, c, c], &[], &[]);
+            g.action_phase();
+            g.play(id::ARCHIVE);
+            g.play(e);
+            g.next_turn();
+            g.until(P0, Phase::Buy);
+            g.s
+        });
+        let marked = |mut s: State, seen: Seen| {
+            let copper = s.slot_of(c).expect("a card of the game");
+            let waiting = s.zones.waiting.as_mut_slice();
+            let w = waiting.iter_mut().find(|w| w.card.card().is_some_and(|(k, _)| k == copper)).expect("a Copper");
+            w.card = Cell::known(copper, seen);
+            waiting.sort_unstable();
+            s
+        };
+        let worlds = worlds.map(|s| marked(s, Seen::BOTH));
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
+        let ([a, b], reads) = stepped(worlds, P0, &[Choice::Stop], 5);
+        assert_eq!([&a, &b].map(|s| s.zones.waiting.as_slice().len()), [1, 2]);
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Observed)));
+        let quiet = reads.clone().map(|r| Read { shown: Vec::new(), ..r });
+        assert!(verdict(&a, &b, P0, &quiet).is_err());
+        let (more, less) = (marked(a, Seen::BOTH), marked(b, Seen::only(P1)));
+        assert!(verdict(&more, &less, P0, &reads).is_err());
+    }
+
+    /// Inn, gained, shuffles Actions of P1's discard pile into the deck, here one that each world has
+    /// alone: everybody sees which, and it lies on the deck while P1 is asked for the next. A mark on
+    /// the card under it comes from no act.
+    #[test]
+    fn a_card_shown_on_its_way_from_the_discard_pile_is_read_on_the_deck() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let held = [id::VILLAGE, id::MARKET];
+        let worlds = [held, [held[1], held[0]]].map(|[held, under]| {
+            let mut g = Game::new(&["Inn", "Village", "Market"]);
+            g.next_turn();
+            g.arrange(P1, &[], &[id::ESTATE, under], &[], &[held, id::COPPER]);
+            g.hide_discard(P1);
+            g.until(P1, Phase::Buy);
+            g.add_coins(5);
+            g.s
+        });
+        assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "P0 cannot tell the worlds apart before");
+        let (asked, reads) = stepped(worlds, P0, &[card(id::INN)], 5);
+        assert_eq!(verdict(&asked[0], &asked[1], P0, &reads), Ok(None));
+        let (chance, _) = WorldChance::pair(P0, &mut Rng::new(5));
+        let [(a, ra), (b, rb)] = [0, 1].map(|i| {
+            let (s, _, shown, _) = world_step(&asked[i], &chance, card(held[i])).expect("P1 picks the Action");
+            (s, Read { answer: None, shown })
+        });
+        assert_eq!(kind_name(&a.decision().expect("Inn asks again")), "Inn/1");
+        let reads = [ra, rb];
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(Some(Apart::Observed)));
+        let mut leaked = a;
+        let deck = &mut leaked.zones.own[P1.index()].deck;
+        let under = &mut deck.cells[deck.len as usize - 2];
+        *under = Cell::known(under.card().expect("a card P1 put there").0, Seen::BOTH);
+        assert!(verdict(&leaked, &b, P0, &reads).is_err());
+    }
+
     /// A card shown on a deck and then put on a mat keeps its mark there, whatever the hand and the
     /// discard pile do later; one shown under it moves down.
     #[test]
