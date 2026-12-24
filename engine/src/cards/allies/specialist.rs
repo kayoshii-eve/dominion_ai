@@ -180,7 +180,8 @@ mod tests {
         g.step(Choice::Mode(1));
         assert_eq!((asks(&g), g.count(Loc::Trash, id::MINING_VILLAGE)), (true, gone));
         for viewer in [P0, P1] {
-            let again = |e: &Entry| matches!(e, Entry::Played { card, how: Play::Again, .. } if *card == id::MINING_VILLAGE);
+            let again =
+                |e: &Entry| matches!(e, Entry::Played { card, how: Play::Again, .. } if *card == id::MINING_VILLAGE);
             assert_eq!(g.log_of_choice(AGAIN, viewer).iter().filter(|e| again(e)).count(), 1);
         }
         g.step(AGAIN);

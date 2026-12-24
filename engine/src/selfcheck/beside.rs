@@ -267,7 +267,7 @@ impl Beside {
                     self.picks.retain(|p| p.card != *fate);
                     // A Boon comes while nothing else resolves; a Hex can come of a card another gained.
                     if info(*fate).types.has(Types::BOON) {
-                        self.close(s, false)?;
+                        self.close((before, s), false)?;
                     }
                     // The -1 Card token takes a card of the gift's draw.
                     let lost = 1 - super::cards_due(before, *player, &log[..i], 1);
@@ -281,7 +281,7 @@ impl Beside {
                     if let Entry::Played { card, .. } = e {
                         self.picks.retain(|p| p.trash || p.card != *card);
                     }
-                    self.close(s, false)?;
+                    self.close((before, s), false)?;
                 }
                 Entry::Moved { player, verb, count, cards, .. } => {
                     let token = |p| 1 - super::cards_due(before, p, &log[..i], 1);
@@ -300,7 +300,7 @@ impl Beside {
         }
         let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
         if ended || matches!(asks, None | Some((Asker::Turn(_), 0))) {
-            self.close(s, !ended && s.result.is_none())?;
+            self.close((before, s), !ended && s.result.is_none())?;
         }
         // The Action comes once the card picked has resolved.
         let action = Frame::Engine(EngineFrame::Step(Step::Counter(Counter::Actions(1))));
@@ -526,13 +526,17 @@ impl Beside {
 
     /// Nothing open can move any more. `quiet`: nothing has moved since but what the log shows, so
     /// a player with cards to draw had them.
-    fn close(&mut self, s: &State, quiet: bool) -> Result<(), String> {
+    fn close(&mut self, (before, s): (&State, &State), quiet: bool) -> Result<(), String> {
         self.windows.clear();
         for o in std::mem::take(&mut self.open) {
             let missing = o.to_come.iter().find(|m| {
                 let there = match m.card {
                     Some(c) => s.slot_of(c).is_some_and(|k| s.count(Loc::Supply, k) > 0),
-                    None => quiet && s.size(Loc::Deck(o.player)) + s.size(Loc::Discard(o.player)) > 0,
+                    // A gain of the step can bring the first card to draw after the draw found none.
+                    None => {
+                        let pile = |s: &State| s.size(Loc::Deck(o.player)) + s.size(Loc::Discard(o.player));
+                        quiet && pile(before) > 0 && pile(s) > 0
+                    }
                 };
                 m.required && there
             });

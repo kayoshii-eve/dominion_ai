@@ -436,7 +436,7 @@ impl TokenRecord {
             }
         }
         // A purchase can cost more than the Nomads bought gives back.
-        if same_turn && s.turn.coins > before.turn.coins || super::villages::gave(before, s, log) > 0 {
+        if same_turn && s.turn.coins > before.turn.coins || super::villages::gave(before, s, (d, c), log) > 0 {
             self.coin[t] = Lies::No;
         }
         // A draw of any size that finds no card shows nothing and takes the token (Q-0100).

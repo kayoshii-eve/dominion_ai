@@ -4254,7 +4254,7 @@ pub(crate) struct Resolving {
     /// turn.
     lost: bool,
     /// The records there were when each Specialist whose question is still to come picked its card.
-    first_plays: Vec<usize>,
+    first_plays: Vec<(usize, Option<Plays>)>,
     /// The card set aside for Way of the Mouse, read at each agent's choice.
     mouse: Option<CardId>,
     /// The card under the Estate token of the player whose turn it is (Inheritance), read at
@@ -4406,7 +4406,7 @@ impl Resolving {
             }
         }
         if let (id::SPECIALIST, Choice::Card(_)) = (by, c) {
-            self.first_plays.push(self.open.len());
+            self.first_plays.push((self.open.len(), None));
         }
         match c {
             Choice::Card(card) if plays_in_place(by) && !self.lost => {
@@ -4422,6 +4422,9 @@ impl Resolving {
             }
             Choice::Card(card) if !plays_in_place(by) => self.fresh_play(card, times),
             _ => {}
+        }
+        if let (id::SPECIALIST, Choice::Card(_), Some((n, first))) = (by, c, self.first_plays.last_mut()) {
+            *first = self.open.get(*n).copied();
         }
         None
     }
@@ -4505,12 +4508,17 @@ impl Resolving {
         if self.lost {
             return;
         }
-        let Some(n) = first.filter(|&n| n <= self.open.len()) else {
+        let Some((n, first)) = first.filter(|f| f.0 <= self.open.len()) else {
             self.lost = true;
             return;
         };
-        // A Treasure it played has no record.
-        let played = self.open.get(n).copied();
+        // A Treasure it played has no record. The record of a play whose last window was passed by is
+        // closed; whether its card moved itself out of play is not known then.
+        let played = self.open.get(n).copied().or(first);
+        if again && self.open.len() == n && first.is_some_and(|p| p.moves) {
+            self.lost = true;
+            return;
+        }
         self.open.truncate(n);
         for p in &mut self.open {
             p.lo = p.lo.max(1);
@@ -6565,7 +6573,7 @@ impl Game {
             raised
         };
         let actions = actions.map(|n| n + self.beside.landed);
-        let gave = villages::gave(&before, s, &log);
+        let gave = villages::gave(&before, s, (d, c), &log);
         let hits = steps.take_hits();
         self.trashes.owe(&hits);
         let mut unshown = None;

@@ -1518,7 +1518,7 @@ expect horse_stays_in_play "test result: FAILED" \
   "edit src/cards/menagerie/horse.rs 's/p\.to_pile\(me\);//'" \
   "cards::menagerie::horse::"
 expect a_returned_horse_played_again_takes_another "test result: FAILED" \
-  "edit src/zones.rs 's/let Some\(ix\) = self\.live\(r\) else \{ return NONE \};(\s+if !self\.has_room\(to\))/let Some(ix) = self.live(r).or_else(|| self.play.live.iter().find(|_| to == Loc::Supply)) else { return NONE };\$1/' && edit src/turn.rs 's/if to == Loc::Supply && !s\.can_return\(me\) => none/if false => none/'" \
+  "edit src/zones.rs 's/let Some\(ix\) = self\.live\(r\) else \{ return NONE \};(\s+if !self\.has_room\(to\))/let Some(ix) = self.live(r).or_else(|| self.play.live.iter().find(|_| to == Loc::Supply)) else { return NONE };\$1/' && edit src/turn.rs 's/if to == Loc::Supply && !s\.can_return\(me\) => none/if false => none/; s/This::InPlay => apply\(s, me\.owner, Move::LeavePlay/This::InPlay | This::Gone => apply(s, me.owner, Move::LeavePlay/; s/This::Gone \| (This::Supply \| This::Aside => none,\n        \},)/\$1/'" \
   "cards::menagerie::horse::tests::a_second_play_returns_no_other_horse_in_play"
 expect supplies_horse_to_the_discard_pile "test result: FAILED" \
   "edit src/cards/menagerie/supplies.rs 's/GainTo::DeckTop/GainTo::Discard/'" \
@@ -1637,8 +1637,8 @@ expect the_way_record_misses_procession_s_trash "test result: FAILED" \
   "edit src/selfcheck.rs 's/self\.way_gifts\.trashed\(\&r\.trashed\);//'" \
   "the_other_records_know_whose_trash_it_is"
 expect the_record_reads_the_next_hand "test result: FAILED" \
-  "edit src/selfcheck/again.rs 's/\&\& !ended//'" \
-  "the_other_records_know_whose_trash_it_is"
+  "edit src/selfcheck/again.rs 's/\&\& !self\.ended//'" \
+  "the_next_hand_says_nothing_of_a_play_that_ended_the_turn"
 expect states_left_out_of_the_buy_window "test result: FAILED" \
   "edit src/cards/nocturne/envious_deluded.rs 's/p\.set_flag\(Flag::NoActionBuys\);//'" \
   "deluded_keeps_actions_out_of_one_buy_phase deluded_keeps_an_inherited_estate_out"
@@ -2919,7 +2919,7 @@ expect start_record_without_the_card_of_a_trashed_rats "test result: FAILED" \
   "edit src/selfcheck.rs 's/if sent == Some\(id::RATS\) =>/if sent == Some(id::RATS) \&\& false =>/'" \
   "a_card_trashed_as_a_turn_starts_brings_what_its_trash_does"
 expect start_record_counts_the_possessor_s_hand "test result: FAILED" \
-  "edit src/selfcheck.rs 's/_ if possessor \&\& /_ if false \&\& possessor \&\& /'" \
+  "edit src/selfcheck.rs 's/_ if possessor \&\& /_ if false \&\& possessor \&\& /; s/ if d\.subject == s\.turn\.player => Act::Trash/ => Act::Trash/'" \
   "what_the_possessor_gains_as_the_turn_starts_leaves_its_player_s_hand"
 expect map_record_counts_what_a_window_moves "test result: FAILED" \
   "edit src/selfcheck/mats.rs 's/if cause\.is_some\(\) \{/if false \{/'" \

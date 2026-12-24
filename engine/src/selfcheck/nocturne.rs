@@ -310,6 +310,9 @@ impl NocturneRecord {
         }
         let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
         if !matches!(asks, None | Some((Asker::Turn(Phase::Action | Phase::Treasure | Phase::Buy | Phase::Night), 0))) {
+            // What a trash by Procession sets off can take cards from the hand before the next check.
+            let gone = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::TrashThis, cards, .. } if cards.contains(&id::CURSED_VILLAGE));
+            self.village.take_if(|_| log.iter().any(gone));
             return None;
         }
         self.last = [0; 2];

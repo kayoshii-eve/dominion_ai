@@ -6,7 +6,7 @@
 //! `docs/rules/cards/`: `empires.md`, `dark_ages.md`, `prosperity.md`, `allies.md`.
 
 use crate::decision::{Asker, Choice, Decision, Legal};
-use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
+use crate::ids::{id, CardId, Cost, Player, Slot, Types};
 use crate::state::State;
 use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
@@ -35,6 +35,9 @@ const TRASH_THEMSELVES: [CardId; 6] =
 /// The cards that offer to trash themselves from play, with the answer that does.
 const OFFERS_TRASH: [(CardId, Choice); 3] =
     [(id::MINING_VILLAGE, Choice::Mode(1)), (id::ENGINEER, Choice::Mode(1)), (id::RAZE, Choice::Mode(0))];
+
+/// The cards whose gain brings another one.
+const TWO: [CardId; 2] = [id::PORT, id::EXPERIMENT];
 
 /// Games with one of the cards, and what they did. Printed only when a game had one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -100,6 +103,8 @@ pub(super) struct AgainRecord {
     autos: Vec<(Decision, Choice)>,
     /// The card the question of Specialist answered in the step was about.
     about: Option<CardId>,
+    /// The step in progress ended its turn: the hand after it is the next one.
+    ended: bool,
     /// The cards Procession trashed in the latest step, with their players.
     pub(super) trashed: Vec<(Player, CardId)>,
 }
@@ -130,11 +135,11 @@ fn takes(s: &State, phase: Phase, by: CardId, k: Slot) -> bool {
 }
 
 /// Whether Procession may gain a card of kind `k` for `card`: an Action of the Supply that costs one
-/// coin more, Potion and Debt alike.
+/// coin more, Potion and Debt alike. Every Estate is an Action in the turn of a player with Inheritance.
 fn one_more(s: &State, card: CardId, k: Slot) -> bool {
     let of = s.slot_of(card).map_or(Cost::default(), |c| s.cost_of(c));
     let there = s.in_supply(k) && s.count(Loc::Supply, k) > 0;
-    there && info(s.id(k)).types.has(Types::ACTION) && s.cost_of(k) == of.plus(1)
+    there && s.types_of(k).has(Types::ACTION) && s.cost_of(k) == of.plus(1)
 }
 
 impl AgainRecord {
@@ -301,9 +306,8 @@ impl AgainRecord {
         // The card itself, or the same card just picked, may have been in the hand before the step. A
         // turn that ended with the play leaves the next hand to read, which says nothing of this one.
         let phase = before.turn.phase;
-        let ended = s.turn.number != before.turn.number || s.turn.phase == Phase::Cleanup;
         let owes = CARDS.contains(&card)
-            && !ended
+            && !self.ended
             && finds(before, phase, p, card, Some(card))
             && finds(s, phase, p, card, None);
         self.under.push(Under::Play { card, asks: times, owes });
@@ -350,6 +354,7 @@ impl AgainRecord {
         self.trashed.clear();
         let autos = std::mem::take(&mut self.autos);
         let same_turn = s.turn.number == before.turn.number;
+        self.ended = !same_turn || s.result.is_some() || s.turn.phase == Phase::Cleanup;
         // A token spent answers no question, but the step can go on after it.
         let answers = !c.is_token_move(d.kind);
         let mut wrong = if answers { self.chosen(before, s, d, c) } else { None };
@@ -454,14 +459,14 @@ impl AgainRecord {
         let (card, from) = match (by, d.kind.step, c) {
             (id::PROCESSION, 2, Choice::Card(card)) => {
                 let n = gained(card);
-                return (n == 0 || n > 1 && card != id::PORT).then(|| format!("{name} gained {n} {}", card.name()));
+                return (n == 0 || n > 1 && !TWO.contains(&card)).then(|| format!("{name} gained {n} {}", card.name()));
             }
             (id::SPECIALIST, 2, _) => {
                 let Some(k) = self.about.and_then(|c| s.slot_of(c)) else { return None };
                 if c == Choice::Mode(1) {
                     let (n, card) = (gained(s.id(k)), s.id(k));
                     let due = usize::from(before.in_supply(k) && before.count(Loc::Supply, k) > 0);
-                    return (n < due || n > due && card != id::PORT)
+                    return (n < due || n > due && !TWO.contains(&card))
                         .then(|| format!("{name} gained {n} {}, {due} due", card.name()));
                 }
                 (s.id(k), None)
@@ -540,6 +545,7 @@ mod tests {
     use super::super::{replaced, run, Agent, Config, Watched};
     use super::*;
     use crate::frame::Steps;
+    use crate::ids::info;
     use crate::view::Journal;
 
     type Plant = fn(&mut Game, &mut Vec<Entry>);
@@ -651,6 +657,13 @@ mod tests {
                 "still in play",
             ),
             (
+                &[PROCESSION, CROWN],
+                top,
+                &[card(PROCESSION), card(CROWN)],
+                |_, log| log.retain(|e| !verb(e, Verb::TrashThis)),
+                "did not trash it",
+            ),
+            (
                 procession,
                 top,
                 &[card(PROCESSION), village],
@@ -735,12 +748,31 @@ mod tests {
         }
     }
 
+    /// A card played last in a turn that ends with the play leaves the next hand to read: what that hand
+    /// holds is not what the card could have asked about.
+    #[test]
+    fn the_next_hand_says_nothing_of_a_play_that_ended_the_turn() {
+        let played = vec![Entry::Played { player: P0, card: id::PROCESSION, how: Play::Entered }];
+        for ended in [false, true] {
+            let (g, mut r) = start(&[id::PROCESSION, id::VILLAGE], &[id::COPPER; 9]);
+            let mut later = g;
+            if ended {
+                later.next_turn();
+            }
+            let d = g.s.decision().expect("the Action to play");
+            let said = r.differs(&g.s, &later.s, (d, card(id::PROCESSION)), (&played, 1), None);
+            let want = "Procession had a card to ask about and did not ask".to_string();
+            assert_eq!(said, (!ended).then_some(want));
+        }
+    }
+
     /// Procession trashes from play a card that another record would take for the trash its own text
-    /// asks for (Raze, Pixie), or that draws when trashed (Rats) after a Way's play; the last play of a
-    /// turn can be a card with nothing to pick. Games of few cards bring each about often.
+    /// asks for (Raze, Pixie, Mining Village), or that draws when trashed (Rats) after a Way's play, or
+    /// that a Way kept from its mat (Island); Royal Carriages replay what Specialist played twice. Games of
+    /// few cards bring each about often.
     #[test]
     fn the_other_records_know_whose_trash_it_is() {
-        const POOL: [&str; 11] = [
+        const TRASHED: [&str; 11] = [
             "Procession",
             "Rats",
             "Raze",
@@ -753,8 +785,24 @@ mod tests {
             "Way of the Pig",
             "Inheritance",
         ];
-        for agent in [Agent::Uniform, Agent::Greedy] {
-            let r = run(&Config { games: 300, seed: 580, agent, turn_cap: 400, pool: &POOL });
+        const STAYED: [&str; 12] = [
+            "Procession",
+            "Specialist",
+            "Royal Carriage",
+            "Mining Village",
+            "Island",
+            "Cursed Village",
+            "Experiment",
+            "Druid",
+            "Moat",
+            "Way of the Otter",
+            "Way of the Pig",
+            "Inheritance",
+        ];
+        for (pool, agent) in
+            [&TRASHED[..], &STAYED[..]].into_iter().flat_map(|p| [Agent::Uniform, Agent::Greedy].map(|a| (p, a)))
+        {
+            let r = run(&Config { games: 600, seed: 580, agent, turn_cap: 400, pool });
             assert_eq!(r.failures(), 0, "{r}");
             assert!(r.again.picks[1] > 100, "{r}");
         }

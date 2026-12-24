@@ -110,7 +110,11 @@ mod tests {
         while !matches!(g.asks(), Some((P0, Asker::Turn(_), 0))) {
             let c = if g.asks() == WINDOW {
                 windows += 1;
-                if unshown > 0 { Choice::Stop } else { card(id::MOAT) }
+                if unshown > 0 {
+                    Choice::Stop
+                } else {
+                    card(id::MOAT)
+                }
             } else if does.first().is_some_and(|&c| g.legal().contains(&c)) {
                 does.remove(0)
             } else if g.legal().contains(&Choice::Stop) {
@@ -138,8 +142,22 @@ mod tests {
         let wrong: Vec<_> = [
             (id::THRONE_ROOM, id::MILITIA, "", vec![card(id::MILITIA), horse], 2, hit),
             (id::KINGS_COURT, id::MILITIA, "", vec![card(id::MILITIA), horse], 3, hit),
-            (id::THRONE_ROOM, id::BAND_OF_MISFITS, "", vec![card(id::BAND_OF_MISFITS), horse, card(id::MILITIA)], 1, hit),
-            (id::THRONE_ROOM, id::MINING_VILLAGE, "Swindler", vec![card(id::MINING_VILLAGE), Choice::Mode(1), mouse], 1, (5, 1)),
+            (
+                id::THRONE_ROOM,
+                id::BAND_OF_MISFITS,
+                "",
+                vec![card(id::BAND_OF_MISFITS), horse, card(id::MILITIA)],
+                1,
+                hit,
+            ),
+            (
+                id::THRONE_ROOM,
+                id::MINING_VILLAGE,
+                "Swindler",
+                vec![card(id::MINING_VILLAGE), Choice::Mode(1), mouse],
+                1,
+                (5, 1),
+            ),
         ]
         .into_iter()
         .filter_map(|(by, played, aside, does, attacks, (hand, trashed))| {

@@ -370,7 +370,9 @@ fn player_of(e: &Entry) -> Option<Player> {
 /// The card that moved itself out of play by its own instructions, to a mat or the trash.
 fn left_play(e: &Entry) -> Option<CardId> {
     match e {
-        Entry::Moved { verb: Verb::LeavePlay | Verb::TrashThis, cards, .. } => cards.first().copied(),
+        Entry::Moved { verb: Verb::LeavePlay, cards, .. } => cards.first().copied(),
+        // Procession trashes an Island that a Way kept in play: it goes to no mat.
+        Entry::Moved { verb: Verb::TrashThis, cards, .. } => cards.first().copied().filter(|&c| c != id::ISLAND),
         _ => None,
     }
 }
