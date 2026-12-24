@@ -114,7 +114,7 @@ SLOT = {n: i for i, n in enumerate(NAMES)}
 UNPLAYED = {"Bandit": 5, "Chapel": 2, "Militia": 4, "Mine": 5, "Moneylender": 4}
 """The cards of ``choices.ENDINGS`` that ``choices`` leaves out, with their costs: the other player owns
 none, and their piles are bought from like any other."""
-COST = np.array([{**choices.COST, **UNPLAYED}.get(n, 0) for n in NAMES])
+COST = np.array([{**choices.COST, **UNPLAYED, "Curse": 0}[n] for n in NAMES])
 ZONE = {z: i for i, z in enumerate(layout.ZONES)}
 KIND = np.array([HAND.index(n) if n in HAND else 0 for n in NAMES])
 """The column of ``HAND`` of each card slot."""
