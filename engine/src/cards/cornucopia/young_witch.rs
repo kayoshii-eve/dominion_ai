@@ -261,4 +261,66 @@ mod tests {
         }
         assert!(a.s.observe(P1) == b.s.observe(P1));
     }
+    /// Each way of playing it attacks as often as it is played: once from the Supply by Overlord and
+    /// Band of Misfits and by an Estate under Inheritance, twice with a Royal Carriage, and twice
+    /// within one play when it is Reckless.
+    #[test]
+    fn each_way_of_playing_it_asks_for_the_bane_each_time() {
+        let hosts = [
+            (id::OVERLORD, 1),
+            (id::BAND_OF_MISFITS, 1),
+            (id::ESTATE, 1),
+            (id::ROYAL_CARRIAGE, 2),
+            (id::YOUNG_WITCH, 2),
+        ];
+        for (host, due) in hosts {
+            let piles = ["Young Witch", "Overlord", "Band of Misfits", "Royal Carriage", "Village"];
+            let mut k = Kingdom::from_names(&piles, &["Inheritance"]).and_then(|k| k.with_added("Young Witch", "Hamlet"));
+            if host == id::YOUNG_WITCH {
+                k = k.and_then(|k| k.with_trait("Reckless", "Young Witch"));
+            }
+            let mut g = Game::of(k.expect("runs"), Rules::default(), 17);
+            let heir = g.slot(id::YOUNG_WITCH);
+            if host == id::ESTATE {
+                g.run_steps(&[crate::turn::Step::Inherit { player: P0, card: Some(heir) }]);
+            }
+            let first = if host == id::ROYAL_CARRIAGE { id::YOUNG_WITCH } else { host };
+            g.arrange(P0, &[first], &[id::COPPER; 10], &[], &[]);
+            g.arrange(P1, &[id::HAMLET], &[id::COPPER; 6], &[], &[]);
+            if host == id::ROYAL_CARRIAGE {
+                g.to_mat(P0, id::ROYAL_CARRIAGE);
+            }
+            g.action_phase();
+            g.play(first);
+            let mut asked = 0;
+            while !g.past_actions() {
+                let legal = g.legal();
+                let call = card(id::ROYAL_CARRIAGE);
+                let c = match g.asks() {
+                    a if a == ASKS => {
+                        asked += 1;
+                        Choice::Stop
+                    }
+                    // Overlord and Band of Misfits offer the pile of Royal Carriages too.
+                    _ if legal.contains(&card(id::YOUNG_WITCH)) => card(id::YOUNG_WITCH),
+                    _ if legal.contains(&call) => call,
+                    _ => card(id::COPPER),
+                };
+                g.step(c);
+            }
+            assert_eq!((asked, curses(&g, P1)), (due, due), "through {}", host.name());
+        }
+    }
+    /// Obelisk draws among the Action piles of the Supply, the Bane one of them.
+    #[test]
+    fn obelisk_can_choose_the_bane() {
+        let k = Kingdom::from_names(&PILES, &["Obelisk"]).and_then(|k| k.with_added("Young Witch", "Hamlet"));
+        let k = k.expect("runs");
+        let chose = |seed: u64| {
+            let g = Game::of(k, Rules::default(), seed);
+            g.s.obelisk_pile() == Some(g.slot(id::HAMLET))
+        };
+        let times = (0..200).filter(|&seed| chose(seed)).count();
+        assert!((15..=60).contains(&times), "{times} of 200, one pile of six");
+    }
 }

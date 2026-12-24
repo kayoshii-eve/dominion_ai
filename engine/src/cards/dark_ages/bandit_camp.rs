@@ -93,4 +93,13 @@ mod tests {
     fn the_draw_is_hidden() {
         alike(P1, drawing(&PILES, id::BANDIT_CAMP, 1), 1, playing(&[id::BANDIT_CAMP]));
     }
+    /// Plunder p.4: with Reckless on its pile its instructions are followed twice, so it gains two.
+    #[test]
+    fn a_reckless_one_gains_two() {
+        let mut g = Game::traits(&PILES, &["Reckless"], &[("Reckless", "Bandit Camp")]);
+        g.arrange(P0, &[id::BANDIT_CAMP], &[id::GOLD, id::SILVER, id::COPPER], &[], &[]);
+        g.action_phase();
+        g.play(id::BANDIT_CAMP);
+        assert_eq!((spoils(&g), g.size(Loc::Hand(P0)), g.actions()), ((13, 2), 2, 4));
+    }
 }
