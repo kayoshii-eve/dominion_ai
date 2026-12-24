@@ -35,7 +35,7 @@ import dominion  # noqa: E402
 from dominion import FIRST_CARD, STOP, card_name, card_number, layout  # noqa: E402
 from dominion._core import ACTIONS  # noqa: E402
 from dominion.selfplay.net import SIZES, EntityTransformer, to_torch  # noqa: E402
-from dominion.selfplay.tokens import CARD_NUMBERS, Tokens, tokenize  # noqa: E402
+from dominion.selfplay.tokens import CARD_NUMBERS, FACTS, Tokens, tokenize  # noqa: E402
 
 BATCH = 1024
 HAND = choices.HAND
@@ -54,9 +54,10 @@ CAP = 12
 PERIODS = (3, 6, 12, 24, 48, 96)
 COUNT_COLUMNS = tuple(
     i for i, n in enumerate(CARD_NUMBERS)
-    if not (n == "asks" or n.endswith("_discard_top") or n.startswith(("me_deck_", "other_deck_")))
+    if not (n == "asks" or n in FACTS or n.endswith("_discard_top") or n.startswith(("me_deck_", "other_deck_")))
 )
-"""The columns of ``Tokens.card_numbers`` that are numbers of cards; the others mark positions."""
+"""The columns of ``Tokens.card_numbers`` that count cards in tens. The others mark positions, or are
+the facts, which are given as they are."""
 
 
 def count_features(n: torch.Tensor, form: str) -> torch.Tensor:
