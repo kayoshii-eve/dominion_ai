@@ -1908,6 +1908,7 @@ mod tests {
             "Highway",
             "Hoard",
             "Humble Castle",
+            "Inventor",
             "Island",
             "Monument",
             "Native Village",

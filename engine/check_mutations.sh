@@ -1298,7 +1298,7 @@ expect village_record_reads_the_costs_after_the_turn "test result: FAILED" \
   "edit src/selfcheck/villages.rs 's/let at = if ended \{ before \} else \{ s \};/let at = s;/'" \
   "a_highway_of_the_ended_turn_still_lowers_what_the_village_record_reads"
 expect a_kept_mining_village_ends_in_no_window "test result: FAILED" \
-  "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 9\] = \[/const MOVES_ITSELF: [CardId; 10] = [\n    id::MINING_VILLAGE,/'" \
+  "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 10\] = \[/const MOVES_ITSELF: [CardId; 11] = [\n    id::MINING_VILLAGE,/'" \
   "a_carriage_called_on_a_kept_mining_village_is_counted"
 expect apprentice_ignores_the_potion "test result: FAILED" \
   "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
@@ -1672,10 +1672,10 @@ expect vassal_plays_any_copy "test result: FAILED" \
   "edit src/cards/dominion/vassal.rs 's/Loc::DiscardTop\(self\.owner\), None/Loc::Discard(self.owner), None/'" \
   "vassal_plays_the_card_on_top_and_not_its_twin_under_it"
 expect the_log_hides_the_top_that_went "test result: FAILED" \
-  "edit src/view.rs 's/before\.discard_top != after\.discard_top \{/before.discard_top != after.discard_top \&\& false {/'" \
+  "edit src/view.rs 's/(before\.discard_top != after\.discard_top)\s*\{/\$1 \&\& false {/'" \
   "the_log_names_a_card_put_on_the_deck_when_the_top_of_the_pile_went"
 expect the_reading_misses_the_top_that_went "test result: FAILED" \
-  "edit src/obscheck.rs 's/shown\.extend\(top_gone\);/let _ = top_gone;/'" \
+  "edit src/obscheck.rs 's/shown\.extend\(top\);/let _ = top;/'" \
   "the_top_that_went_onto_the_deck_is_read_where_it_lies"
 expect the_only_card_taken_reads_as_a_shuffle "test result: FAILED" \
   "edit src/obscheck.rs 's/ && left > deck && !put_back \{/ \&\& left > deck {/; s/let put_back = matches!\(top, /let _ = matches!(top, /'" \
@@ -1890,7 +1890,7 @@ expect trade_waiting_silver_counted_as_hidden "test result: FAILED" \
   "edit src/frame.rs 's/(Step::Gain \{ player: _, card: _, to: _, own: _, bought: _ \} =>) \{\}/\$1 v.unreached(\"a gain\"),/'" \
   "cards::adventures::trade::"
 expect record_keeps_a_guide_that_left_play "test result: FAILED" \
-  "edit src/selfcheck.rs 's/    id::GUIDE,\n    id::TRANSMOGRIFY,\n/    id::TRANSMOGRIFY,\n/; s/MOVES_ITSELF: \[CardId; 9\]/MOVES_ITSELF: [CardId; 8]/'" \
+  "edit src/selfcheck.rs 's/    id::GUIDE,\n    id::TRANSMOGRIFY,\n/    id::TRANSMOGRIFY,\n/; s/MOVES_ITSELF: \[CardId; 10\]/MOVES_ITSELF: [CardId; 9]/'" \
   "a_play_of_a_card_that_put_itself_on_the_mat"
 expect trade_gains_one_silver "test result: FAILED" \
   "edit src/cards/adventures/trade.rs 's/0\.\.trashed \{/0..trashed.min(1) {/'" \
@@ -2048,7 +2048,7 @@ expect menagerie_record_gives_one_of_two_trashes_of_a_step "test result: FAILED"
   "the_menagerie_record_counts_two_effects_of_one_step"
 
 expect highway_record_does_not_wait_for_a_way "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ \|\| chooses_way\(s\)\.is_some\(\) \{/ {/'" \
+  "edit src/selfcheck.rs 's/if !s\.decision\(\)\.is_some_and\(\|d\| d\.kind\.asker == Asker::Turn\(Phase::Buy\) && d\.kind\.step == 0\) \{/if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) {/'" \
   "the_highway_record_waits_for_a_way_asked_in_the_buy_phase"
 
 expect desperation_stays_bought_for_the_next_turn "test result: FAILED" \
@@ -2682,7 +2682,7 @@ expect token_record_misses_a_turn_passed_in_the_step "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/filter\(\|&p\| passed \|\| p == s\.turn\.player\)/filter(|&p| p == s.turn.player)/'" \
   "a_coin_at_the_start_of_a_turn_passed_in_the_step_takes_the_token"
 expect ball_is_listed_and_never_drawn "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\"Sea Trade\",\n        \"Ball\",/\"Sea Trade\",\n        \"Delve\",/'" \
+  "edit src/selfcheck.rs 's/\"Sea Trade\",\n            \"Ball\",/\"Sea Trade\",\n            \"Delve\",/'" \
   "selfcheck::tests::the_token_pool_draws_ball"
 expect observation_shows_no_minus_card_token "test result: FAILED" \
   "edit src/observe.rs 's/self\.masked\.has_minus_card\(p\)/false/'" \
@@ -2823,7 +2823,7 @@ expect beside_deaf_to_the_answers_of_the_run_loop "test result: FAILED" \
   "edit src/selfcheck.rs 's/autos\.iter\(\)\.for_each\(\|a\| self\.beside.*?\n//'" \
   "a_squire_s_attack_comes_with_a_watchtower_s_answer"
 expect beside_asks_for_a_third_port "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/id::PORT if !second_port /id::PORT if true || second_port /'" \
+  "edit src/selfcheck/beside.rs 's/id::PORT \| id::EXPERIMENT if by != Some\(c\) /id::PORT | id::EXPERIMENT if true /'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/gives\.silvers \+ others\)/gives.silvers + 0 * others)/'" \
@@ -3106,7 +3106,7 @@ expect owned_record_fails_a_project_bought_twice "test result: FAILED" \
   "edit src/state.rs 's/self\.projects >> l & 1 == 0 && //'" \
   "selfcheck_runs_clean_with_the_owned_landscapes a_player_buys_each_project_once_and_two_in_all"
 expect owned_record_fails_a_flag_that_draws_nothing "test result: FAILED" \
-  "edit src/turn.rs 's/ \+ u8::from\(s\.holder\(Artifact::Flag\) == Some\(p\)\)//'" \
+  "edit src/turn.rs 's/\.saturating_add\(u8::from\(s\.holder\(Artifact::Flag\) == Some\(p\)\)\)//'" \
   "selfcheck_runs_clean_with_the_owned_landscapes"
 expect owned_record_fails_a_flag_that_draws_two "test result: FAILED" \
   "edit src/turn.rs 's/u8::from\(s\.holder\(Artifact::Flag\) == Some\(p\)\)/2 * u8::from(s.holder(Artifact::Flag) == Some(p))/'" \
@@ -3215,6 +3215,55 @@ expect engineer_gains_at_five "test result: FAILED" \
 expect engineer_gains_debt_and_potion_costs "test result: FAILED" \
   "edit src/cards/empires/engineer.rs 's/s\.cost_of\(card\)\.le\(Cost::coins\(4\)\)/s.cost_of(card).coins <= 4/'" \
   "an_engineer_s_gains_are_judged"
+expect inventor_cuts_before_its_gain "test result: FAILED" \
+  "edit src/cards/renaissance/inventor.rs 's/(    p\.ask\(GainUpToFour \{ owner: me\.owner\(\) \}\);\n)(    p\.lower_costs\(1\);\n)/\$2\$1/'" \
+  each_way_of_playing_it_gains_then_cuts
+expect expedition_draws_one_more "test result: FAILED" \
+  "edit src/cards/adventures/expedition.rs 's/cleanup_draw\(2\)/cleanup_draw(1)/'" \
+  each_purchase_draws_two_more
+expect outpost_takes_two_off_each_time "test result: FAILED" \
+  "edit src/cards/seaside/outpost.rs 's/if first \{/if true {/'" \
+  "cards::seaside::outpost::"
+expect mountain_village_draws_as_well "test result: FAILED" \
+  "edit src/cards/renaissance/mountain_village.rs 's/p\.add_actions\(2\);/p.add_actions(1);/'" \
+  "cards::renaissance::mountain_village::"
+expect mountain_village_shows_its_take "test result: FAILED" \
+  "edit src/cards/renaissance/mountain_village.rs 's/take_discard\(/discard_to_hand(/'" \
+  "cards::renaissance::mountain_village::"
+expect experiment_stays_in_play "test result: FAILED" \
+  "edit src/cards/renaissance/experiment.rs 's/p\.to_pile\(me\);/let _ = me;/'" \
+  "cards::renaissance::experiment::"
+expect quest_pays_for_one_curse "test result: FAILED" \
+  "edit src/cards/adventures/quest.rs 's/let paid = sel\.len\(\) == 2;/let paid = sel.len() >= 1;/'" \
+  "cards::adventures::quest::"
+expect raze_looks_at_one_more "test result: FAILED" \
+  "edit src/cards/adventures/raze.rs 's/let n = self\.coins;/let n = self.coins + 1;/'" \
+  "cards::adventures::raze::"
+expect scouting_party_discards_two "test result: FAILED" \
+  "edit src/cards/adventures/scouting_party.rs 's/\.min\(3\) as u8;/.min(2) as u8;/'" \
+  "cards::adventures::scouting_party::"
+
+expect mountain_village_log_hides_the_top_it_took "test result: FAILED" \
+  "edit src/view.rs 's/ \| Move::DiscardToHand\(_, false\)//'" \
+  "the_log_names_a_card_taken_to_hand_when_the_top_of_the_pile_went"
+expect quest_takes_any_card_for_an_attack "test result: FAILED" \
+  "edit src/cards/adventures/quest.rs 's/s\.types_of\(card\)\.has\(Types::ATTACK\)/true/'" \
+  "cards::adventures::quest::"
+expect mountain_village_draws_over_one_card "test result: FAILED" \
+  "edit src/cards/renaissance/mountain_village.rs 's/== 0;/<= 1;/'" \
+  "cards::renaissance::mountain_village::"
+expect quest_counts_what_possession_returns "test result: FAILED" \
+  "edit src/selfcheck/looks.rs 's/if !drawn && \*p/if *p/'" \
+  "a_quest_s_discards_end_at_the_draws_of_its_step"
+expect raze_leaves_the_rest_on_the_deck "test result: FAILED" \
+  "edit src/cards/adventures/raze.rs 's/p\.discard_top\(self\.owner, self\.rest\);/let _ = self.rest;/'" \
+  "selfcheck_runs_clean_with_the_looks"
+expect raze_takes_two "test result: FAILED" \
+  "edit src/cards/adventures/raze.rs 's/p\.take_looked\(self\.owner, 1\);/p.take_looked(self.owner, 2);/'" \
+  "selfcheck_runs_clean_with_the_looks"
+expect scouting_party_looks_at_four "test result: FAILED" \
+  "edit src/cards/adventures/scouting_party.rs 's/p\.look_top\(buyer, 5\);/p.look_top(buyer, 4);/'" \
+  "selfcheck_runs_clean_with_the_looks"
 
 # Unit m2-moved-b: the cards that use the card just gained.
 expect a_gain_offered_to_the_deck_once_the_card_has_left "test result: FAILED" \
