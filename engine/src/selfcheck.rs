@@ -2403,8 +2403,8 @@ impl OwedRecord {
     /// discards the hand and draws five (`docs/rules/cards/adventures.md`); a trashed Rats draws one,
     /// and a Market Square that answers a trash leaves the hand. A gained Cursed Village brings a
     /// Hex and Lost in the Woods a Boon for a card: `fates`, what each added, in their order.
-    /// Every effect owed is taken once.
-    fn opened(&mut self, number: u16, now: &Counters, fates: &[Added]) -> Option<String> {
+    /// Every effect owed is taken once. `forums`: the Buys Forum brought by its gains in the turn.
+    fn opened(&mut self, number: u16, now: &Counters, fates: &[Added], forums: u8) -> Option<String> {
         let Some((owed, at)) = self.due.remove(&number) else {
             return Some(format!("the start-of-turn window of turn {number} closed and the turn did not start"));
         };
@@ -2427,7 +2427,8 @@ impl OwedRecord {
         let coins = coins + given(|f| f.coins + f.nomads);
         let coins = coins - i64::from(at.minus_coin && coins + coffers > 0);
         let has = [now.actions - villagers, now.buys, now.coins + at.debt - now.debt - coffers];
-        let due = [1 + actions + given(|f| f.actions), 1 + buys + given(|f| f.buys), coins];
+        let buys = buys + given(|f| f.buys) + i64::from(forums);
+        let due = [1 + actions + given(|f| f.actions), 1 + buys, coins];
         if has != due {
             return Some(format!("turn {number} opened with {has:?} Actions, Buys and coins, {due:?} by {owed:?}"));
         }
@@ -3794,8 +3795,8 @@ fn may_end_unasked(c: CardId) -> bool {
 }
 
 /// The cards whose own instructions move them out of play: a play of one is followed by no
-/// window, unless it used the Way and the card stayed. Mining Village moves itself only when its
-/// player says so (`Resolving::see`). Another copy may stay in play that way,
+/// window, unless it used the Way and the card stayed. Mining Village and Engineer move themselves
+/// only when their player says so (`Resolving::see`). Another copy may stay in play that way,
 /// so the public zones alone do not say which play's card left.
 const MOVES_ITSELF: [CardId; 10] = [
     id::ACTING_TROUPE,
@@ -4043,7 +4044,7 @@ impl Resolving {
                 self.left();
                 return None;
             }
-            (b, 0) if b == id::MINING_VILLAGE && c == Choice::Mode(1) => {
+            (id::MINING_VILLAGE, 0) | (id::ENGINEER, 1) if c == Choice::Mode(1) => {
                 self.left();
                 return None;
             }
@@ -5466,36 +5467,69 @@ fn plays_match(s: &State, before: &State, plays: &BTreeMap<CardId, u64>) -> Opti
     })
 }
 
-/// The Forums the turn's player gained in the step, when the turn went on. One gained in the other
-/// player's turn gives a Buy nobody has.
-fn forum_gains(before: &State, s: &State, log: &[Entry]) -> u8 {
-    if s.turn.number != before.turn.number {
-        return 0;
-    }
-    let gained = |e: &Entry| match e {
-        Entry::Moved { player, verb: Verb::Gain, cards, .. } if *player == before.turn.player => {
-            cards.iter().filter(|&&c| c == id::FORUM).count() as u8
-        }
-        _ => 0,
-    };
-    log.iter().map(gained).sum()
-}
-
-/// Forum's Buy comes with its gain, once (`docs/rules/cards/empires.md`): a purchase uses one Buy
-/// and a Craftsman's pick none, so with the Forums of the step counted in `before` that is all that
-/// changes. Judged where the step ran every gain window out and the turn went on.
-fn forum_buys(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
-    let waiting = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain);
+/// Forum's Buy is its gainer's alone, in their own turn, and `before` already holds those that
+/// came in the step (`Beside::landed_buys`). Beside them and a Boon's, a purchase uses one Buy, a
+/// Craftsman's pick none, and a step in which a Forum reaches the other player changes no Buys when
+/// no card is played in it. Judged where the turn went on.
+fn forum_buys(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry], beside: &Beside) -> Option<String> {
+    let landscape = matches!(c, Choice::Card(card) if is_landscape(card));
+    let event = matches!(d.kind.asker, Asker::Card(by) if info(by).types.has(Types::EVENT));
+    let played = log.iter().any(|e| matches!(e, Entry::Played { .. }));
     let used = match (d.kind.asker, d.kind.step, c) {
-        (Asker::Turn(Phase::Buy), 0, Choice::Card(card)) if !is_landscape(card) => 1,
+        (Asker::Turn(Phase::Buy), 0, Choice::Card(_)) if !landscape => 1,
         (Asker::Card(id::CRAFTSMAN), 0, Choice::Card(_)) => 0,
+        _ if beside.forum_elsewhere && !landscape && !event && !played => 0,
         _ => return None,
     };
-    if s.slot_of(id::FORUM).is_none() || s.turn.number != before.turn.number || s.stack.as_slice().iter().any(waiting) {
+    if s.slot_of(id::FORUM).is_none() || s.turn.number != before.turn.number {
         return None;
     }
-    let want = before.turn.buys - used;
-    (s.turn.buys != want).then(|| format!("{} Buys after {c:?}, {want} with Forum's", s.turn.buys))
+    let boons = beside.added[before.turn.player.index()].buys - i64::from(beside.landed_buys);
+    let want = i64::from(before.turn.buys) - used + boons;
+    (i64::from(s.turn.buys) != want).then(|| format!("{} Buys after {c:?}, {want} with Forum's", s.turn.buys))
+}
+
+/// Engineer's two gains, from its offers and the choices (`docs/rules/cards/empires.md`): no card
+/// with Debt or a Potion in its cost, or costing more than four coins, is offered, and a trash of
+/// itself brings a second gain before a card is played or the turn goes on.
+#[derive(Clone, Copy, Debug, Default)]
+struct EngineerRecord {
+    second: bool,
+}
+
+impl EngineerRecord {
+    fn offered(s: &State, d: Decision, legal: &Legal) -> Option<String> {
+        if (d.kind.asker, d.kind.step) != (Asker::Card(id::ENGINEER), 0) {
+            return None;
+        }
+        legal.as_slice().iter().find_map(|&c| {
+            let Choice::Card(card) = c else { return None };
+            let cost = s.cost_of(s.slot_of(card)?);
+            (!cost.le(Cost::coins(4))).then(|| format!("Engineer offers {}, which costs {cost:?}", card.name()))
+        })
+    }
+
+    /// A choice, the agent's or the run loop's own.
+    fn see(&mut self, d: Decision, c: Choice) {
+        if d.kind.asker == Asker::Card(id::ENGINEER) {
+            self.second = (d.kind.step, c) == (1, Choice::Mode(1));
+        }
+    }
+
+    /// The second gain still to come after a step that led to `s`.
+    fn differs(&mut self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
+        let gone = s.turn.number != before.turn.number
+            || s.decision().is_none_or(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0)
+            || log.iter().any(|e| matches!(e, Entry::Played { .. }));
+        if !(self.second && gone) {
+            return None;
+        }
+        self.second = false;
+        // With one of these on its pile there is a card to gain.
+        let there = [id::COPPER, id::CURSE, id::ESTATE, id::SILVER];
+        let there = there.iter().any(|&c| s.slot_of(c).is_some_and(|k| s.count(Loc::Supply, k) > 0));
+        there.then(|| "Engineer trashed itself and gained no second card".to_string())
+    }
 }
 
 /// Philosopher's Stone's coins, from the sizes of the deck and the discard pile, which both
@@ -5679,6 +5713,7 @@ struct Game {
     druid: Option<DruidRecord>,
     empires: Option<EmpiresRecord>,
     debts: DebtRecord,
+    engineer: EngineerRecord,
     hexes: Option<HexRecord>,
     nocturne: Option<nocturne::NocturneRecord>,
     beside: Beside,
@@ -5871,6 +5906,7 @@ impl Game {
             druid: DruidRecord::of(s),
             empires: EmpiresRecord::of(s),
             debts: DebtRecord::of(s),
+            engineer: EngineerRecord::default(),
             hexes: HexRecord::of(s),
             nocturne: nocturne::NocturneRecord::of(s),
             beside: Beside::default(),
@@ -5906,6 +5942,7 @@ impl Game {
         let potion = potion_offered(d, &s.legal(), self.trashed_potion);
         let offered = self.names.offered(s, d, &s.legal());
         let offered = offered.or_else(|| self.columns.as_ref().and_then(|r| r.offered(d, &s.legal())));
+        let offered = offered.or_else(|| EngineerRecord::offered(s, d, &s.legal()));
         let legal = s.legal().len();
         let named = s.named(c);
         let mut plays = BTreeMap::new();
@@ -5969,6 +6006,7 @@ impl Game {
                 r.see(d, c);
             }
             self.villages.see(s, d, c, named);
+            self.engineer.see(d, c);
         }
         let allies_offered = self.allies.as_ref().and_then(|r| r.offers(s, d, &s.legal()));
         if let (Some(r), false) = (&mut self.allies, c.is_token_move(d.kind)) {
@@ -6043,14 +6081,10 @@ impl Game {
         self.way_gifts.beside(s, &self.beside);
         // The records from here on count a card's Actions and Buys: Conclave's Action and Forum's
         // Buy, when they came in the step, are counted as there before it.
-        let forums = forum_gains(&before, s, &log);
-        if let Some(due) = &mut self.way_gifts.due {
-            due.has[4] += u16::from(forums);
-        }
         let before = {
             let mut raised = before;
             raised.turn.actions += self.beside.landed;
-            raised.turn.buys += forums;
+            raised.turn.buys += self.beside.landed_buys;
             // The next hand by the Outpost and the Expeditions of the turn, not by the engine's count.
             if has_landscape(&raised, id::EXPEDITION) {
                 let usual = if raised.turn.has(Flag::OutpostPlayed) { 3 } else { 5 };
@@ -6073,7 +6107,6 @@ impl Game {
         // A choice with one legal answer is made by the run loop inside the step: Band of
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
         let looks = self.looks.stepped(&before, s, d, c, &autos, &log);
-        self.failure = self.failure.take().or_else(|| looks.map(|e| (Failure::Invariant, e)));
         let mut wrong = self.adventures.see(d, c, named);
         for a in autos {
             self.counted.auto(a.decision, a.choice, a.card);
@@ -6101,6 +6134,7 @@ impl Game {
                 r.see(a.decision, a.choice);
             }
             self.villages.see(&before, a.decision, a.choice, a.card);
+            self.engineer.see(a.decision, a.choice);
             self.resolving.see(None, a.decision, a.choice);
             if let Some(r) = &mut self.allies {
                 r.see(a.decision, a.choice);
@@ -6141,16 +6175,16 @@ impl Game {
                 // A step can close the window and end the turn, and run through the next one whole, in
                 // which nobody chooses anything. What the possessor of the turn received changes nothing
                 // its player has.
-                let (fates, player): (&[_], _) = if *n == s.turn.number {
-                    (&self.beside.of_turn, s.turn.player)
+                let (fates, forums, player): (&[_], _, _) = if *n == s.turn.number {
+                    (&self.beside.of_turn, self.beside.forum_of_turn, s.turn.player)
                 } else if *n == before.turn.number {
-                    (&self.beside.of_last_turn, before.turn.player)
+                    (&self.beside.of_last_turn, self.beside.forum_of_last_turn, before.turn.player)
                 } else {
-                    (&[], s.turn.player)
+                    (&[], 0, s.turn.player)
                 };
                 let of = |&(p, added): &(Player, Added)| if p == player { added } else { Added::default() };
                 let fates = fates.iter().map(of).collect::<Vec<_>>();
-                self.owed.opened(*n, has, &fates)
+                self.owed.opened(*n, has, &fates, forums)
             })
         });
         if s.decision().is_some_and(names::shop_asks) && s.turn.number == before.turn.number {
@@ -6172,7 +6206,8 @@ impl Game {
                     .or(counted)
                     .or(tallied)
                     .or_else(|| stone_coins(&before, s, d, c))
-                    .or_else(|| forum_buys(&before, s, d, c))
+                    .or_else(|| forum_buys(&before, s, d, c, &log, &self.beside))
+                    .or_else(|| self.engineer.differs(&before, s, &log))
                     .or(potion);
                 let found = found.or_else(|| potion_money(&before, s, d, c));
                 let found = found.or_else(|| self.counted.differs(&before, s, d, c, plain, gave));
@@ -6217,6 +6252,7 @@ impl Game {
         }
         let counted = self.menagerie.stepped(&before, s, d, c, plain, chooses_way(s).is_some(), &self.beside, gave);
         self.failure = self.failure.take().or_else(|| counted.map(|e| (Failure::Invariant, e)));
+        self.failure = self.failure.take().or_else(|| looks.map(|e| (Failure::Invariant, e)));
         if self.failure.is_none() {
             let dark = forager_differs(&before, s, d, c)
                 .or_else(|| dark_ages_differs(&before, s, d, c, plain))
@@ -8214,18 +8250,81 @@ mod tests {
     /// What the self-check says of `turns` turns from `g` in which each card of `wanted` is chosen,
     /// in order, at the first decision that offers it, and `Mode(0)`, `Stop` or the first choice at the others.
     fn said(g: kit::Game, wanted: &[CardId], turns: u16) -> Option<String> {
+        let wanted: Vec<Choice> = wanted.iter().map(|&c| kit::card(c)).collect();
+        told(g, &wanted, turns)
+    }
+
+    /// `said`, with the wanted choices whatever they are. A failure of the self-check is told also
+    /// when the game it spoiled offered not all of them.
+    fn told(g: kit::Game, wanted: &[Choice], turns: u16) -> Option<String> {
         let (mut ahead, mut left, mut choices) = (g, wanted.iter().peekable(), Vec::new());
         while ahead.s.result.is_none() && ahead.s.turn.number < g.s.turn.number + turns {
             let legal = ahead.legal();
-            let next = left.next_if(|&&c| legal.contains(&kit::card(c))).map(|&c| kit::card(c));
+            let next = left.next_if(|&c| legal.contains(c)).copied();
             let others = [Choice::Mode(0), Choice::Stop, legal[0]];
             let c = next.or_else(|| others.into_iter().find(|c| legal.contains(c))).expect("a legal choice");
             choices.push(c);
             ahead.step(c);
         }
-        assert_eq!(left.next(), None, "{wanted:?}: every card is offered");
         let (game, _) = checked(g, &choices, turns);
-        game.failure.clone().map(|f| f.1).or_else(|| game.trash_differs(&ahead.s))
+        let failure = game.failure.clone().map(|f| f.1).or_else(|| game.trash_differs(&ahead.s));
+        if failure.is_none() {
+            assert_eq!(left.next(), None, "{wanted:?}: every choice is offered");
+        }
+        failure
+    }
+
+    /// A Forum's Buy is read when its gain window reaches it, whenever that is: at the start of a
+    /// turn, or a step after the gain. The other player's brings nobody one.
+    #[test]
+    fn a_forum_s_buy_is_counted_when_it_comes() {
+        let k = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("cards the loop runs");
+        let (transmogrify, smithy, forum, copper) = (id::TRANSMOGRIFY, id::SMITHY, id::FORUM, id::COPPER);
+        let mut g = fated(k(&["Transmogrify", "Forum", "Smithy"]), &[transmogrify], &[], &[]);
+        let deck = [&[smithy][..], &[copper; 11]].concat();
+        g.arrange(kit::P0, &[transmogrify], &deck, &[], &[]);
+        // With no money the other player buys nothing that P0 is to choose.
+        g.arrange(kit::P1, &[id::ESTATE; 5], &[id::CURSE; 8], &[], &[]);
+        assert_eq!(said(g, &[transmogrify, transmogrify, smithy, forum], 3), None, "gained as a turn starts");
+        let hand = [id::HIGHWAY, id::GROOM];
+        let mut g = fated(k(&["Highway", "Groom", "Forum"]), &hand, &[], &[]);
+        g.ask_everything();
+        assert_eq!(said(g, &[id::HIGHWAY, id::GROOM, forum], 1), None, "a window that asks");
+        let mut g = fated(k(&["Swindler", "Forum"]), &[id::SWINDLER], &[], &[]);
+        g.arrange(kit::P1, &[copper; 5], &[id::DUCHY; 6], &[], &[]);
+        assert_eq!(said(g, &[id::SWINDLER, forum], 1), None, "the other player's");
+    }
+
+    /// The Engineer a Throne Room played trashes itself while the Room goes on: it is no play a
+    /// Royal Carriage can call, so the Carriage called then plays the Throne Room.
+    #[test]
+    fn an_engineer_that_trashed_itself_is_no_play_to_call() {
+        let k = Kingdom::from_names(&["Engineer", "Throne Room", "Royal Carriage", "Village"], &[]);
+        let (engineer, village, throne) = (id::ENGINEER, id::VILLAGE, id::THRONE_ROOM);
+        let mut g = kit::Game::of(k.expect("cards the loop runs"), Rules::default(), 17);
+        g.arrange(kit::P0, &[village, engineer, engineer, throne], &[id::COPPER; 12], &[], &[]);
+        g.to_mat(kit::P0, id::ROYAL_CARRIAGE);
+        g.action_phase();
+        let (silver, keep, trash) = (kit::card(id::SILVER), Choice::Mode(0), Choice::Mode(1));
+        let first = [kit::card(village), Choice::Stop, kit::card(engineer), silver, keep, Choice::Stop];
+        let second = [kit::card(throne), kit::card(engineer), silver, trash, silver, silver];
+        let wanted = [&first[..], &second, &[kit::card(id::ROYAL_CARRIAGE)]].concat();
+        assert_eq!(told(g, &wanted, 1), None);
+    }
+
+    /// An Engineer offers no card that costs more than four, or Debt, or a Potion, and a trash of
+    /// itself brings a second gain, also inside a Throne Room.
+    #[test]
+    fn an_engineer_s_gains_are_judged() {
+        let (engineer, throne) = (id::ENGINEER, id::THRONE_ROOM);
+        let k = Kingdom::from_names(&["Engineer", "Throne Room", "Transmute"], &[]).expect("cards the loop runs");
+        let (silver, trash) = (kit::card(id::SILVER), Choice::Mode(1));
+        let alone = [kit::card(engineer), silver, trash, silver];
+        let thrown = [kit::card(throne), kit::card(engineer), silver, trash, silver, silver];
+        for (hand, wanted) in [(&[engineer][..], &alone[..]), (&[throne, engineer], &thrown)] {
+            let g = fated(k, hand, &[], &[]);
+            assert_eq!(told(g, wanted, 1), None, "{hand:?}");
+        }
     }
 
     /// `P0` with these cards over Coppers, and the Boons and Hexes to come.
@@ -10016,7 +10115,7 @@ mod tests {
             let due = BTreeMap::from([(7, (owed.iter().copied().collect(), at))]);
             let taken = owed.iter().flat_map(|&(c, n)| (0..n).map(move |_| c)).chain(calls.iter().copied());
             let acts = taken.map(|c| (7, Act::Took(c))).collect();
-            OwedRecord { due, acts, ..OwedRecord::default() }.opened(7, &now, &[])
+            OwedRecord { due, acts, ..OwedRecord::default() }.opened(7, &now, &[], 0)
         };
         let called = [id::RATCATCHER];
         let all = OWING.map(|(c, _)| (c, 1));
@@ -10059,12 +10158,12 @@ mod tests {
         // A trash of the window, as Rope's and Enlarge's, takes a card of the hand.
         let trashed = BTreeMap::from([(7, (BTreeMap::new(), at))]);
         let mut record = OwedRecord { due: trashed, acts: vec![(7, Act::Trash)], ..OwedRecord::default() };
-        assert_eq!(record.opened(7, &Counters { hand: 4, ..at }, &[]), None);
+        assert_eq!(record.opened(7, &Counters { hand: 4, ..at }, &[], 0), None);
         // A choice of the next turn's window is left for that window.
         let due = BTreeMap::from([(7, (BTreeMap::new(), at))]);
         let mut early = OwedRecord { due, acts: vec![(8, Act::Took(id::GUIDE))], ..OwedRecord::default() };
-        assert_eq!((early.opened(7, &at, &[]), early.acts.len()), (None, 1));
-        assert!(OwedRecord::default().opened(7, &at, &[]).is_some_and(|e| e.contains("did not start")));
+        assert_eq!((early.opened(7, &at, &[], 0), early.acts.len()), (None, 1));
+        assert!(OwedRecord::default().opened(7, &at, &[], 0).is_some_and(|e| e.contains("did not start")));
     }
 
     /// The self-check's step compares what a turn opens with: silent when Tide Pools' owner has

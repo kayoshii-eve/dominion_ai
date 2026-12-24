@@ -146,24 +146,40 @@ impl LooksRecord {
             }
             _ => None,
         };
-        let alone = autos.iter().any(|a| {
-            (a.decision.kind.asker, a.decision.kind.step, a.choice) == (Asker::Card(id::RAZE), 0, Choice::Mode(0))
-        });
-        for coins in razed.into_iter().chain(alone.then(|| cost(trashed(Some(id::RAZE))))) {
+        // A trash the engine chose itself, with one card or none in hand.
+        let auto = |step: u8| {
+            autos.iter().any(|a| {
+                let at = (a.decision.kind.asker, a.decision.kind.step);
+                at == (Asker::Card(id::RAZE), step) && (step == 1 || a.choice == Choice::Mode(0))
+            })
+        };
+        let from_hand = auto(1).then(|| cost(trashed(None)));
+        let itself = auto(0).then(|| cost(trashed(Some(id::RAZE))));
+        for coins in razed.into_iter().chain(from_hand).chain(itself) {
             if self.raze.replace(coins).is_some_and(|old| old > 0 && pile(before, player) > 0) {
                 wrong = Some("a Raze looked at nothing for the card it trashed".to_string());
             }
         }
         if let Some(coins) = self.raze {
-            // The card taken in this step left the deck or the discard pile it was looked at in.
-            let take = |d: Decision, c: Choice| {
-                matches!(c, Choice::Card(_)) && (d.kind.asker, d.kind.step) == (Asker::Card(id::RAZE), 3)
-            };
-            let taken = u16::from(take(d, c)) + autos.iter().filter(|a| take(a.decision, a.choice)).count() as u16;
-            let can = u16::from(coins).min(pile(s, player) + taken);
-            let looked = log.iter().filter_map(by_player).find(|(verb, ..)| *verb == Verb::Look);
+            // What can be looked at, as it was when the look came: the step's own Clean-up and the
+            // next turn's draws come after it.
+            let mut can = pile(before, player);
+            let mut looked = None;
+            for (verb, n, _) in log.iter().filter_map(by_player) {
+                match verb {
+                    Verb::Look => looked = Some(n),
+                    Verb::Discard | Verb::DiscardTogether | Verb::Gain => can += n,
+                    Verb::Draw => can = can.saturating_sub(n),
+                    Verb::Cleanup => {}
+                    _ => continue,
+                }
+                if matches!(verb, Verb::Look | Verb::Cleanup) {
+                    break;
+                }
+            }
+            let can = u16::from(coins).min(can);
             let running = |f: &Frame| matches!(f, Frame::Card(f) if f.card_id() == id::RAZE);
-            if let Some((_, n, _)) = looked {
+            if let Some(n) = looked {
                 self.raze = None;
                 if n != can {
                     wrong = Some(format!("Raze looked at {n} cards, {can} by the cost of its trash"));

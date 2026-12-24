@@ -122,6 +122,18 @@ mod tests {
         assert_eq!((g.buys(), g.count(Loc::Discard(P0), id::FORUM)), (1, 1));
     }
 
+    /// A Swindler in P0's turn hands P1 a Forum.
+    #[test]
+    fn gained_by_the_other_player_it_gives_the_turn_s_player_nothing() {
+        let mut g = Game::new(&["Forum", "Swindler"]);
+        g.arrange(P0, &[id::SWINDLER], &[], &[], &[]);
+        g.arrange(P1, &[], &[id::DUCHY], &[], &[]);
+        g.action_phase();
+        g.play(id::SWINDLER);
+        g.step(card(id::FORUM));
+        assert_eq!((g.buys(), g.count(Loc::Discard(P1), id::FORUM)), (1, 1));
+    }
+
     /// The other player is told how many were discarded and the top one.
     #[test]
     fn the_card_under_the_top_one_stays_unknown() {
