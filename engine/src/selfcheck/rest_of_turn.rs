@@ -280,9 +280,9 @@ mod tests {
         g.arrange(P1, &[id::VILLAGE, id::GOLD], &[id::COPPER; 8], &[], &[]);
         g.next_turn();
         g.action_phase();
-        g.until(P0, Phase::Treasure);
+        g.until(P1, Phase::Treasure);
         g.step(card(id::GOLD));
-        g.until(P0, Phase::Buy);
+        g.until(P1, Phase::Buy);
         g.step(card(id::CREDIT));
         g.step(card(id::VILLAGE));
         assert_eq!((g.debt(P0), g.debt(P1), g.count(Loc::Discard(P0), id::VILLAGE)), (3, 0, 1));
@@ -333,6 +333,9 @@ mod tests {
             let g = ready("Change", &[], hand, &[]);
             assert_eq!(judged(g, script), None, "{script:?}");
         }
+        // Only a Province costs more than a Gold: the engine gains it itself.
+        let g = ready("Change", &[], &[id::CHANGE, id::GOLD, id::ESTATE], &[]);
+        assert_eq!(judged(g, &[card(id::CHANGE), card(id::GOLD)]), None);
     }
 
     #[test]
@@ -348,13 +351,9 @@ mod tests {
         }
         // No more than the coins: the number is settled and the cards are asked.
         assert_eq!((g.coins(), g.asks().map(|a| a.1)), (0, Some(Asker::Card(id::ASCETICISM))));
-        // A set is picked in the engine's order, and its last card may be settled by the others.
+        // A set is picked in the engine's order, and its last cards may be settled by the others.
         g.step(card(id::ESTATE));
-        g.step(card(id::ESTATE));
-        assert_eq!(
-            (g.count(Loc::Trash, id::ESTATE), g.size(Loc::Hand(P0)), g.count(Loc::Trash, id::VILLAGE)),
-            (2, 1, 1)
-        );
+        assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::Hand(P0), id::COPPER)), (1, 1));
 
         let g = buying("Asceticism", &[id::ESTATE, id::ESTATE, id::COPPER], &[id::GOLD, id::SILVER]);
         let script = [card(id::ASCETICISM), Choice::Mode(0), Choice::Mode(0), Choice::Stop];
@@ -627,7 +626,7 @@ mod tests {
 
         let mut g = possessed(&["Groundskeeper"], &[id::GROUNDSKEEPER, id::GOLD, id::GOLD], &[id::COPPER; 8]);
         g.play(id::GROUNDSKEEPER);
-        g.until(P0, Phase::Treasure);
+        g.until(P1, Phase::Treasure);
         g.step(Choice::Mode(0));
         g.step(card(id::DUCHY));
         assert_eq!((g.vp_tokens(), g.count(Loc::Discard(P0), id::DUCHY)), ([0, 0], 1));

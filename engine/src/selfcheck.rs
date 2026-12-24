@@ -307,7 +307,7 @@ const EMPIRES: [&str; 13] = [
 ];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 23] = joined(
+const EVENTS: [&str; 26] = joined(
     &[
         "Delve",
         "Windfall",
@@ -321,6 +321,9 @@ const EVENTS: [&str; 23] = joined(
         "Gather",
         "Sea Trade",
         "Ball",
+        "Credit",
+        "Asceticism",
+        "Practice",
     ],
     &MENAGERIE_EVENTS,
 );
@@ -5190,7 +5193,8 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
         let room = LANDSCAPES - k.landscapes.len();
         for _ in 0..rng.below(room.min(events.len()) as u32 + 1) {
             let name = events.swap_remove(rng.below(events.len() as u32) as usize);
-            let with = k.with_landscape(name).expect("an Event the run loop runs, with room for it");
+            // Practice is refused with a Way that sends a card back and an Action Duration card.
+            let Ok(with) = k.with_landscape(name) else { continue };
             if with.capacity().is_ok() {
                 k = with;
             }
@@ -6197,8 +6201,6 @@ impl Game {
         if let Some(r) = &mut self.rest {
             galleria = r.landed_buys(&before, s, &log);
             rest = r.differs(&before, s, d, c, &log);
-            let controller = usize::from(before.turn.kind == TurnKind::Possessed) ^ before.turn.player.index();
-            self.debts.0[controller] += r.take_debt();
         }
         // The records from here on count a card's Actions and Buys: Conclave's Action and Forum's
         // and Galleria's Buys, when they came in the step, are counted as there before it.
@@ -6330,6 +6332,11 @@ impl Game {
                 let found = found.or_else(|| self.counted.differs(&before, s, d, c, plain, gave));
                 found.map(|e| (Failure::Invariant, e))
             });
+        // After the answers the run loop gave itself: Change's gain may be one.
+        if let Some(r) = &mut self.rest {
+            let controller = usize::from(before.turn.kind == TurnKind::Possessed) ^ before.turn.player.index();
+            self.debts.0[controller] += r.take_debt();
+        }
         if let Some(e) = rest {
             self.failure.get_or_insert((Failure::Invariant, e));
         }

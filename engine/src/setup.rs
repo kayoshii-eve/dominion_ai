@@ -1052,9 +1052,9 @@ fn acts_each_time(c: CardId) -> bool {
     Impl::of(c).is_some_and(|i| i.each_frames() > 0)
 }
 
-/// The cards that play a card again while it is in play. Every other card of `Impl::plays_cards`
+/// The cards and the Event that play a card again while it is in play. Every other card of `Impl::plays_cards`
 /// plays each card it plays once, or a Treasure (King's Cache).
-const REPEATS: [CardId; 3] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE];
+const REPEATS: [CardId; 4] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE, id::PRACTICE];
 
 /// The Hexes that trash a card: War and Locusts.
 const TRASHING_HEXES: usize = 2;
@@ -1746,7 +1746,7 @@ impl Kingdom {
         // that played one again loses what it added (Menagerie rulebook 2025 p.2). The pending
         // table merges plays into one entry: it would need its registrations per Duration card
         // and per card that repeated it. So only a card that plays one again is refused.
-        let has = |c: &CardId| self.has(*c);
+        let has = |c: &CardId| self.has(*c) || self.landscapes.as_slice().contains(c);
         let lasting = self.kingdom_kinds().any(|c| {
             let t = info(c).types;
             t.has(Types::ACTION) && t.has(Types::DURATION)
@@ -2389,7 +2389,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 279, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 288, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -3047,6 +3047,18 @@ mod tests {
             "Sewers trashes",
             "Acting Troupe trashes",
             "Acting Troupe plan",
+            "Credit plan",
+            "Credit cont",
+            "Asceticism trashes",
+            "Change trashes",
+            "Change plan",
+            "Change cont",
+            "Snake Witch cont",
+            "Practice plan",
+            "Practice cont",
+            "Capital City cont",
+            "Galleria plan",
+            "Groundskeeper plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -3977,7 +3989,17 @@ mod tests {
         // Watchtower moves the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
         // card, Collection an Action. Sewers draws nothing itself, but the Rats it trashes from the
         // hand does, which `moved_bound` counts a level each.
-        let known = [id::MARKET_SQUARE, id::WATCHTOWER, id::TOMB, id::HAGGLER, id::HOARD, id::COLLECTION, id::SEWERS];
+        let known = [
+            id::MARKET_SQUARE,
+            id::WATCHTOWER,
+            id::TOMB,
+            id::HAGGLER,
+            id::HOARD,
+            id::COLLECTION,
+            id::SEWERS,
+            id::GALLERIA,
+            id::GROUNDSKEEPER,
+        ];
         let moves = [When::Gain, When::Trash, When::Discard];
         let hears = |c: CardId| {
             let others = |imp: Impl| {

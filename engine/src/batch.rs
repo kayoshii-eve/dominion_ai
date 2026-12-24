@@ -1891,6 +1891,7 @@ mod tests {
         left_out.sort_unstable();
         let want = [
             "Archive",
+            "Asceticism",
             "Bishop",
             "Bridge",
             "Chariot Race",
@@ -1902,7 +1903,9 @@ mod tests {
             "Dominate",
             "Druid",
             "Fool",
+            "Galleria",
             "Gear",
+            "Groundskeeper",
             "Haggler",
             "Haven",
             "Highway",
