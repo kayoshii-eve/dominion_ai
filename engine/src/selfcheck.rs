@@ -309,7 +309,7 @@ const EMPIRES: [&str; 13] = [
 ];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 23] = joined(
+const EVENTS: [&str; 24] = joined(
     &[
         "Delve",
         "Windfall",
@@ -323,6 +323,7 @@ const EVENTS: [&str; 23] = joined(
         "Gather",
         "Sea Trade",
         "Ball",
+        "Travelling Fair",
     ],
     &MENAGERIE_EVENTS,
 );
@@ -477,7 +478,7 @@ pub const GROUP_POOL: [&str; 80] = joined(&INTRIGUE_POOL, &SET_ASIDE_GROUPS);
 const BATCH_ONE: [&str; 115] = joined(
     &joined::<106>(
         &joined::<93>(&joined::<83>(&joined::<70>(&BEFORE_M2, &MENAGERIE_A), &PLUNDER), &ADVENTURES_A),
-        &PLAIN_WAYS,
+        &joined::<13>(&WAYS_A, &WAYS_B),
     ),
     &TRIGGERS,
 );
@@ -602,8 +603,8 @@ pub const WAYS_POOL: [&str; 65] = joined(&BEFORE_WAYS, &WAYS_A);
 
 const BEFORE_WAYS: [&str; 59] = joined(&ALCHEMY_POOL, &SEASIDE);
 
-/// The Ways that play no card: those of pool 48 and those of pool 62.
-const PLAIN_WAYS: [&str; 13] = joined(&WAYS_A, &WAYS_B);
+/// The Ways that play no card: those of pool 48, those of pool 62 and that of pool 75.
+const PLAIN_WAYS: [&str; 14] = joined(&joined::<13>(&WAYS_A, &WAYS_B), &["Way of the Seal"]);
 
 const WAYS_A: [&str; 6] =
     ["Way of the Mole", "Way of the Owl", "Way of the Ox", "Way of the Rat", "Way of the Sheep", "Way of the Squirrel"];
@@ -3647,7 +3648,7 @@ pub struct Ways {
     pub in_place: u64,
     pub possessed: u64,
     /// Of the chosen, the plays by each plain Way, in `PLAIN_WAYS` order: no play of another card.
-    pub plain: [u64; 13],
+    pub plain: [u64; PLAIN_WAYS.len()],
 }
 
 impl Ways {
@@ -3801,6 +3802,8 @@ impl WayRecord {
                     due(way, p, [actions + 1, coins, hand + drawable.min(cards_due(s, p, &[], 1)), pile, buys]);
                 } else if way == id::WAY_OF_THE_MONKEY {
                     due(way, p, [actions, coins + coins_due(s, 1), hand, pile, buys + 1]);
+                } else if way == id::WAY_OF_THE_SEAL {
+                    due(way, p, [actions, coins + coins_due(s, 1), hand, pile, buys]);
                 } else if way == id::WAY_OF_THE_MULE {
                     due(way, p, [actions + 1, coins + coins_due(s, 1), hand, pile, buys]);
                 } else if way == id::WAY_OF_THE_HORSE {
@@ -11809,6 +11812,39 @@ mod tests {
             let g = stepped(g, &[&bought[..], &[onto]].concat());
             assert_eq!((g.count(at, id::LOST_CITY), g.size(Loc::Hand(P1))), (1, held + 1), "{onto:?}");
         }
+    }
+
+    /// A Horse that Supplies gain onto the deck stays there at a yes, so the second Tracker's effect
+    /// still finds it, and so does a Watchtower, which trashes it (Q-0541).
+    #[test]
+    fn a_yes_for_a_card_gained_to_the_deck_leaves_it_there() {
+        use kit::*;
+        let (yes, tracker) = (Choice::Mode(1), card(id::TRACKER));
+        let towers = [tracker, yes, tracker, yes, card(id::WATCHTOWER), Choice::Mode(0)];
+        for (kept, answers, at) in [(id::ESTATE, &[yes, yes][..], Loc::Deck(P0)), (id::WATCHTOWER, &towers, Loc::Trash)]
+        {
+            let mut g = Game::new(&["Tracker", "Throne Room", "Supplies", "Watchtower"]);
+            g.set_boons(&[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT], &[]);
+            let hand = [id::THRONE_ROOM, id::TRACKER, id::SUPPLIES, id::COPPER, kept];
+            g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+            let mut script = [id::THRONE_ROOM, id::TRACKER].map(card).to_vec();
+            // The Field's Gift leaves an Action, and the Watchtower could take it.
+            script.extend((kept == id::WATCHTOWER).then_some(Choice::Stop));
+            script.push(card(id::SUPPLIES));
+            script.extend(answers);
+            assert_eq!(stepped(g, &script).count(at, id::HORSE), 1, "{at:?}");
+        }
+    }
+
+    /// Travelling Fair puts the card of the next purchase on the deck.
+    #[test]
+    fn a_travelling_fair_takes_the_next_purchase() {
+        use kit::*;
+        let mut g = Game::traits(&["Lost City"], &["Travelling Fair"], &[]);
+        g.arrange(P0, &[id::GOLD, id::GOLD, id::GOLD, id::GOLD], &[id::COPPER; 8], &[], &[]);
+        let bought = [id::TRAVELLING_FAIR, id::LOST_CITY, id::TRAVELLING_FAIR].map(card);
+        let g = stepped(g, &[&[Choice::Mode(0)][..], &bought, &[Choice::Mode(1)]].concat());
+        assert_eq!((g.count(Loc::Deck(P0), id::LOST_CITY), g.buys(), g.coins()), (1, 1, 5));
     }
 
     /// The Earth's Gift of Lost in the Woods gains a card to the hand the turn opens with.

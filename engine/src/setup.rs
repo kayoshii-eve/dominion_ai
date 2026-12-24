@@ -1478,6 +1478,14 @@ impl Kingdom {
         cards
     }
 
+    /// What can register an effect for later: those, and the landscapes (Way of the Squirrel, Way of
+    /// the Seal, Travelling Fair).
+    fn registering(&self) -> Vec<CardId> {
+        let mut cards = self.bounded();
+        cards.extend_from_slice(self.landscapes.as_slice());
+        cards
+    }
+
     /// The most frames kept over a gain window (`Runs::on_gain`): by the deepest own trigger of a
     /// gained card, and by the listeners that act on each gain (`Plan::each_time`), one inside
     /// another: a card one of them gains opens a window in which the others act, and none acts on
@@ -1503,7 +1511,8 @@ impl Kingdom {
     fn gain_bound_over(&self, table: &[Runs], sewers: usize, each_souk: bool) -> usize {
         let kinds = self.kinds();
         let rows = || kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_gain > 0);
-        let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
+        let landscapes = self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
+        let each: usize = rows().chain(landscapes).filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
         let marks = if each > 0 { 2 } else { 1 };
         let frames = |r: &Runs| marks * r.on_gain;
         // The own triggers that can open a window inside their own are one inside another, each
@@ -2072,8 +2081,7 @@ impl Kingdom {
     }
 
     fn pending_bound_in(&self, table: &[Runs]) -> usize {
-        let mut kinds = self.bounded();
-        kinds.extend(self.ways());
+        let kinds = self.registering();
         let later: usize = kinds.iter().filter_map(|&c| Impl::of(c)).map(Impl::later_frames).sum();
         let holds = kinds.iter().filter_map(|&c| find(table, c)).any(|r| r.holds) as usize;
         (later + holds) * Player::COUNT
@@ -2083,7 +2091,7 @@ impl Kingdom {
     /// each): as `pending_bound`, of the `each` structs only. An entry stands in the windows of the
     /// player who registered it (`Acts::Owner`), so the other player's are not counted.
     pub(crate) fn each_time_bound(&self) -> usize {
-        self.bounded().iter().filter_map(|&c| Impl::of(c)).map(Impl::each_frames).sum()
+        self.registering().iter().filter_map(|&c| Impl::of(c)).map(Impl::each_frames).sum()
     }
 
     /// Kinds with a trigger that stays where it is when it is chosen (`Window::used` has a bit for
@@ -2421,16 +2429,24 @@ mod tests {
         use crate::selfcheck::kit::{card, Game};
         for r in RUNS.iter().filter(|r| Impl::of(r.card).is_some_and(|i| i.each_frames() > 0)) {
             let name = r.card.name();
-            if info(r.card).types.has(Types::WAY) || info(r.card).types.has(Types::EVENT) {
-                // A landscape that registers on the gains: its scenes are in `selfcheck/moved_b.rs`.
-                assert!(r.on_gain > 0, "{name}: no on_gain");
-                continue;
-            }
-            let mut g = Game::new(&[name]);
-            g.arrange(P0, &[r.card, id::COPPER], &[id::COPPER; 5], &[], &[]);
-            g.action_phase();
-            if !info(r.card).types.has(Types::ACTION) {
-                g.until(P0, Phase::Treasure);
+            let types = info(r.card).types;
+            let mut g = if types.has(Types::WAY) || types.has(Types::EVENT) {
+                Game::traits(&["Village"], &[name], &[])
+            } else {
+                Game::new(&[name])
+            };
+            if types.has(Types::EVENT) {
+                g.buy_phase(P0, &[id::GOLD, id::GOLD]);
+            } else {
+                let played = if types.has(Types::WAY) { id::VILLAGE } else { r.card };
+                g.arrange(P0, &[played, id::COPPER], &[id::COPPER; 5], &[], &[]);
+                g.action_phase();
+                if !info(played).types.has(Types::ACTION) {
+                    g.until(P0, Phase::Treasure);
+                }
+                if played != r.card {
+                    g.step(card(played));
+                }
             }
             g.step(card(r.card));
             while g.asks().is_some_and(|(_, by, step)| !matches!(by, Asker::Turn(_)) || step != 0) {
@@ -3065,7 +3081,6 @@ mod tests {
             "Tracker cont",
             "Way of the Seal on_gain",
             "Way of the Seal plan",
-            "Travelling Fair on_gain",
             "Travelling Fair plan",
             "Tiara cont",
         ];
@@ -3475,6 +3490,9 @@ mod tests {
         let all = k(&["Haggler", "Hoard", "Collection"]);
         assert_eq!((all.each_time_bound(), all.pending_bound()), (3, 6));
         assert_eq!(k(&["Merchant", "Caravan"]).each_time_bound(), 0);
+        // A landscape registers as a card does.
+        let both = Kingdom::from_names(&["Haggler"], &["Way of the Seal", "Travelling Fair"]).expect("runs");
+        assert_eq!((both.each_time_bound(), both.pending_bound(), both.gain_bound(&RUNS)), (3, 6, 3 + 2 + 2));
         let mut table = RUNS;
         table.iter_mut().filter(|r| r.card == id::COLLECTION).for_each(|r| r.on_trash = 2);
         let trash = |k: &Kingdom, t: &[Runs]| k.trash_bound(t, find(t, id::CHAPEL).expect("a row"));

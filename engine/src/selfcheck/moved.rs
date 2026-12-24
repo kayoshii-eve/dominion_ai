@@ -224,7 +224,7 @@ impl MovedRecord {
         let mut due = (0, 0);
         match answer {
             Some(Answer::Trash(p, c)) => {
-                if !self.take(p, c) {
+                if self.take(p, c).is_none() {
                     return wrong("a card trashed that was not just gained");
                 }
                 if !is(log.first(), p, Verb::Trash, c) || is(log.get(1), p, Verb::Trash, c) {
@@ -233,9 +233,9 @@ impl MovedRecord {
                 self.counts.trashed += 1;
             }
             Some(Answer::Deck(p, c)) => {
-                if !self.take(p, c) {
+                let Some(gained) = self.take(p, c) else {
                     return wrong("a card put on the deck that was not just gained");
-                }
+                };
                 // A card looked at lies apart from the deck, and goes back on top of it once its effect
                 // is over (W10 of `docs/rules/turn-structure.md`).
                 let apart = |f: &Frame| match *f {
@@ -245,6 +245,9 @@ impl MovedRecord {
                 let apart = before.stack.as_slice().iter().map(apart).max().unwrap_or(0);
                 let top = |s: &State| s.known_top(p, apart).map(|k| s.id(k)) == Some(c);
                 if moves == 0 && top(before) {
+                    // It has not left the place it was gained to, so the next effect may move it
+                    // (Q-0541).
+                    self.gained[p.index()].push(gained);
                     self.counts.stayed += 1;
                 } else {
                     due.0 = 1;
@@ -302,9 +305,9 @@ impl MovedRecord {
         None
     }
 
-    fn take(&mut self, p: Player, c: CardId) -> bool {
+    fn take(&mut self, p: Player, c: CardId) -> Option<(CardId, bool)> {
         let gained = &mut self.gained[p.index()];
-        gained.iter().position(|g| g.0 == c).map(|i| gained.swap_remove(i)).is_some()
+        gained.iter().position(|g| g.0 == c).map(|i| gained.swap_remove(i))
     }
 
     fn read(&mut self, before: &State, s: &State, p: Player, log: &[Entry]) {

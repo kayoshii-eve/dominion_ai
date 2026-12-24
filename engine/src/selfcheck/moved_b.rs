@@ -53,6 +53,8 @@ pub(super) struct MovedBRecord {
     /// Effects registered in this turn, by player.
     standing: [u8; Player::COUNT],
     open: Vec<Gain>,
+    /// The gain of `open` the step in progress began with a yes to.
+    yes: Option<usize>,
     /// The latest play of the log, if it was a Tracker, which a Way may replace.
     tracker: Option<Player>,
     wrong: Option<String>,
@@ -108,7 +110,7 @@ impl MovedBRecord {
         self.open[i].asked += 1;
         if m == 1 {
             self.counts.decked += 1;
-            self.open.remove(i);
+            self.yes = Some(i);
         }
     }
 
@@ -120,6 +122,11 @@ impl MovedBRecord {
         if s.turn.number != before.turn.number || s.status().over().is_some() {
             *self = MovedBRecord { counts: self.counts, ..Default::default() };
             return None;
+        }
+        // A card gained to the deck does not move there, and is still where it was gained (Q-0541).
+        let moves = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::TakeMoved, .. });
+        if let Some(i) = self.yes.take().filter(|_| log.iter().any(moves)) {
+            self.open.remove(i);
         }
         for e in log {
             match e {
