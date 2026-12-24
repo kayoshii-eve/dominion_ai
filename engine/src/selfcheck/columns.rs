@@ -45,7 +45,10 @@ pub(super) fn left_in_pile(s: &State, heading: CardId) -> u16 {
 
 /// Whether the act gains or trashes its cards.
 fn acts(verb: Verb) -> bool {
-    matches!(verb, Verb::Gain | Verb::GainFromTrash | Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck)
+    matches!(
+        verb,
+        Verb::Gain | Verb::GainFromTrash | Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck
+    )
 }
 
 #[derive(Clone, Debug, Default)]

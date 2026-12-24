@@ -409,7 +409,9 @@ impl TokenRecord {
                         self.begin_cleanup(before, player);
                         cleaned = true;
                     }
-                    Verb::Gain | Verb::GainFromTrash if cards.contains(&id::LOST_CITY) => self.card[player.other().index()] = Lies::No,
+                    Verb::Gain | Verb::GainFromTrash if cards.contains(&id::LOST_CITY) => {
+                        self.card[player.other().index()] = Lies::No
+                    }
                     Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether if cards.contains(&id::RATS) => {
                         self.card[player.index()] = Lies::No;
                     }
@@ -427,6 +429,7 @@ impl TokenRecord {
                     self.coin[player.index()] = Lies::No;
                 }
                 Entry::Bought { player, event: id::BALL } => self.coin[player.index()] = Lies::Yes,
+                Entry::Bought { player, event: id::RAID } => self.card[player.other().index()] = Lies::Yes,
                 Entry::Bought { player, event: id::DESPERATION } => self.coin[player.index()].may_go(),
                 // With one Action in play its draw is of one card.
                 Entry::Bought { player, event: id::SEA_TRADE } => self.card[player.index()].may_go(),

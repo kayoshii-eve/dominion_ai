@@ -788,11 +788,9 @@ pub const MOVED_AGAIN_POOL: [&str; 47] = [
 pub const TRASH_B_POOL: [&str; 91] = joined(&joined::<85>(&INTRIGUE_POOL, &TRASH_B), &TRASH_B_PARTNERS);
 
 /// The cards and Events that trash, or gain from the trash.
-const TRASH_B: [&str; 8] =
-    ["Raid", "Maelstrom", "Feodum", "Graverobber", "Rogue", "Mint", "Investment", "Lurker"];
+const TRASH_B: [&str; 8] = ["Raid", "Maelstrom", "Feodum", "Graverobber", "Rogue", "Mint", "Investment", "Lurker"];
 
-const TRASH_B_PARTNERS: [&str; 6] =
-    ["Market Square", "Watchtower", "Squire", "Rats", "Sewers", "Salt the Earth"];
+const TRASH_B_PARTNERS: [&str; 6] = ["Market Square", "Watchtower", "Squire", "Rats", "Sewers", "Salt the Earth"];
 
 /// Whether each kingdom of the pool whose pile cards are `cards` has Watchtower and Sewers: the one
 /// pool that names Watchtower first.
@@ -1466,7 +1464,9 @@ impl HexRecord {
                 }
             }
             Entry::Bought { .. } if night => return Err("an Event bought at Night".to_string()),
-            Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, ref cards, .. } if cards.contains(&id::CURSED_VILLAGE) => {
+            Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, ref cards, .. }
+                if cards.contains(&id::CURSED_VILLAGE) =>
+            {
                 let possessed = before.turn.player == player && before.turn.controller != player;
                 self.gained = Some((if possessed { before.turn.controller } else { player }, under));
             }
@@ -1643,7 +1643,9 @@ impl HexRecord {
                 // A gain that shows no discard pile went to the deck or the hand, or a later one
                 // covered it. The log does not say which: with no draw after it, a hand that holds
                 // more of the card than before took it.
-                Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, top: None, .. } if *player == p => {
+                Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, top: None, .. }
+                    if *player == p =>
+                {
                     let to_hand = |c| !log[i..].iter().any(&drawn) && in_hand(s, c) > in_hand(before, c);
                     placed.extend(cards.iter().copied().filter(|&c| !to_hand(c)));
                 }
@@ -2027,7 +2029,8 @@ impl TrashRecord {
             if self.investing != Some(*player) {
                 continue;
             }
-            let mut names: Vec<CardId> = cards.iter().copied().filter(|&c| info(c).types.has(Types::TREASURE)).collect();
+            let mut names: Vec<CardId> =
+                cards.iter().copied().filter(|&c| info(c).types.has(Types::TREASURE)).collect();
             names.sort();
             names.dedup();
             self.invested[player.index()] += names.len() as i64;
@@ -2093,7 +2096,9 @@ impl TrashRecord {
         // In a possessed turn the possessor answers for the possessed player, and for themselves
         // when they are a Bandit's victim.
         // Salt the Earth and Lurker trash a card of the Supply, which comes back to nobody.
-        self.possessed += u64::from(turn == TurnKind::Possessed && d.actor != d.subject && ![id::SALT_THE_EARTH, id::LURKER].contains(&by));
+        self.possessed += u64::from(
+            turn == TurnKind::Possessed && d.actor != d.subject && ![id::SALT_THE_EARTH, id::LURKER].contains(&by),
+        );
         self.victims += u64::from(by == id::BANDIT);
         self.pooka += u64::from(by == id::POOKA);
     }

@@ -182,11 +182,9 @@ pub(super) fn gave(before: &State, s: &State, log: &[Entry]) -> u16 {
         .map(|e| match e {
             Entry::Moved { player, verb, cards, .. } if *player == before.turn.player => {
                 let pays = |c: CardId| match verb {
-                    Verb::Gain
-                    | Verb::GainFromTrash
-                    | Verb::Trash
-                    | Verb::TrashTogether
-                    | Verb::TrashFromDeck => c == id::NOMADS,
+                    Verb::Gain | Verb::GainFromTrash | Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck => {
+                        c == id::NOMADS
+                    }
                     Verb::TrashThis => c == id::NOMADS || c == id::MINING_VILLAGE,
                     _ => false,
                 };

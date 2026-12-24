@@ -132,7 +132,10 @@ fn graverobber_takes_from_the_trash_onto_the_deck() {
     g.step(Choice::Mode(0));
     assert_eq!(names(&g), [Some("Gold"), Some("Market Square"), Some("Silver")]);
     g.step(card(id::GOLD));
-    assert_eq!((g.count(Loc::Deck(P0), id::GOLD), g.count(Loc::Trash, id::GOLD), g.seen(P1, Loc::Deck(P0), id::GOLD)), (1, 0, 1));
+    assert_eq!(
+        (g.count(Loc::Deck(P0), id::GOLD), g.count(Loc::Trash, id::GOLD), g.seen(P1, Loc::Deck(P0), id::GOLD)),
+        (1, 0, 1)
+    );
 }
 
 #[test]
@@ -282,7 +285,9 @@ fn investment_shows_the_hand_only_when_it_goes() {
     alike(P1, pair, 0, |g| match g.asks() {
         Some((_, Asker::Card(id::INVESTMENT), 1)) => Choice::Mode(0),
         Some((_, Asker::Card(id::INVESTMENT), _)) => card(id::ESTATE),
-        Some((_, Asker::Turn(Phase::Treasure), _)) if g.count(Loc::Hand(P0), id::INVESTMENT) > 0 => card(id::INVESTMENT),
+        Some((_, Asker::Turn(Phase::Treasure), _)) if g.count(Loc::Hand(P0), id::INVESTMENT) > 0 => {
+            card(id::INVESTMENT)
+        }
         _ => Choice::Stop,
     });
 }
