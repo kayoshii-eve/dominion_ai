@@ -1,10 +1,10 @@
 //! What comes in a step beside the card another record counts: the moves and counters of the Boons
-//! and Hexes received, what a card they trash does, the Gold a Market Square, a Tunnel or a gained
-//! Skulk brings, and Conclave's Action. Each of them can come in a window that opens between two
-//! gains of another card, so they are read here once, whatever opened the window, and no record
-//! allows for one of them by itself. The records that count a hand, the counters of the turn,
-//! trashes or gains take it from here, each step once, and read the public log without these moves
-//! (`docs/rules/cards/nocturne.md`).
+//! and Hexes received, the trash of a gained card by a Watchtower, what a card either trashes does,
+//! the Gold a Market Square, a Tunnel or a gained Skulk brings, and Conclave's Action. Each of them
+//! can come in a window that opens between two gains of another card, so they are read here once,
+//! whatever opened the window, and no record allows for one of them by itself. The records that
+//! count a hand, the counters of the turn, trashes or gains take it from here, each step once, and
+//! read the public log without these moves (`docs/rules/cards/nocturne.md`).
 
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
@@ -61,12 +61,14 @@ const MOVES: [(CardId, &[Moves]); 14] = [
     (id::WAR, &[moves(Verb::Trash, 1, 0, -1)]),
 ];
 
-/// The moves of a Reaction that a choice in a window starts, which bring a Gold.
+/// The moves of an effect that a choice in a window starts: a Watchtower's trash, whose card no
+/// record has counted as kept, and the Reactions that bring a Gold.
+const WATCHTOWER: &[Moves] = &[moves(Verb::Trash, 1, 0, 0)];
 const MARKET_SQUARE: &[Moves] =
     &[Moves { card: Some(id::MARKET_SQUARE), ..moves(Verb::Discard, 1, -1, 1) }, gain(id::GOLD)];
 const TUNNEL: &[Moves] = &[Moves { card: Some(id::TUNNEL), ..moves(Verb::RevealDiscarded, 1, 0, 0) }, gain(id::GOLD)];
 
-/// The moves a card makes when a Boon or a Hex trashes it (`docs/rules/cards/dark_ages.md`).
+/// The moves a card makes when a Boon, a Hex or a Watchtower trashes it (`docs/rules/cards/dark_ages.md`).
 const TRASHED: [(CardId, Moves); 5] = [
     (id::CRUMBLING_CASTLE, gain(id::SILVER)),
     (id::RATS, Moves { required: false, ..draw(1) }),
@@ -74,6 +76,18 @@ const TRASHED: [(CardId, Moves); 5] = [
     (id::CATACOMBS, moves(Verb::Gain, 1, 0, 1)),
     (id::HUNTING_GROUNDS, moves(Verb::Gain, 3, 0, 1)),
 ];
+
+/// Whether what `by` brings can be this move. In a kingdom with no Attack left a trashed Squire
+/// brings nothing, and a Hunting Grounds gains a Duchy or Estates alone: another card's gain in the
+/// step is not theirs.
+fn brings(by: CardId, verb: Verb, cards: &[CardId]) -> bool {
+    let all = |of: fn(CardId) -> bool| verb != Verb::Gain || cards.iter().all(|&c| of(c));
+    match by {
+        id::SQUIRE => all(|c| info(c).types.has(Types::ATTACK)),
+        id::HUNTING_GROUNDS => all(|c| c == id::DUCHY || c == id::ESTATE),
+        _ => true,
+    }
+}
 
 /// What was added to a player's hand, to deck and discard pile together, and to the counters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -146,6 +160,7 @@ impl Beside {
         let started = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(id::MARKET_SQUARE)) => Some((id::MARKET_SQUARE, MARKET_SQUARE)),
             (Asker::Turn(_), 1, Choice::Card(id::TUNNEL)) => Some((id::TUNNEL, TUNNEL)),
+            (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(0)) => Some((id::WATCHTOWER, WATCHTOWER)),
             _ => None,
         };
         if let Some((by, to_come)) = started {
@@ -294,7 +309,7 @@ impl Beside {
             // choice is what it cut off.
             let cuts = |by: CardId| by != o.by && by != id::SEWERS;
             let theirs = verb == Verb::Gain && i < older && asked.is_some_and(cuts);
-            let its = |m: &Moves| fits(m) && (m.card.is_some() || !theirs);
+            let its = |m: &Moves| fits(m) && brings(o.by, verb, cards) && (m.card.is_some() || !theirs);
             let at = o.to_come.iter().position(its).filter(|_| owner(o) == player)?;
             Some((i, at))
         });

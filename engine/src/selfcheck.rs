@@ -10885,6 +10885,31 @@ mod tests {
         assert_eq!([id::GOLD, id::MARKET_SQUARE].map(|c| held(&s, Loc::Trash, c)), [1, 1]);
     }
 
+    /// A Watchtower trashes the Crumbling Castle a Groom gains, and Sewers, answered first, trashes
+    /// the Watchtower: the Castle's Silver comes in that later step, with what the Groom gives. The
+    /// step of the Castle's trash owes nothing else, and the Silver is still not the Groom's.
+    #[test]
+    fn the_silver_of_a_castle_trashed_comes_after_sewers() {
+        use kit::*;
+        let mut g = Game::traits(&["Groom", "Humble Castle", "Watchtower"], &["Sewers"], &[]);
+        g.own(P0, id::SEWERS);
+        g.drain(id::HUMBLE_CASTLE, 1);
+        g.arrange(P0, &[id::GROOM, id::WATCHTOWER, id::COPPER, id::COPPER], &[id::ESTATE; 8], &[], &[]);
+        let castle = card(id::CRUMBLING_CASTLE);
+        let script = [
+            card(id::GROOM),
+            castle,
+            castle,
+            Choice::Stop,
+            card(id::WATCHTOWER),
+            Choice::Mode(0),
+            card(id::SEWERS),
+            card(id::WATCHTOWER),
+        ];
+        let s = scene(g, &script);
+        assert_eq!([id::CRUMBLING_CASTLE, id::WATCHTOWER].map(|c| held(&s, Loc::Trash, c)), [1, 1]);
+    }
+
     /// A Watchtower trashes the Crumbling Castle a Groom gains: the Silver of the trash comes while
     /// that of the gain still waits, and the pile lost one of the two.
     #[test]

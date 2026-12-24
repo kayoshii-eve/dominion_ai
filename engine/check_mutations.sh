@@ -2821,6 +2821,12 @@ expect beside_asks_for_a_third_port "test result: FAILED" \
 expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/ \+ further \+ given\)/ + further)/g'" \
   "a_watchtower_trashes_the_castle_a_groom_gains"
+expect beside_without_the_watchtower "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/=> Some\(\(id::WATCHTOWER, WATCHTOWER\)\)/=> None/'" \
+  "the_silver_of_a_castle_trashed_comes_after_sewers"
+expect a_trashed_squire_takes_another_card_s_gain "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/brings\(o\.by, verb, cards\) && //'" \
+  "the_copper_after_a_squire_a_watchtower_trashes_is_haggler_s"
 expect a_square_that_left_the_hand_still_due "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/next\.filter\(\|n\| !left\(n\)\)/next/'" \
   "a_market_square_sewers_trashed_is_not_offered_again"
