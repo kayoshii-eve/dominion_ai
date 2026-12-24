@@ -319,6 +319,7 @@ mod tests {
     #[test]
     fn night_watchman_discards_and_reorders() {
         let mut g = watching();
+        assert_eq!(g.s.looked(P0), 5);
         g.step(card(id::ESTATE));
         // A set is picked in the order of its kinds: after the Duchy nothing more can be.
         g.step(card(id::DUCHY));
