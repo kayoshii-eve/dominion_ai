@@ -436,8 +436,10 @@ impl Tallies {
             }
             id::RICE_BROKER => {
                 hand -= 1;
-                let t = types(before, p, j.trashed?);
+                let trashed = j.trashed?;
+                let t = types(before, p, trashed);
                 draws = 2 * u16::from(t.has(Types::TREASURE)) + 5 * u16::from(t.has(Types::ACTION));
+                draws += super::draws_when_trashed(trashed) as u16;
             }
             _ => {
                 let n: u8 = cards.iter().filter(|&&(k, _)| types(before, p, k).has(Types::ACTION)).map(|c| c.1).sum();

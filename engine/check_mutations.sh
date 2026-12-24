@@ -3080,6 +3080,9 @@ expect survivors_swap_does_nothing "test result: FAILED" \
 expect knight_stays_after_a_knight "test result: FAILED" \
   "edit src/card.rs 's/p\.trash_this\(self\.attacker\);/let _ = self.attacker;/'" \
   "cards::dark_ages::dame_anna::"
+expect rice_broker_record_forgets_the_cards_of_a_cultist "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/draws \+= super::draws_when_trashed\(trashed\) as u16;/let _ = trashed;/'" \
+  "a_cultist_trashed_by_rice_broker"
 expect cultist_s_ruins_missing_and_not_said "test result: FAILED" \
   "edit src/selfcheck/knights.rs 's/\(got < due \|\| got > due/(got > due/'" \
   "selfcheck::knights::"

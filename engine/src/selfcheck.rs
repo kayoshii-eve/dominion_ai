@@ -10066,6 +10066,24 @@ mod tests {
         }
     }
 
+    /// The cards a trashed Cultist draws come on top of the five of Rice Broker.
+    #[test]
+    fn a_cultist_trashed_by_rice_broker_is_not_misread() {
+        let start = || {
+            let mut g = kit::Game::with(&["Rice Broker", "Cultist"], Rules { auto_single: true }, 17);
+            g.arrange(Player::P0, &[id::RICE_BROKER, id::CULTIST, id::DUCHY], &[id::COPPER; 12], &[], &[]);
+            g.action_phase();
+            g
+        };
+        let script = [id::RICE_BROKER, id::CULTIST].map(kit::card);
+        assert_eq!(checked(start(), &script, 1).0.failure, None);
+        let mut g = start();
+        for c in script {
+            g.step(c);
+        }
+        assert_eq!(g.s.size(Loc::Hand(Player::P0)), 9);
+    }
+
     /// Hideout, Scholar and Old Witch are followed through the log: under Throne Room, after a
     /// Debt was paid off, and where the turn ends in the step.
     #[test]
