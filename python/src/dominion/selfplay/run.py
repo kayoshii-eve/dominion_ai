@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import signal
+import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -47,6 +48,7 @@ RIVALS = {
 
 _BUY = layout.PHASES.index("buy")
 _PROVINCE = card_number("Province")
+_TICK, _LATE = 1.0, 3.0  # seconds: see _Awake
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,29 @@ class Config:
     kingdom: Kingdom | None = None  # None: drawn anew for every game
     rows: int = 1024  # games side by side
     settings: Settings = Settings()
+
+
+class _Awake:
+    """``seconds`` of wall time spent inside, without the time the process stood still, as under a
+    SIGSTOP: a thread ticks every ``_TICK``, and a tick later than ``_LATE`` counts as one ``_TICK``."""
+
+    def __enter__(self) -> _Awake:
+        self.seconds, self._over = 0.0, threading.Event()
+        self._thread = threading.Thread(target=self._count, args=(time.monotonic(),), daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._over.set()
+        self._thread.join()
+
+    def _count(self, last: float) -> None:
+        over = False
+        while not over:
+            over = self._over.wait(_TICK)
+            now = time.monotonic()
+            self.seconds += now - last if now - last < _LATE else _TICK
+            last = now
 
 
 class Run:
@@ -72,15 +97,16 @@ class Run:
         self.collector = Collector(config.rows, config.seed, kingdoms=fixed)
         self.kingdoms = [fixed.train] if fixed else list(split().new_sets)
         self.updates = self.decisions = 0
-        self.seconds = 0.0  # of playing and learning
+        self.seconds = 0.0  # of playing and learning, without what the process stood still
 
     def update(self) -> dict[str, Any]:
         """Plays, learns once, and says how it went."""
-        start, stopped = time.perf_counter(), len(self.collector.stopped)
-        played = self.collector.collect(self.player, self.config.settings.decisions)
-        learned = estimate(played, self.config.settings.trace)
-        losses = self.learner.learn(played, learned)
-        self.seconds += time.perf_counter() - start
+        stopped = len(self.collector.stopped)
+        with _Awake() as clock:
+            played = self.collector.collect(self.player, self.config.settings.decisions)
+            learned = estimate(played, self.config.settings.trace)
+            losses = self.learner.learn(played, learned)
+        self.seconds += clock.seconds
         self.updates += 1
         self.decisions += len(played.column)
         games = self.collector.played
