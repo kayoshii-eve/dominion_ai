@@ -1855,9 +1855,9 @@ fn pays_before_loss(d: Decision) -> bool {
 
 /// The cards each player of one game trashed, counted from the choices, never from the engine's
 /// windows, moves or tokens: an answer of `TRASHING`, Sentry's fate `Trash`, Small Castle's mode that
-/// trashes itself, or Count's mode that trashes the hand, which is as many cards as the hand then holds. Two sources ask nothing and come
-/// from the public log: the cards of Locusts and War (`HexRecord::trashes`), and what Treasure Map
-/// trashed (`MatRecord`).
+/// trashes itself, or Count's mode that trashes the hand, which is as many cards as the hand then holds. Three sources ask nothing and come
+/// from the public log: the cards of Locusts and War (`HexRecord::trashes`), what Treasure Map
+/// trashed (`MatRecord`), and the Knights that went with one (`KnightRecord`).
 #[derive(Clone, Copy, Debug, Default)]
 struct TrashRecord {
     by: [u64; Player::COUNT],
@@ -1875,6 +1875,8 @@ struct TrashRecord {
     horn_out: bool,
     /// Mining Villages trashed by their own offer.
     villages: u64,
+    /// Knights that went from play with the Knight they trashed (`KnightRecord`).
+    knights: u64,
 }
 
 /// Count's second choice (pause 3), mode 1: the hand goes to the trash.
@@ -1896,11 +1898,12 @@ impl TrashRecord {
     }
 
     /// The Reckless cards these trashes took out of play: Horns of Plenty or Mining Villages, when
-    /// theirs is the pile.
+    /// theirs is the pile, and Knights.
     fn reckless_gone(&self, s: &State) -> u64 {
         match reckless_pile(s) {
             Some(id::HORN_OF_PLENTY) => self.horns,
             Some(id::MINING_VILLAGE) => self.villages,
+            Some(id::DAME_ANNA) => self.knights,
             _ => 0,
         }
     }
@@ -1943,6 +1946,15 @@ impl TrashRecord {
         self.possessed += u64::from(turn == TurnKind::Possessed && d.actor != d.subject && by != id::SALT_THE_EARTH);
         self.victims += u64::from(by == id::BANDIT || knights::KNIGHTS.contains(&by) && d.kind.step == 1);
         self.pooka += u64::from(by == id::POOKA);
+    }
+
+    /// The Knights each player lost from play: a possessed player's comes back at the turn's end.
+    fn lost_knights(&mut self, turn: TurnKind, gone: [u64; Player::COUNT]) {
+        for (n, lost) in self.by.iter_mut().zip(gone) {
+            *n += lost;
+            self.knights += lost;
+            self.possessed += if turn == TurnKind::Possessed { lost } else { 0 };
+        }
     }
 
     /// A Swindler's or a Barbarian's trash is no choice. It owes one card to the trash for each player it reaches
@@ -6153,6 +6165,9 @@ impl Game {
         let owed = owed.or_else(|| self.groups.as_mut().and_then(|r| r.differs(s, &log, &turns)));
         let owed = owed.or_else(|| self.columns.as_mut().and_then(|r| r.differs(&before, s, &log)));
         let owed = owed.or_else(|| self.knights.as_mut().and_then(|r| r.differs(&before, s, &hits, &log)));
+        if let Some(r) = &mut self.knights {
+            self.trashes.lost_knights(before.turn.kind, r.take_gone());
+        }
         let owed = owed.or_else(|| {
             steps.take_opened().iter().find_map(|(n, has)| {
                 // A step can close the window and end the turn, and run through the next one whole, in

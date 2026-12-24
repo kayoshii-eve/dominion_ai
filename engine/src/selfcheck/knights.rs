@@ -77,11 +77,18 @@ pub(super) struct KnightRecord {
     shows: u32,
     /// One of them showed a single card and trashed none: the victim had no other.
     short: bool,
+    /// The Knights each player lost from play to a Knight, until `take_gone`.
+    gone: [u64; Player::COUNT],
 }
 
 impl KnightRecord {
     pub(super) fn of(s: &State) -> Option<KnightRecord> {
         s.slot_of(KNIGHTS[0]).map(|_| KnightRecord::default())
+    }
+
+    /// The Knights each player has lost from play since the last call.
+    pub(super) fn take_gone(&mut self) -> [u64; Player::COUNT] {
+        std::mem::take(&mut self.gone)
     }
 
     /// The cards shown so far have gone where they go.
@@ -130,7 +137,8 @@ impl KnightRecord {
             return wrong;
         }
         let wrong = self.close();
-        let KnightRecord { sure, hits, shows, short, .. } = std::mem::take(self);
+        let KnightRecord { sure, hits, shows, short, gone, .. } = std::mem::take(self);
+        self.gone = gone;
         let more = |p: Player| before.turn_player() == p.other() && s.size(Loc::Deck(p)) > 0;
         if short && super::turn_goes_on(before, s) && [Player::P0, Player::P1].into_iter().any(more) {
             return wrong.or(Some("a Knight shows one card of a deck that has more".to_string()));
@@ -196,6 +204,7 @@ impl KnightRecord {
                         let fight = self.fight.as_mut()?;
                         let due = std::mem::take(&mut fight.due);
                         fight.here = false;
+                        self.gone[player.index()] += u64::from(due);
                         let name = fight.card.name();
                         return wrong.or_else(|| (!due).then(|| format!("{name} is trashed and trashed no Knight")));
                     }
