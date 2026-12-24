@@ -6,7 +6,6 @@
 //! `OwedRecord`'s.
 
 use super::events::{self, EventRecord};
-use crate::card::This;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
@@ -51,8 +50,6 @@ pub(super) struct MenagerieRecord {
     /// What a Groom owes for the types of the card it gained, once that gain (Port's window) has
     /// run its course: the turn's part and whether a Horse is among it.
     groom: Option<(Gives, bool)>,
-    /// The Silvers that the step's picks of other cards take, for a step that is compared.
-    further_silvers: u8,
     /// The cards in hand after the new hand of a Hunting Lodge: five, or all its player has left.
     new_hand: Option<u16>,
     gives: Option<Gives>,
@@ -62,9 +59,6 @@ pub(super) struct MenagerieRecord {
     /// Something counted was still to come when the last step stopped: the next one is compared
     /// too, though it may give nothing new.
     owing: bool,
-    /// Silvers that Crumbling Castles gained or trashed in a step judged here have still to bring: a
-    /// window can ask before their triggers fire.
-    unbrought: u8,
     wrong: Option<&'static str>,
 }
 
@@ -108,12 +102,6 @@ impl MenagerieRecord {
     /// One answer, the agent's or the run loop's own; `named`: the card it names as it was then.
     pub(super) fn see(&mut self, s: &State, turn: TurnKind, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
         self.events.see(s, d, c, named);
-        // What a card gained by a Groom goes on to gain: the pick of Border Village or of a
-        // trashed Catacombs takes from the Silver pile too.
-        let further = [(id::BORDER_VILLAGE, 0), (id::CATACOMBS, 1)];
-        if let (Asker::Card(by), Choice::Card(id::SILVER)) = (d.kind.asker, c) {
-            self.further_silvers += u8::from(further.contains(&(by, d.kind.step)));
-        }
         match (d.kind.asker, d.kind.step, c) {
             // A plain Way runs in place of the play's instructions and logs no play of its own.
             (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => self.held = None,
@@ -206,7 +194,7 @@ impl MenagerieRecord {
         // names the copy.
         let waiting_copy_in_play = matches!(s.stack.as_slice().last(),
             Some(Frame::Engine(EngineFrame::ChooseWay(w)))
-                if matches!(w.me.this, This::InPlay(r) if s.zones.find(r).is_some()));
+                if s.still_in_play(w.me));
         let last = log.iter().rposition(|e| matches!(e, Entry::Played { .. }));
         for (i, e) in log.iter().enumerate() {
             let Entry::Played { card, how, .. } = *e else { continue };
@@ -286,9 +274,7 @@ impl MenagerieRecord {
             return Some(format!("{held:?} Horses in the pile, {:?} by the plays and choices", self.pile));
         }
         let called = std::mem::take(&mut self.called);
-        let further = std::mem::take(&mut self.further_silvers);
         let gives = self.gives.take();
-        let unbrought = std::mem::take(&mut self.unbrought) + super::columns::crumbling_silvers(log);
         if !std::mem::take(&mut self.owing) && gives.is_none() {
             return None;
         }
@@ -306,23 +292,17 @@ impl MenagerieRecord {
         let coffers = u16::from(c == Choice::SPEND_COFFERS);
         let villager = u8::from(c.is_token_move(d.kind) && c == Choice::SPEND_VILLAGER);
         let (was, is) = (counters_to_come(before), counters_to_come(s));
-        // What the pile lost beside the rest is what the Crumbling Castles brought by now.
-        let given = beside.gained.iter().filter(|&&c| c == id::SILVER).count() as u8;
-        let rest = silvers(before).saturating_sub(was.silvers + gives.silvers + further + given);
-        let left = silvers(s).saturating_sub(is.silvers);
-        let brought = rest.saturating_sub(left).min(unbrought);
-        let asks_first = open(When::Trash) || open(When::Gain);
-        self.unbrought = if asks_first { unbrought - brought } else { 0 };
-        let brings = if asks_first { brought } else { unbrought };
+        // Groom's pick of a Silver is among what it gives.
+        let others = beside.gained_beside(id::SILVER, &[id::GROOM]);
         // Conclave's Action is `Beside`'s, which counts it when it comes: not as one to come.
         let (waited, waits) = beside.waiting;
-        self.owing = is != Gives { actions: waits, ..Gives::default() } || self.unbrought > 0;
+        self.owing = is != Gives { actions: waits, ..Gives::default() };
         // The coins still to come count less the -1 coin token if it still lies there.
         let has = (
             s.turn.actions + spent + is.actions - waits,
             s.turn.buys,
             s.turn.coins + paid + super::coins_due(s, is.coins),
-            left,
+            silvers(s).saturating_sub(is.silvers),
         );
         let more = beside.added[before.turn.player.index()];
         let due = (
@@ -330,7 +310,7 @@ impl MenagerieRecord {
                 - beside.landed,
             before.turn.buys + gives.buys + more.buys as u8 - beside.landed_buys,
             before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers + more.coins as u16 + gave),
-            silvers(before).saturating_sub(was.silvers + gives.silvers + further + given).saturating_sub(brings),
+            silvers(before).saturating_sub(was.silvers + gives.silvers + others),
         );
         let player = s.turn.player;
         (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))

@@ -3249,9 +3249,7 @@ mod tests {
             .start(Rules::default(), &mut Rng::new(6))
             .expect("setup");
         let (k, p) = (s.kinds.slots().next().expect("a kind"), Player::P1);
-        let window = |when: When, about: About| {
-            EngineFrame::Window(Window { when, player: p, about, used: [0; 8], used_landscapes: 0 })
-        };
+        let window = |when: When, about: About| EngineFrame::Window(Window::new(when, p, about));
         let unreached = [
             EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k), ..Outcome::default() }, shown: false },
             EngineFrame::WindowEach { when: When::Discard, player: p, card: k, n: 2, more: false },
