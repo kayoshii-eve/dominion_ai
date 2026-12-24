@@ -117,6 +117,7 @@ struct Pick {
     by: CardId,
     card: CardId,
     trash: bool,
+    turn: u16,
 }
 
 /// Whether `by` gains or trashes `cards` without a question that names them. Every other gain and
@@ -184,7 +185,7 @@ impl Beside {
             return;
         }
         self.picks.clear();
-        self.picked(d, c);
+        self.picked(d, c, s.turn.number);
         let about = |verb, hand| {
             let card = super::moved::about(s);
             card.map(|_| (id::WATCHTOWER, vec![Moves { card, ..moves(verb, 1, hand, 0) }]))
@@ -210,11 +211,11 @@ impl Beside {
         }
     }
 
-    /// A choice of the step, the run loop's own too.
-    pub(super) fn picked(&mut self, d: Decision, c: Choice) {
+    /// A choice of the step, the run loop's own too, made in turn `turn`.
+    pub(super) fn picked(&mut self, d: Decision, c: Choice, turn: u16) {
         if let (Asker::Card(by), Choice::Card(card)) = (d.kind.asker, c) {
             let trash = super::TRASHING.contains(&(by, d.kind.step));
-            self.picks.push(Pick { by, card, trash });
+            self.picks.push(Pick { by, card, trash, turn });
         }
     }
 
@@ -272,7 +273,8 @@ impl Beside {
                 }
                 Entry::Moved { player, verb, count, cards, .. } => {
                     let token = |p| 1 - super::cards_due(before, p, &log[..i], 1);
-                    let (cause, takes, under) = self.takes(before, *player, *verb, *count, cards, token);
+                    let turn = if i < begins { before.turn.number } else { s.turn.number };
+                    let (cause, takes, under) = self.takes(before, (*player, turn), *verb, *count, cards, token);
                     (self.causes[i], self.under[i]) = (cause, under);
                     if takes {
                         taken.push(i);
@@ -356,7 +358,7 @@ impl Beside {
     fn takes(
         &mut self,
         before: &State,
-        player: Player,
+        (player, turn): (Player, u16),
         verb: Verb,
         count: u16,
         cards: &[CardId],
@@ -382,7 +384,7 @@ impl Beside {
         let asked = (verb == Verb::Gain || trashes) && !self.open.last().is_some_and(at_once);
         // A Boon or a Hex asks once it is received.
         let received = |by| !MOVES.iter().any(|m| m.0 == by) || self.open.iter().any(|o| o.by == by);
-        let its = |p: &Pick| cards.contains(&p.card) && p.trash == trashes && received(p.by);
+        let its = |p: &Pick| cards.contains(&p.card) && p.trash == trashes && p.turn <= turn && received(p.by);
         let named = asked.then(|| self.picks.iter().position(its)).flatten();
         let pick = named.map(|i| self.picks.remove(i).by);
         let found = self.open.iter().enumerate().rev().find_map(|(i, o)| {

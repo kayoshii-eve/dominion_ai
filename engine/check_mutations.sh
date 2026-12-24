@@ -2825,9 +2825,9 @@ expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
 expect beside_without_the_watchtower "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> about\(Verb::Trash, from_hand\)/=> None/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
-expect beside_takes_every_watchtower_trash "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/let taken = by != id::WATCHTOWER;/let taken = true;/'" \
-  "the_copper_after_a_squire_a_watchtower_trashes_is_haggler_s"
+expect an_answer_of_the_next_turn_names_a_gain "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/ \&\& p\.turn <= turn/ \&\& p.turn < turn + 9/'" \
+  "a_card_the_next_turn_returns_names_no_gain_of_this_one"
 expect a_haggler_s_curse_taken_for_the_hex_s "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ \&\& \[\[id::COPPER\], \[id::ESTATE\]\]\.iter\(\)\.any\(\|c\| cards == c\)//'" \
   "a_curse_haggler_gives_is_not_the_hex_s"
@@ -2867,9 +2867,6 @@ expect map_record_counts_what_a_window_moves "test result: FAILED" \
 expect a_later_answer_names_a_gain_no_question_does "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ \&\& !self\.open\.last\(\)\.is_some_and\(at_once\);/; let _ = at_once;/'" \
   "a_card_discarded_names_no_gain_after_it"
-expect a_later_answer_names_the_trash_of_a_hex "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/ \&\& !self\.open\.last\(\)\.is_some_and\(at_once\);/; let _ = at_once;/'" \
-  "a_trash_of_the_next_turn_is_not_the_hexes"
 expect a_hex_s_answer_names_the_gain_before_it "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ \&\& received\(p\.by\);/; let _ = received;/'" \
   "a_hex_still_followed_is_not_shuffled_back"

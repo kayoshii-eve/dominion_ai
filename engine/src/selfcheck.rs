@@ -6105,7 +6105,7 @@ impl Game {
         }
         let latest = watched.journal.latest_turn_seen_by(Player::P0);
         let autos = steps.take_auto();
-        autos.iter().for_each(|a| self.beside.picked(a.decision, a.choice));
+        autos.iter().for_each(|a| self.beside.picked(a.decision, a.choice, a.number));
         let (rest, beside) = match self.beside.read(&before, s, &log, latest.len()) {
             Ok(rest) => (rest, None),
             Err(e) => (None, Some(e)),
@@ -10944,6 +10944,13 @@ mod tests {
         then.s
     }
 
+    /// `scene`, as turn `end` starts.
+    fn scene_until(g: kit::Game, script: &[Choice], end: u16) -> crate::state::State {
+        let (found, _, then) = records_until(g, script, end);
+        assert_eq!(found, None, "{script:?}");
+        then.s
+    }
+
     fn held(s: &crate::state::State, at: Loc, c: CardId) -> u8 {
         s.slot_of(c).map_or(0, |k| s.count(at, k))
     }
@@ -11084,6 +11091,19 @@ mod tests {
         let village = id::CURSED_VILLAGE;
         let s = scene(g, &[id::HAGGLER, id::GOLD, id::GOLD, village, village, id::CURSE].map(kit::card));
         assert_eq!(held(&s, Loc::Trash, id::CURSE), 1);
+    }
+
+    /// The Silver a Haven returns as the next turn starts, in the step in which Trade gains one, is no
+    /// answer that named Trade's.
+    #[test]
+    fn a_card_the_next_turn_returns_names_no_gain_of_this_one() {
+        use kit::*;
+        let mut g = Game::traits(&["Haven"], &["Trade"], &[]);
+        g.arrange(P0, &[id::HAVEN, id::SILVER], &[id::COPPER; 12], &[], &[]);
+        g.arrange(P1, &[id::GOLD, id::GOLD, id::ESTATE], &[id::COPPER; 12], &[], &[]);
+        let left = g.count(Loc::Supply, id::SILVER);
+        let s = scene_until(g, &[id::HAVEN, id::SILVER, id::GOLD, id::GOLD, id::TRADE, id::ESTATE].map(card), 3);
+        assert_eq!(left - held(&s, Loc::Supply, id::SILVER), 1);
     }
 
     /// Locusts trashes a Province for a Haunted Castle, whose Gold is not one the purchase brings.
