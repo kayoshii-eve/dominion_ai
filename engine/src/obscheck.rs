@@ -2592,8 +2592,9 @@ fn gained_to_hand(s: &mut State, p: Player, ctl: Player, card: CardId, chance: &
 /// in ten thousand, even in kingdoms of cards that discard. The kingdom holds Militia, one card of
 /// the pool with an effect of its own when discarded, and eight others. The game is played as for
 /// `throne_worlds`; the player to act gains a Militia and is the viewer, and the other player gains
-/// three of the cards, whose places both worlds then deal at random with the rest of that player's
-/// hidden cards. Both worlds play Militia first and go on as in `two_worlds`, with its checks.
+/// three of the cards into their hand in public, where both worlds hold them; the rest of that
+/// player's hidden cards each world deals at random. Both worlds play Militia first and go on as in
+/// `two_worlds`, with its checks.
 pub fn discard_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
     worlds(Worlds::Discard, par::threads(), pairs, seed, pool)
 }
