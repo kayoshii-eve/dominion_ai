@@ -408,6 +408,33 @@ mod tests {
         says(judged(&mut g, &mut r, Choice::Stop, nothing), "Attacks  reached the other player, Witch due");
     }
 
+    /// `replaced`, which the other records go by: the first Action alone, only while she stands, and no
+    /// card called from the Tavern mat, which shows as played too.
+    #[test]
+    fn only_the_first_action_of_a_charmed_turn_is_replaced() {
+        for (theirs, want) in [(id::ENCHANTRESS, [Some(0), None]), (id::WITCH, [None, None])] {
+            let (mut g, mut r) = game(&[theirs]);
+            turn(&mut g, &mut r, &[theirs]);
+            g.arrange(P1, &[id::FESTIVAL, id::FESTIVAL], &[id::COPPER; 10], &[], &[]);
+            g.action_phase();
+            let found = want.map(|_| {
+                let (before, d, c) = (g.s, g.s.decision().expect("an Action"), card(id::FESTIVAL));
+                g.play(id::FESTIVAL);
+                let log = [Entry::Played { player: P1, card: id::FESTIVAL, how: Play::Entered }];
+                super::super::replaced(&before, &g.s, (d, c), (&log, 1))
+            });
+            assert_eq!(found, want, "{}", theirs.name());
+        }
+        // The call of a turn's start, and the first Action after it in the same step.
+        let (mut g, mut r) = game(&[id::ENCHANTRESS]);
+        turn(&mut g, &mut r, &[id::ENCHANTRESS]);
+        let kind = crate::decision::DecisionKind { asker: Asker::Turn(Phase::Start), step: 1 };
+        let d = Decision { kind, ..g.s.decision().expect("a decision") };
+        let shown = |card| Entry::Played { player: P1, card, how: Play::Entered };
+        let log = [shown(id::WITCH), shown(id::FESTIVAL)];
+        assert_eq!(super::super::replaced(&g.s, &g.s, (d, card(id::WITCH)), (&log, 2)), Some(1));
+    }
+
     /// Games of a small pool with the three cards and what meets them.
     #[test]
     fn selfcheck_runs_clean_with_the_lasting_effects() {

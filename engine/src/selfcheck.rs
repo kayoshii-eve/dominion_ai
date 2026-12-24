@@ -422,6 +422,9 @@ const EVERY_CARD_BUT_DEBT_AND_LASTING: [&str; 273] = joined(
 /// The cards whose effect lasts through the other player's turn, until their player's next one.
 const LASTING: [&str; 3] = ["Swamp Hag", "Lighthouse", "Enchantress"];
 
+/// `DEBT_POOL` and those cards: pool 70.
+pub const LASTING_POOL: [&str; 105] = joined(&DEBT_POOL, &LASTING);
+
 /// The cards that move the card just gained, that name their own place of gain, and that act when
 /// discarded.
 const MOVED: [&str; 3] = ["Watchtower", "Den of Sin", "Tunnel"];
@@ -739,8 +742,9 @@ pub const MOVED_POOL: [&str; 93] = joined(&joined::<90>(&LISTENER_POOL, &["Groom
 /// more plain Ways (62, `WAYS_B_POOL`), those of 58 and seven cards of Hinterlands and Intrigue
 /// (63, `VILLAGE_POOL`), those of 58, Groom, Watchtower, Den of Sin and Tunnel (64, `MOVED_POOL`),
 /// those of 58 and the piles of several kinds (65, `COLUMN_POOL`), those of 52, the nine of 44,
-/// Ducat, the Projects and Flag Bearer (66, `OWNED_POOL`), or those of 62 and the cards around Debt
-/// (67, `DEBT_POOL`). Each draws, seed for seed,
+/// Ducat, the Projects and Flag Bearer (66, `OWNED_POOL`), those of 62 and the cards around Debt
+/// (67, `DEBT_POOL`), or those of 67 and the cards whose effect lasts until their player's next turn
+/// (70, `LASTING_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -783,6 +787,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         65 => Some(&COLUMN_POOL),
         66 => Some(&OWNED_POOL),
         67 => Some(&DEBT_POOL),
+        70 => Some(&LASTING_POOL),
         _ => None,
     }
 }
@@ -2010,11 +2015,11 @@ impl TurnCounts {
 
     /// The Actions a choice that plays Crossroads must leave: the play from the Action phase
     /// costs one, and the turn's first gives three each time it follows the instructions. `None`
-    /// for another choice, and in a game with a Way, which asks before the instructions.
+    /// for another choice, and for a play that asks the Way choice before the instructions.
     fn actions_after(&self, s: &State, d: Decision, c: Choice) -> Option<u8> {
         let from_hand = d.kind.asker == Asker::Turn(Phase::Action);
         let repeated = matches!((d.kind.asker, d.kind.step), (Asker::Card(id::THRONE_ROOM | id::KINGS_COURT), 0));
-        if c != Choice::Card(id::CROSSROADS) || !(from_hand || repeated) || s.may_replace() {
+        if c != Choice::Card(id::CROSSROADS) || !(from_hand || repeated) || asks_way(s, s.turn.player) {
             return None;
         }
         let times = 1 + u8::from(reckless_pile(s) == Some(id::CROSSROADS));
@@ -2849,8 +2854,8 @@ impl CountRecord {
                 let names = s.kinds.slots().filter(treasure).count() as i64;
                 wrong("Pendant's coins", coins, paid(plays * twice(id::PENDANT) * names))
             }
-            // With a Way the step may end at its choice, before the effect.
-            Some(id::SWAMP_SHACKS) if !s.may_replace() => {
+            // Where the Way choice is asked the step may end at it, before the effect.
+            Some(id::SWAMP_SHACKS) if !asks_way(before, p) => {
                 let from_action = d.kind.asker == Asker::Turn(Phase::Action);
                 if !from_action && !matches!(asked, Some((id::THRONE_ROOM | id::KINGS_COURT, 0))) {
                     return None;
@@ -3105,7 +3110,7 @@ impl EmpiresRecord {
         };
         let step = (d.kind.asker, d.kind.step);
         let play = chosen.filter(|c| step == (Asker::Turn(Phase::Action), 0) && EMPIRES_PLAYS.contains(c));
-        let play = play.filter(|_| !before.may_replace());
+        let play = play.filter(|_| !asks_way(before, before.turn.player));
         let event = chosen.filter(|c| step == (Asker::Turn(Phase::Buy), 0) && BOUGHT_EVENTS.contains(c));
         let times = i64::from(1 + u8::from(play.is_some() && reckless_pile(before) == play));
         match play {
@@ -5492,6 +5497,43 @@ fn asks_way(s: &State, p: Player) -> bool {
     s.has_way() || s.first_action(p) && s.pending.entries().iter().any(replaced)
 }
 
+/// The place in `log`, the acts of the step from `before` to `s` that the choice `c` of `d` made, of
+/// the play whose instructions an Enchantress replaces: the turn's first Action, of the turn the step
+/// began in or of the one that began after the first `own` acts. It asks what to do before anything
+/// else is played, so a step has one at most. Every other play follows its own instructions, save in
+/// a game with a Way, where this says nothing.
+fn replaced(before: &State, s: &State, (d, c): (Decision, Choice), (log, own): (&[Entry], usize)) -> Option<usize> {
+    if s.has_way() {
+        return None;
+    }
+    // A card called from the Tavern mat shows as played and is not.
+    let mut called = match (d.kind.asker, d.kind.step, c) {
+        (Asker::Turn(_), 1, Choice::Card(card)) => Some(card),
+        _ => None,
+    };
+    let mut first = |p: Player, from: usize, to: usize| {
+        let acts = log.iter().enumerate().take(to).skip(from);
+        let mut plays = acts.filter_map(|(i, e)| match *e {
+            Entry::Played { player, card, .. } => Some((i, player, card)),
+            _ => None,
+        });
+        plays.find(|&(_, player, card)| {
+            let calls = called.take_if(|x| *x == card).is_some();
+            !calls && player == p && before.slot_of(card).is_some_and(|k| before.types_of(k).has(Types::ACTION))
+        })
+    };
+    let p = before.turn.player;
+    let mut found = if asks_way(before, p) { first(p, 0, own) } else { None };
+    if own < log.len() && s.turn.number != before.turn.number {
+        let next = s.turn.player;
+        let stands = |e: &crate::state::Listener| e.when == crate::turn::When::Instructions && e.hears(next);
+        if s.pending.entries().iter().any(stands) {
+            found = found.or_else(|| first(next, own, log.len()));
+        }
+    }
+    found.map(|f| f.0)
+}
+
 /// `n` plays of the card under `p`'s Estate token; none when no card qualified.
 fn heir_play(s: &State, p: Player, n: u64, out: &mut BTreeMap<CardId, u64>) {
     if let Heir::Bought(Some(k)) = s.inherited(p) {
@@ -6164,22 +6206,24 @@ impl Game {
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
         *chance = watched.inner;
         let log = watched.journal.in_order_seen_by(Player::P0);
-        self.tokens.read(&before, s, d, c, &log, &mut self.trashes);
+        let latest = watched.journal.latest_turn_seen_by(Player::P0);
+        let began = s.turn.number != before.turn.number;
+        let own = log.len() - if began { latest.len() } else { 0 };
+        let other = replaced(&before, s, (d, c), (&log, own));
+        self.tokens.read(&before, s, d, c, &log, other, &mut self.trashes);
         self.tokens.starts(&before, s, &log, &self.owed);
         self.way_gifts.token = self.tokens.at_cleanup;
         if let Some(r) = &mut self.druid {
             r.token = self.tokens.at_cleanup;
         }
-        let latest = watched.journal.latest_turn_seen_by(Player::P0);
         let (rest, beside) = match self.beside.read(&before, s, &log, latest.len()) {
             Ok(rest) => (rest, None),
             Err(e) => (None, Some(e)),
         };
         // The log without what `Beside` reads, and how much of it came before
         // the turn that began in the step, if one did.
-        let began = s.turn.number != before.turn.number;
-        let own = log.len() - if began { latest.len() } else { 0 };
         let (plain, plain_own) = rest.as_ref().map_or((&log[..], own), |(rest, own)| (&rest[..], *own));
+        let plain_other = replaced(&before, s, (d, c), (plain, plain_own));
         self.way_gifts.beside(s, &self.beside);
         // The records from here on count a card's Actions and Buys: Conclave's Action and Forum's
         // Buy, when they came in the step, are counted as there before it.
@@ -6264,7 +6308,7 @@ impl Game {
         self.owed.read(s, call.is_some(), &log);
         self.counts.read(s, &log);
         let counted = self.counts.differs(s, before.turn.number, actions);
-        let tallied = self.tallies.differs(judged, &before, s, d, c, &log);
+        let tallied = self.tallies.differs(judged, &before, s, d, c, (&log, other));
         let turns = steps.take_started();
         let owed = turns.iter().find_map(|t| self.owed.started(s, t));
         let owed = owed.or_else(|| self.groups.as_mut().and_then(|r| r.differs(s, &log, &turns)));
@@ -6291,7 +6335,7 @@ impl Game {
         }
         let started = before.turn.played.total();
         asks.iter_mut().for_each(|n| *n = n.saturating_sub(started));
-        let names = offered.or_else(|| self.names.differs(&before, s, d, plain, &asks));
+        let names = offered.or_else(|| self.names.differs(&before, s, d, (plain, plain_other), &asks));
         self.adventures.crumbled = columns::crumbling_silvers(&log).into();
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
@@ -6323,7 +6367,7 @@ impl Game {
                 self.trashes.possessed += if possessed { n } else { 0 };
             }
         }
-        if let Some(e) = self.nocturne.as_mut().and_then(|r| r.differs(&before, s, d, &log)) {
+        if let Some(e) = self.nocturne.as_mut().and_then(|r| r.differs(&before, s, d, (&log, other))) {
             self.failure.get_or_insert((Failure::Invariant, e));
         }
         if let Some(r) = &mut self.hexes {
@@ -6381,7 +6425,8 @@ impl Game {
             self.failure = self.villages.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
         }
         let lasting = self.lasting.as_mut().and_then(|r| {
-            let wrong = r.differs(&before, s, (d, c), (&log, own), &turns, &hits);
+            // What a Hex or a Boon gives in a purchase (Plague's Curse) is not the purchase's.
+            let wrong = r.differs(&before, s, (d, c), (plain, plain_own), &turns, &hits);
             if let Some(l) = &mut self.listeners {
                 l.curses = r.curses();
             }
@@ -9116,7 +9161,7 @@ mod tests {
             let said = |n: usize| {
                 let mut r = nocturne::NocturneRecord::of(&before).expect("a record");
                 r.see(Some(&before), d, kit::card(village));
-                r.differs(&before, &g.s, d, &[vec![played.clone()], vec![drew.clone(); n]].concat())
+                r.differs(&before, &g.s, d, (&[vec![played.clone()], vec![drew.clone(); n]].concat(), None))
             };
             assert_eq!(said(draws), None, "{draws}");
             assert!(said(draws - 1).is_some() && said(draws + 1).is_some(), "{draws}");

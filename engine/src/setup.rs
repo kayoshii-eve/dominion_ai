@@ -2056,8 +2056,8 @@ impl Kingdom {
     /// `later` struct of each kind and Boon (`Impl::later_frames`: Merchant 1, Caravan 1, The
     /// River's Gift 1), whoever's events it hears and in whoever's window it stands. The entries
     /// without a frame are one value per player for each of their two kinds (`Runs::holds`), so a
-    /// kind that registers one (Outpost, Lighthouse) adds at most one per player. A play that follows its instructions twice (Reckless) registers the same entries
-    /// again, which merge.
+    /// kind that registers one (Outpost, Lighthouse) adds at most one per player. A play that follows its
+    /// instructions twice (Reckless) registers the same entries again, which merge.
     ///
     /// The effects of set-aside groups are apart (`groups_bound`).
     pub(crate) fn pending_bound(&self) -> usize {
@@ -4126,20 +4126,24 @@ mod tests {
         assert_eq!(refused, 0);
     }
 
-    /// The kingdoms of pool 67: setup refuses none.
+    /// The kingdoms of pools 67 and 70: setup refuses none.
     #[test]
-    fn debt_pool_bounds_and_the_kingdoms_setup_refuses() {
-        let mut rng = Rng::new(67);
-        let (mut refused, mut worst) = (0u32, 0);
-        for _ in 0..20_000 {
-            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::DEBT_POOL);
-            match k.capacity() {
-                Ok(()) => worst = worst.max(k.stack_bound()),
-                Err(_) => refused += 1,
+    fn debt_and_lasting_pool_bounds_and_the_kingdoms_setup_refuses() {
+        for pool in [67, 70] {
+            let cards = crate::selfcheck::pool(pool).expect("a pool");
+            let mut rng = Rng::new(pool as u64);
+            let (mut refused, mut worst) = (0u32, [0; 4]);
+            for _ in 0..20_000 {
+                let k = crate::selfcheck::random_kingdom_of(&mut rng, cards);
+                let bounds = [k.stack_bound(), k.pending_bound(), k.each_time_bound(), k.pinned_bound()];
+                match k.capacity() {
+                    Ok(()) => worst.iter_mut().zip(bounds).for_each(|(w, b)| *w = b.max(*w)),
+                    Err(_) => refused += 1,
+                }
             }
+            println!("20,000 kingdoms of pool {pool}: refused {refused}; worst accepted stack, pending, each, pinned {worst:?}");
+            assert_eq!(refused, 0);
         }
-        println!("20,000 kingdoms of pool 67: refused {refused}; worst accepted stack bound {worst}");
-        assert_eq!(refused, 0);
     }
 
     /// The kingdoms of pool 65, as drawn and with the three piles of several kinds put into each:

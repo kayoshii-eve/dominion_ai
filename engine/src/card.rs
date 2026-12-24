@@ -1169,14 +1169,14 @@ impl<'a, C> Plan<'a, C> {
     /// `t.wants`, once a registration (Swamp Hag, Haunted Woods, Blockade). It stands in the window
     /// of the player it happens to, `Fired::subject`, who picks its order among their own;
     /// `Fired::player` is `me`'s owner. `me.host` stays in play until then. List `t` as `each`. For
-    /// `Gain` and `Trash` the row in `RUNS` needs `on_gain` or `on_trash`, as for `each_time`. At a
-    /// window of a play (`Played`, `ActionResolved`: Corsair, Frigate) each such window keeps a frame
-    /// of marks below it, which `Kingdom::stack_bound` does not count yet: the first card that
-    /// needs it adds that.
+    /// `Gain` and `Trash` the row in `RUNS` needs `on_gain` or `on_trash`, as for `each_time`. A
+    /// window of a play (`Played`, `ActionResolved`: Corsair, Frigate) would keep marks below it,
+    /// which `Kingdom::stack_bound` does not count: the first card that needs one adds them.
     pub(crate) fn each_time_for_others<L>(&mut self, me: Me, when: When, t: L)
     where
         L: Later<C> + EachTime + Into<CardFrame>,
     {
+        debug_assert!(marks_counted(when), "the stack bound counts no marks at {when:?}");
         self.steps.defer(me.owner, Some(me.host), when, Policy::OTHERS_EACH_TIME, Some(t.into()));
     }
 
@@ -1185,8 +1185,8 @@ impl<'a, C> Plan<'a, C> {
     /// the gainer's when the turn is the gainer's (W2), and `me`'s owner is asked what it asks.
     /// The frames that wait below that window are the turn player's: one of them that names a card
     /// `me`'s owner may not know must settle before the gain. `me.host` stays in play until then.
-    /// List `t` as `each`; its `on_gain` in `RUNS` counts two frames more, the window and its marks.
-    #[allow(dead_code, reason = "for the card units that wait for it (Monkey)")]
+    /// List `t` as `each`.
+    #[expect(dead_code, reason = "Monkey's unit; `gain_bound` then counts the second window and its marks")]
     pub(crate) fn watch_others<L>(&mut self, me: Me, t: L)
     where
         L: Later<C> + EachTime + Into<CardFrame>,
@@ -1206,8 +1206,8 @@ impl<'a, C> Plan<'a, C> {
     /// Highwayman). `t.wants` is asked as the card is played, before the play counts
     /// (`State::first_action`), with the play in `Fired::play` and its player in `Fired::subject`.
     /// A game with a Way lets that player use the Way in its place. `me.host` stays in play until
-    /// then. List `t` as `later`. `State::may_replace` names the card, for
-    /// the self-check.
+    /// then. List `t` as `later`. The self-check's records tell the play by `asks_way` and `replaced`
+    /// (`selfcheck.rs`), which know the first Action of a turn: another condition goes there.
     pub(crate) fn instead_for_others<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L) {
         self.steps.defer(me.owner, Some(me.host), When::Instructions, Policy::OTHERS_STANDING, Some(t.into()));
     }
@@ -1215,14 +1215,14 @@ impl<'a, C> Plan<'a, C> {
     /// Run `t` for `me`'s owner at the next `when` of theirs that `t.wants`, in this turn or any
     /// later one; `me.host` stays in play until then (Secluded Shrine, Abundance). Two copies
     /// both answer the one event.
-    #[allow(dead_code, reason = "for the card units that wait for it (Secluded Shrine, Abundance)")]
+    #[expect(dead_code, reason = "for the card units that wait for it (Secluded Shrine, Abundance)")]
     pub(crate) fn next_time<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, when: When, t: L) {
         self.steps.defer(me.owner, Some(me.host), when, Policy::NEXT_TIME, Some(t.into()));
     }
 
     /// Run `t` at the start of each later turn of `me`'s owner, for the rest of the game; `me.host`
     /// stays in play (Hireling, Samurai). List `t` as `each`.
-    #[allow(dead_code, reason = "for the card units that wait for it (Hireling, Samurai)")]
+    #[expect(dead_code, reason = "Hireling's and Samurai's units; `setup::START` then counts the window's marks")]
     pub(crate) fn each_turn<L>(&mut self, me: Me, t: L)
     where
         L: Later<C> + EachTime + Into<CardFrame>,
@@ -1251,10 +1251,7 @@ impl<'a, C> Plan<'a, C> {
     where
         L: Later<C> + EachTime + Into<CardFrame>,
     {
-        debug_assert!(
-            matches!(when, When::Gain | When::Trash | When::Discard),
-            "the stack bound counts no marks at {when:?}"
-        );
+        debug_assert!(marks_counted(when), "the stack bound counts no marks at {when:?}");
         self.steps.defer(owner, None, when, Policy::EACH_TIME, Some(t.into()));
     }
 }
@@ -1350,6 +1347,11 @@ pub(crate) fn pick_answer<C, P: Selects<C>>(
     });
     let _spent = p.take(Hook::new(&*s, steps), Selection { from: spec.from, count });
     Ok(Answered::Done)
+}
+
+/// Whether `Kingdom::stack_bound` counts the marks a window at `when` keeps below it.
+fn marks_counted(when: When) -> bool {
+    matches!(when, When::Gain | When::Trash | When::Discard)
 }
 
 /// A pause struct listed as `each`: setup counts it against `state::EACH_TIME_CAP`.

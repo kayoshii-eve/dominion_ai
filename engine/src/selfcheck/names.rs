@@ -69,19 +69,19 @@ impl NameRecord {
     }
 
     /// The first difference between what the log of the step to `s` shows and what the plays in
-    /// it should have done. A kingdom with a Way is not read: the Way's choice stands between a
-    /// play and its instructions. `asks`: for each question of a Shop in the step, how many of the
+    /// it should have done, save the one at `other` (`replaced`). A kingdom with a Way is not read: the
+    /// Way's choice stands between a play and its instructions. `asks`: for each question of a Shop in the step, how many of the
     /// step's plays came before it.
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
         d: Decision,
-        log: &[Entry],
+        (log, other): (&[Entry], Option<usize>),
         asks: &[u16],
     ) -> Option<String> {
         let drew_up = std::mem::take(&mut self.drew_up);
-        if s.may_replace() {
+        if s.has_way() {
             return None;
         }
         // The Curses each player gained, from which entry on, and the cards they drew after.
@@ -90,6 +90,7 @@ impl NameRecord {
         let mut counted = false;
         for (i, e) in log.iter().enumerate() {
             match e {
+                Entry::Played { .. } if other == Some(i) => self.latest = None,
                 Entry::Played { player, card, .. } => {
                     self.latest = Some((*player, *card));
                     let wrong = match *card {
@@ -321,7 +322,7 @@ mod tests {
             let shown = moved(Verb::RevealHand, &[id::COPPER, id::COPPER]);
             let log = [play, shown, moved(Verb::Draw, &[]), moved(Verb::Draw, &[])];
             let mut record = NameRecord { drew_up: true, ..NameRecord::default() };
-            assert_eq!(record.differs(&g.s, &g.s, d, &log, &[]).is_none(), silent, "{held}");
+            assert_eq!(record.differs(&g.s, &g.s, d, (&log, None), &[]).is_none(), silent, "{held}");
         }
     }
 
@@ -365,7 +366,7 @@ mod tests {
         let d = g.s.decision().expect("a decision");
         let says = |log: &[Entry]| {
             let mut r = NameRecord { turn: g.s.turn.number, ..NameRecord::default() };
-            r.differs(&g.s, &g.s, d, log, &[]).unwrap_or_default()
+            r.differs(&g.s, &g.s, d, (log, None), &[]).unwrap_or_default()
         };
         let play = |card| Entry::Played { player: P0, card, how: crate::view::Play::Entered };
         let moved = |player, verb, cards: &[CardId]| {

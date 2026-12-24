@@ -397,13 +397,6 @@ impl State {
         self.landscapes.ids.as_slice().iter().any(|&id| info(id).types.has(Types::WAY))
     }
 
-    /// Whether a play of this game may do something else than its card's instructions say, chosen at
-    /// the Way choice: by a Way, or by a card that replaces them (`Plan::instead_for_others`). For the
-    /// self-check's records, which read an answer there.
-    pub(crate) fn may_replace(&self) -> bool {
-        self.has_way() || self.slot_of(id::ENCHANTRESS).is_some()
-    }
-
     /// The card number that names `src` in a decision. A pending effect is named by the card
     /// whose code registered it: a kind, a Boon, a landscape or a State (B2).
     pub(crate) fn source_id(&self, src: Source) -> CardId {

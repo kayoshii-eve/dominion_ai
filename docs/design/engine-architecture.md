@@ -1314,7 +1314,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | 1つのフレーム `FRAME_MAX` | 12 バイト | コンパイル時の確認。エンジンのフレームは tag の1バイトと 11 バイト（最大は `Marks`）、札のフレームはその tag の後の 11 バイトに、札の tag の1バイトと、札の `enum Frame` の 10 バイトまでを持つ（最大は Hunter と Populate の 9）。`Me` は 5 バイトなので、`Me` を持つ中断は、ほかに 5 バイトまで（variant が2つ以上ならその tag を含む）持てる。札のファイルが 256 を超えるので `Impl` は 2 バイトで、`CardFrame` の tag を 1 バイトに保つために、`build.rs` は中断を持たない札を登録の最後に置く（rustc は作れない variant を tag の幅に数えない）。中断を持つ札が 256 を超えると `FRAME_MAX` の確認で落ちる。 |
 | 1つのフックの手順 `Steps` | 上限なし | 32 個まで状態の外の固定の場所に、それを超えるとヒープに移る（`STEPS_INLINE`）。複製されない。テスト `plan_runs_in_written_order` が 35 個で順を確かめる。本当の上限は上のフレームの積み。 |
 | 保留効果 `PENDING_CAP` | 24 | 同じ値（プレイヤー、タイミング、`Policy`、フレーム）は1項目にまとめ、数を数える（`u16`）。`later` のフレームは大きさ 0 とコンパイル時に確かめる。準備の `pending_bound` は、王国の種類の `later` の変種の数（`frames!` が数える `Impl::later_frames`）にプレイヤーの数を掛ける。基本セットで `later` を持つのは Merchant だけで、Merchant のある王国では 2、ない王国では 0。試金石の第1群の単位で、Caravan の `later` が 1 つ加わった。場に残すだけの項目は、どのカードが登録しても（プレイヤー、ターンの始め、次のターン、フレームなし）の同じ値なので、プレイヤーごとに1項目にまとまり、それを登録する種類（`RUNS` の `holds`、Outpost）のある王国ではプレイヤーの数だけ足す。Merchant、Caravan、Outpost のある王国で 6。Druid のある王国では、The River's Gift の `later` が 1 つ加わる。State と Hex は保留効果を持たない。ランドスケープの Tomb は保留効果を持たない。 |
-| 出来事のたびに働く保留効果 `EACH_TIME_CAP` | 1人の窓に 11 | 準備の `each_time_bound` は、王国の種類の `each` の変種の数（`Impl::each_frames`）を数え、超える王国を拒む。窓の下の `Marks` が、その窓のプレイヤーの窓に並ぶ項目ごとに1バイトを持つ（フレームの 11 バイト）。項目は登録した人の窓だけに並ぶので（`Acts::Owner`）、相手の項目は数えない。Haggler、Hoard、Collection が全部ある王国で 3。1バイトの数は 255 までで、超える出来事では panic する。そこに届く王国は見つかっていない（推定）。 |
+| 出来事のたびに働く保留効果 `EACH_TIME_CAP` | 1人の窓に 11 | 準備の `each_time_bound` は、王国の種類の `each` の変種の数（`Impl::each_frames`）を数え、超える王国を拒む。窓の下の `Marks` が、その窓のプレイヤーの窓に並ぶ項目ごとに1バイトを持つ（フレームの 11 バイト）。1つの変種の2人の項目は別々の人の窓に並ぶので（`Listener::acts_for`）、プレイヤーの数を掛けない。Haggler、Hoard、Collection が全部ある王国で 3。1バイトの数は 255 までで、超える出来事では panic する。そこに届く王国は見つかっていない（推定）。 |
 | 場に残す理由 `Played::keeps` | 256 ビット（`IN_PLAY_CAP`） | 溢れない。場の記録の集合なので、場の記録 256 と同じだけ持てる。何枚の Royal Carriage が同じ札を使い直しても入る。 |
 | 予約された追加ターン `ExtraTurns::queue` | 4 項目 | 下の「追加ターンの列」。満杯なら `dropped` に数え、そのターンは取らない。panic しない。項目は数を持たない（2023 年のエラッタの回）。 |
 | 山札の位置 `DECK_CAP` | 1024 | 準備で、対局の総枚数がこれを超えたら拒否（`Zones::new` が `None` を返す）。1人の山札は総枚数を超えない。上限の山札に札を入れる移動は何もしない（テスト `a_full_deck_refuses_every_move_into_it`）。準備が受け入れる王国の総枚数は最大 270 と測った（基本の山 150、初期の山札 20、王国の山 100。基本セットの単位の自己検査の `cards_in_game=270`）。M1 の全部のカードの最大は `capacity.py` の `deck_bound` が数える（771、上の節）。 |
@@ -1844,3 +1844,12 @@ Root Cellar、Imperial Envoy、Forum、Craftsman、Gold Mine、Engineer を動�
 - 自己検査: `DebtRecord` が、購入、返済、指示の3つから各プレイヤーの Debt を持つ。指示の分は公開のログの「使った」の行で数え（Reckless の山は2回、Way を選んだ使用は0回、Gold Mine は受け取る方を選んだ回）、エンジンがまだ積んでいる分を引いて比べる。
 - 自己検査の Forum: Buy は `Beside` が、公開のログの獲得から、能力がまだ窓で待っている分を引いて数える。能力が届いた手で数えるので、獲得より後の手でも、手番の開始でも合う。ほかの記録はその Buy を手の前の Buy に足して読み、手番の開始の記録は手番の分を足す。`forum_buys` は、購入、Craftsman の獲得、相手の Forum の能力が届いて札を使わない手で、Buy を確かめる。
 - 自己検査の Engineer: `EngineerRecord` が、5以上か Debt か Potion を含むコストの札が獲得の選択肢に出ないことと、自分を廃棄したら2枚目の獲得があることを確かめる。
+
+## ターンをまたぐ効果の単位
+
+Swamp Hag、Lighthouse、Enchantress を動かす。自己検査のプール 70（`LASTING_POOL`）は、プール 67 にこの3枚を足す。仕組みは [kernel-extensions.md](kernel-extensions.md) の「聞き手の1つの形」にある。
+
+- 自己検査の記録 `LastingRecord`（`selfcheck/lasting.rs`）は、何が続いているかを公開のログの使用と答えから、何をしたかを獲得と答えとエンジンの Attack が届いた相手から数え、フェイズの決定のたびに比べる。Hex と Boon の獲得は `Beside` が外した後のログで読む。購入の途中の Cursed Village が Plague を呼ぶことがあるからである。
+- Enchantress が指示を置き換えた使用は、ほかの記録から見ると、使ったのに何もしない札である。`replaced`（`selfcheck.rs`）が、手のログの中のその1枚の場所を言い、記録はそれだけを飛ばす。同じターンのほかの使用は、Enchantress のない対局と同じに調べる。
+- Enchantress のある対局では、自己検査は `auto_single` を使わない。置き換えの答えを、手として受け取るためである。
+

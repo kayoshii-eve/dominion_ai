@@ -208,8 +208,15 @@ impl NocturneRecord {
         }
     }
 
-    /// The first difference after the step from `before` to `s`, whose public log is `log`.
-    pub(super) fn differs(&mut self, before: &State, s: &State, d: Decision, log: &[Entry]) -> Option<String> {
+    /// The first difference after the step from `before` to `s`, whose public log is `log`. `other`:
+    /// the place in it of a play whose instructions do not run (`replaced`).
+    pub(super) fn differs(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        (log, other): (&[Entry], Option<usize>),
+    ) -> Option<String> {
         if s.turn.number != before.turn.number {
             self.idols = 0;
         }
@@ -243,7 +250,13 @@ impl NocturneRecord {
                         self.reacted = 0;
                     }
                     if [id::CURSED_VILLAGE, id::TRAGIC_HERO].contains(card) && !enchanted(before, *player) {
-                        self.drawing(before, *player, *card, &log[i + 1..], of_pick && !before.may_replace());
+                        self.drawing(
+                            before,
+                            *player,
+                            *card,
+                            &log[i + 1..],
+                            of_pick && !before.has_way() && other != Some(i),
+                        );
                     }
                 }
                 Entry::Moved { verb: Verb::Trash | Verb::TrashThis, cards, .. }

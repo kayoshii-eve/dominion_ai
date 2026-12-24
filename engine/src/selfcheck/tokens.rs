@@ -305,7 +305,8 @@ impl TokenRecord {
     }
 
     /// Follows the tokens through the step in which the choice `c` of `d` led from `before` to
-    /// `s`, before any other record counts it.
+    /// `s`, before any other record counts it. `other`: the place in `log` of a play whose
+    /// instructions do not run (`replaced`).
     pub(super) fn read(
         &mut self,
         before: &State,
@@ -313,6 +314,7 @@ impl TokenRecord {
         d: Decision,
         c: Choice,
         log: &[Entry],
+        other: Option<usize>,
         trashes: &mut TrashRecord,
     ) {
         let turn = before.turn.player;
@@ -333,7 +335,7 @@ impl TokenRecord {
             if [id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE].contains(&way) {
                 self.coin[d.subject.index()] = Lies::No;
             }
-            if way == id::WAY_OF_THE_PIG {
+            if way == id::WAY_OF_THE_PIG || way == id::ENCHANTRESS {
                 self.card[d.subject.index()] = Lies::No;
             }
         }
@@ -358,7 +360,7 @@ impl TokenRecord {
             (Asker::Turn(_), 1, Choice::Card(card)) => Some(card),
             _ => None,
         };
-        for e in log {
+        for (i, e) in log.iter().enumerate() {
             match *e {
                 Entry::Played { card, .. } if called == Some(card) => called = None,
                 Entry::Played { player, card, how } => {
@@ -370,10 +372,8 @@ impl TokenRecord {
                         (id::ESTATE, Heir::Bought(Some(k))) => s.id(k),
                         _ => card,
                     };
-                    self.played(before.may_replace(), player, card);
-                    // What replaces a play draws one card.
-                    if before.slot_of(id::ENCHANTRESS).is_some() {
-                        self.card[player.index()].may_go();
+                    if other != Some(i) {
+                        self.played(before.has_way(), player, card);
                     }
                     if card == id::RELIC {
                         let victim = player.other();
@@ -600,7 +600,7 @@ mod tests {
                 spoil(&mut g);
             }
             let log = watched.journal.in_order_seen_by(P0);
-            r.read(&before, &g.s, d, c, &log, &mut TrashRecord::default());
+            r.read(&before, &g.s, d, c, &log, None, &mut TrashRecord::default());
             if let Some(wrong) = r.differs(&before, &g.s, 0) {
                 return wrong;
             }
@@ -831,7 +831,7 @@ mod tests {
             let mut watched = Watched { inner: g.rng, journal: Journal::default() };
             g.s.step_with(Choice::Stop, &mut watched, &mut Steps::measuring()).expect("legal");
             let log = watched.journal.in_order_seen_by(P0);
-            r.read(&before, &g.s, d, Choice::Stop, &log, &mut TrashRecord::default());
+            r.read(&before, &g.s, d, Choice::Stop, &log, None, &mut TrashRecord::default());
             assert_eq!((g.size(Loc::Hand(P0)), g.s.turn.phase, r.at_cleanup), (hand, Phase::Cleanup, at_cleanup));
         }
     }

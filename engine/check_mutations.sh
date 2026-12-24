@@ -2691,7 +2691,7 @@ expect names_record_offers_nothing_wrong "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/\(got != want\)\.then/false.then/'" \
   "selfcheck::names::"
 expect names_record_reads_no_log "test result: FAILED" \
-  "edit src/selfcheck/names.rs 's/if s\.may_replace\(\) \{/if true {/'" \
+  "edit src/selfcheck/names.rs 's/if s\.has_way\(\) \{/if true {/'" \
   "selfcheck::names::"
 expect names_record_skips_menagerie "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, \(asks, six\)\)/None/'" \
@@ -3127,6 +3127,35 @@ expect engineer_gains_at_five "test result: FAILED" \
 expect engineer_gains_debt_and_potion_costs "test result: FAILED" \
   "edit src/cards/empires/engineer.rs 's/s\.cost_of\(card\)\.le\(Cost::coins\(4\)\)/s.cost_of(card).coins <= 4/'" \
   "an_engineer_s_gains_are_judged"
+
+# Unit L2: effects that outlive a turn or hear the other player.
+expect swamp_hag_hears_a_gain_not_bought "test result: FAILED" \
+  "edit src/cards/adventures/swamp_hag.rs 's/        f\.bought\n/        f.bought || true\n/'" \
+  "cards::adventures::swamp_hag::"
+expect swamp_hag_curses_its_owner "test result: FAILED" \
+  "edit src/cards/adventures/swamp_hag.rs 's/gain\(f\.subject, curse/gain(f.player, curse/'" \
+  "cards::adventures::swamp_hag::"
+expect a_lasting_effect_outlives_its_player_s_next_turn "test result: FAILED" \
+  "edit src/state.rs 's/!\(e\.policy\.life == Life::UntilMyTurn && e\.player == p\)/true || e.player == p/'" \
+  "cards::seaside::lighthouse::"
+expect lighthouse_guards_against_its_owner_too "test result: FAILED" \
+  "edit src/state.rs 's/shields\(e\) && e\.player == p && e\.hears\(attacker\)/shields(e) \&\& (e.player == p || e.hears(p))/'" \
+  "cards::seaside::lighthouse::"
+expect enchantress_replaces_every_action "test result: FAILED" \
+  "edit src/state.rs 's/self\.turn\.player == p && !self\.turn\.has\(Flag::ActionPlayed\)/self.turn.player == p/'" \
+  "cards::empires::enchantress::"
+expect enchantress_s_card_to_its_owner "test result: FAILED" \
+  "edit src/cards/empires/enchantress.rs 's/p\.draw\(f\.subject, 1\)/p.draw(f.player, 1)/'" \
+  "cards::empires::enchantress::"
+expect lasting_record_reads_no_lighthouse "test result: FAILED" \
+  "edit src/selfcheck/lasting.rs 's/if self\.holds\.shields\[victim\.index\(\)\] \{/if false \&\& self.holds.shields[victim.index()] {/'" \
+  "the_record_reports_an_effect_that_does_not_happen_and_one_that_happens_twice"
+expect records_skip_every_action_under_enchantress "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let mut found = if asks_way\(before, p\) \{/let mut found = if before.slot_of(id::ENCHANTRESS).is_some() {/'" \
+  "only_the_first_action_of_a_charmed_turn_is_replaced"
+expect records_take_a_called_card_for_the_first_action "test result: FAILED" \
+  "edit src/selfcheck.rs 's/!calls && player == p && before/player == p \&\& before/; s/let calls = called/let _ = called/'" \
+  "only_the_first_action_of_a_charmed_turn_is_replaced"
 
 # Unit T: where a moved card goes.
 expect watchtower_puts_on_the_deck_what_it_should_trash "test result: FAILED" \
