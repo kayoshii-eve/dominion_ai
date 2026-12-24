@@ -303,6 +303,7 @@ impl TokenRecord {
     pub(super) fn reads_moves(s: &State) -> bool {
         [id::BAKER, id::DUCAT, id::RELIC, id::ACTING_TROUPE].into_iter().any(|c| s.slot_of(c).is_some())
             || has_landscape(s, id::BALL)
+            || has_landscape(s, id::RAID)
     }
 
     /// Follows the tokens through the step in which the choice `c` of `d` led from `before` to
