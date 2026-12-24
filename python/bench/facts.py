@@ -9,7 +9,8 @@ middle of an effect (docs/design/selfplay-base.md, section 7). Needs PyTorch.
             second time as a changed row with the plays in the reverse order, so the counts cannot say.
 ``militia`` At the discard Militia asks for: does the other player know a card of this hand?
 ``picked``  At the second discard of Militia: which card is picked already?
-``deck``    Has the other player seen the top card of their deck, which the deciding player has not?
+``deck``    In the other player's turn: have they seen the top card of their deck, which the deciding player
+            has not?
 
 A question about a card is answered by the card rows: the network scores every row, as it does a
 legal action. A yes-or-no question is answered where it says the chance to win, and half its
@@ -71,7 +72,8 @@ def _deck(obs: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     other = 1 - layout.get(obs, "viewer").astype(int)
     rows = np.arange(len(obs))
     hidden = layout.get(obs, "deck_position")[rows, other, 0] == layout.UNKNOWN_POSITION
-    return hidden, (layout.get(obs, "deck_shown")[rows, other] & 1).astype(np.int64)
+    theirs = layout.get(obs, "turn_player") == other  # in one's own turn the answer is all but always no
+    return hidden & theirs, (layout.get(obs, "deck_shown")[rows, other] & 1).astype(np.int64)
 
 
 def reversed_order(obs: np.ndarray) -> np.ndarray:

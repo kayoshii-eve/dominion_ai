@@ -41,8 +41,9 @@ CARD_NUMBERS: tuple[str, ...] = (
     "owed_at",
 )
 """The columns of ``Tokens.card_numbers``. Cards are counted in tens, but the facts below, which are
-one or two cards as a rule, as they are: in tens a network learnt the games it was shown by heart and
-not the fact (bench/facts.py). ``other_unknown`` is the other
+one or two cards as a rule, as they are. ``bench/facts.py`` asks whether a hand shows such a card: on
+8,192 positions a network given the counts in tens learnt them by heart in three seeds of three, and
+given them as they are in one of three. ``other_unknown`` is the other
 player's cards whose place the deciding player cannot tell. ``deck_i`` is 1 when the player knows
 this card is ``i`` from the top of that deck; ``deck_below`` adds ``2 ** -(d - LOOK)`` for each known
 one at position ``d > LOOK`` from the top, so it also says where they are. ``picked`` is the cards
