@@ -6,9 +6,10 @@
 //! Inheritance, Reckless).
 
 use crate::decision::{Asker, Choice, Decision};
+use crate::frame::Frame;
 use crate::ids::{id, CardId, Player};
 use crate::state::State;
-use crate::turn::TurnKind;
+use crate::turn::{EngineFrame, TurnKind, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -41,6 +42,9 @@ pub(super) const PUTTERS: [CardId; 4] = [id::TRACKER, id::WAY_OF_THE_SEAL, id::T
 struct Gain {
     by: Player,
     card: CardId,
+    /// Its window, counted among the open ones of its player from the first: a gain made in the
+    /// window of another is asked about first, also when the two cards have one name (Port).
+    window: usize,
     asked: u8,
     due: u8,
     /// The copies in the discard pile after it was gained onto that pile.
@@ -58,6 +62,15 @@ pub(super) struct MovedBRecord {
     /// The latest play of the log, if it was a Tracker, which a Way may replace.
     tracker: Option<Player>,
     wrong: Option<String>,
+}
+
+/// The gain windows of `p` that are open.
+fn windows(s: &State, p: Player) -> usize {
+    let gain = |f: &&Frame| match f {
+        Frame::Engine(EngineFrame::Window(w)) => w.when == When::Gain && w.player == p,
+        _ => false,
+    };
+    s.stack.as_slice().iter().filter(gain).count()
 }
 
 fn discarded(s: &State, p: Player, card: CardId) -> u8 {
@@ -93,7 +106,9 @@ impl MovedBRecord {
             return;
         }
         let Some(card) = super::moved::about(s) else { return };
-        let at = self.open.iter().position(|g| g.by == p && g.card == card && g.asked < g.due);
+        let window = windows(s, p);
+        let asked_about = |g: &Gain| g.by == p && g.card == card && g.window == window;
+        let at = self.open.iter().rposition(asked_about).filter(|&i| self.open[i].asked < self.open[i].due);
         if !put {
             // A Watchtower's trash moves it. Its deck does not move a card gained there (Q-0541).
             match at {
@@ -143,9 +158,10 @@ impl MovedBRecord {
                     // In a possessed turn the possessor gains, and nothing of theirs stands.
                     let theirs = *player == s.turn.player && s.turn.kind != TurnKind::Possessed;
                     if due > 0 && theirs {
+                        let window = windows(s, *player);
                         for &card in cards {
                             let piled = (*top == Some(card)).then(|| discarded(s, *player, card));
-                            self.open.push(Gain { by: *player, card, asked: 0, due, piled });
+                            self.open.push(Gain { by: *player, card, window, asked: 0, due, piled });
                         }
                     }
                 }
@@ -549,7 +565,9 @@ mod tests {
         gain(&mut g, id::SILVER);
         let d = g.s.decision().expect("the yes or no");
         for (asked, too_many) in [(0, false), (1, true)] {
-            let open = vec![super::Gain { by: P0, card: id::SILVER, asked, due: 1, piled: None }];
+            // Another Silver, whose own question is still to come, does not take this one.
+            let gain = |window, asked| super::Gain { by: P0, card: id::SILVER, window, asked, due: 1, piled: None };
+            let open = vec![gain(0, 0), gain(1, asked), gain(2, 0)];
             let mut r = super::MovedBRecord { open, ..Default::default() };
             r.see(&g.s, d, LEAVE);
             assert_eq!(r.wrong.is_some(), too_many, "asked {asked} times before");
@@ -564,7 +582,7 @@ mod tests {
         g.arrange(P0, &[], &[id::COPPER; 5], &[], &[id::SILVER]);
         g.action_phase();
         for (asked, piled, missing) in [(0, 1, true), (1, 1, false), (0, 2, false)] {
-            let open = vec![super::Gain { by: P0, card: id::SILVER, asked, due: 1, piled: Some(piled) }];
+            let open = vec![super::Gain { by: P0, card: id::SILVER, window: 1, asked, due: 1, piled: Some(piled) }];
             let mut r = super::MovedBRecord { open, ..Default::default() };
             assert_eq!(r.differs(&g.s, &g.s, &[]).is_some(), missing, "asked {asked}, {piled} on the pile");
         }
@@ -587,7 +605,7 @@ mod tests {
         g.step(card(id::WATCHTOWER));
         let d = g.s.decision().expect("trash or deck");
         for (answer, kept) in [(DECK, 1), (LEAVE, 0)] {
-            let open = vec![super::Gain { by: P0, card: id::SILVER, asked: 0, due: 1, piled: None }];
+            let open = vec![super::Gain { by: P0, card: id::SILVER, window: 1, asked: 0, due: 1, piled: None }];
             let mut r = super::MovedBRecord { open, ..Default::default() };
             r.see(&g.s, d, answer);
             r.differs(&g.s, &g.s, &[]);

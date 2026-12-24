@@ -3309,8 +3309,14 @@ expect beside_without_the_yes_to_the_deck "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> about\(by, Verb::TakeMoved\)/=> None/'" \
   "a_tracker_moves_a_lost_city_before_its_draw"
 expect the_moved_record_lets_any_number_of_questions "test result: FAILED" \
-  "edit src/selfcheck/moved_b.rs 's/g\.card == card && g\.asked < g\.due\)/g.card == card)/'" \
+  "edit src/selfcheck/moved_b.rs 's/\.filter\(\|&i\| self\.open\[i\]\.asked < self\.open\[i\]\.due\)//'" \
   "the_record_reports_a_question_too_many"
+expect the_moved_record_gives_a_question_to_any_gain_of_the_name "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/ && g\.window == window;/;/'" \
+  "the_record_reports_a_question_too_many"
+expect the_moved_record_asks_the_first_gain_first "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/ && g\.window == window;/;/; s/\.rposition\(asked_about\)/.position(asked_about)/'" \
+  "two_gains_of_one_name_are_asked_about_apart"
 expect the_moved_record_misses_no_question "test result: FAILED" \
   "edit src/selfcheck/moved_b.rs 's/g\.asked < g\.due && g\.piled/false \&\& g.piled/'" \
   "the_record_reports_a_question_missing"
