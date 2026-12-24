@@ -1812,4 +1812,6 @@ Root Cellar、Imperial Envoy、Forum、Craftsman、Gold Mine、Engineer を動�
 
 - 札の指示で受け取る Debt は `Plan::take_debt`（`Counter::Debt`）の1つで足す。受け取るのはそのターンを操る人で、買った札の Debt と同じである（`turn.rs` の `pay`）。
 - Forum の Buy は、この札自身の獲得の能力（`When::Gain`）で、ターンの持ち主が獲得した時だけ足す。
-- 自己検査: `DebtRecord` が、購入、返済、指示の3つから各プレイヤーの Debt を持つ。指示の分は公開のログの「使った」の行で数え（Reckless の山は2回、Way を選んだ使用は0回、Gold Mine は受け取る方を選んだ回）、エンジンがまだ積んでいる分を引いて比べる。`forum_buys` は、Forum を獲得した手で Buy が1つ増えることを、購入と Craftsman の獲得で確かめる。ほかの記録は、その手で得た Forum の Buy を手の前の Buy に足して読む。
+- 自己検査: `DebtRecord` が、購入、返済、指示の3つから各プレイヤーの Debt を持つ。指示の分は公開のログの「使った」の行で数え（Reckless の山は2回、Way を選んだ使用は0回、Gold Mine は受け取る方を選んだ回）、エンジンがまだ積んでいる分を引いて比べる。
+- 自己検査の Forum: Buy は `Beside` が、公開のログの獲得から、能力がまだ窓で待っている分を引いて数える。能力が届いた手で数えるので、獲得より後の手でも、手番の開始でも合う。ほかの記録はその Buy を手の前の Buy に足して読み、手番の開始の記録は手番の分を足す。`forum_buys` は、購入、Craftsman の獲得、相手の Forum の能力が届いて札を使わない手で、Buy を確かめる。
+- 自己検査の Engineer: `EngineerRecord` が、5以上か Debt か Potion を含むコストの札が獲得の選択肢に出ないことと、自分を廃棄したら2枚目の獲得があることを確かめる。
