@@ -2667,7 +2667,7 @@ expect token_record_counts_no_coffers "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/let counted = .*/let counted = true;/'" \
   "selfcheck::tokens::"
 expect token_record_misses_way_of_the_sheep "test result: FAILED" \
-  "edit src/selfcheck/tokens.rs 's/if \[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE\]\.contains\(&way\) \{/if false {/'" \
+  "edit src/selfcheck/tokens.rs 's/if \[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE, id::WAY_OF_THE_SEAL\]\.contains\(&way\) \{/if false {/'" \
   "selfcheck::tokens::"
 expect token_record_misses_a_card_that_gives_coins "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/    id::VASSAL,/    id::VILLAGE,/'" \
@@ -2829,7 +2829,7 @@ expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/gives\.silvers \+ others\)/gives.silvers + 0 * others)/'" \
   "the_silver_of_a_castle_trashed_comes_after_sewers"
 expect beside_without_the_watchtower "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/=> about\(Verb::Trash, from_hand\)/=> None/'" \
+  "edit src/selfcheck/beside.rs 's/=> about\(id::WATCHTOWER, Verb::Trash\)/=> None/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
 expect farmland_record_waits_for_the_next_turn_s_window "test result: FAILED" \
   "edit src/selfcheck/villages.rs 's/\(k\.step == 0 \|\| ended\)/k.step == 0/'" \
@@ -2856,8 +2856,8 @@ expect way_record_without_the_gains_of_a_trashed_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/\.chain\(\&beside\.gained_by_trashed\)//'" \
   "what_a_watchtower_s_trash_brings_is_not_the_way_s"
 expect way_record_leaves_out_a_den_of_sin "test result: FAILED" \
-  "edit src/selfcheck.rs 's/id::LOST_CITY \} else \{ id::DEN_OF_SIN \}/id::LOST_CITY } else { id::LOST_CITY }/'" \
-  "a_den_of_sin_a_copy_brings_comes_to_the_hand_of_the_way"
+  "edit src/selfcheck.rs 's/else \{ GAINED_TO_HAND\.contains\(&card\) \}/else { false }/'" \
+  "a_card_a_copy_brings_comes_to_the_hand_of_the_way"
 expect old_witch_record_asks_for_a_curse_sewers_took "test result: FAILED" \
   "edit src/selfcheck/tallies.rs 's/f\.holds = their_curses > 0;\n(\s*\}\n\s*let Some\(f\))/let _ = f;\n\$1/'" \
   "an_old_witch_asks_once_the_gain_s_windows_have_closed"
@@ -3241,6 +3241,12 @@ expect ghost_town_draws_two "test result: FAILED" \
 expect night_watchman_looks_at_four "test result: FAILED" \
   "edit src/cards/nocturne/night_watchman.rs 's/look_top\(me\.owner\(\), 5\)/look_top(me.owner(), 4)/'" \
   "selfcheck::moved_b::"
+expect beside_without_the_yes_to_the_deck "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/=> about\(by, Verb::TakeMoved\)/=> None/'" \
+  "a_tracker_moves_a_lost_city_before_its_draw"
+expect a_boon_s_gain_counted_onto_the_discard_pile "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/m\.hand == 0 \{ to_hand \}/m.hand == 0 { 0 }/'" \
+  "a_boon_gains_a_card_to_the_hand_as_the_turn_starts"
 
 # Unit T: where a moved card goes.
 expect watchtower_puts_on_the_deck_what_it_should_trash "test result: FAILED" \
