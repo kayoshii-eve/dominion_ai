@@ -8697,6 +8697,40 @@ mod tests {
         }
     }
 
+    /// The Earth's Gift finds no Treasure to discard, and Cave Dwellers then discards and draws: the
+    /// card discarded is the Ally's, not the Boon's.
+    #[test]
+    fn cave_dwellers_after_a_boon_at_the_start_of_a_turn_has_its_own_discard() {
+        use kit::{card, P0, P1};
+        let k = Kingdom::from_names(&["Fool", "Underling"], &["Cave Dwellers"]).expect("runs");
+        let mut g = kit::Game::of(k, Rules::default(), 17);
+        // Each player starts with a Favor: P0's first turn asks at its start too.
+        g.step(Choice::Stop);
+        g.hold(P1, crate::ids::StateCard::LostInTheWoods);
+        g.set_boons(&[id::THE_EARTHS_GIFT], &[]);
+        g.arrange(P0, &[id::DUCHY], &[id::COPPER; 12], &[], &[]);
+        g.arrange(P1, &[id::ESTATE, id::DUCHY, id::CURSE], &[id::COPPER; 12], &[], &[]);
+        let script = [id::LOST_IN_THE_WOODS, id::ESTATE, id::CAVE_DWELLERS, id::DUCHY].map(card);
+        scene(g, &script);
+    }
+
+    /// A Royal Carriage replays an Underling before Circle of Witches answers its first play: the
+    /// Ally is offered for each play, one right after the other, and not a third time.
+    #[test]
+    fn circle_of_witches_is_offered_for_each_play_of_a_replayed_liaison() {
+        use kit::{card, P0, P1};
+        let k = Kingdom::from_names(&["Royal Carriage", "Underling"], &["Circle of Witches"]).expect("runs");
+        let mut g = kit::Game::of(k, Rules::default(), 17);
+        let (carriage, circle) = (card(id::ROYAL_CARRIAGE), card(id::CIRCLE_OF_WITCHES));
+        let (liaison, no) = (card(id::UNDERLING), Choice::Stop);
+        // The Favor of the start and one of each play: six once the last of the four is replayed.
+        g.arrange(P0, &[&[id::ROYAL_CARRIAGE][..], &[id::UNDERLING; 4]].concat(), &[id::COPPER; 12], &[], &[]);
+        let script = [carriage, liaison, no, liaison, no, liaison, no, liaison, carriage, circle, circle];
+        let then = scene(g, &script);
+        let curses = then.count(Loc::Discard(P1), then.slot_of(id::CURSE).expect("a pile"));
+        assert_eq!((curses, then.tokens[0].favors), (2, 0));
+    }
+
     /// Sewers acts in the windows between a Treasure Map's two trashes and its Golds. What it
     /// trashes there is not the map's copy, a Treasure Map included.
     #[test]

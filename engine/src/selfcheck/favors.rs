@@ -2,8 +2,10 @@
 //! the public log, never from the engine's windows, steps or the cards' own frames. How many Favors
 //! each player holds is counted beside the other tokens (`tokens.rs`).
 //!
-//! - The Ally is taken up once at a moment: right after it, it is offered again only when the log
-//!   shows a new one.
+//! - The Ally is offered to the player whose moment it is, once for each: Circle of Witches while a
+//!   play of a Liaison by that player is left that no answer closed (a Royal Carriage replays the
+//!   Liaison before the first play's answer), Trappers' Lodge once the player gained a card in the
+//!   turn, the other two to the turn's player, once.
 //! - Cave Dwellers: each Favor discards the card named and draws one card, once.
 //! - Circle of Witches: a Liaison played from the Action phase by a player with three Favors offers
 //!   it; taken up, the other player gains one Curse while there is one.
@@ -68,6 +70,9 @@ pub(super) struct FavorRecord {
     kept: Vec<CardId>,
     /// The choice of an Inn's Actions ended in the step, which shuffles the deck.
     shuffled: bool,
+    /// The plays of a Liaison by each player since the last decision of a phase, less those at which
+    /// Circle of Witches was offered and the player took it or closed the window.
+    unanswered: [i64; Player::COUNT],
 }
 
 fn gain_of(e: &Entry) -> Option<(Player, CardId)> {
@@ -105,6 +110,7 @@ impl FavorRecord {
             gained: Default::default(),
             kept: Vec::new(),
             shuffled: false,
+            unanswered: [0; Player::COUNT],
         })
     }
 
@@ -141,9 +147,18 @@ impl FavorRecord {
         log: &[Entry],
         own: usize,
     ) -> Option<String> {
+        let liaison = |c: CardId| before.slot_of(c).is_some_and(|k| before.types_of(k).has(Types::LIAISON));
+        for e in log {
+            match *e {
+                Entry::Played { player, card, .. } if liaison(card) => self.unanswered[player.index()] += 1,
+                _ => {}
+            }
+        }
+        let answers = c == Choice::Stop || c == Choice::Card(self.ally);
+        self.unanswered[d.subject.index()] -= i64::from(answers && self.offers(before));
         let wrong = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(card)) if card == self.ally => {
-                self.offered_twice(before, s, d, log).or_else(|| self.bought(before, s, d.subject, log))
+                self.offered_twice(before, s, d).or_else(|| self.bought(before, s, d.subject, log))
             }
             (Asker::Card(id::CAVE_DWELLERS), 0, Choice::Card(card)) => cave(before, s, d.subject, card, log),
             (Asker::Turn(Phase::Action), 0, Choice::Card(card)) => self.not_offered(before, s, d.subject, card),
@@ -155,8 +170,11 @@ impl FavorRecord {
         for (p, card) in log.iter().filter_map(gain_of) {
             self.gained[p.index()].push(card);
         }
-        let wrong = wrong.or_else(|| self.not_kept(before, s, log, own));
+        let wrong = wrong.or_else(|| self.not_kept(before, s, log, own)).or_else(|| self.not_due(s));
         self.shuffled = false;
+        if s.decision().is_none_or(|d| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 0))) {
+            self.unanswered = [0; Player::COUNT];
+        }
         if s.turn.number != before.turn.number || s.result.is_some() {
             self.kept.clear();
         }
@@ -168,14 +186,22 @@ impl FavorRecord {
         s.decision().is_some_and(window) && s.legal().contains(Choice::Card(self.ally))
     }
 
-    fn offered_twice(&self, before: &State, s: &State, d: Decision, log: &[Entry]) -> Option<String> {
-        let new = match self.ally {
-            id::CIRCLE_OF_WITCHES => log.iter().any(|e| matches!(e, Entry::Played { .. })),
-            id::TRAPPERS_LODGE => log.iter().any(|e| gain_of(e).is_some()),
-            _ => s.turn.number != before.turn.number,
+    /// The Ally offered to a player who has no moment of it.
+    fn not_due(&self, s: &State) -> Option<String> {
+        let p = s.decision()?.subject;
+        let due = match self.ally {
+            id::CIRCLE_OF_WITCHES => self.unanswered[p.index()] > 0,
+            id::TRAPPERS_LODGE => !self.gained[p.index()].is_empty(),
+            _ => s.turn.player == p,
         };
-        // Of cards trashed or gained together each has a window of its own.
-        let again = self.ally != id::TRAPPERS_LODGE && !new && self.offers(s);
+        (!due && self.offers(s)).then(|| format!("{p:?} is offered {} with nothing to take it up at", self.ally.name()))
+    }
+
+    /// The Ally of a turn's start or of Clean-up offered again in the same turn. Each play of a
+    /// Liaison is counted apart, and of cards gained together each has a window of its own.
+    fn offered_twice(&self, before: &State, s: &State, d: Decision) -> Option<String> {
+        let once = !matches!(self.ally, id::CIRCLE_OF_WITCHES | id::TRAPPERS_LODGE);
+        let again = once && s.turn.number == before.turn.number && self.offers(s);
         again.then(|| format!("{:?} took up {} and is offered it again", d.subject, self.ally.name()))
     }
 
@@ -359,7 +385,15 @@ mod tests {
                 ("was to gain one Curse", |_, log| doubled(log, Verb::Gain)),
             ],
         );
-        finds("a Liaison", g, &[card(id::UNDERLING)], &[("was not offered", |g, _| g.step(Choice::Stop))]);
+        finds(
+            "a Liaison",
+            g,
+            &[card(id::UNDERLING)],
+            &[
+                ("was not offered", |g, _| g.step(Choice::Stop)),
+                ("with nothing to take it up at", |_, log| log.clear()),
+            ],
+        );
 
         let mut g = game("Trappers' Lodge");
         g.buy_phase(P0, &[id::GOLD]);

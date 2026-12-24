@@ -124,6 +124,8 @@ pub(super) struct Beside {
     open: Vec<Open>,
     /// How many of them were open when the choice of the step was made.
     older: usize,
+    /// What a Boon had still to do when Cave Dwellers was taken up.
+    unended: Option<String>,
     /// The River's Gifts of the turn in progress when the step ended the one before.
     next_rivers: Option<[u16; Player::COUNT]>,
     /// The card that asked for the choice of the step.
@@ -172,6 +174,11 @@ impl Beside {
         if let (Asker::Card(by), Choice::Stop) = (d.kind.asker, c) {
             self.open.retain(|o| o.by != by);
         }
+        // Cave Dwellers is taken up in the window the turn starts with, where a Boon received before
+        // has ended: the card discarded and the one drawn are the Ally's.
+        if let (Asker::Turn(_), 1, Choice::Card(id::CAVE_DWELLERS)) = (d.kind.asker, d.kind.step, c) {
+            self.unended = self.close(s, false).err();
+        }
         self.older = self.open.len();
         if let (Asker::Card(id::CONCLAVE), 0, Choice::Card(_)) = (d.kind.asker, d.kind.step, c) {
             self.conclaves.push(s.stack.as_slice().len() - 1);
@@ -188,6 +195,9 @@ impl Beside {
         log: &[Entry],
         of_latest: usize,
     ) -> Result<Option<(Vec<Entry>, usize)>, String> {
+        if let Some(wrong) = self.unended.take() {
+            return Err(wrong);
+        }
         (self.added, self.trashed) = Default::default();
         self.sewers_castle = false;
         self.gained.clear();
