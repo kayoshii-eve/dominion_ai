@@ -2065,7 +2065,7 @@ expect own_triggers_of_one_move_not_offered_together "test result: FAILED" \
   "edit src/turn.rs 's/own: true, more: left > 0, by \}/own: true, more: false, by }/'" \
   "act_in_either_order with_a_hunting_grounds_trashed_beside_it_both_gain"
 expect second_market_square_not_offered "test result: FAILED" \
-  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(k) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(s, k) \&\& s.count/' && edit src/card.rs 's/Live::Hand \| Live::InPlay\)/Live::Hand | Live::InPlay | Live::HandDiscard)/'" \
   "two_answer_one_trash two_answer_one_attack"
 expect trigger_record_blind_to_the_fires "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/fired\.own_fired != self\.due/false/'" \
@@ -3123,10 +3123,10 @@ expect trigger_record_passes_a_second_gold "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/let more = brought > due/let more = false/'" \
   "the_trigger_record_reports_each_difference"
 expect second_market_square_never_offered_record "holds another Market Square and is not offered it" \
-  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(k) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(s, k) \&\& s.count/' && edit src/card.rs 's/Live::Hand \| Live::InPlay\)/Live::Hand | Live::InPlay | Live::HandDiscard)/'" \
   "a_second_market_square_is_due"
 expect second_market_square_not_offered_over_a_gain_window "holds another Market Square and is not offered it" \
-  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => (self.unused(k) \|\| !s.stack.as_slice().iter().any(\|f\| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain))) \&\& s.count/' && edit src/card.rs 's/Live::Tavern \| Live::HandDiscard\)/Live::Tavern)/'" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => (self.unused(s, k) \|\| !s.stack.as_slice().iter().any(\|f\| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain))) \&\& s.count/' && edit src/card.rs 's/Live::Hand \| Live::InPlay\)/Live::Hand | Live::InPlay | Live::HandDiscard)/'" \
   "a_second_market_square_is_due"
 expect the_windows_of_a_moved_card_left_out_of_the_stack_bound "by setup" \
   "edit src/setup.rs 's/ \+ self\.moved_bound\(table\)//'" \

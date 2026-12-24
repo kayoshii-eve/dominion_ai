@@ -2387,7 +2387,7 @@ impl OwedRecord {
         owed.retain(|_, n| *n != 0);
         let mut held = BTreeMap::new();
         for e in t.pending.entries() {
-            if let (true, true, Some(Frame::Card(f))) = (e.player == next, e.policy.life == Life::NextStart, e.frame) {
+            if let (true, true, Some(f)) = (e.player == next, e.policy.life == Life::NextStart, e.frame) {
                 *held.entry(f.card_id()).or_insert(0) += i64::from(e.count);
             }
         }

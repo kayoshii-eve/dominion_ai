@@ -242,9 +242,10 @@ pub(crate) enum Live {
 }
 
 impl Live {
-    /// Choosing the source takes the card out of the place that offers it, before anything else.
-    pub(crate) fn leaves(self) -> bool {
-        matches!(self, Live::Tavern | Live::HandDiscard)
+    /// The card is still in the place that offers it once its trigger was chosen, so a window marks
+    /// its kind used (`Window::used`). From every other place of a player's cards it leaves first.
+    pub(crate) fn stays(self) -> bool {
+        matches!(self, Live::Hand | Live::InPlay)
     }
 }
 
@@ -1545,6 +1546,11 @@ macro_rules! registry {
             /// The `i`-th trigger, without its hook, for a window's candidate list.
             pub(crate) fn trigger(self, i: usize) -> Option<$crate::card::TriggerSpec> {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::TRIGGERS.get(i).map(|t| t.spec()) ),* }
+            }
+
+            /// Whether a trigger of the kind stays where it is when it is chosen (`Live::stays`).
+            pub(crate) fn stays(self) -> bool {
+                (0..).map_while(|i| self.trigger(i)).any(|t| t.live.stays())
             }
 
             /// Whether the event `f` builds concerns the kind's triggers (`Behavior::WANTS`).

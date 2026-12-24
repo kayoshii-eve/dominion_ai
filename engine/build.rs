@@ -211,7 +211,7 @@ fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>) -
     // The cards with no pause (`enum Frame {}`) are listed after every other one. Their
     // `CardFrame` variants are uninhabited, and rustc takes the width of the tag from the
     // inhabited ones alone: listed first, the tag is one byte while the cards with a pause are at
-    // most 256, and `Frame` is 15 bytes, not 16. `sizes::print_sizes` fails when it is not.
+    // most 256, and `Frame` keeps to `FRAME_MAX`.
     let mut no_pause = String::new();
     let mut checks = String::new();
     let mut errors = Vec::new();

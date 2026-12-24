@@ -1201,17 +1201,20 @@ pub(crate) struct Window {
     pub(crate) when: When,
     pub(crate) player: Player,
     pub(crate) about: About,
-    /// Hand and in-play sources already used in this window, a bit per `Slot`. Assumption
-    /// (Q-0005): a reaction kind that stays in hand is offered once per window. A source that
-    /// leaves its place when chosen (`Live::leaves`) is not marked: the count there limits it, and
+    /// Hand and in-play sources already used in this window, a bit for each kind of the game with
+    /// such a trigger (`KindTable::staying_place`). Assumption (Q-0005): a reaction kind that stays in hand is offered once per window. A source that
+    /// leaves its place when chosen (not `Live::stays`) is not marked: the count there limits it, and
     /// a second copy, one drawn in this window too, can be chosen (Dominion-Adventures-Rules p.5,
     /// p.11). Pending effects are not marked here either: a copy of a `Once` entry resolves once
-    /// and is gone, and what an `EachTime` entry owes is in the frame below (`Marks`). A bit set
-    /// cannot overflow.
-    pub(crate) used: [u8; 8],
+    /// and is gone, and what an `EachTime` entry owes is in the frame below (`Marks`).
+    pub(crate) used: [u8; STAYING_CAP / 8],
     /// Landscape sources already used, a bit per landscape index, `ARTIFACT_USED` and `STAYING_STATE`.
     pub(crate) used_landscapes: u8,
 }
+
+/// Most kinds of one game with a trigger that stays in the hand or in play when it is chosen
+/// (`Kingdom::staying_bound`): one bit each in `Window::used`.
+pub(crate) const STAYING_CAP: usize = 16;
 
 /// In `Window::used_landscapes`: the Artifact of this timing has acted. One bit is enough while no
 /// two Artifacts act at one time (Key at the start of the turn, Treasure Chest at the start of the
@@ -1241,8 +1244,9 @@ impl Decide<Engine> for Window {
         let mut again = self;
         match src {
             Source::Card(k) => {
-                if self.card_trigger(h.state(), k).is_some_and(|(_, t)| !t.live.leaves()) {
-                    again.used[k.index() / 8] |= 1 << (k.index() % 8);
+                if self.card_trigger(h.state(), k).is_some_and(|(_, t)| t.live.stays()) {
+                    let place = h.state().kinds.staying_place(k);
+                    again.used[place / 8] |= 1 << (place % 8);
                 }
             }
             Source::Landscape(i) => again.used_landscapes |= 1 << i,
@@ -1354,11 +1358,12 @@ impl Window {
     }
 
     pub(in crate::kernel) fn new(when: When, player: Player, about: About) -> Window {
-        Window { when, player, about, used: [0; 8], used_landscapes: 0 }
+        Window { when, player, about, used: [0; STAYING_CAP / 8], used_landscapes: 0 }
     }
 
-    fn unused(&self, k: Slot) -> bool {
-        self.used[k.index() / 8] >> (k.index() % 8) & 1 == 0
+    fn unused(&self, s: &State, k: Slot) -> bool {
+        let place = s.kinds.staying_place(k);
+        self.used[place / 8] >> (place % 8) & 1 == 0
     }
 
     /// The trigger this window offers for the player's card of kind `k`, with its index: the
@@ -1367,9 +1372,9 @@ impl Window {
     fn card_trigger(&self, s: &State, k: Slot) -> Option<(usize, TriggerSpec)> {
         let p = self.player;
         let here = |live: Live| match live {
-            Live::Hand => self.unused(k) && s.count(Loc::Hand(p), k) > 0,
+            Live::Hand => s.count(Loc::Hand(p), k) > 0 && self.unused(s, k),
             Live::HandDiscard => s.count(Loc::Hand(p), k) > 0,
-            Live::InPlay => self.unused(k) && s.count(Loc::InPlay(p), k) > 0,
+            Live::InPlay => s.count(Loc::InPlay(p), k) > 0 && self.unused(s, k),
             Live::Tavern => s.count(Loc::Tavern(p), k) > 0,
             Live::Moved | Live::Table | Live::Owned | Live::Held(_) => false,
         };
@@ -1504,10 +1509,11 @@ impl Window {
             let src = Source::Pending(i as u8);
             let owes = match e.policy.uses {
                 Uses::Once => true,
-                Uses::EachTime => {
+                Uses::EachTime if e.has_place(p) => {
                     place += 1;
                     self.marks(s).is_some_and(|m| m.left(place - 1) > 0)
                 }
+                Uses::EachTime => false,
             };
             if owes && e.stands_in(self) && e.frame.is_some_and(|fr| fr.wants(s, &self.fired(s, src, None))) {
                 f(src, false);
@@ -1930,7 +1936,7 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
     let fired = w.fired(s, src, None);
     match src {
         Source::Card(k) => {
-            let offered = Window { used: [0; 8], ..w };
+            let offered = Window { used: [0; STAYING_CAP / 8], ..w };
             let (i, t) = offered.card_trigger(s, k).expect("a card source the window listed has its trigger");
             let me = match t.live {
                 Live::Tavern => match call(s, w.player, k, chance) {
@@ -1957,7 +1963,7 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
             let frame = match s.pending.entries()[i].policy.uses {
                 Uses::Once => s.pending.take_one(i).frame,
                 Uses::EachTime => {
-                    let (place, below) = (s.pending.place(i), s.stack.len() - 2);
+                    let (place, below) = (s.pending.place(i, w.player), s.stack.len() - 2);
                     let Frame::Engine(EngineFrame::Marks(m)) = &mut s.stack.as_mut_slice()[below] else {
                         unreachable!("a window lists an EachTime listener only from the marks below it")
                     };
@@ -4722,5 +4728,32 @@ mod marks_tests {
             g.step(c);
         }
         assert_eq!(owed(&g), [(below, 2), (top, 1)]);
+    }
+
+    /// Each player's listeners have places of their own in the marks: P0's two copies, registered
+    /// first, are neither offered nor owed in a window of P1, whose one copy acts once.
+    #[test]
+    fn the_marks_of_a_window_are_its_player_s() {
+        const PILES: [&str; 2] = ["Collection", "Militia"];
+        let mut made = Game::new(&PILES);
+        made.arrange(P0, &[id::COLLECTION], &[], &[], &[]);
+        made.action_phase();
+        made.until(P0, Phase::Treasure);
+        made.step(card(id::COLLECTION));
+        let mut g = Game::new(&PILES);
+        g.ask_everything();
+        g.arrange(P0, &[id::MILITIA], &[], &[], &[]);
+        g.arrange(P1, &[id::MILITIA], &[], &[], &[]);
+        g.action_phase();
+        g.listen(&made, id::COLLECTION, When::Trash);
+        g.listen(&made, id::COLLECTION, When::Trash);
+        let e = g.s.pending.entries()[0];
+        g.s.pending.add(P1, e.when, e.policy, None, e.frame);
+        g.run_steps(&[Step::TrashHand { player: P1 }]);
+        assert_eq!(owed(&g), [(id::MILITIA, 1)]);
+        g.step(card(id::COLLECTION));
+        assert_eq!(owed(&g), []);
+        g.run_steps(&[Step::TrashHand { player: P0 }]);
+        assert_eq!(owed(&g), [(id::MILITIA, 2)]);
     }
 }
