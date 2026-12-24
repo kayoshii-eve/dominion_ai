@@ -15,7 +15,7 @@ use crate::decision::{
     answer, legal_of, modes, Among, Answer, Asker, Choice, Decide, DecisionKind, GameResult, Illegal, Legal, Place,
 };
 use crate::frame::{card_kind, Answered, Asking, Delivery, Frame, Paused, Steps};
-use crate::ids::{id, info, Boon, CardId, Cost, Hex, Player, Slot, StateCard, Types};
+use crate::ids::{id, info, Artifact, Boon, CardId, Cost, Held, Hex, Player, Slot, StateCard, Types};
 use crate::state::{Heir, Inline, Marks, State, Tokens, Uses};
 use crate::view::Play;
 use crate::zones::{Counts, Group, Loc, Move, PlayRef, Vis};
@@ -75,10 +75,10 @@ pub(crate) enum Source {
     /// The card this window's move moved, for its own trigger (`Live::Moved`), wherever the card
     /// is by now.
     Moved(Slot),
-    /// A landscape by its index in `Landscapes::ids` (Tomb; later Projects, Allies).
+    /// A landscape by its index in `Landscapes::ids` (Tomb, Barracks).
     Landscape(u8),
-    /// A State a player holds (Deluded, Envious).
-    State(StateCard),
+    /// A State or an Artifact the player holds (Deluded, Key).
+    Held(Held),
     /// The effect of a play that keeps a set-aside group, shown as its card.
     Group(Group),
     /// A pending effect, by its index in `State::pending`. Shown in a decision as the card that
@@ -434,6 +434,8 @@ pub(crate) enum Step {
         player: Player,
         card: Slot,
         from: Loc,
+        /// The landscape that does not act on it, by its index (`Plan::trash_unheard`).
+        unheard: Option<u8>,
     },
     Discard {
         player: Player,
@@ -461,6 +463,11 @@ pub(crate) enum Step {
         player: Player,
         card: Slot,
         n: u8,
+    },
+    /// A card of the discard pile to hand, revealed (Settlers).
+    DiscardToHand {
+        player: Player,
+        card: Slot,
     },
     /// Hand to the open set-aside group, face up (Library's skipped card).
     SetAside {
@@ -678,6 +685,11 @@ pub(crate) enum Step {
         player: Player,
         state: StateCard,
     },
+    /// Nothing when `player` holds it already.
+    TakeArtifact {
+        player: Player,
+        artifact: Artifact,
+    },
     /// Inheritance: `player` bought it, and `card`, when one qualified, leaves the Supply to be
     /// set aside for the game under `player`'s Estate token.
     Inherit {
@@ -748,8 +760,9 @@ pub(crate) enum EngineFrame {
     UseAction,
     /// Pays for a bought card: one Buy and its cost; no Treasure may follow (Dominion2nd p.5).
     Pay(Slot),
-    /// `player` buys the Event at this index of the landscapes: pays as for a card, marks a
-    /// once-per-game Event used, then runs its `BUY` hook. Nothing is gained.
+    /// `player` buys the Event or Project at this index of the landscapes: pays as for a card, marks
+    /// a once-per-game Event used or puts a cube on the Project, then runs its `BUY` hook, if it has
+    /// one. Nothing is gained.
     Event {
         player: Player,
         index: u8,
@@ -929,7 +942,7 @@ impl Decide<Engine> for Treasures {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum BuyAnswer {
     Card(Slot),
-    /// A landscape by its index in `Landscapes::ids` (an Event).
+    /// A landscape by its index in `Landscapes::ids`: an Event or a Project.
     Event(u8),
     Stop,
 }
@@ -958,8 +971,10 @@ impl Answer for BuyAnswer {
         for (i, &id) in s.landscapes.ids.as_slice().iter().enumerate() {
             let used = Impl::of(id).is_some_and(|e| e.once_per_game() || e.once_per_turn())
                 && tokens.events_used >> i & 1 != 0;
-            let event = info(id).types.has(Types::EVENT);
-            if event && !used && info(id).cost.is_some_and(affords) {
+            let types = info(id).types;
+            let event = types.has(Types::EVENT) && !used;
+            let project = types.has(Types::PROJECT) && tokens.takes_project(i);
+            if (event || project) && info(id).cost.is_some_and(affords) {
                 f(BuyAnswer::Event(i as u8));
             }
         }
@@ -993,7 +1008,8 @@ impl Decide<Engine> for Buys {
     fn among(&self, _s: &State) {}
 
     /// An Event with `Behavior::ONCE_PER_GAME` or `ONCE_PER_TURN` is offered only while its bit in
-    /// `Tokens::events_used` is clear; buying it sets the bit (Inheritance, B5).
+    /// `Tokens::events_used` is clear; buying it sets the bit (Inheritance, B5). A Project
+    /// is offered while its player has a cube left and none on it (`Tokens::takes_project`).
     fn resume(self, h: Hook<'_, Engine>, a: BuyAnswer) {
         let night = h.state().kinds.night;
         let mut p = h.plan();
@@ -1059,9 +1075,9 @@ impl Decide<Engine> for NightPhase {
     }
 }
 
-/// The bit of `Window::used_landscapes`, above every landscape's, for Lost in the Woods, the one
-/// State that stays with its holder once its trigger has run.
-const STAYING_STATE: u8 = 1 << 7;
+/// The bit of `Window::used_landscapes`, above every landscape's and below `ARTIFACT_USED`, for
+/// Lost in the Woods, the one State that stays with its holder once its trigger has run.
+const STAYING_STATE: u8 = 1 << 6;
 const _: () = assert!(crate::setup::LANDSCAPES <= 7);
 
 /// A trigger window. Candidates are recomputed from the state each time the window is on top,
@@ -1072,7 +1088,7 @@ const _: () = assert!(crate::setup::LANDSCAPES <= 7);
 /// Candidates: the triggers of cards in the zones their `Live` names, listed by
 /// `State::behavior` (an Estate gains no trigger of the card under a token); the own trigger of
 /// the moved card, and of the other cards of the same move (`Window::group`); landscapes; the
-/// States the player holds; pending entries that have a frame and `wants` the event. An entry
+/// States and Artifacts the player holds; pending entries that have a frame and `wants` the event. An entry
 /// that only keeps a card in play is never a candidate.
 ///
 /// Picking a Tavern card calls it first (`fire`); picking a pending effect resolves one copy, which
@@ -1092,9 +1108,15 @@ pub(crate) struct Window {
     /// and is gone, and what an `EachTime` entry owes is in the frame below (`Marks`). A bit set
     /// cannot overflow.
     pub(crate) used: [u8; 8],
-    /// Landscape sources already used, a bit per landscape index, and `STAYING_STATE`.
+    /// Landscape sources already used, a bit per landscape index, `ARTIFACT_USED` and `STAYING_STATE`.
     pub(crate) used_landscapes: u8,
 }
+
+/// In `Window::used_landscapes`: the Artifact of this timing has acted. One bit is enough while no
+/// two Artifacts act at one time (Key at the start of the turn, Treasure Chest at the start of the
+/// Buy phase, Horn in Clean-up), which the test `no_two_artifacts_act_at_one_time` holds.
+const ARTIFACT_USED: u8 = 1 << 7;
+const _: () = assert!(crate::encode::MAX_LANDSCAPES <= 6, "a landscape's bit is neither of the two above");
 
 impl Decide<Engine> for Window {
     type Answer = Option<Source>;
@@ -1123,8 +1145,11 @@ impl Decide<Engine> for Window {
                 }
             }
             Source::Landscape(i) => again.used_landscapes |= 1 << i,
-            Source::State(StateCard::LostInTheWoods) => again.used_landscapes |= STAYING_STATE,
-            Source::State(_) | Source::Moved(_) | Source::Pending(_) | Source::Group(_) | Source::PossessedTrash => {}
+            Source::Held(Held::Artifact(_)) => again.used_landscapes |= ARTIFACT_USED,
+            Source::Held(Held::State(StateCard::LostInTheWoods)) => again.used_landscapes |= STAYING_STATE,
+            // Any other State's trigger returns the State.
+            Source::Held(Held::State(_)) => {}
+            Source::Moved(_) | Source::Pending(_) | Source::Group(_) | Source::PossessedTrash => {}
         }
         let next = match src {
             Source::Group(group) if self.order_matters(h.state(), group) => {
@@ -1245,7 +1270,7 @@ impl Window {
             Live::HandDiscard => s.count(Loc::Hand(p), k) > 0,
             Live::InPlay => self.unused(k) && s.count(Loc::InPlay(p), k) > 0,
             Live::Tavern => s.count(Loc::Tavern(p), k) > 0,
-            Live::Moved | Live::Table | Live::Held(_) => false,
+            Live::Moved | Live::Table | Live::Owned | Live::Held(_) => false,
         };
         let imp = s.behavior(k);
         (0..)
@@ -1311,23 +1336,26 @@ impl Window {
         matches!(self.about, About::Moved(Moved { more: true, .. }))
     }
 
-    /// The trigger this window offers for the landscape at index `l`: its first at this timing.
-    fn table_trigger(&self, s: &State, l: u8) -> Option<(Impl, usize, TriggerSpec)> {
+    /// The trigger this window offers for the landscape at index `l`: its first at this timing, if
+    /// the landscape wants this event; for a Project, only to a player with a cube on it.
+    fn landscape_trigger(&self, s: &State, l: u8) -> Option<(Impl, usize, TriggerSpec)> {
         let imp = Impl::of(s.landscape_id(l))?;
         let mut all = (0..).map_while(|i| imp.trigger(i).map(|t| (imp, i, t)));
-        all.find(|(_, _, t)| t.when == self.when && t.live == Live::Table)
+        let here = |live: Live| live == Live::Table || live == Live::Owned && s.owns(self.player, l);
+        all.find(|(_, _, t)| t.when == self.when && here(t.live))
+            .filter(|_| imp.wants(s, || self.fired(s, Source::Landscape(l), None)))
     }
 
-    /// The trigger this window offers for a held State: its card's trigger for that side.
-    fn held_trigger(&self, st: StateCard) -> Option<(Impl, usize, TriggerSpec)> {
-        let imp = Impl::of(st.card())?;
+    /// The trigger this window offers for a held State or Artifact: its card's trigger for it.
+    fn held_trigger(&self, held: Held) -> Option<(Impl, usize, TriggerSpec)> {
+        let imp = Impl::of(held.card())?;
         let mut all = (0..).map_while(|i| imp.trigger(i).map(|t| (imp, i, t)));
-        all.find(|(_, _, t)| t.when == self.when && t.live == Live::Held(st))
+        all.find(|(_, _, t)| t.when == self.when && t.live == Live::Held(held))
     }
 
     /// The effects waiting in this window for its player, each with whether it is optional
     /// (W3): the moved card's own trigger, card triggers in the zones their `Live` names,
-    /// landscapes, held States, and pending effects with a frame that want this event (a pending
+    /// landscapes, what the player holds, and pending effects with a frame that want this event (a pending
     /// effect is mandatory). While one of these waits, so do the own triggers of the other cards
     /// of the same move, in the windows below: any may go first, and none holds this window open.
     pub(crate) fn sources(&self, s: &State, f: &mut dyn FnMut(Source, bool)) {
@@ -1347,17 +1375,23 @@ impl Window {
                 }
             }
         }
-        for i in (0..s.landscapes.ids.len() as u8).filter(|&i| self.used_landscapes >> i & 1 == 0) {
-            if let Some((_, _, t)) = self.table_trigger(s, i) {
+        let heard = s.landscapes.triggers & !self.used_landscapes;
+        for i in (0..s.landscapes.ids.len() as u8).filter(|&i| heard >> i & 1 != 0) {
+            if let Some((_, _, t)) = self.landscape_trigger(s, i) {
                 f(Source::Landscape(i), t.optional);
             }
         }
-        let used = self.used_landscapes & STAYING_STATE != 0;
-        for st in
-            StateCard::ALL.into_iter().filter(|&st| s.holds_state(p, st) && !(used && st == StateCard::LostInTheWoods))
-        {
-            if let Some((_, _, t)) = self.held_trigger(st) {
-                f(Source::State(st), t.optional);
+        if s.holds_any(p) {
+            let artifact_used = self.used_landscapes & ARTIFACT_USED != 0;
+            let state_used = self.used_landscapes & STAYING_STATE != 0;
+            let used = |h: &Held| match h {
+                Held::Artifact(_) => artifact_used,
+                Held::State(st) => state_used && *st == StateCard::LostInTheWoods,
+            };
+            for held in s.held(p).filter(|h| !used(h)) {
+                if let Some((_, _, t)) = self.held_trigger(held) {
+                    f(Source::Held(held), t.optional);
+                }
             }
         }
         let mut place = 0;
@@ -1410,7 +1444,7 @@ impl Window {
             | Source::Card(_)
             | Source::Moved(_)
             | Source::Landscape(_)
-            | Source::State(_)
+            | Source::Held(_)
             | Source::PossessedTrash => self.player,
         };
         Fired { player, source, attack, play, moved, bought, me }
@@ -1599,7 +1633,7 @@ impl Paused for EngineFrame {
             }
             EngineFrame::UseAction => s.turn.actions = s.turn.actions.saturating_sub(1),
             EngineFrame::Pay(card) => pay(s, s.cost_of(card)),
-            EngineFrame::Event { player, index } => buy_event(s, steps, player, index, chance),
+            EngineFrame::Event { player, index } => buy_landscape(s, steps, player, index, chance),
             EngineFrame::PlayAll(p) => {
                 if let Some(t) = safe_treasure(s, p) {
                     steps.push(step(Step::Play {
@@ -1724,7 +1758,7 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
                     steps.push(step(Step::Discard { player: w.player, card: k, from: Loc::Hand(w.player) }));
                     None
                 }
-                Live::Hand | Live::InPlay | Live::Moved | Live::Table | Live::Held(_) => None,
+                Live::Hand | Live::InPlay | Live::Moved | Live::Table | Live::Owned | Live::Held(_) => None,
             };
             s.behavior(k).fire(i, &*s, steps, Fired { me, ..fired });
         }
@@ -1759,11 +1793,11 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
             debug_assert!(ran, "a card that keeps a group has a `GROUP` hook");
         }
         Source::Landscape(l) => {
-            let (imp, i, _) = w.table_trigger(s, l).expect("a landscape source the window listed has its trigger");
+            let (imp, i, _) = w.landscape_trigger(s, l).expect("a landscape source the window listed has its trigger");
             imp.fire(i, &*s, steps, fired);
         }
-        Source::State(st) => {
-            let (imp, i, _) = w.held_trigger(st).expect("a State source the window listed has its trigger");
+        Source::Held(held) => {
+            let (imp, i, _) = w.held_trigger(held).expect("a held source the window listed has its trigger");
             imp.fire(i, &*s, steps, fired);
         }
         Source::PossessedTrash => return_possessed_trash(s, w.player, chance),
@@ -1818,15 +1852,15 @@ fn call(s: &mut State, owner: Player, card: Slot, chance: &mut dyn Chance) -> Op
 }
 
 /// Whether anything in the game can put an effect into a window at `when`: a kind's trigger at
-/// that timing, a landscape's, a held State's, or a pending effect waiting for it. A bulk move
+/// that timing, a landscape's, a held State's or Artifact's, or a pending effect waiting for it. A bulk move
 /// opens its windows, one per card moved, only then. Otherwise each would close at once (W7),
 /// and one move would put a frame per card on the stack, past any bound setup can derive.
 fn listens(s: &State, when: When) -> bool {
     let at = |imp: Impl| (0..).map_while(|i| imp.trigger(i)).any(|t| t.when == when);
-    let held = |st: StateCard| [Player::P0, Player::P1].into_iter().any(|p| s.holds_state(p, st));
+    let held = || [Player::P0, Player::P1].into_iter().flat_map(|p| s.held(p));
     s.kinds.triggers && s.kinds.slots().any(|k| at(s.behavior(k)))
         || s.landscapes.ids.as_slice().iter().filter_map(|&id| Impl::of(id)).any(at)
-        || StateCard::ALL.into_iter().filter(|&st| held(st)).filter_map(|st| Impl::of(st.card())).any(at)
+        || held().filter_map(|h| Impl::of(h.card())).any(at)
         || s.pending.entries().iter().any(|e| e.when == when && e.frame.is_some())
         || when == When::StartOfTurn && !s.pending.groups().is_empty()
 }
@@ -1976,14 +2010,19 @@ fn pay(s: &mut State, cost: Cost) {
     tokens.debt = tokens.debt.saturating_add(cost.debt);
 }
 
-/// Buying an Event is not a gain and moves no card: the purchase is logged for both players, and
+/// Buying an Event or a Project is not a gain and moves no card: the purchase is logged for both players, and
 /// the Event's hook plans what it does (Inheritance). A Debt in its cost becomes Debt tokens
-/// (`pay`); no Event this engine runs has a Potion cost.
-fn buy_event(s: &mut State, steps: &mut Steps, player: Player, index: u8, chance: &mut dyn Chance) {
+/// (`pay`); no Event this engine runs has a Potion cost. In a possessed turn the cube on a Project
+/// is `player`'s, the possessed player's: only gains go to the possessor
+/// (`docs/rules/cards/renaissance.md`, Q-0203).
+fn buy_landscape(s: &mut State, steps: &mut Steps, player: Player, index: u8, chance: &mut dyn Chance) {
     let id = s.landscape_id(index);
     pay(s, info(id).cost.unwrap_or_default());
     if Impl::of(id).is_some_and(|e| e.once_per_game() || e.once_per_turn()) {
         s.tokens[player.index()].events_used |= 1 << index;
+    }
+    if info(id).types.has(Types::PROJECT) {
+        s.tokens[player.index()].projects |= 1 << index;
     }
     if let Some(j) = chance.journal() {
         j.bought(player, id);
@@ -2007,11 +2046,20 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     let traits = s.landscapes.traits;
     for &(pile, _) in traits.as_slice() {
         if s.traits_of(pile).any(|t| t.return_from_play) {
-            steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, pile), chance).moved);
+            if s.zones.column(pile).is_none() {
+                steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, pile), chance).moved);
+            }
+            // Of a pile of several kinds one at a time in the order of play, so that the last
+            // played lies on top. Nobody is asked (Q-0420).
+            while let Some(k) = s.zones.first_to_return(p, hosts) {
+                steps.returned(apply(s, p, Move::ReturnFromPlay(hosts, k), chance).moved);
+            }
         }
     }
     apply(s, p, Move::Cleanup(hosts), chance);
-    steps.push(step(Step::Draw { player: p, left: s.turn.cleanup_draw, kind: Drawing::Cards }));
+    // The Flag adds to whatever the hand is to be (Dominion-Renaissance-Rules p.5).
+    let left = s.turn.cleanup_draw + u8::from(s.holder(Artifact::Flag) == Some(p));
+    steps.push(step(Step::Draw { player: p, left, kind: Drawing::Cards }));
     steps.push(Frame::Engine(window(When::TurnEnd, p, About::Nothing)));
     steps.push(Frame::Engine(EngineFrame::EndTurn));
 }
@@ -2382,8 +2430,13 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 moved_with_window_of(s, steps, chance, player, Move::Gain(card, to), (When::Gain, own, by))
             }
         }
-        Step::Trash { player, card, from } => {
-            moved_with_window(s, steps, chance, player, Move::Trash(card, from), When::Trash)
+        Step::Trash { player, card, from, unheard } => {
+            let o = apply(s, player, Move::Trash(card, from), chance);
+            if let (1.., Some(card)) = (o.moved, o.card) {
+                let used_landscapes = unheard.map_or(0, |l| 1 << l);
+                open(s, steps, Window { used_landscapes, ..window_each(When::Trash, player, card, false) });
+            }
+            o
         }
         Step::Discard { player, card, from } => {
             assert!(
@@ -2396,6 +2449,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::RevealTopdeck { player, card } => apply(s, player, Move::RevealTopdeck(card), chance),
         Step::DiscardToDeck { player, card } => apply(s, player, Move::DiscardToDeck(card), chance),
         Step::DiscardToDeckShown { player, card, n } => apply(s, player, Move::DiscardToDeckShown(card, n), chance),
+        Step::DiscardToHand { player, card } => apply(s, player, Move::DiscardToHand(card), chance),
         Step::SetAside { player, card } => apply(s, player, Move::SetAside(card), chance),
         Step::HandToTavern { player, card } => apply(s, player, Move::ToTavern(card), chance),
         Step::AsideToHand { player, card } => apply(s, player, Move::AsideToHand(card), chance),
@@ -2606,6 +2660,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             }
             none
         }
+        // Each goes by the move of one card, which is public; the windows open after all have gone.
         Step::DiscardShown { from } => {
             let Some(p) = from.owner() else { return Some(none) };
             let picked = *s.zones.selected(p);
@@ -2686,6 +2741,15 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             s.tokens[player.index()].states &= !state.bit();
             if let Some(j) = chance.journal() {
                 j.state(player, state, false);
+            }
+            none
+        }
+        Step::TakeArtifact { player, artifact } => {
+            let holder = &mut s.landscapes.artifacts[artifact as usize];
+            if holder.replace(player) != Some(player) {
+                if let Some(j) = chance.journal() {
+                    j.took(player, artifact);
+                }
             }
             none
         }
@@ -3612,7 +3676,7 @@ mod rules {
         {
             let mut k = Kingdom::EMPTY;
             for &c in piles {
-                k.piles.push(c);
+                k.add_pile(c, piles.len()).expect("room");
             }
             let mut rng = Capped::test(8);
             let s = k.build(Rules { auto_single: false }, &mut rng).expect("built");

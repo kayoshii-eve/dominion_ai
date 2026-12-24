@@ -61,7 +61,8 @@ const MOVES: [(CardId, &[Moves]); 14] = [
 ];
 
 /// The moves a card makes when a Boon or Hex trashes it (`docs/rules/cards/dark_ages.md`).
-const TRASHED: [(CardId, Moves); 4] = [
+const TRASHED: [(CardId, Moves); 5] = [
+    (id::CRUMBLING_CASTLE, gain(id::SILVER)),
     (id::RATS, Moves { required: false, ..draw(1) }),
     (id::SQUIRE, moves(Verb::Gain, 1, 0, 1)),
     (id::CATACOMBS, moves(Verb::Gain, 1, 0, 1)),
@@ -117,6 +118,8 @@ pub(super) struct Beside {
     asked: Option<CardId>,
     /// The latest card trashed was so by a Boon or Hex: a Market Square can answer it.
     pub(super) fate_trashed: bool,
+    /// Sewers trashed a Crumbling Castle in the step: the next Silver gained is the Castle's.
+    sewers_castle: bool,
     /// Conclave's Actions to come: where each waits on the stack.
     conclaves: Vec<usize>,
     /// How many of them waited on the stack before the step, and wait on it after it.
@@ -161,6 +164,7 @@ impl Beside {
         of_latest: usize,
     ) -> Result<Option<(Vec<Entry>, usize)>, String> {
         (self.added, self.trashed) = Default::default();
+        self.sewers_castle = false;
         self.gained.clear();
         if let Some(rivers) = self.next_rivers.take() {
             self.rivers = rivers;
@@ -189,6 +193,8 @@ impl Beside {
                 Entry::Moved { player, verb, count, cards, .. } => {
                     let trashes = matches!(verb, Verb::Trash | Verb::TrashFromDeck);
                     self.fate_trashed &= !trashes;
+                    let sewers = self.asked == Some(id::SEWERS) && *verb == Verb::Trash;
+                    self.sewers_castle |= sewers && cards.contains(&id::CRUMBLING_CASTLE);
                     if self.takes(before, *player, *verb, *count, cards) {
                         taken.push(i);
                         self.fate_trashed |= trashes;
@@ -275,11 +281,16 @@ impl Beside {
         };
         let fits =
             |m: &Moves| m.verb == verb && count <= m.most && m.card.is_none_or(|c| cards.iter().all(|&x| x == c));
+        if verb == Verb::Gain && cards == [id::SILVER] && std::mem::take(&mut self.sewers_castle) {
+            return false;
+        }
         let (asked, older) = (self.asked, self.older);
         let found = self.open.iter().enumerate().rev().find_map(|(i, o)| {
             // What a Hex of an earlier step left open takes no gain of another card's choice, that
-            // of a card named by the Hex alone apart.
-            let theirs = verb == Verb::Gain && i < older && asked.is_some_and(|by| by != o.by);
+            // of a card named by the Hex alone apart. Sewers gains nothing: a gain in the step of its
+            // choice is what it cut off.
+            let cuts = |by: CardId| by != o.by && by != id::SEWERS;
+            let theirs = verb == Verb::Gain && i < older && asked.is_some_and(cuts);
             let its = |m: &Moves| fits(m) && (m.card.is_some() || !theirs);
             let at = o.to_come.iter().position(its).filter(|_| owner(o) == player)?;
             Some((i, at))
@@ -323,6 +334,10 @@ impl Beside {
             for &c in cards {
                 match c {
                     id::SKULK => self.open.push(Open { by: c, player, to_come: vec![gain(id::GOLD)], place }),
+                    // The other records read the Silver of a Castle gained in any other way.
+                    id::CRUMBLING_CASTLE if by.is_some() => {
+                        self.open.push(Open { by: c, player, to_come: vec![gain(id::SILVER)], place });
+                    }
                     // The other records count the second Port of one gained in any other way.
                     id::PORT if by.is_some() && !second_port => {
                         self.open.push(Open { by: c, player, to_come: vec![gain(id::PORT)], place });
@@ -363,9 +378,9 @@ mod tests {
     /// read.
     #[test]
     fn every_trigger_at_a_trash_is_read_or_known() {
-        // Market Square is read at the window it is chosen in (`see`); Tomb and Nomads move no
-        // card, and Nomads' coins are `villages::gave`'s.
-        let known = [id::MARKET_SQUARE, id::TOMB, id::NOMADS];
+        // Market Square is read at the window it is chosen in (`see`); Tomb, Flag Bearer and Nomads
+        // move no card, and Nomads' coins are `villages::gave`'s; Sewers trashes at a choice of its own.
+        let known = [id::MARKET_SQUARE, id::TOMB, id::NOMADS, id::FLAG_BEARER, id::SEWERS];
         for c in (0..crate::CARD_COUNT as u16).map(CardId) {
             let at_a_trash = |card: Impl| (0..).map_while(|i| card.trigger(i)).any(|t| t.when == When::Trash);
             if Impl::of(c).is_some_and(at_a_trash) {

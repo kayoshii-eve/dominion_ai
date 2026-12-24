@@ -14,8 +14,9 @@ import argparse
 import json
 import os
 import signal
+import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,7 @@ RIVALS = {
 
 _BUY = layout.PHASES.index("buy")
 _PROVINCE = card_number("Province")
+_TICK, _LATE = 1.0, 3.0  # seconds: see _Awake
 
 
 @dataclass(frozen=True)
@@ -58,13 +60,37 @@ class Config:
     kingdom: Kingdom | None = None  # None: drawn anew for every game
     rows: int = 1024  # games side by side
     settings: Settings = Settings()
+    facts: bool = False  # ``net.NetConfig.facts``
+
+
+class _Awake:
+    """``seconds`` of wall time spent inside, without the time the process stood still, as under a
+    SIGSTOP: a thread ticks every ``_TICK``, and a tick later than ``_LATE`` counts as one ``_TICK``."""
+
+    def __enter__(self) -> _Awake:
+        self.seconds, self._over = 0.0, threading.Event()
+        self._thread = threading.Thread(target=self._count, args=(time.monotonic(),), daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._over.set()
+        self._thread.join()
+
+    def _count(self, last: float) -> None:
+        over = False
+        while not over:
+            over = self._over.wait(_TICK)
+            now = time.monotonic()
+            self.seconds += now - last if now - last < _LATE else _TICK
+            last = now
 
 
 class Run:
     def __init__(self, config: Config, device: str):
         self.config = config
         torch.manual_seed(config.seed)
-        self.net = EntityTransformer(SIZES[config.size]).to(device)
+        self.net = EntityTransformer(replace(SIZES[config.size], facts=config.facts)).to(device)
         self.draws, self.orders = (np.random.default_rng([config.seed, i]) for i in (1, 2))
         self.player = Sampler(self.net, self.draws)
         self.learner = Learner(self.net, config.settings, self.orders)
@@ -72,15 +98,16 @@ class Run:
         self.collector = Collector(config.rows, config.seed, kingdoms=fixed)
         self.kingdoms = [fixed.train] if fixed else list(split().new_sets)
         self.updates = self.decisions = 0
-        self.seconds = 0.0  # of playing and learning
+        self.seconds = 0.0  # of playing and learning, without what the process stood still
 
     def update(self) -> dict[str, Any]:
         """Plays, learns once, and says how it went."""
-        start, stopped = time.perf_counter(), len(self.collector.stopped)
-        played = self.collector.collect(self.player, self.config.settings.decisions)
-        learned = estimate(played, self.config.settings.trace)
-        losses = self.learner.learn(played, learned)
-        self.seconds += time.perf_counter() - start
+        stopped = len(self.collector.stopped)
+        with _Awake() as clock:
+            played = self.collector.collect(self.player, self.config.settings.decisions)
+            learned = estimate(played, self.config.settings.trace)
+            losses = self.learner.learn(played, learned)
+        self.seconds += clock.seconds
         self.updates += 1
         self.decisions += len(played.column)
         games = self.collector.played
@@ -215,6 +242,7 @@ def main() -> None:
     p.add_argument("--device", default="cpu")
     p.add_argument("--rows", type=int, default=Config.rows)
     p.add_argument("--trace", type=float, default=Settings.trace, help="the lambda of GAE")
+    p.add_argument("--facts", action="store_true", help="the network reads tokens.FACTS")
     p.add_argument("--kingdom", help="ten cards with commas between: every game is on them")
     p.add_argument("--every", type=int, default=16, help="updates from one evaluation to the next")
     p.add_argument("--all-every", type=int, default=64, help="the same against every fixed player")
@@ -224,7 +252,8 @@ def main() -> None:
     stop: list[bool] = []
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.append(True))
-    run = Run(Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace)), args.device)
+    config = Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace), args.facts)
+    run = Run(config, args.device)
     go(run, args.out, args.decisions, args.every, args.all_every, args.games, stop)
 
 

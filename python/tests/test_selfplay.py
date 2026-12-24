@@ -212,21 +212,108 @@ def test_the_opening_row_reads_as_the_opening_of_the_game():
     assert (scene["mine"] == 1).all() and (scene["seat"] == layout.get(batch.obs, "viewer")).all()
     province = t.card == dominion.card_number("Province")
     np.testing.assert_allclose(t.card_numbers[:, :, CARD("supply")][province], 0.8)
-    for name in ("picked", "hand_shown", "discard_shown"):
-        assert name in tokens.MISSING and not t.card_numbers[:, :, CARD(name)].any()
-    assert "given" in tokens.MISSING and not t.given.any()
+    for name in tokens.FACTS:
+        numbers = t.card_numbers[:, :, CARD(name)] if name in tokens.CARD_NUMBERS else t.scene_numbers[:, SCENE(name)]
+        assert not numbers.any(), name
+    assert tokens.MISSING == ("given",) and not t.given.any()
 
 
-def test_every_weight_gets_a_gradient(rows):
+FIELDS_OF_VERSION_7 = ("picked", "answered", "plays_owed", "owed_at", "hand_shown", "discard_shown", "deck_shown")
+
+
+def read_back(t, obs):
+    """The fields of version 7 as the tokens alone say them, shaped as in the engine's row."""
+    kinds = min(t.card.shape[1], layout.FIELDS["picked"].length)
+
+    def cards(name):
+        out = np.zeros((len(obs), layout.FIELDS["picked"].length), np.int64)
+        out[:, :kinds] = t.card_numbers[:, :kinds, CARD(name)]
+        assert (out[:, :kinds] == t.card_numbers[:, :kinds, CARD(name)]).all(), "a count that is no whole number"
+        return out
+
+    def bits(sums):  # of 2 ** -i over the bits i
+        halves = np.rint(sums * 2.0**14).astype(np.int64)
+        assert (halves == sums * 2.0**14).all(), "a sum that is no sum of 15 halvings"
+        return sum((halves >> (14 - i) & 1) << i for i in range(15))
+
+    owed_at = np.zeros((len(obs), layout.FIELDS["owed_at"].length), np.int64)
+    owed_at[:, :kinds] = bits(t.card_numbers[:, :kinds, CARD("owed_at")])
+    me = layout.get(obs, "viewer").astype(int)
+    deck_shown = np.zeros((len(obs), 2), np.int64)
+    for who, seat in (("me", me), ("other", 1 - me)):
+        top = sum(t.scene_numbers[:, SCENE(f"{who}_deck_{i}_shown")].astype(np.int64) << i for i in range(tokens.LOOK))
+        deck_shown[np.arange(len(obs)), seat] = top + (bits(2 * t.scene_numbers[:, SCENE(f"{who}_deck_below_shown")]) << tokens.LOOK)
+    answered = np.stack([t.scene_numbers[:, SCENE(f"answered_{m}")] for m in range(layout.FIELDS["answered"].length)], 1)
+    return {
+        "picked": cards("picked"), "answered": answered, "plays_owed": cards("owed"), "owed_at": owed_at,
+        "hand_shown": cards("hand_shown"), "discard_shown": cards("discard_shown"), "deck_shown": deck_shown,
+    }  # fmt: skip
+
+
+def test_rows_that_differ_in_a_fact_of_version_7_give_different_tokens():
+    """Every such field is read back from the tokens of random games of the base set, so two rows that
+    differ in one cannot give the same tokens. The games play Actions when they can, and buy the cards
+    that bring these facts about more often."""
+    rng = np.random.default_rng(11)
+    often = ("Throne Room", "Sentry", "Militia", "Bureaucrat", "Moat", "Chapel", "Cellar", "Harbinger", "Artisan")
+    seen = dict.fromkeys(FIELDS_OF_VERSION_7, 0)
+    for game in range(12):
+        rest = [c for c in kingdoms.BASE if c not in often]
+        kingdom = [*rng.choice(often, 6, replace=False), *rng.choice(rest, 4, replace=False)]
+        env = dominion.VecEnv(16, game, kingdom=tuple(str(c) for c in kingdom))
+        batch, held = env.reset(), []
+        for _ in range(300):
+            score = rng.random(batch.mask.shape) * batch.mask
+            score[:, [FIRST_CARD + dominion.card_number(c) for c in kingdom if c in often]] *= 4
+            score[:, STOP] *= 0.2
+            batch = env.step(score.argmax(1))
+            held.append((batch.obs.copy(), batch.mask.copy()))
+        obs, mask = (np.concatenate(x) for x in zip(*held))
+        back = read_back(tokens.tokenize(obs, mask), obs)
+        for name in FIELDS_OF_VERSION_7:
+            row = layout.get(obs, name)
+            np.testing.assert_array_equal(back[name], row, err_msg=name)
+            seen[name] += int((row != 0).reshape(len(obs), -1).any(1).sum())
+    assert min(seen.values()) > 100, seen
+
+
+@pytest.mark.parametrize("field", ["owed_at", "deck_shown"])
+def test_every_order_of_plays_owed_and_every_set_of_seen_cards_reads_back(rows, field):
+    """Both are bits over 15 places, and games meet few of the values."""
+    obs, mask = (np.repeat(x[:1], 1 << 15, 0).copy() for x in rows)
+    part = layout.get(obs, field)
+    part[:, 0] = np.arange(1 << 15)
+    np.testing.assert_array_equal(read_back(tokens.tokenize(obs, mask), obs)[field], part)
+
+
+def test_a_network_reads_the_facts_only_when_its_config_says_so(rows):
+    obs, mask = rows
+    t = tokens.tokenize(obs, mask)
+    plain, reads = model(), model(net.NetConfig(width=32, layers=2, facts=True))
+    before, told = answer(plain, t), answer(reads, t)
+    assert set(tokens.FACTS) <= {*tokens.CARD_NUMBERS, *tokens.SCENE_NUMBERS}
+    for name in tokens.FACTS:
+        if name in tokens.CARD_NUMBERS:
+            numbers = t.card_numbers.copy()
+            numbers[:, :, CARD(name)] += 1
+            changed = t._replace(card_numbers=numbers)
+        else:
+            numbers = t.scene_numbers.copy()
+            numbers[:, SCENE(name)] += 1
+            changed = t._replace(scene_numbers=numbers)
+        after = answer(plain, changed)
+        assert torch.equal(before.policy, after.policy) and torch.equal(before.win, after.win), name
+        assert not torch.equal(told.win, answer(reads, changed).win), name
+
+
+@pytest.mark.parametrize("facts", [False, True])
+def test_every_weight_gets_a_gradient(rows, facts):
     obs, mask = rows
     t = tokens.tokenize(obs, mask)
     rng = np.random.default_rng(4)
-    # The columns the rows do not fill yet are filled here, so that their weights are asked for too.
-    numbers = t.card_numbers.copy()
-    for name in set(tokens.MISSING) & set(tokens.CARD_NUMBERS):
-        numbers[:, :, CARD(name)] = rng.random(t.card.shape)
-    t = net.to_torch(t._replace(card_numbers=numbers, given=rng.integers(0, FIRST_CARD + 1, len(obs))))
-    m = model(readouts=False).train()
+    # ``given``, which nothing fills yet, is filled here, so that its weights are asked for too.
+    t = net.to_torch(t._replace(given=rng.integers(0, FIRST_CARD + 1, len(obs))))
+    m = model(net.NetConfig(width=32, layers=2, facts=facts), readouts=False).train()
     optimizer = torch.optim.SGD(m.parameters(), 1.0)
     for _ in range(2):  # from readouts at 0 nothing reaches the body before the first step
         out = m(t)

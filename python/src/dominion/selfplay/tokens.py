@@ -37,23 +37,44 @@ CARD_NUMBERS: tuple[str, ...] = (
     "picked",
     "hand_shown",
     "discard_shown",
+    "owed",
+    "owed_at",
 )
-"""The columns of ``Tokens.card_numbers``. Cards are counted in tens. ``other_unknown`` is the other
+"""The columns of ``Tokens.card_numbers``. Cards are counted in tens, but the facts below, which are
+one or two cards as a rule, as they are. ``bench/facts.py`` asks whether a hand shows such a card: on
+8,192 positions a network given the counts in tens learnt them by heart in three seeds of three, and
+given them as they are in one of three. ``other_unknown`` is the other
 player's cards whose place the deciding player cannot tell. ``deck_i`` is 1 when the player knows
 this card is ``i`` from the top of that deck; ``deck_below`` adds ``2 ** -(d - LOOK)`` for each known
 one at position ``d > LOOK`` from the top, so it also says where they are. ``picked`` is the cards
 already chosen in the decision in progress; ``hand_shown`` and ``discard_shown`` are the deciding
-player's own cards there that the other player knows of."""
+player's own cards there that the other player knows of; ``owed`` is the plays effects in progress
+still owe of the card, and ``owed_at`` adds ``2 ** -i`` for each of them with ``i`` owed plays before it
+(the next is 1), for the first 15 plays owed, so two orders of them differ."""
 
+_MODES = layout.FIELDS["answered"].length
 SCENE_NUMBERS: tuple[str, ...] = (
     "own_turn", "actions", "buys", "coins", "bought", "mine", "seat", "other_hand", "other_deck", "my_points",
     "other_points",
+    *(f"answered_{m}" for m in range(_MODES)),
+    *(f"{who}_deck_{i}_shown" for who in ("me", "other") for i in (*range(LOOK), "below")),
 )
-"""The columns of ``Tokens.scene_numbers``. Points are of the cards the player owns, base set."""
+"""The columns of ``Tokens.scene_numbers``. Points are of the cards the player owns, base set.
+``answered_m`` is how often mode ``m`` was chosen in the effect that asks. ``deck_i_shown`` is 1 when
+the player who is not deciding has seen the card ``i`` from the top of that deck, known to the deciding
+player or not; ``deck_below_shown`` adds ``2 ** -(d - LOOK)`` for each seen one deeper."""
 
-MISSING: tuple[str, ...] = ("picked", "hand_shown", "discard_shown", "given")
-"""What encoding version 5 does not carry, columns of ``card_numbers`` and fields of ``Tokens``. They
-are 0, so two decisions that differ only in them look the same."""
+FACTS: tuple[str, ...] = (
+    "picked", "hand_shown", "discard_shown", "owed", "owed_at",
+    *SCENE_NUMBERS[SCENE_NUMBERS.index("answered_0") :],
+)  # fmt: skip
+"""The columns of the facts that row version 7 brought. A network reads them with
+``net.NetConfig.facts``; without it, what it is given does not depend on them."""
+
+MISSING: tuple[str, ...] = ("given",)
+"""Columns of ``card_numbers`` and fields of ``Tokens`` that nothing fills. ``given`` is the mode
+answered last, plus 1: a row does not say which of the answered modes came last. It says how often
+each was chosen (``answered_m``)."""
 
 STEPS = 32
 """Values of a decision's ``step`` that have a vector of their own."""
@@ -66,6 +87,9 @@ _ZONES = np.array([[layout.ZONES.index(f"{z}{seat}") for z in _OWNED] for seat i
 _POINTS = {card_number(c): p for c, p in (("Estate", 1), ("Duchy", 3), ("Province", 6), ("Curse", -1))}
 _GARDENS = card_number("Gardens")
 _COLUMN = {name: i for i, name in enumerate(CARD_NUMBERS)}
+_SCENE = {name: i for i, name in enumerate(SCENE_NUMBERS)}
+# Entry x is the sum of 2 ** -i over the bits i that x has: exact in float32 for the rows' 15 bits.
+_PLACED = (((np.arange(1 << 15)[:, None] >> np.arange(15)) & 1) @ (0.5 ** np.arange(15))).astype(np.float32)
 
 
 class Tokens(NamedTuple):
@@ -111,6 +135,9 @@ def tokenize(obs: np.ndarray, mask: np.ndarray) -> Tokens:
     counts[:, :, _COLUMN["other_unknown"]] = unknown
     counts[:, :, _COLUMN["played_this_turn"]] = layout.get(obs, "turn_played")[:, :at]
     numbers /= _SCALE
+    for column, field in (("picked",) * 2, ("hand_shown",) * 2, ("discard_shown",) * 2, ("owed", "plays_owed")):
+        counts[:, :, _COLUMN[column]] = layout.get(obs, field)[:, :at]
+    counts[:, :, _COLUMN["owed_at"]] = _PLACED[layout.get(obs, "owed_at")[:, :at]]
 
     size = layout.get(obs, "size")[rows[:, None, None], _ZONES[seats]].astype(np.float32)
     deepest = int(size[:, :, _PLACES.index("deck")].max(initial=0))
@@ -144,6 +171,13 @@ def tokenize(obs: np.ndarray, mask: np.ndarray) -> Tokens:
     scene[:, 7] = size[:, 1, _PLACES.index("hand")] / _SCALE
     scene[:, 8] = size[:, 1, _PLACES.index("deck")] / _SCALE
     scene[:, 9:11] = points / _SCALE
+    first = _SCENE["answered_0"]
+    scene[:, first : first + _MODES] = layout.get(obs, "answered")
+    shown = layout.get(obs, "deck_shown")[rows[:, None], seats].astype(np.int64)  # (n, 2) bits from the top
+    first = _SCENE["me_deck_0_shown"]
+    decks_shown = scene[:, first:].reshape(n, 2, LOOK + 1)
+    decks_shown[:, :, :LOOK] = (shown[:, :, None] >> np.arange(LOOK)) & 1
+    decks_shown[:, :, LOOK] = _PLACED[shown >> LOOK] / 2
 
     r, index = np.nonzero(mask)
     many = np.bincount(r, minlength=n)
