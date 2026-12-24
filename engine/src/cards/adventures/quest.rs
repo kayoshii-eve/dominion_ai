@@ -229,6 +229,15 @@ mod tests {
         assert_eq!((gold(&g), g.size(Loc::Hand(P0))), (1, 1));
     }
 
+    /// The Attack price takes the Attack and no other card: with one Attack nothing is asked.
+    #[test]
+    fn the_attack_price_takes_an_attack_only() {
+        let mut g = bought(&[id::ESTATE, id::MILITIA, id::COPPER]);
+        g.step(ATTACK);
+        assert!(g.asks().is_none_or(|a| a.1 != Asker::Card(id::QUEST)), "{:?}", g.legal());
+        assert_eq!((gold(&g), g.size(Loc::Hand(P0)), g.count(Loc::Hand(P0), id::MILITIA)), (1, 2, 0));
+    }
+
     #[test]
     fn a_price_paid_in_part_gains_nothing() {
         let mut g = bought(&[id::CURSE, id::ESTATE]);

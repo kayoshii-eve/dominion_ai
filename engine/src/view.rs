@@ -369,7 +369,9 @@ impl Journal {
             knows = [true; Player::COUNT];
         }
         // Everybody saw the top of the pile go (`Own::lost_top`).
-        if matches!(m, Move::DiscardToDeck(_)) && before.discard_top != after.discard_top {
+        if matches!(m, Move::DiscardToDeck(_) | Move::DiscardToHand(_, false))
+            && before.discard_top != after.discard_top
+        {
             knows = [true; Player::COUNT];
         }
         self.acts.push(Act::Moved { player: owner, verb, sight, knows, count: out.moved, cards, top, pile: changed });
@@ -1106,6 +1108,23 @@ mod tests {
             let put = Entry::Moved { player: P0, verb: Verb::DiscardToDeck, count: 1, cards, top: Some(under) };
             let seen = chance.journal.seen_by(P1);
             assert!(seen.contains(&put), "{put:?} is not in {seen:?}");
+        }
+    }
+
+    /// Mountain Village takes from P0's discard pile: P1's log names the Estate taken off the top,
+    /// and neither a card taken from under it.
+    #[test]
+    fn the_log_names_a_card_taken_to_hand_when_the_top_of_the_pile_went() {
+        for (taken, cards, top) in [(id::ESTATE, vec![id::ESTATE], id::SILVER), (id::SILVER, vec![], id::ESTATE)] {
+            let mut g = Game::new(&["Mountain Village"]);
+            g.arrange(P0, &[id::MOUNTAIN_VILLAGE], &[id::COPPER], &[], &[id::GOLD, id::SILVER, id::ESTATE]);
+            g.action_phase();
+            g.play(id::MOUNTAIN_VILLAGE);
+            let mut chance = Watched { inner: LowTop(g.rng), journal: Journal::default() };
+            g.s.step(card(taken), &mut chance).expect("the card is in the pile");
+            let took = Entry::Moved { player: P0, verb: Verb::DiscardToHand, count: 1, cards, top: Some(top) };
+            let seen = chance.journal.seen_by(P1);
+            assert!(seen.contains(&took), "{took:?} is not in {seen:?}");
         }
     }
 

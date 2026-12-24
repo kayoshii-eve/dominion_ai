@@ -1666,7 +1666,7 @@ expect vassal_plays_any_copy "test result: FAILED" \
   "edit src/cards/dominion/vassal.rs 's/Loc::DiscardTop\(self\.owner\), None/Loc::Discard(self.owner), None/'" \
   "vassal_plays_the_card_on_top_and_not_its_twin_under_it"
 expect the_log_hides_the_top_that_went "test result: FAILED" \
-  "edit src/view.rs 's/before\.discard_top != after\.discard_top \{/before.discard_top != after.discard_top \&\& false {/'" \
+  "edit src/view.rs 's/(before\.discard_top != after\.discard_top)\s*\{/\$1 \&\& false {/'" \
   "the_log_names_a_card_put_on_the_deck_when_the_top_of_the_pile_went"
 expect the_reading_misses_the_top_that_went "test result: FAILED" \
   "edit src/obscheck.rs 's/shown\.extend\(top\);/let _ = top;/'" \
@@ -3154,6 +3154,28 @@ expect raze_looks_at_one_more "test result: FAILED" \
 expect scouting_party_discards_two "test result: FAILED" \
   "edit src/cards/adventures/scouting_party.rs 's/\.min\(3\) as u8;/.min(2) as u8;/'" \
   "cards::adventures::scouting_party::"
+
+expect mountain_village_log_hides_the_top_it_took "test result: FAILED" \
+  "edit src/view.rs 's/ \| Move::DiscardToHand\(_, false\)//'" \
+  "the_log_names_a_card_taken_to_hand_when_the_top_of_the_pile_went"
+expect quest_takes_any_card_for_an_attack "test result: FAILED" \
+  "edit src/cards/adventures/quest.rs 's/s\.types_of\(card\)\.has\(Types::ATTACK\)/true/'" \
+  "cards::adventures::quest::"
+expect mountain_village_draws_over_one_card "test result: FAILED" \
+  "edit src/cards/renaissance/mountain_village.rs 's/== 0;/<= 1;/'" \
+  "cards::renaissance::mountain_village::"
+expect raze_leaves_the_rest_on_the_deck "test result: FAILED" \
+  "edit src/cards/adventures/raze.rs 's/p\.discard_top\(self\.owner, self\.rest\);/let _ = self.rest;/'" \
+  "selfcheck_runs_clean_with_the_looks"
+expect raze_takes_two "test result: FAILED" \
+  "edit src/cards/adventures/raze.rs 's/p\.take_looked\(self\.owner, 1\);/p.take_looked(self.owner, 2);/'" \
+  "selfcheck_runs_clean_with_the_looks"
+expect scouting_party_looks_at_four "test result: FAILED" \
+  "edit src/cards/adventures/scouting_party.rs 's/p\.look_top\(buyer, 5\);/p.look_top(buyer, 4);/'" \
+  "selfcheck_runs_clean_with_the_looks"
+expect an_estate_that_razes_itself_uncounted "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/\|\| \(cards\.contains\(&id::ESTATE\)/|| (false \&\& cards.contains(\&id::ESTATE)/'" \
+  "an_estate_that_razes_itself_is_counted_as_trashed"
 
 # Unit T: where a moved card goes.
 expect watchtower_puts_on_the_deck_what_it_should_trash "test result: FAILED" \

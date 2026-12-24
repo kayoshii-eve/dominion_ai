@@ -1,7 +1,7 @@
 //! What a Quest, a Scouting Party and a Raze do by their numbers, read from the choices and the
 //! public log, never from their own frames: the cards a Quest discards and the Gold it gains, the
-//! Buy a Scouting Party leaves and the cards it discards, and how many cards a Raze looks at, by
-//! the cost its trashed card had (`docs/rules/cards/adventures.md`). Also the Experiments of the
+//! Buy a Scouting Party leaves and the cards it looks at and discards, and how many cards a Raze
+//! looks at, by the cost its trashed card had, takes and discards (`docs/rules/cards/adventures.md`). Also the Experiments of the
 //! Reckless pile that left play for it by their own instructions, which `TraitRecord` needs
 //! (`renaissance.md`).
 
@@ -38,6 +38,8 @@ pub(super) struct LooksRecord {
     bought: Option<Bought>,
     /// The coins of the card a Raze trashed, or 0 for none, while its look has not come.
     raze: Option<u8>,
+    /// The cards a Raze looked at, while its take has not come.
+    taking: Option<u16>,
     /// Experiments of the Reckless pile that went back to it from play by their own play. Those a
     /// Way sent are `TraitRecord::sent`.
     pub(super) reckless_gone: u64,
@@ -107,6 +109,12 @@ impl LooksRecord {
             let discards = pile(before, player).min(3);
             let event = id::SCOUTING_PARTY;
             self.bought = Some(Bought { event, buyer: player, gainer, discards, discarded: 0, golds: 0, gained: 0 });
+            let want = pile(before, player).min(5);
+            let looked = log.iter().filter_map(by_player).find(|(verb, ..)| *verb == Verb::Look);
+            let has = looked.map_or(0, |(_, n, _)| n);
+            if has != want {
+                wrong = Some(format!("Scouting Party looked at {has} cards, {want} by its text"));
+            }
             if c == Choice::Card(event) && s.turn.number == before.turn.number && s.turn.phase == Phase::Buy {
                 let cost = info(event).cost.map_or(0, |c| u16::from(c.coins));
                 let (has, want) = ((s.turn.buys, s.turn.coins), (before.turn.buys, before.turn.coins - cost));
@@ -181,6 +189,7 @@ impl LooksRecord {
             let running = |f: &Frame| matches!(f, Frame::Card(f) if f.card_id() == id::RAZE);
             if let Some(n) = looked {
                 self.raze = None;
+                self.taking = Some(n);
                 if n != can {
                     wrong = Some(format!("Raze looked at {n} cards, {can} by the cost of its trash"));
                 }
@@ -189,6 +198,21 @@ impl LooksRecord {
                 if can > 0 {
                     wrong = Some(format!("Raze looked at no card, {can} by the cost of its trash"));
                 }
+            }
+        }
+        // The take, answered or forced: one card into the hand, then the others discarded at once.
+        let took = std::iter::once((d, c))
+            .chain(autos.iter().map(|a| (a.decision, a.choice)))
+            .any(|(d, c)| matches!(c, Choice::Card(_)) && (d.kind.asker, d.kind.step) == (Asker::Card(id::RAZE), 3));
+        if let Some(n) = took.then(|| self.taking.take()).flatten() {
+            let acts: Vec<_> = log.iter().filter_map(by_player).collect();
+            let from = acts.iter().rposition(|a| a.0 == Verb::Look).unwrap_or(0);
+            let mut after = acts[from..].iter().skip_while(|a| a.0 != Verb::Draw);
+            let taken = after.next().map_or(0, |a| a.1);
+            let discarded =
+                after.next().filter(|a| matches!(a.0, Verb::Discard | Verb::DiscardTogether)).map_or(0, |a| a.1);
+            if (taken, discarded) != (1, n - 1) {
+                wrong = Some(format!("Raze took {taken} and discarded {discarded} of the {n} cards it looked at"));
             }
         }
         wrong

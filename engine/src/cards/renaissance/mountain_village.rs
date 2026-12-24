@@ -91,6 +91,13 @@ mod tests {
         assert_eq!(g.size(Loc::Hand(P0)), 0);
     }
 
+    /// One card in the discard pile is one to take: it is taken and none is drawn.
+    #[test]
+    fn a_pile_of_one_card_draws_nothing() {
+        let g = village(&[id::ESTATE]);
+        assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::Hand(P0), id::ESTATE), g.size(Loc::Deck(P0))), (1, 1, 5));
+    }
+
     #[test]
     fn in_a_possessed_turn() {
         let mut g = possessed(&["Mountain Village"], &[id::MOUNTAIN_VILLAGE], &[id::COPPER; 6]);
