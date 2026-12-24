@@ -71,7 +71,7 @@ fn is(e: Option<&Entry>, p: Player, v: Verb, c: CardId) -> bool {
 }
 
 /// The card the nearest window is about.
-fn about(s: &State) -> Option<CardId> {
+pub(super) fn about(s: &State) -> Option<CardId> {
     s.stack.as_slice().iter().rev().find_map(|f| match f {
         Frame::Engine(EngineFrame::Window(w)) => match w.about {
             About::Moved(m) => Some(s.id(m.card)),
