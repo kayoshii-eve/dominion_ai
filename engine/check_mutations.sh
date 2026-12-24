@@ -361,7 +361,7 @@ expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
 # whether choosing its trigger calls the card; card code cannot aim its self-move at another card
 # by rebuilding its play, nor call a card itself.
 expect self_move_this_unhandled "error[E0004]" \
-  "edit src/turn.rs 's/\n            This::Gone \{ \.\. \} \| This::Supply \| This::Aside => none,//'"
+  "edit src/turn.rs 's/\n            This::Gone \| This::Supply \| This::Aside => none,//'"
 expect call_zone_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Moved \| Live::Table \| Live::Owned \| Live::Held\(_\) => None,//'"
 expect card_reaims_its_self_move "error[E0451]" \
@@ -375,7 +375,7 @@ expect card_calls_a_card "error[E0603]" \
 expect in_place_window_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n        This::Supply \| This::Aside => About::InPlace\(played\),//'"
 expect in_place_keeper_unhandled "error[E0004]" \
-  "edit src/card.rs 's/\n        Some\(\(_, This::Gone \{ \.\. \} \| This::Supply \| This::Aside\)\) => \(None, false\),//'"
+  "edit src/card.rs 's/\n        Some\(\(_, This::Gone \| This::Supply \| This::Aside\)\) => \(None, false\),//'"
 expect in_place_play_end_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n                This::Supply => \{\}//'"
 expect in_place_fired_unhandled "error[E0004]" \
@@ -620,7 +620,7 @@ expect aside_play_never_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/PLAY_SUPPLY \| PLAY_ASIDE => Place::PlayCounts/PLAY_SUPPLY => Place::PlayCounts/'" \
   "a_play_aside_followed_by_the_next_turn_s_start"
 expect way_offered_on_the_aside_play "test result: FAILED" \
-  "edit src/turn.rs 's/s\.has_way\(\) && !matches!\(me\.this, This::Aside\) && /s.has_way() \&\& /'" \
+  "edit src/turn.rs 's/s\.has_way\(\) && !matches!\(me\.this\(\), This::Aside\) && /s.has_way() \&\& /'" \
   "each_action_play_asks_the_way_and_the_set_aside_card_s_play_does_not"
 expect way_runs_the_card_s_own_instructions "test result: FAILED" \
   "edit src/turn.rs 's/WayAnswer::Own => \{/_ => {/'" \
@@ -634,7 +634,7 @@ expect mouse_in_the_kingdom_accepted "test result: FAILED" \
 # The set-aside card's play inside a Royal Carriage replay left out of the turn's play count:
 # the Way kit's random turns compare every step's plays with an independent record.
 expect aside_play_uncounted_in_a_replay "test result: FAILED" \
-  "edit src/turn.rs 's/    s\.turn\.played\.bump\(played\);\n/    if !(matches!(me.this, This::Aside) \&\& s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::ActionResolved))) { s.turn.played.bump(played); }\n/'" \
+  "edit src/turn.rs 's/    s\.turn\.played\.bump\(played\);\n/    if !(matches!(me.this(), This::Aside) \&\& s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::ActionResolved))) { s.turn.played.bump(played); }\n/'" \
   "the_way_kit_s_random_turns_agree_with_the_engine"
 expect window_open_after_the_card_left_play "test result: FAILED" \
   "edit src/cards/adventures/royal_carriage.rs 's/f\.play\.is_some_and\(PlayId::in_play\)/f.play.is_some()/'" \
@@ -1580,11 +1580,26 @@ expect single_hex_never_discarded "test result: FAILED" \
   "edit src/turn.rs 's/if turned\.is_none\(\) \{/if turned.is_none() \&\& false {/'" \
   "one_player_receives_the_next_hex_and_it_is_discarded"
 expect protected_player_follows_the_hex "test result: FAILED" \
-  "edit src/turn.rs 's/if !me\.spares\(s, victim\) \{/if s.zones.find(me.host).is_some() {/'" \
+  "edit src/turn.rs 's/if !me\.spares\(victim\) \{/if s.zones.find(me.host).is_some() {/'" \
   "moat_comes_before_the_hex_which_is_turned_over_for_nobody throne_room_and_reckless_do_it_twice"
 expect an_attack_whose_card_is_gone_forgets_the_moat "test result: FAILED" \
-  "edit src/turn.rs 's/\*spares \|= \*host == attack;/let _ = (spares, host);/'" \
-  "a_moat_answers_an_attack_whose_card_left_play"
+  "edit src/turn.rs 's/(playing\.expect\(\"the Attack waits below its window\"\)\.spare_the_other\(\);)/if s.zones.find(attack).is_some() { \$1 }/'" \
+  "a_moat_holds_for_a_play_whose_card_has_left_play"
+expect a_repeated_attack_keeps_the_moat "test result: FAILED" \
+  "edit src/turn.rs 's/plan_play\(s, steps, me, played, plays_left - 1, repeats_last, repeats_last\);/let mut me = me;\n                    me.spare_the_other();\n                    plan_play(s, steps, me, played, plays_left - 1, repeats_last, repeats_last);/; s/let me = Me::new\(me\.owner, me\.host, if gone \{ This::Gone \} else \{ me\.this\(\) \}, me\.card\);/let _ = gone;/'" \
+  "a_moat_shown_to_one_of_two_plays_answers_that_one"
+expect a_duration_refusal_names_procession "test result: FAILED" \
+  "edit src/setup.rs 's/id::ROYAL_CARRIAGE, id::CROWN, id::SPECIALIST\];/id::ROYAL_CARRIAGE, id::CROWN, id::PROCESSION];/'" \
+  "a_duration_sent_back_in_its_second_play_would_keep_its_effect"
+expect procession_s_gain_is_one_more_or_less "test result: FAILED" \
+  "edit src/cards/dark_ages/procession.rs 's/s\.cost_of\(card\) == s\.cost_of\(self\.card\)\.plus\(1\)/s.cost_of(card).le(s.cost_of(self.card).plus(1))/'" \
+  "keeps_the_potion_of_a_cost_and_gains_nothing_without_a_match"
+expect the_record_forgets_a_missing_trash "test result: FAILED" \
+  "edit src/selfcheck/again.rs 's/if !self\.trashed && !self\.gone \{/if false {/'" \
+  "the_record_reports_an_effect_that_does_not_happen_and_one_that_happens_twice"
+expect the_record_forgets_where_a_card_came_from "test result: FAILED" \
+  "edit src/selfcheck/again.rs 's/\(c != Choice::Stop\)\.then_some\(Loc::Deck\(p\)\)/None/'" \
+  "the_record_reports_an_effect_that_does_not_happen_and_one_that_happens_twice"
 expect states_left_out_of_the_buy_window "test result: FAILED" \
   "edit src/cards/nocturne/envious_deluded.rs 's/p\.set_flag\(Flag::NoActionBuys\);//'" \
   "deluded_keeps_actions_out_of_one_buy_phase deluded_keeps_an_inherited_estate_out"

@@ -1950,14 +1950,14 @@ impl Paused for EngineFrame {
                 }
                 steps.push(Frame::Engine(EngineFrame::NextPlay { me, plays_left, repeats_last }));
             }
-            EngineFrame::NextPlay { me, plays_left, repeats_last } => match me.this {
-                This::InPlay | This::Gone { .. } if plays_left > 0 => {
+            EngineFrame::NextPlay { me, plays_left, repeats_last } => match me.this() {
+                This::InPlay | This::Gone if plays_left > 0 => {
                     let played = s.zones.find(me.host).map_or(me.card, |c| c.card());
                     played_in_place(s, me.owner, played, Play::Again, chance);
                     plan_play(s, steps, me, played, plays_left - 1, repeats_last, repeats_last);
                 }
                 This::InPlay => s.zones.set_busy(me.host, false),
-                This::Gone { .. } => {}
+                This::Gone => {}
                 // `Step::PlaySupply` is the only place that builds `This::Supply`, and it passes 0:
                 // a repeat of a card played where it lies (Throne Room's, Royal Carriage's) would
                 // have to say which Supply card to play again, and a silent skip would hide it.
@@ -2950,14 +2950,14 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             plan_play(s, steps, me, card, times.saturating_sub(1), repeats_last, true);
             Outcome { moved: 1, card: Some(card), play: Some(PlayId { owner, card, at: PlayAt::Over(host) }), ..none }
         }
-        Step::MoveThis { me, to } => match me.this {
+        Step::MoveThis { me, to } => match me.this() {
             This::InPlay if to == Loc::Trash => {
                 moved_with_window(s, steps, chance, me.owner, Move::LeavePlay(me.host, to), When::Trash)
             }
             // A card of a kind with no pile stays where it is.
             This::InPlay if to == Loc::Supply && !s.can_return(me) => none,
             This::InPlay => apply(s, me.owner, Move::LeavePlay(me.host, to), chance),
-            This::Gone { .. } | This::Supply | This::Aside => none,
+            This::Gone | This::Supply | This::Aside => none,
         },
         Step::ExtraTurn { player, kind } => {
             // With two players the queue derives whose extra turn it is from the turn player
@@ -3025,17 +3025,17 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             o
         }
         Step::Unaffected { player, attack } => {
-            s.zones.mark_unaffected(attack, player);
-            // A play of a card that had left play has no record to mark: its frame waits below.
-            let waiting = s.stack.as_mut_slice().iter_mut().rev().find_map(|f| match f {
+            // The play waits right below the window the Reaction answers in. The mark is the play's, so
+            // the second play of a repeated Attack can be answered again (inferred from Dominion2nd
+            // p.13 and p.14; assumption, Q-0013).
+            let playing = s.stack.as_mut_slice().iter_mut().rev().find_map(|f| match f {
                 Frame::Engine(EngineFrame::Playing { me, .. } | EngineFrame::ChooseWay(ChooseWay { me, .. })) => {
                     Some(me)
                 }
                 _ => None,
             });
-            if let Some(Me { host, this: This::Gone { spares }, .. }) = waiting {
-                *spares |= *host == attack;
-            }
+            let playing = playing.filter(|me| me.host == attack && me.owner.other() == player);
+            playing.expect("the Attack waits below its window").spare_the_other();
             none
         }
         Step::Replay { target, by, lasts } => {
@@ -3139,7 +3139,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::HexOthers(me) => {
             let Some(hex) = next_hex(s, chance) else { return Some(none) };
             let victim = me.owner.other();
-            if !me.spares(s, victim) {
+            if !me.spares(victim) {
                 steps.push(step(Step::ReceiveHex { player: victim, hex: Some(hex) }));
             }
             steps.push(step(Step::DiscardHex(hex)));
@@ -3200,7 +3200,8 @@ fn played_in_place(s: &State, owner: Player, card: Slot, how: Play, chance: &mut
 /// Turn-structure 7.2 to 7.6 for one play of `me`, a play of `played` (its record's kind, or the
 /// card played where it lies): the Attack window of the other player, the `Played` window, the
 /// instructions (or the Way choice), then `Resolved`. Each play counts in the turn's plays of
-/// its kind. The Attack window names `me.host`, whose record holds who is unaffected. `lasts`:
+/// its kind. The Attack window names `me.host`; the play waiting below it holds
+/// whether the other player is unaffected. `lasts`:
 /// this play keeps what it sets up for a later turn; `repeats_last`: the plays left will.
 fn plan_play(s: &mut State, steps: &mut Steps, me: Me, played: Slot, plays_left: u8, repeats_last: bool, lasts: bool) {
     let me = plan_one(s, steps, me, played, lasts);
@@ -3211,25 +3212,20 @@ fn plan_play(s: &mut State, steps: &mut Steps, me: Me, played: Slot, plays_left:
 /// begins, its card in play or gone (`This::Gone`).
 fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool) -> Me {
     let gone = me.record().is_some_and(|r| s.zones.find(r).is_none());
-    let mut me = if gone { Me { this: This::Gone { spares: false }, ..me } } else { me };
+    let me = Me::new(me.owner, me.host, if gone { This::Gone } else { me.this() }, me.card);
+    let mut playing = me;
     s.turn.played.bump(played);
-    // A reaction answers one play: the second play of a repeated Attack can be answered again
-    // (inferred from Dominion2nd p.13 and p.14; assumption, Q-0013).
-    s.zones.clear_unaffected(me.host);
     if s.types_of(played).has(Types::ATTACK) {
         let victim = me.owner.other();
         // Decided as the Attack is played, before a Reaction can answer it: a fact that begins in
         // the window does not cover this Attack. The window opens all the same.
         if s.pending.unaffected_by(me.owner, victim) {
-            s.zones.mark_unaffected(me.host, victim);
-            if gone {
-                me.this = This::Gone { spares: true };
-            }
+            playing.spare_the_other();
         }
         open(s, steps, Window::new(When::AttackPlayed, victim, About::Play(me.host)));
     }
-    let about = match me.this {
-        This::InPlay | This::Gone { .. } => About::Play(me.host),
+    let about = match me.this() {
+        This::InPlay | This::Gone => About::Play(me.host),
         This::Supply | This::Aside => About::InPlace(played),
     };
     open(s, steps, Window::new(When::Played, me.owner, about));
@@ -3241,9 +3237,9 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
         s.turn.flags |= Flag::ActionPlayed.bit();
     }
     if instead.is_some() || offers_way(s, me, played) {
-        steps.push(Frame::Engine(EngineFrame::ChooseWay(ChooseWay { me, instead, follow, lasts })));
+        steps.push(Frame::Engine(EngineFrame::ChooseWay(ChooseWay { me: playing, instead, follow, lasts })));
     } else {
-        steps.push(Frame::Engine(EngineFrame::Playing { me, follow, lasts }));
+        steps.push(Frame::Engine(EngineFrame::Playing { me: playing, follow, lasts }));
     }
     me
 }
@@ -3252,9 +3248,9 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
 /// (`Plan::instead_for_others`), each with what its frame receives. Which of them wants the play is
 /// decided once, as the card is played: what the windows between do does not change it.
 fn instead(s: &State, me: Me) -> impl Iterator<Item = (Listener, Fired)> + '_ {
-    let at = match me.this {
+    let at = match me.this() {
         This::InPlay => PlayAt::InPlay(me.host),
-        This::Gone { .. } => PlayAt::Gone(me.host),
+        This::Gone => PlayAt::Gone(me.host),
         This::Supply | This::Aside => PlayAt::InPlace,
     };
     let play = PlayId { owner: me.owner, card: me.card, at };
@@ -3284,7 +3280,7 @@ fn instead(s: &State, me: Me) -> impl Iterator<Item = (Listener, Fired)> + '_ {
 /// too: the engine asks at the Estate, before a Moat can answer; the rules ask at the Militia,
 /// after it.
 fn offers_way(s: &State, me: Me, played: Slot) -> bool {
-    s.has_way() && !matches!(me.this, This::Aside) && s.types_of(played).has(Types::ACTION)
+    s.has_way() && !matches!(me.this(), This::Aside) && s.types_of(played).has(Types::ACTION)
 }
 
 /// Times one play follows the card's instructions: a Trait on its pile may say twice (F2).

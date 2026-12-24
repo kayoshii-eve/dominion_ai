@@ -24,6 +24,8 @@ use crate::turn::{About, EngineFrame, Phase, Step as TurnStep, TreasureAnswer, T
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Loc, PlayRef, DECK_CAP};
 
+#[path = "selfcheck/again.rs"]
+mod again;
 #[path = "selfcheck/allies.rs"]
 mod allies;
 #[path = "selfcheck/alone.rs"]
@@ -59,6 +61,8 @@ mod triggers;
 #[path = "selfcheck/villages.rs"]
 mod villages;
 
+pub use again::Again;
+use again::AgainRecord;
 use allies::AlliesRecord;
 pub use alone::game_alone;
 use beside::{Added, Beside};
@@ -902,6 +906,8 @@ pub struct Report {
     pub landmarks: Landmarks,
     pub listeners: Listeners,
     pub lasting: Lasting,
+    /// The cards that play a card again or from the deck.
+    pub again: Again,
     pub moved: MovedOn,
     pub owned: Owned,
 }
@@ -1864,7 +1870,7 @@ fn pays_before_loss(d: Decision) -> bool {
 /// windows, moves or tokens: an answer of `TRASHING`, Sentry's fate `Trash`, Small Castle's mode that
 /// trashes itself, or Count's mode that trashes the hand, which is as many cards as the hand then holds. Three sources ask nothing and come
 /// from the public log: the cards of Locusts and War (`HexRecord::trashes`), what Treasure Map
-/// trashed (`MatRecord`), and what Procession trashed (`TrashRecord::see_log`).
+/// trashed (`MatRecord`), and what Procession trashed (`AgainRecord`).
 #[derive(Clone, Copy, Debug, Default)]
 struct TrashRecord {
     by: [u64; Player::COUNT],
@@ -1883,10 +1889,7 @@ struct TrashRecord {
     /// Mining Villages and Engineers trashed by their own offer.
     villages: u64,
     engineers: u64,
-    /// Of the trashes counted here, those of a card in play by its own offer in the step in progress.
-    offers: u64,
-    /// Cards picked for Procession that it has not trashed, and Reckless cards it has.
-    picked: u64,
+    /// Reckless cards Procession trashed.
     processions: u64,
 }
 
@@ -1920,30 +1923,15 @@ impl TrashRecord {
         by_offer + self.processions
     }
 
-    /// The cards Procession trashed in a step from `before`, from the public log: the cards that
-    /// left play for the trash, but for those whose own offer sent them (`offers`) and those the
-    /// records of the cards that trash themselves count, whoever sent them. It trashes no more
-    /// cards than were picked for it.
-    fn see_log(&mut self, before: &State, log: &[Entry]) {
+    /// The cards Procession trashed in a step from `before` (`AgainRecord`), but for those the records
+    /// of the cards that trash themselves count, whoever sent them.
+    fn see_procession(&mut self, before: &State, trashed: &[(Player, CardId)]) {
         const OWN: [CardId; 5] = [id::TREASURE_MAP, id::TRAGIC_HERO, id::PIXIE, id::ACTING_TROUPE, id::HORN_OF_PLENTY];
-        let mut offers = std::mem::take(&mut self.offers);
-        for e in log {
-            let Entry::Moved { player, verb: Verb::TrashThis, cards, .. } = e else { continue };
-            for card in cards.iter().filter(|c| !OWN.contains(c)) {
-                let offered = [id::MINING_VILLAGE, id::ENGINEER, id::SMALL_CASTLE].contains(card) && offers > 0;
-                if offered {
-                    offers -= 1;
-                    continue;
-                }
-                if self.picked == 0 {
-                    continue;
-                }
-                self.picked -= 1;
-                self.by[player.index()] += 1;
-                self.processions += u64::from(reckless_pile(before) == Some(*card));
-                let possessed = before.turn.kind == TurnKind::Possessed && before.turn.player == *player;
-                self.possessed += u64::from(possessed);
-            }
+        for &(player, card) in trashed.iter().filter(|(_, c)| !OWN.contains(c)) {
+            self.by[player.index()] += 1;
+            self.processions += u64::from(reckless_pile(before) == Some(card));
+            let possessed = before.turn.kind == TurnKind::Possessed && before.turn.player == player;
+            self.possessed += u64::from(possessed);
         }
     }
 
@@ -1956,7 +1944,6 @@ impl TrashRecord {
         };
         self.horn_out &= !(plays && c == Choice::Card(id::HORN_OF_PLENTY));
         let Asker::Card(by) = d.kind.asker else { return };
-        self.picked += u64::from((by, d.kind.step) == (id::PROCESSION, 0) && matches!(c, Choice::Card(_)));
         // In a possessed turn Horn of Plenty gains nothing for itself and stays.
         let trashes = match c {
             Choice::Card(card) if names::horn_trashes(by, d.kind.step, card) => {
@@ -1984,9 +1971,6 @@ impl TrashRecord {
         if !trashes {
             return;
         }
-        self.offers += u64::from(
-            [id::MINING_VILLAGE, id::ENGINEER, id::SMALL_CASTLE].contains(&by) && matches!(c, Choice::Mode(_)),
-        );
         self.by[d.subject.index()] += 1;
         // In a possessed turn the possessor answers for the possessed player, and for themselves
         // when they are a Bandit's victim.
@@ -3640,7 +3624,7 @@ impl Ways {
         }
         let played = w.me.in_play().and_then(|r| s.zones.find(r)).map_or(w.me.card(), |rec| rec.card());
         self.durations += u64::from(info(s.id(played)).types.has(Types::DURATION));
-        self.in_place += u64::from(w.me.this == This::Supply);
+        self.in_place += u64::from(w.me.this() == This::Supply);
         self.possessed += u64::from(s.turn.kind == TurnKind::Possessed);
     }
 
@@ -4082,6 +4066,8 @@ impl Plays {
 /// - Throne Room's or Band of Misfits' pick: it starts one play of that card, the latest one
 ///   with picks left (each play picks once), so every play above it is over and that card has
 ///   exactly its unpicked plays and this one left.
+/// - Specialist's question: the play it picked is over with all it started, and one more of that card
+///   starts when the answer is to play it again.
 /// - First Mate's pick of its next card, or its Stop: the play that chose the name is resolving,
 ///   so every play above it is over, the card it played before among them.
 /// - Vassal's offer: one play of Vassal is resolving and has not offered yet. If two records of
@@ -4129,6 +4115,8 @@ pub(crate) struct Resolving {
     /// The record could not place a choice; it is not used again until the next choice of the
     /// turn.
     lost: bool,
+    /// The records there were when each Specialist whose question is still to come picked its card.
+    first_plays: Vec<usize>,
     /// The card set aside for Way of the Mouse, read at each agent's choice.
     mouse: Option<CardId>,
     /// The card under the Estate token of the player whose turn it is (Inheritance), read at
@@ -4175,6 +4163,7 @@ impl Resolving {
             return match d.kind.step {
                 0 => {
                     self.open.clear();
+                    self.first_plays.clear();
                     self.lost = false;
                     match c {
                         Choice::Card(card) if matches!(d.kind.asker, Asker::Turn(Phase::Action | Phase::Night)) => {
@@ -4206,10 +4195,17 @@ impl Resolving {
             }
             return None;
         }
-        // Which play ends next is not followed from here: the choice names no card (Crystal Ball), or
-        // it plays one again after its first play was seen to end (Specialist).
-        if let (id::CRYSTAL_BALL, 0, Choice::Mode(2)) | (id::SPECIALIST, 2, Choice::Mode(0)) = (by, d.kind.step, c) {
-            self.lost = true;
+        // Crystal Ball has no record; the card it looks at has, when it plays it and it is an Action.
+        if let (id::CRYSTAL_BALL, 0, Choice::Mode(2)) = (by, d.kind.step, c) {
+            match before.and_then(|s| s.known_top(d.subject, 0).map(|k| (s.id(k), s.types_of(k)))) {
+                Some((card, types)) if types.has(Types::ACTION) => self.fresh_play(card, 1),
+                Some(_) => {}
+                None => self.lost = true,
+            }
+            return None;
+        }
+        if (by, d.kind.step) == (id::SPECIALIST, 2) {
+            self.plays_again(c == Choice::Mode(0));
             return None;
         }
         // King's Cache has no record; the Action it can play (Crown) has.
@@ -4264,6 +4260,9 @@ impl Resolving {
                 // The record that asked is the topmost: `asks` ended the plays above it.
                 asking.naming = true;
             }
+        }
+        if let (id::SPECIALIST, Choice::Card(_)) = (by, c) {
+            self.first_plays.push(self.open.len());
         }
         match c {
             Choice::Card(card) if plays_in_place(by) && !self.lost => {
@@ -4352,6 +4351,28 @@ impl Resolving {
                 p.moves = false;
                 self.mat += carriage;
             }
+        }
+    }
+
+    /// Specialist asks after the play it picked: every play since its pick is over, and it plays that
+    /// card once more (`again`), with a window of its own while the card is in play.
+    fn plays_again(&mut self, again: bool) {
+        let first = self.first_plays.pop();
+        if self.lost {
+            return;
+        }
+        let Some(n) = first.filter(|&n| n <= self.open.len()) else {
+            self.lost = true;
+            return;
+        };
+        // A Treasure it played has no record.
+        let played = self.open.get(n).copied();
+        self.open.truncate(n);
+        for p in &mut self.open {
+            p.lo = p.lo.max(1);
+        }
+        if let (Some(p), true) = (played, again) {
+            self.open.push(Plays { moves: p.moves, ..Plays::new(p.open, 1, p.shows, p.follow) });
         }
     }
 
@@ -4557,7 +4578,7 @@ impl Misfits {
             }
             Asker::Card(by) if by == id::THRONE_ROOM && d.kind.step == 0 => {
                 self.throne_room_plays += u64::from(id == id::BAND_OF_MISFITS);
-                let in_place = play.is_some_and(|me| me.this == This::Supply);
+                let in_place = play.is_some_and(|me| me.this() == This::Supply);
                 self.supply_throne_room_durations += u64::from(in_place && info(id).types.has(Types::DURATION));
             }
             _ => {}
@@ -4808,6 +4829,7 @@ impl Report {
             landmarks,
             listeners,
             lasting,
+            again,
             moved,
             owned,
         } = later;
@@ -4856,6 +4878,7 @@ impl Report {
         self.landmarks.absorb(&landmarks);
         self.listeners.absorb(&listeners);
         self.lasting.absorb(&lasting);
+        self.again.absorb(&again);
         self.moved.absorb(&moved);
         self.owned.absorb(&owned);
     }
@@ -5083,6 +5106,16 @@ impl fmt::Display for Report {
                 f,
                 "lasting games={} curses={} most={} attacks_kept_off={} first_actions_replaced={} by_a_way={}",
                 t.games, t.curses, t.most, t.kept_off, t.replaced, t.ways
+            )?;
+        }
+        let t = &self.again;
+        if t.games > 0 {
+            let [crown, procession, crystal, specialist] = t.picks;
+            writeln!(
+                f,
+                "again games={} played by: crown={crown} procession={procession} crystal_ball={crystal} \
+                 specialist={specialist} second={} copies={} trashed={} gone={} gained={} compared={}",
+                t.games, t.second, t.copies, t.trashed, t.gone, t.gained, t.compared
             )?;
         }
         let on = &self.moved;
@@ -5975,6 +6008,7 @@ struct Game {
     triggers: Option<TriggerRecord>,
     listeners: Option<ListenerRecord>,
     lasting: Option<LastingRecord>,
+    again: Option<AgainRecord>,
     moved: Option<MovedRecord>,
     owned: Option<OwnedRecord>,
     villages: villages::VillageRecord,
@@ -6169,6 +6203,7 @@ impl Game {
             triggers: TriggerRecord::of(s),
             listeners: ListenerRecord::of(s),
             lasting: LastingRecord::of(s),
+            again: AgainRecord::of(s),
             moved: MovedRecord::of(s),
             owned: OwnedRecord::of(s),
             villages: Default::default(),
@@ -6267,6 +6302,7 @@ impl Game {
             self.villages.see(s, d, c, named);
             self.engineer.see(d, c);
         }
+        let again_offered = self.again.as_ref().and_then(|r| r.offers(s, d, &s.legal()));
         let allies_offered = self.allies.as_ref().and_then(|r| r.offers(s, d, &s.legal()));
         if let (Some(r), false) = (&mut self.allies, c.is_token_move(d.kind)) {
             r.see(d, c);
@@ -6293,6 +6329,7 @@ impl Game {
             || self.triggers.is_some()
             || self.listeners.is_some()
             || self.lasting.is_some()
+            || self.again.is_some()
             || self.moved.is_some()
             || self.owned.is_some()
             || self.allies.is_some()
@@ -6307,7 +6344,6 @@ impl Game {
             || Tallies::reads_moves(s, d)
             || events::reads_moves(s)
             || s.slot_of(id::FORUM).is_some()
-            || s.slot_of(id::PROCESSION).is_some()
             || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
@@ -6380,6 +6416,9 @@ impl Game {
             }
             if let Some(r) = &mut self.lasting {
                 r.see(a.play, a.decision, a.choice);
+            }
+            if let Some(r) = &mut self.again {
+                r.auto(a.decision, a.choice);
             }
             if let Some(r) = &mut self.owned {
                 r.see(a.decision, a.choice);
@@ -6475,7 +6514,11 @@ impl Game {
                 self.trashes.possessed += if possessed { n } else { 0 };
             }
         }
-        self.trashes.see_log(&before, &log);
+        if let (Some(r), false) = (&mut self.again, c.is_token_move(d.kind)) {
+            let wrong = again_offered.or_else(|| r.differs(&before, s, (d, c), (&log, own), other));
+            self.failure = self.failure.take().or(wrong.map(|e| (Failure::Invariant, e)));
+            self.trashes.see_procession(&before, &r.trashed);
+        }
         if let Some(e) = self.nocturne.as_mut().and_then(|r| r.differs(&before, s, d, (&log, other))) {
             self.failure.get_or_insert((Failure::Invariant, e));
         }
@@ -6741,6 +6784,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(t) = &game.listeners {
             r.listeners.absorb(&t.counts);
+        }
+        if let Some(t) = &game.again {
+            r.again.absorb(&t.counts);
         }
         if let Some(t) = &game.lasting {
             r.lasting.absorb(&t.counts);
@@ -12313,34 +12359,6 @@ mod tests {
         }
     }
 
-    /// Procession's trash comes from the public log: a card that left play for the trash, one for
-    /// each card picked for it, on its owner's side. A card that its own offer trashed is counted
-    /// there, and one that trashes itself by another record.
-    #[test]
-    fn the_trash_record_counts_what_procession_trashed() {
-        use kit::*;
-        let g = Game::traits(&["Procession", "Smithy", "Mining Village"], &["Reckless"], &[("Reckless", "Smithy")]);
-        let left = |player, c| Entry::Moved { player, verb: Verb::TrashThis, count: 1, cards: vec![c], top: None };
-        let hand = Entry::Moved { player: P0, verb: Verb::Trash, count: 1, cards: vec![id::SMITHY], top: None };
-        let (smithy, mine) = (left(P0, id::SMITHY), left(P0, id::MINING_VILLAGE));
-        let both = [mine.clone(), smithy.clone()];
-        for (picked, offers, log, by, reckless) in [
-            (1, 0, &[smithy.clone()][..], [1, 0], 1),
-            (1, 0, &[left(P1, id::SMITHY)], [0, 1], 1),
-            (0, 0, &[smithy.clone()], [0, 0], 0),
-            (1, 0, &[smithy.clone(), smithy.clone()], [1, 0], 1),
-            (1, 0, &[hand], [0, 0], 0),
-            (1, 1, &[mine.clone()], [0, 0], 0),
-            (1, 0, &[mine], [1, 0], 0),
-            (1, 1, &both, [1, 0], 1),
-            (1, 0, &[left(P0, id::TREASURE_MAP)], [0, 0], 0),
-        ] {
-            let mut record = TrashRecord { picked, offers, ..TrashRecord::default() };
-            record.see_log(&g.s, log);
-            assert_eq!((record.by, record.processions, record.offers), (by, reckless, 0), "{picked} {offers} {log:?}");
-        }
-    }
-
     /// A Ducat gained in a possessed turn is the possessor's, who trashes a Copper of their own
     /// hand: the start of turn owes that card to nobody's hand but the gainer's.
     #[test]
@@ -12890,7 +12908,7 @@ mod tests {
                 }
                 if way {
                     shapes.insert("way");
-                    if w.me.this == This::Supply {
+                    if w.me.this() == This::Supply {
                         shapes.insert("way on a Supply card");
                     }
                     if after_call {

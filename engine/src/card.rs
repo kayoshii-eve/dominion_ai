@@ -351,10 +351,12 @@ pub(crate) struct Me {
     /// no Duration card (the supplied page on the February 2025 errata), so it never hosts a
     /// pending effect. Nor does it keep a Duration card that a Supply Throne Room
     /// it played plays from hand: it leaves play at that turn's Clean-up (Q-0020, answered by the
-    /// user; `Plan::play`). Reactions to an Attack played where it lies are marked on it.
+    /// user; `Plan::play`). A Reaction to an Attack is marked on
+    /// the play (`Me::spares`), not on the card: the card can leave play before the Attack is done.
     pub(in crate::kernel) host: PlayRef,
-    /// What "this" means in the instructions being followed.
-    pub(in crate::kernel) this: This,
+    /// What "this" is, and whether the play leaves the other player unaffected, in one byte: a play
+    /// is in the largest frames (`FRAME_MAX`).
+    stand: u8,
     /// The kind whose instructions run: the played kind, the Supply card a Band of Misfits
     /// follows, or the set-aside card an Estate or the Way plays.
     pub(in crate::kernel) card: Slot,
@@ -362,7 +364,17 @@ pub(crate) struct Me {
 
 impl Me {
     pub(in crate::kernel) fn new(owner: Player, host: PlayRef, this: This, card: Slot) -> Me {
-        Me { owner, host, this, card }
+        Me { owner, host, stand: this as u8, card }
+    }
+
+    /// What "this" means in the instructions being followed.
+    pub(crate) fn this(self) -> This {
+        match self.stand & !Me::SPARES {
+            0 => This::InPlay,
+            1 => This::Gone,
+            2 => This::Supply,
+            _ => This::Aside,
+        }
     }
 
     pub(crate) fn owner(self) -> Player {
@@ -376,26 +388,31 @@ impl Me {
 
     /// The in-play card "this" is: `None` for a card played where it lies.
     pub(crate) fn in_play(self) -> Option<PlayRef> {
-        match self.this {
+        match self.this() {
             This::InPlay => Some(self.host),
-            This::Gone { .. } | This::Supply | This::Aside => None,
+            This::Gone | This::Supply | This::Aside => None,
         }
     }
 
     /// The record the played card had or has: `None` for a card played where it lies.
     pub(in crate::kernel) fn record(self) -> Option<PlayRef> {
-        match self.this {
-            This::InPlay | This::Gone { .. } => Some(self.host),
+        match self.this() {
+            This::InPlay | This::Gone => Some(self.host),
             This::Supply | This::Aside => None,
         }
     }
 
+    const SPARES: u8 = 1 << 2;
+
     /// Whether this play of an Attack leaves `p` unaffected (Moat, Lighthouse).
-    pub(in crate::kernel) fn spares(self, s: &State, p: Player) -> bool {
-        match self.this {
-            This::Gone { spares } => spares && p == self.owner.other(),
-            This::InPlay | This::Supply | This::Aside => s.zones.find(self.host).is_some_and(|r| r.unaffected(p)),
-        }
+    pub(in crate::kernel) fn spares(self, p: Player) -> bool {
+        self.stand & Me::SPARES != 0 && p == self.owner.other()
+    }
+
+    /// The other player is unaffected by this play, wherever its card goes. Every play, also of a card
+    /// played again, starts without it.
+    pub(in crate::kernel) fn spare_the_other(&mut self) {
+        self.stand |= Me::SPARES;
     }
 }
 
@@ -406,8 +423,8 @@ pub(crate) enum This {
     InPlay,
     /// The card had left play before this play of it began (a Mining Village trashed in its first
     /// play by a Throne Room, a Specialist's Horse): moving "this" fails, and `Me::host` finds
-    /// nothing. So the play itself holds whether the other player is unaffected by it.
-    Gone { spares: bool },
+    /// nothing.
+    Gone,
     /// A Supply pile's top card, of kind `Me::card`, that Band of Misfits plays and leaves in the
     /// pile: moving "this" fails, and it is not in play (Dominion-Rules-DarkAges p.5).
     Supply,
@@ -452,7 +469,7 @@ where
                 continue;
             }
             left &= !(1 << victim.index());
-            if !self.attacker.spares(s, victim) {
+            if !self.attacker.spares(victim) {
                 break Some(victim);
             }
         };
@@ -1315,9 +1332,9 @@ impl<'a, C> Plan<'a, C> {
 /// the end of the turn; applying it here is a reading). This match is the one place both are
 /// decided.
 fn repeats(by: Option<Me>) -> (Option<PlayRef>, bool) {
-    match by.map(|m| (m.host, m.this)) {
+    match by.map(|m| (m.host, m.this())) {
         Some((host, This::InPlay)) => (Some(host), true),
-        Some((_, This::Gone { .. } | This::Supply | This::Aside)) => (None, false),
+        Some((_, This::Gone | This::Supply | This::Aside)) => (None, false),
         None => (None, true),
     }
 }

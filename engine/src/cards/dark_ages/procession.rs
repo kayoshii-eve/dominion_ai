@@ -293,6 +293,25 @@ mod tests {
         assert_eq!(g.s.owned_of(P1, g.slot(id::VILLAGE)), 1);
     }
 
+    /// A Way takes the place of either play, not of the trash: a Smithy that plays the card of the
+    /// Mouse in both plays is trashed and brings a card of five.
+    #[test]
+    fn a_way_replaces_the_plays_and_not_the_trash() {
+        let mut g = Game::mouse(&["Procession", "Smithy", "Laboratory"], "Village", Rules::default(), 17);
+        g.arrange(P0, &[id::PROCESSION, id::SMITHY], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        let start = g;
+        g.play(id::PROCESSION);
+        g.step(Choice::Stop);
+        g.step(card(id::SMITHY));
+        for _ in 0..2 {
+            assert_eq!(trashed(&g, &start, id::SMITHY), 0);
+            g.step(card(id::WAY_OF_THE_MOUSE));
+        }
+        assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (4, 2), "two Villages");
+        assert_eq!((trashed(&g, &start, id::SMITHY), g.count(Loc::Discard(P0), id::LABORATORY)), (1, 1));
+    }
+
     /// Played by a Band of Misfits from the Supply it does the same, and stays in the Supply.
     #[test]
     fn works_from_the_supply() {

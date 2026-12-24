@@ -202,10 +202,11 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### A 使い直しと別の場所からの使用
 
-- `Step::Play` の `from` に、山札の上、廃棄置き場、開いた脇の群を足す。置いたまま使う形は今の `This::Supply` と `This::Aside` である。Procession は使った後の廃棄、Scepter は場の札を選ぶ `Replay`、Citadel は使い直しの札のない `Replay` である（`by` を `Option` にする）。
+- 単位 A のコードがあり、Crown、Procession、Crystal Ball、Specialist が動く。`Plan::play` の `from` は、手札、捨て札、山札の上、見ている札の中である。廃棄置き場と開いた脇の群は、それを使う札の単位が足す。置いたまま使う形は `This::Supply` と `This::Aside` である。
+- `PlayId` は使用を指し、札が場を離れた後も残る。`Plan::replay(PlayId, by)` はその札をもう一度使い（Scepter は場の札を選んで、Citadel は `by` なしで呼ぶ）、`Plan::trash_played(PlayId)` は、まだ場にあれば廃棄する（Procession）。場を離れた札の使用は `This::Gone` で、自分を動かす指示は何もしない。
 - 積みの上限は `plays_cards` の段で、Golem と Zombie は1枚で2回の使用を下に残さない。
 - 問い: Q-0130、Q-0210、Q-0220、Q-0226。
-- 検査: 使用の記録（`enter_play`、`keep`）は今のままで、場にない札の使用をログに足す。
+- 検査: `selfcheck/again.rs` が、選択と公開のログから使用の入れ子を組み立て直し、使い直しの回数、尋ねること、Procession の廃棄（札で照合する）と獲得、Specialist の写し、使った札が手札か山札のどちらから出たかを比べる。
 
 ### D 山札の順と名指し
 
@@ -285,7 +286,7 @@ struct Listener {
 | Project（Academy、Road Network） | 自分の獲得、相手の獲得 | 持ち主の窓 | キューブがある間 | 表に入れない。`Live::Owned` |
 | Guard Dog | 相手の Attack の使用 | 持ち主の窓 | 手札にある間 | 表に入れない。`Live::HandPlay`（単位 O） |
 
-表に入らない2枚も、窓の中では同じ源の列に並び、順を選ぶ決まり（W1、W2）は1つである。Blockade の「脇にある間だけ」は、`WANTS` が束を読む。Moat で守られた相手には、相手を聞く項目を登録しない。2回目の使用が `Played::unaffected` を消しても、1回目の項目は変わらない。
+表に入らない2枚も、窓の中では同じ源の列に並び、順を選ぶ決まり（W1、W2）は1つである。Blockade の「脇にある間だけ」は、`WANTS` が束を読む。Moat で守られた相手には、相手を聞く項目を登録しない。影響を受けない印は使用ごとにあるので、2回目の使用は1回目の項目を変えない。
 
 ### 2つの案
 

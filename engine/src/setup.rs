@@ -1052,10 +1052,9 @@ fn acts_each_time(c: CardId) -> bool {
     Impl::of(c).is_some_and(|i| i.each_frames() > 0)
 }
 
-/// The cards that play a card again while it is in play. Every other card of `Impl::plays_cards`
-/// plays each card it plays once, or a Treasure (King's Cache).
-const REPEATS: [CardId; 6] =
-    [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE, id::CROWN, id::PROCESSION, id::SPECIALIST];
+/// The cards that can play an Action Duration card again. Every other card of `Impl::plays_cards`
+/// plays each card it plays once, or a Treasure (King's Cache), or takes no Duration (Procession).
+const REPEATS: [CardId; 5] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE, id::CROWN, id::SPECIALIST];
 
 /// The Hexes that trash a card: War and Locusts.
 const TRASHING_HEXES: usize = 2;
@@ -2337,6 +2336,7 @@ mod tests {
             id::COURIER,
             id::CONCLAVE,
             id::CRYSTAL_BALL,
+            id::PROCESSION,
             id::ESTATE,
             id::WAY_OF_THE_MOUSE,
         ];
@@ -2360,6 +2360,39 @@ mod tests {
                 assert!(matches!(k, Err(SetupError::Way { .. })), "{action} {way}");
             }
         }
+    }
+
+    /// What the refusal of the Ways that send back is for. The second play of a Caravan sends it to its
+    /// pile, so the first play's card is lost (Menagerie rulebook 2025 p.2) and the next hand is five.
+    /// The pending table keeps it, whichever card plays the Caravan again: the hand is six. When it is
+    /// five here, the refusal can go. Procession takes no Duration and is not refused.
+    #[test]
+    fn a_duration_sent_back_in_its_second_play_would_keep_its_effect() {
+        use crate::selfcheck::kit::*;
+        for by in [id::THRONE_ROOM, id::CROWN, id::SPECIALIST] {
+            let refused = Kingdom::from_names(&[by.name(), "Caravan"], &["Way of the Horse"]);
+            assert!(matches!(refused, Err(SetupError::Way { .. })), "{}", by.name());
+            let mut g = Game::traits(&[by.name(), "Caravan"], &["Way of the Ox"], &[]);
+            let way = g.s.landscapes.ids.as_mut_slice().iter_mut().find(|w| **w == id::WAY_OF_THE_OX);
+            *way.expect("the kingdom's Way") = id::WAY_OF_THE_HORSE;
+            g.arrange(P0, &[by, id::CARAVAN], &[id::COPPER; 12], &[], &[]);
+            g.action_phase();
+            g.play(by);
+            for c in [Choice::Stop, card(id::CARAVAN), Choice::Stop] {
+                g.step(c);
+            }
+            if by == id::SPECIALIST {
+                g.step(Choice::Mode(0));
+            }
+            g.step(card(id::WAY_OF_THE_HORSE));
+            assert_eq!(g.count(Loc::InPlay(P0), id::CARAVAN), 0, "{}", by.name());
+            g.next_turn();
+            assert_eq!(g.turn().0, P1);
+            g.next_turn();
+            g.until(P0, Phase::Treasure);
+            assert_eq!(g.size(Loc::Hand(P0)), 6, "{}", by.name());
+        }
+        assert!(Kingdom::from_names(&["Procession", "Caravan"], &["Way of the Horse"]).is_ok());
     }
 
     /// Every card with a card file is accepted when the loop runs it and refused by name when it

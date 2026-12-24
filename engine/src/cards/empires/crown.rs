@@ -212,6 +212,27 @@ mod tests {
         }
     }
 
+    /// EM p.10: an Overlord may play a Crown of the Supply, in the Action phase, so it takes an Action.
+    /// No Crown is in play: nothing stays for the Caravan it played twice, whose second play sets
+    /// nothing up (Q-0020).
+    #[test]
+    fn from_the_supply_an_overlord_plays_an_action_twice() {
+        let piles = ["Crown", "Overlord", "Smithy", "Caravan"];
+        for (picked, left, hand) in [(id::SMITHY, 0, 7), (id::CARAVAN, 1, 3)] {
+            let mut g = ready(&piles, &[], &[id::OVERLORD, picked, id::GOLD], &[id::COPPER; 12]);
+            g.play(id::OVERLORD);
+            g.step(card(id::CROWN));
+            assert_eq!(offered(&g.legal()), [None, Some(picked.name())]);
+            g.step(card(picked));
+            let there = [Loc::InPlay(P0), Loc::Supply].map(|at| g.count(at, id::CROWN));
+            assert_eq!((g.played(picked), g.size(Loc::Hand(P0)), there), (2, hand, [0, 10]));
+            g.next_turn();
+            assert_eq!([picked, id::OVERLORD].map(|c| g.count(Loc::InPlay(P0), c)), [left, 0]);
+            g.until(P0, Phase::Treasure);
+            assert_eq!(g.size(Loc::Hand(P0)), 5 + u16::from(left));
+        }
+    }
+
     /// In a possessed turn the possessor picks the card.
     #[test]
     fn the_possessor_picks_in_a_possessed_turn() {

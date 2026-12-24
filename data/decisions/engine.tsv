@@ -296,6 +296,13 @@ Sea Witch	1	step:Discard
 Tactician	1	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Tide Pools	1	step:Discard		
 Warehouse	1	step:Discard		
+Crown	1	step:Choose		
+Crown	2	step:Choose		
+Procession	1	step:Choose		
+Procession	2	step:GainOneMore		
+Crystal Ball	1	step:Choose		
+Specialist	1	step:Choose		
+Specialist	2	step:AgainOrCopy		
 Enchantress	before-play	-		cannot matter: it stands in the place of the card's instructions, after every effect of this moment
 Outpost	between-turns	-		cannot matter: the queue holds at most this turn and that of Possession, and their order is fixed by the errata
 Possession	between-turns	-		cannot matter: as for Outpost

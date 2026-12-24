@@ -617,8 +617,6 @@ pub(crate) struct Played {
     gen: u8,
     owner: Player,
     card: Slot,
-    /// Players unaffected by the current play of this card (Moat).
-    unaffected: u8,
     /// `keep` (G2), never derived from the frame stack: the record that leaves play no earlier
     /// than this one, the first to keep it, the Throne Room or Band of Misfits whose play put it
     /// into play. `NO` when none.
@@ -638,13 +636,8 @@ impl Played {
         self.card
     }
 
-    /// Whether a reaction made `p` unaffected by the current play of this card (Moat).
-    pub(crate) fn unaffected(&self, p: Player) -> bool {
-        self.unaffected >> p.index() & 1 != 0
-    }
-
     pub(in crate::kernel) const EMPTY: Played =
-        Played { gen: 0, owner: Player::P0, card: Slot::FIRST, unaffected: 0, by: NO, kept: NO };
+        Played { gen: 0, owner: Player::P0, card: Slot::FIRST, by: NO, kept: NO };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1511,19 +1504,6 @@ impl Zones {
     /// `None` when the card has left play since `r` was taken.
     pub(crate) fn find(&self, r: PlayRef) -> Option<&Played> {
         self.live(r).map(|ix| &self.play.cards[ix])
-    }
-
-    pub(crate) fn mark_unaffected(&mut self, r: PlayRef, p: Player) {
-        if let Some(ix) = self.live(r) {
-            self.play.cards[ix].unaffected |= 1 << p.index();
-        }
-    }
-
-    /// A new play of `r` starts: no player is unaffected by it yet.
-    pub(in crate::kernel) fn clear_unaffected(&mut self, r: PlayRef) {
-        if let Some(ix) = self.live(r) {
-            self.play.cards[ix].unaffected = 0;
-        }
     }
 
     /// Clean-up: the cards that stay. A card stays if a pending effect names it as a host, or if
@@ -2520,7 +2500,7 @@ impl Zones {
     /// `Played::EMPTY`, whose generation is 0, not what was there before (a count of earlier
     /// plays, which no player may see). The live records come first, generation 0, in an order
     /// read from what they are: its place in the order of play where that order is kept
-    /// (`InPlay::order`), owner, card, unaffected players, whether busy, the places that hold them, and the records they point to and that point to them by `by` and `kept`,
+    /// (`InPlay::order`), owner, card, whether busy, the places that hold them, and the records they point to and that point to them by `by` and `kept`,
     /// refined until no record is told apart from another any more (colour refinement). The
     /// index a play takes is the lowest free one, so it depends on which records were in play
     /// and left before; this order does not. Records left in a tie are told apart by nothing
@@ -2552,8 +2532,7 @@ impl Zones {
             let c = p.cards[ix];
             let (owner, card) = (c.owner.index() as u64, c.card.index() as u64);
             let place = p.order.as_slice().iter().position(|&r| usize::from(r) == ix).map_or(0, |i| i as u64 + 1);
-            what[n] =
-                place << 32 | owner << 24 | card << 16 | u64::from(c.unaffected) << 8 | u64::from(p.busy.contains(ix));
+            what[n] = place << 32 | owner << 24 | card << 16 | u64::from(p.busy.contains(ix));
             (live[n], old[n], at[n]) = (ix as u16, c, places[n]);
             linked |= c.by != NO || c.kept != NO;
             n += 1;
@@ -2671,7 +2650,6 @@ impl Zones {
             *c = Played {
                 gen: c.gen.wrapping_add(ix as u8 | 1),
                 owner: Player::P1,
-                unaffected: 3,
                 by: 0,
                 kept: 1,
                 ..*c
