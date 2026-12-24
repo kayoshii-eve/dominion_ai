@@ -2457,7 +2457,15 @@ impl OwedRecord {
                         }
                     }
                 }
-                Entry::Moved { player, verb, count, .. } => {
+                Entry::Moved { player, verb, count, ref cards, .. } => {
+                    // A Procession trashed a card that stayed for others: nothing stays for them now.
+                    if verb == Verb::TrashThis {
+                        if let Some(i) = self.kept.iter().rposition(|k| k.player == player && cards.contains(&k.by)) {
+                            let host = self.kept[i].host;
+                            self.kept.retain(|k| k.host != host);
+                            self.latest_kept = None;
+                        }
+                    }
                     if verb == Verb::SetAsideDown && !self.haven_lost {
                         *self.by[player.index()].entry(id::HAVEN).or_default() += i64::from(count);
                     }

@@ -80,9 +80,11 @@ pub(super) struct LastingRecord {
     /// The Attacks of `REACHES` that must reach the other player, and those that did.
     due: Vec<CardId>,
     reached: Vec<CardId>,
-    /// Plays to come, repeated by a Throne Room that is not in play: the lasting part of one of the
+    /// Plays to come, repeated by a card that is not in play: the lasting part of one of the
     /// three cards is lost, another Attack is made as ever.
     lost: Option<(CardId, u8)>,
+    /// The cards Specialists picked and have not yet asked about, the latest last.
+    once: Vec<CardId>,
     wrong: Option<String>,
 }
 
@@ -102,7 +104,12 @@ impl LastingRecord {
 
     /// A choice, the run loop's own too, `play` the play whose card asked it.
     pub(super) fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
+        let in_place = play.is_some_and(|me| me.in_play().is_none());
         let Choice::Card(card) = c else {
+            if let (Asker::Card(id::SPECIALIST), 2, Choice::Mode(m)) = (d.kind.asker, d.kind.step, c) {
+                let again = self.once.pop().filter(|_| m == 0 && in_place);
+                self.lost = again.map(|card| (card, 1)).or(self.lost);
+            }
             if matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 2 {
                 self.first_answer.get_or_insert(c);
             }
@@ -118,9 +125,10 @@ impl LastingRecord {
                 self.answers += u64::from(card == id::ENCHANTRESS);
                 self.undo(d.subject);
             }
-            (Asker::Card(id::THRONE_ROOM | id::KINGS_COURT), 0) if play.is_some_and(|me| me.in_play().is_none()) => {
-                self.lost = Some((card, if d.kind.asker == Asker::Card(id::THRONE_ROOM) { 1 } else { 2 }));
+            (Asker::Card(by @ (id::THRONE_ROOM | id::CROWN | id::KINGS_COURT)), 0) if in_place => {
+                self.lost = Some((card, if by == id::KINGS_COURT { 2 } else { 1 }));
             }
+            (Asker::Card(id::SPECIALIST), 0) => self.once.push(card),
             (Asker::Card(_), _) if card == id::CURSE => self.picked += u64::from(self.buying),
             _ => {}
         }
