@@ -1724,9 +1724,9 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Favor: `Tokens::favors` の数で、公開である。増やすのは `Plan::add_favors`、払うのは `Plan::spend_favors` で、使い道は Ally だけである。Possession のターンも、数は持ち主のものである。
 - Ally: `Live::Table` の任意のトリガーで、`WANTS` が `State::favors` を読み、払える人にだけ並ぶ。1つの窓で1度だけ選べる。何度でも使える Cave Dwellers は、1度選んだ後に自分で「もう1つ払うか」を尋ねる（Q-0490）。払った後に、することがなくてもよい。
 - `When::ActionResolved` は、それを聞く Ally のある対局では、Treasure の使用、置いたまま使った札の使用、Royal Carriage の使い直しの後にも開く。その窓（`About::InPlace`）は Ally だけを出し、酒場マットの札は出さない（`Window::for_an_ally`）。
-- `When::HandCleanup` は、手札を捨てる直前の時点で、それを聞く Ally のある対局だけで開く。`Plan::keep_selected` が印を付けた手札は、`Move::Cleanup` が手札に残す。
-- 積みの上限: 使い直しは Ally の窓を下に残すので、Ally が使用を聞く時、`Kingdom::under_levels` が Royal Carriage の1枚に1段を足す（テスト `an_ally_that_hears_each_play_adds_a_window_for_each_replay`）。
-- 自己検査の独立の記録は `selfcheck/favors.rs` で、選択とログだけから、払った Favor が買ったものを1度ずつ確かめる。Favor の数は `TokenRecord` がほかのトークンと一緒に数える。
+- `When::HandCleanup` は、手札を捨てる直前の時点で、それを聞く Ally のある対局だけで開く。`Plan::keep_selected` が印を付けた手札は、`Move::Cleanup` が手札に残す。Possession のターンでは、手札を見て選んだ相手は、残った札を知ったままである。
+- 積みの上限: 使い直しは Ally の窓を下に残すので、使用を聞くランドスケープがある時（`Kingdom::landscape_hears`。窓を開く側の `turn::landscape_hears` と同じ問い）、`Kingdom::under_levels` が Royal Carriage の1枚に1段を足す（テスト `an_ally_that_hears_each_play_adds_a_window_for_each_replay`）。
+- 自己検査の独立の記録は `selfcheck/favors.rs` で、選択と、各決定が出す選択肢と、ログから、払った Favor が買ったものを1度ずつ確かめる。スタックから読むのは、見ている間デッキの脇にある札の数（`apart`）だけである。払える人に Ally が出ないまま時点が過ぎたことも、4枚のどれについても報告する（`not_offered`）。Favor の数は `TokenRecord` がほかのトークンと一緒に数える。
 - 自己検査のプール 72（`FAVOR_POOL`）: プール 63（`VILLAGE_POOL`）の札、Baker と、この5枚。
 
 ## Dark Ages の単位
