@@ -60,9 +60,9 @@ class Opponent(RuleBot):
     def __call__(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
         cards = layout.get(obs, "card")
         has = np.all([(cards == card_number(c)).any(axis=1) for c in self.CARDS], axis=0)
-        return np.where(has, self.answer(obs, mask), self.fallback(obs, mask))
+        return np.where(has, self.own_answer(obs, mask), self.fallback(obs, mask))
 
-    def answer(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    def own_answer(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
         """The answers in a game that holds the bot's cards."""
         return super().__call__(obs, mask)
 
@@ -88,8 +88,8 @@ class ChapelMoney(Opponent):
     RULES = (*GREENING[:4], Rule("Chapel", OwnAtMost("Chapel", 0)), GREENING[4])
     TRASH = (Rule("Curse"), Rule("Estate", PileAtLeast("Province", 5)), Rule("Copper", TreasureAtLeast(2)))
 
-    def answer(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
-        actions = super().answer(obs, mask)
+    def own_answer(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
+        actions = super().own_answer(obs, mask)
         rows = np.flatnonzero((obs[:, _ASKER_KIND] == 1) & (obs[:, _ASKER] == card_number("Chapel")))
         if len(rows):
             trash = pick(self.TRASH, obs[rows], mask[rows])

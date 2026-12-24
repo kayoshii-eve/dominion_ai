@@ -1,6 +1,8 @@
 """The self-play loop (``dominion.selfplay.loop``): what it records against the same games replayed one
 by one with ``Game``."""
 
+import pickle
+
 import numpy as np
 import pytest
 
@@ -9,14 +11,15 @@ from dominion._core import ACTIONS, OBS_LEN, card_number
 from dominion.selfplay.collect import Answer, Opponents, Start
 from dominion.selfplay.kingdoms import HELD_OUT_CARDS, Split, split
 from dominion.selfplay.loop import Collector
-from dominion.selfplay.tokens import NO_CARD, SCENE_NUMBERS, tokenize
+from dominion.selfplay.tokens import CARD_NUMBERS, FACTS, NO_CARD, SCENE_NUMBERS, tokenize
 
 SEED = 20261224
 
 
 class Hashed:
     """A trivial player whose answer to a row is a fixed function of that row's tokens: the same at
-    any place in any batch, and as good as uniform over the legal actions."""
+    any place in any batch, and as good as uniform over the legal actions. It reads what a network
+    without ``NetConfig.facts`` reads, so a column of ``FACTS`` does not change the games played here."""
 
     def __init__(self, salt=0, value=0.0):
         self.salt, self.value = salt, value
@@ -24,9 +27,11 @@ class Hashed:
     def columns(self, tokens):
         legal = (tokens.action >= 0).sum(1)
         rng = np.random.default_rng(1)
-        numbers = tokens.card_numbers @ rng.integers(1, 1000, tokens.card_numbers.shape[2]).astype(np.float64)
+        cards, scene = CARD_NUMBERS.index("owed"), SCENE_NUMBERS.index("answered_0")
+        read = tokens.card_numbers[..., :cards] * np.array([name not in FACTS for name in CARD_NUMBERS[:cards]])
+        numbers = read @ rng.integers(1, 1000, cards).astype(np.float64)
         key = np.rint(10 * (numbers * (1 + tokens.card) * (tokens.card != NO_CARD)).sum(1)).astype(np.uint64)
-        key += np.rint(100 * tokens.scene_numbers @ rng.integers(1, 1000, tokens.scene_numbers.shape[1])).astype(np.uint64)
+        key += np.rint(100 * tokens.scene_numbers[:, :scene] @ rng.integers(1, 1000, scene)).astype(np.uint64)
         key += (1000 * tokens.phase + 37 * tokens.step + self.salt).astype(np.uint64)
         key *= np.uint64(0x9E3779B97F4A7C15)
         return ((key >> np.uint64(33)) % legal.astype(np.uint64)).astype(np.int64)
@@ -215,6 +220,38 @@ def test_the_same_seed_and_players_give_the_same_record_byte_for_byte():
         return [x.tobytes() for r in records for x in (*r.tokens, *r[1:])]
 
     assert run() == run()
+
+
+def test_a_collector_goes_on_from_its_state_as_if_it_had_never_stopped():
+    """With a past self, games cut at the cap and games stopped for a long turn, which some of the
+    states find in the middle of that turn; the states go through bytes."""
+
+    def made():
+        return Collector(9, SEED, past=Hashed(9), turn_cap=60, turn_decisions=5)
+
+    whole, parts = made(), made()
+    stops = 0  # of ``whole``, up to the last state
+    for calls in (0, 2, *[1] * 6, 2):
+        for _ in range(calls):
+            a, b = whole.collect(Hashed(value=0.25), 100), parts.collect(Hashed(value=0.25), 100)
+            assert [x.tobytes() for x in (*a.tokens, *a[1:])] == [x.tobytes() for x in (*b.tokens, *b[1:])]
+            assert [(p.game, p.seats, p.acts.tolist()) for p in whole.played] == [(p.game, p.seats, p.acts.tolist()) for p in parts.played]
+        for p, q in zip(whole.stopped[stops:], parts.stopped, strict=True):
+            assert p.game == q.game and (p.replay().observe(0)[0] == q.replay().observe(0)[0]).all()
+        stops = len(whole.stopped)
+        state = pickle.loads(pickle.dumps(parts.state()))
+        parts = made()
+        parts.restore(state)
+    assert whole.stopped and any(p.capped for p in whole.played)
+    assert whole.longest_turn == parts.longest_turn
+
+
+def test_the_state_of_another_collector_is_refused():
+    state = Collector(4, SEED).state()
+    with pytest.raises(ValueError, match="made the same"):
+        Collector(4, SEED + 1).restore(state)
+    with pytest.raises(ValueError, match="Starts"):
+        Collector(4, SEED, starts=Kept(Start(split().train[:10]))).state()
 
 
 def test_a_past_self_plays_a_seeded_share_of_games_and_is_not_recorded():
