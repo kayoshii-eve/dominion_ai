@@ -186,10 +186,14 @@ impl ListenerRecord {
                 {
                     let gains = [id::SQUIRE, id::HUNTING_GROUNDS, id::CATACOMBS];
                     self.trashed |= *verb != Verb::TrashFromDeck && cards.iter().any(|c| gains.contains(c));
-                    // A Crumbling Castle trashed in the turn brings its Silver too.
+                    // A Crumbling Castle trashed in the turn brings its Silver too, a Sir Vander its Gold.
                     if *p == player {
-                        let castles = cards.iter().filter(|&&c| c == id::CRUMBLING_CASTLE);
-                        self.castle.extend(castles.map(|_| id::SILVER));
+                        let brings = |&c: &CardId| match c {
+                            id::CRUMBLING_CASTLE => Some(id::SILVER),
+                            id::SIR_VANDER => Some(id::GOLD),
+                            _ => None,
+                        };
+                        self.castle.extend(cards.iter().filter_map(brings));
                     }
                 }
                 _ => {}

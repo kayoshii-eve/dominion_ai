@@ -370,33 +370,40 @@ impl Own {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PileOrder {
     Uniform(Slot),
-    /// Several kinds in a public order: the index of its `Column` in `Supply::columns`.
+    /// Several kinds: the index of its `Column` in `Supply::columns`.
     Column(u8),
-    #[expect(dead_code, reason = "built for Knights and Ruins piles: later work")]
-    Shuffled {
-        top: Option<Slot>,
-    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Supply {
-    /// Every card of every pile by kind, those of the columns included.
+    /// Every card of every pile by kind, those of the columns included. Of a kind that lies face
+    /// down in a column (`Column::hidden`), every copy that can be there: the ten Ruins of a game
+    /// are out of fifty, and nobody knows which. `Zones::left_in_pile` counts the pile.
     counts: Counts,
     piles: Inline<Pile, 24>,
-    /// One for each `PileOrder::Column`, at most one for each kingdom pile.
-    columns: Inline<Column, 11>,
+    /// One for each `PileOrder::Column`, at most one for each kingdom pile and the Ruins.
+    columns: Inline<Column, 12>,
 }
 
-/// The cards of a pile of several kinds, from the bottom up (split piles, Castles). A card put
-/// back lies on top, so equal kinds can lie apart. Both players may look through the pile
-/// (Dominion-Empires-Rules p.5); only its top card can be bought, gained or named.
+/// The cards of a pile of several kinds, from the bottom up. A card put back lies on top, so equal
+/// kinds can lie apart. Only the top card can be bought, gained or named.
+///
+/// Both players may look through a split pile and the Castles (Dominion-Empires-Rules p.5). Of a
+/// shuffled pile (Ruins, Knights) they see the top alone (Dominion-Rules-DarkAges p.3): the cards
+/// under it lie face down, `hidden` of them, and which they are is stored nowhere. When the last
+/// known card leaves, `Chance` turns the next one up out of `Supply::face_down`, as it fixes an
+/// unknown position of a deck. A card put back covers a known one, so several can be known.
+///
+/// Loot will be such a pile with no card known at all, which nothing turns up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Column {
     /// The pile's kinds have neighbouring slots: `first`, the kind on top as the game starts and
     /// the pile's name (`Zones::pile_of`), to `last`.
     first: Slot,
     last: Slot,
+    /// The cards both players know, over the `hidden` ones.
     cards: Inline<Slot, COLUMN_CAP>,
+    hidden: u8,
 }
 
 /// Cards of a pile of several kinds: at most 16, four each of four kinds.
@@ -405,13 +412,17 @@ const COLUMN_CAP: usize = 16;
 /// The value of an unused column. `Slot` has no `Default`, so that card code cannot make one.
 impl Default for Column {
     fn default() -> Column {
-        Column { first: Slot::FIRST, last: Slot::FIRST, cards: Inline::filled(Slot::FIRST) }
+        Column { first: Slot::FIRST, last: Slot::FIRST, cards: Inline::filled(Slot::FIRST), hidden: 0 }
     }
 }
 
 impl Column {
     fn holds(&self, k: Slot) -> bool {
         self.first <= k && k <= self.last
+    }
+
+    fn len(&self) -> usize {
+        self.cards.len() + usize::from(self.hidden)
     }
 }
 
@@ -444,7 +455,6 @@ impl Supply {
         match p.order {
             PileOrder::Uniform(u) => u == k,
             PileOrder::Column(i) => self.columns.as_slice()[usize::from(i)].holds(k),
-            PileOrder::Shuffled { .. } => false,
         }
     }
 
@@ -453,15 +463,40 @@ impl Supply {
         match p.order {
             PileOrder::Uniform(u) => u == k,
             PileOrder::Column(i) => self.columns.as_slice()[usize::from(i)].cards.last() == Some(&k),
-            PileOrder::Shuffled { top } => top == Some(k),
         }
     }
 
     fn emptied(&self, p: &Pile) -> bool {
         match p.order {
             PileOrder::Uniform(k) => self.counts.get(k) == 0,
-            PileOrder::Column(i) => self.columns.as_slice()[usize::from(i)].cards.len() == 0,
-            PileOrder::Shuffled { top } => top.is_none(),
+            PileOrder::Column(i) => self.columns.as_slice()[usize::from(i)].len() == 0,
+        }
+    }
+
+    /// The cards that the hidden ones of `column` are out of: those of its kinds that nobody has
+    /// seen leave the pile and that do not lie face up in it.
+    fn face_down(&self, column: &Column) -> Counts {
+        let mut set = Counts::default();
+        if column.hidden > 0 {
+            for k in (column.first.index()..=column.last.index()).filter_map(Slot::new) {
+                let shown = column.cards.as_slice().iter().filter(|&&c| c == k).count() as u8;
+                set = set.with(k, self.counts.get(k) - shown);
+            }
+        }
+        set
+    }
+
+    /// Turns up the next card of each shuffled pile whose last known card has left it.
+    fn turn_up(&mut self, pick: &mut Picker<'_>) {
+        for i in 0..self.columns.len() {
+            let column = self.columns.as_slice()[i];
+            if column.cards.len() == 0 && column.hidden > 0 {
+                if let Some(k) = pick.pile(&self.face_down(&column)) {
+                    let column = &mut self.columns.as_mut_slice()[i];
+                    column.cards.push(k);
+                    column.hidden -= 1;
+                }
+            }
         }
     }
 }
@@ -1080,6 +1115,15 @@ impl Picker<'_> {
         self.peek(player, DrawKind::Top, set)
     }
 
+    /// The next card of a shuffled Supply pile, out of `set`, turned up for both players.
+    fn pile(&mut self, set: &Counts) -> Option<Slot> {
+        let k = self.peek(Player::P0, DrawKind::Pile, set)?;
+        if let Some(j) = self.chance.journal() {
+            j.turned_up(self.kinds.id_of(k));
+        }
+        Some(k)
+    }
+
     /// The card of a deck position, out of the deck's unknown cards.
     fn take(&mut self, player: Player, set: &mut Counts) -> Option<Slot> {
         let s = self.peek(player, DrawKind::Deck, set)?;
@@ -1321,6 +1365,7 @@ impl Zones {
                 if self.kept_aside.is_full() || !self.supply.take(card) {
                     return NONE;
                 }
+                self.uncover(Loc::Supply, pick);
                 // Not full, checked above.
                 self.kept_aside.push(Aside { card, owner: Some(p), seen: Seen::BOTH });
                 did(1, Some(card))
@@ -1704,6 +1749,25 @@ impl Zones {
         self.supply.piles.push(Pile { order, in_supply: true, tokens: [0; 2] });
     }
 
+    /// Setup: a Supply pile of `cards` cards, shuffled and face down but for the top one, out of
+    /// every copy `counts` holds of `kinds`, which have neighbouring slots. The first names the pile.
+    pub(in crate::kernel) fn add_shuffled(
+        &mut self,
+        kinds: &KindTable,
+        of: &[Slot],
+        cards: u8,
+        chance: &mut dyn Chance,
+    ) {
+        let order = PileOrder::Column(self.supply.columns.len() as u8);
+        let column = Column { first: of[0], last: of[of.len() - 1], hidden: cards, ..Column::default() };
+        self.supply.columns.push(column);
+        self.supply.piles.push(Pile { order, in_supply: true, tokens: [0; 2] });
+        self.supply.turn_up(&mut Picker { kinds, chance });
+        if let Some(j) = chance.journal() {
+            j.pile_laid();
+        }
+    }
+
     /// Setup: the cards of the pile that `pile` names go back to it from play (Reckless). Of a pile
     /// of several kinds the order of play is kept from now on.
     pub(in crate::kernel) fn returns_from_play(&mut self, pile: Slot) {
@@ -1741,22 +1805,55 @@ impl Zones {
         (first.index()..=last.index()).rev().filter_map(Slot::new)
     }
 
-    /// The cards of each pile of several kinds, from the bottom up, in the order of the piles.
+    /// The cards left in the pile that `k` belongs to, of every kind.
+    pub(crate) fn left_in_pile(&self, k: Slot) -> usize {
+        let column = self.supply.columns.as_slice().iter().find(|c| c.holds(k));
+        column.map_or_else(|| usize::from(self.supply.counts.get(k)), Column::len)
+    }
+
+    /// How many cards lie face down in the pile that `k` belongs to, and the cards they are out of:
+    /// as many when it is known which they are (Knights), more when it is not (Ruins).
+    pub(crate) fn face_down(&self, k: Slot) -> (u8, Counts) {
+        let column = self.supply.columns.as_slice().iter().find(|c| c.holds(k));
+        column.map_or((0, Counts::default()), |c| (c.hidden, self.supply.face_down(c)))
+    }
+
+    /// The cards known to be in the Supply by kind. Less than `counts(Loc::Supply)` only of the kinds
+    /// of a shuffled pile that does not hold every card its hidden ones can be.
+    pub(crate) fn surely_in_supply(&self) -> Counts {
+        let mut sure = self.supply.counts;
+        for c in self.supply.columns.as_slice() {
+            let shown = |k: Slot| c.cards.as_slice().iter().filter(|&&s| s == k).count() as u8;
+            let kinds = || (c.first.index()..=c.last.index()).filter_map(Slot::new);
+            if kinds().map(|k| usize::from(self.supply.counts.get(k))).sum::<usize>() > c.len() {
+                kinds().for_each(|k| sure = sure.with(k, shown(k)));
+            }
+        }
+        sure
+    }
+
+    /// The cards both players know of each pile of several kinds, from the bottom up, in the order of
+    /// the piles.
     pub(crate) fn columns(&self) -> impl Iterator<Item = &[Slot]> {
         self.supply.columns.as_slice().iter().map(|c| c.cards.as_slice())
     }
 
-    /// The cards of the pile of several kinds that `k` belongs to, from the bottom up.
+    /// The cards both players know of the pile of several kinds that `k` belongs to, from the bottom
+    /// up: the last is on top. Those under the first lie face down (`face_down`).
     pub(crate) fn column(&self, k: Slot) -> Option<&[Slot]> {
         self.supply.columns.as_slice().iter().find(|c| c.holds(k)).map(|c| c.cards.as_slice())
     }
 
     /// Test setup, not a game move: the uppermost `k` of its column comes to the top, so that it
-    /// can be taken. The other cards keep their order.
+    /// can be taken. The other cards keep their order. One that lies face down trades places with the
+    /// lowest known card.
     #[cfg(any(test, kani))]
     pub(crate) fn bring_up(&mut self, k: Slot) {
-        if let Some(column) = self.supply.column_of(k) {
-            if let Some(i) = column.cards.as_slice().iter().rposition(|&c| c == k) {
+        let left = self.supply.counts.get(k) > 0;
+        if let Some(column) = self.supply.column_of(k).filter(|_| left) {
+            let known = column.cards.as_slice().iter().rposition(|&c| c == k);
+            if let Some(i) = known.or(Some(0).filter(|_| column.hidden > 0)) {
+                column.cards.as_mut_slice()[i] = k;
                 column.cards.as_mut_slice()[i..].rotate_left(1);
             }
         }
@@ -1857,8 +1954,8 @@ impl Zones {
             let lie = |k: Slot| column.cards.as_slice().iter().filter(|&&c| c == k).count();
             let kinds = (column.first.index()..=column.last.index()).filter_map(Slot::new);
             let counted: usize = kinds.map(|k| usize::from(self.supply.counts.get(k))).sum();
-            let differs = |&k: &Slot| !column.holds(k) || lie(k) != usize::from(self.supply.counts.get(k));
-            if column.cards.as_slice().iter().any(differs) || column.cards.len() != counted {
+            let past = |&k: &Slot| !column.holds(k) || lie(k) > usize::from(self.supply.counts.get(k));
+            if column.cards.as_slice().iter().any(past) || column.len() > counted {
                 return Some(format!("the pile {:?} does not hold the cards the Supply counts", column.cards));
             }
         }
@@ -2053,8 +2150,11 @@ impl Zones {
     }
 
     /// After every card of a move has left `from`: a discard pile shows its top, a new one drawn by
-    /// `Chance` from the cards left when the old one went.
+    /// `Chance` from the cards left when the old one went, and so does a shuffled pile.
     fn uncover(&mut self, from: Loc, pick: &mut Picker<'_>) {
+        if from == Loc::Supply {
+            self.supply.turn_up(pick);
+        }
         if let Loc::Discard(p) | Loc::DiscardTop(p) = from {
             let o = &mut self.own[p.index()];
             if let Some(t) = o.discard_top.or_else(|| pick.top(p, &o.discard)) {

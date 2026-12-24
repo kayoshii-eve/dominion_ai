@@ -1690,11 +1690,76 @@ macro_rules! holds {
 }
 pub(crate) use holds;
 
+/// The attack that the ten Knights share (Dominion-Rules-DarkAges p.7), for the file of one of them:
+/// `Hit`, for `Plan::attack_others`, and `TrashOne`, which the card lists second in its `frames!`.
+/// `first`: a set the victim picks before the cards are shown (Sir Michael).
+macro_rules! knight {
+    ($card:ident $(, first $First:ident)?) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub(crate) struct Hit;
+
+        impl Victim<$card> for Hit {
+            /// The discard is written after the ask, so it runs whether or not the ask had a choice.
+            fn hit(self, h: Hook<'_, $card>, attacker: Me, victim: Player) {
+                $( let first = $First::of(h.hand_size(victim), victim); )?
+                let mut p = h.plan();
+                $( if let Some(first) = first {
+                    let first: $First = first;
+                    p.pick(first);
+                } )?
+                p.reveal_top(victim, 2);
+                p.ask(TrashOne { victim, attacker });
+                p.discard_aside(victim);
+            }
+        }
+
+        /// The victim trashes one of the cards shown that costs three to six. Is it a Knight, the
+        /// one played goes too, once the other card is discarded.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub(crate) struct TrashOne {
+            victim: Player,
+            attacker: Me,
+        }
+
+        impl Decide<$card> for TrashOne {
+            type Answer = Slot;
+
+            fn subject(&self) -> Player {
+                self.victim
+            }
+
+            fn among(&self, _s: &State) -> Among {
+                Among::zone(Loc::Aside(self.victim))
+            }
+
+            /// A cost with a Potion or Debt is none of these.
+            fn allows(&self, s: &State, card: Slot) -> bool {
+                let cost = s.cost_of(card);
+                Cost::coins(3).le(cost) && cost.le(Cost::coins(6))
+            }
+
+            fn resume(self, h: Hook<'_, $card>, card: Slot) {
+                let knight = h.state().types_of(card).has(Types::KNIGHT);
+                let mut p = h.plan();
+                p.trash(self.victim, card, Loc::Aside(self.victim));
+                if knight {
+                    p.discard_aside(self.victim);
+                    p.trash_this(self.attacker);
+                }
+            }
+        }
+
+        $crate::card::holds!(Hit {});
+        $crate::card::holds!(TrashOne { victim, attacker });
+    };
+}
+pub(crate) use knight;
+
 /// What a card module imports.
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
-        frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, GroupFn, Hook, Live, Me, PlayFn, PlayId,
-        PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
+        frames, holds, knight, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, GroupFn, Hook, Live, Me, PlayFn,
+        PlayId, PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then, Turned};
     pub(crate) use crate::ids::{id, Artifact, Boon, CardId, Cost, Held, Player, Slot, StateCard, Types};

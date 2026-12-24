@@ -1,6 +1,8 @@
 //! The self-check's record of the piles of several kinds: the order of each, kept from the setup
 //! the rulebook gives and the public log, never from the engine's column, which it is compared
-//! with after every step. With it, what the Supply offers of such a pile, how many Supply piles
+//! with after every step. Of a shuffled pile it keeps the cards shown, how many lie face down, and
+//! the cards those can be: each card turned up must be one of them, exactly when the last card
+//! known has left. With it, what the Supply offers of such a pile, how many Supply piles
 //! are empty, and the victory tokens the cards of these piles give when they are gained or trashed.
 
 use crate::decision::{Asker, Choice, Decision, Legal};
@@ -27,9 +29,27 @@ pub(super) const COLUMNS: [&[(CardId, u8)]; 3] = [
     ],
 ];
 
+/// A shuffled pile: its kinds, the first of which names it, the copies of each it is dealt from,
+/// and its cards with two players (Dominion-Rules-DarkAges p.3).
+pub(super) struct Shuffled {
+    pub(super) kinds: &'static [CardId],
+    pub(super) copies: u8,
+    pub(super) cards: u8,
+}
+
+pub(super) const SHUFFLED: [Shuffled; 2] = [
+    Shuffled {
+        kinds: &[id::ABANDONED_MINE, id::RUINED_LIBRARY, id::RUINED_MARKET, id::RUINED_VILLAGE, id::SURVIVORS],
+        copies: 10,
+        cards: 10,
+    },
+    Shuffled { kinds: &super::knights::KNIGHTS, copies: 1, cards: 10 },
+];
+
 /// The card that names the pile of `c`: its first, or `c` itself for a pile of one kind.
 pub(super) fn heading(c: CardId) -> CardId {
-    COLUMNS.iter().find(|p| p.iter().any(|&(k, _)| k == c)).map_or(c, |p| p[0].0)
+    let column = COLUMNS.iter().find(|p| p.iter().any(|&(k, _)| k == c)).map(|p| p[0].0);
+    column.or(SHUFFLED.iter().find(|p| p.kinds.contains(&c)).map(|p| p.kinds[0])).unwrap_or(c)
 }
 
 /// `heading` of a kind of the game, as a kind.
@@ -39,6 +59,10 @@ pub(super) fn heading_slot(s: &State, k: Slot) -> Slot {
 
 /// The cards left in the pile that `heading` names, of every kind.
 pub(super) fn left_in_pile(s: &State, heading: CardId) -> u16 {
+    // The Supply counts every card that can lie face down there.
+    if let Some(k) = s.slot_of(heading).filter(|_| SHUFFLED.iter().any(|p| p.kinds[0] == heading)) {
+        return s.zones.left_in_pile(k) as u16;
+    }
     let kinds = COLUMNS.iter().find(|p| p[0].0 == heading).map_or(vec![heading], |p| p.iter().map(|c| c.0).collect());
     kinds.into_iter().filter_map(|c| s.slot_of(c)).map(|k| u16::from(s.count(Loc::Supply, k))).sum()
 }
@@ -59,10 +83,28 @@ pub(super) fn crumbling_silvers(log: &[Entry]) -> u8 {
     log.iter().map(crumbling).sum()
 }
 
+#[derive(Clone, Debug)]
+struct Pile {
+    /// The card that names it.
+    heading: CardId,
+    /// The cards both players know, from the bottom up.
+    known: Vec<CardId>,
+    /// The cards face down under them, and those they can be, each with its copies.
+    hidden: u8,
+    unseen: Vec<(CardId, u8)>,
+}
+
+impl Pile {
+    fn see(&mut self, c: CardId) -> bool {
+        let copies = self.unseen.iter_mut().find(|u| u.0 == c && u.1 > 0);
+        copies.map(|u| u.1 -= 1).is_some()
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct ColumnRecord {
-    /// The piles of the game, each from the bottom up, with the card that names it.
-    piles: Vec<(CardId, Vec<CardId>)>,
+    /// The piles of the game.
+    piles: Vec<Pile>,
     /// Each player's cards of these piles in play, first played first, from the plays of the log. A
     /// card played again keeps its place.
     played: [Vec<CardId>; Player::COUNT],
@@ -81,18 +123,25 @@ impl ColumnRecord {
         let there = |p: &&&[(CardId, u8)]| s.slot_of(p[0].0).is_some() && mouse != Some(p[0].0);
         let up = |p: &&[(CardId, u8)]| {
             let cards = p.iter().rev().flat_map(|&(c, n)| (0..n).map(move |_| c));
-            (p[0].0, cards.collect::<Vec<_>>())
+            Pile { heading: p[0].0, known: cards.collect(), hidden: 0, unseen: Vec::new() }
         };
-        let piles: Vec<_> = COLUMNS.iter().filter(there).map(up).collect();
+        // Which card lies on top as the game starts is the one thing taken from the engine.
+        let shuffled = |p: &Shuffled| {
+            let top = s.zones.column(s.slot_of(p.kinds[0])?)?.first().map(|&k| s.id(k))?;
+            let unseen = p.kinds.iter().map(|&c| (c, p.copies)).collect();
+            let mut pile = Pile { heading: p.kinds[0], known: vec![top], hidden: p.cards - 1, unseen };
+            pile.see(top);
+            Some(pile)
+        };
+        let piles: Vec<_> = COLUMNS.iter().filter(there).map(up).chain(SHUFFLED.iter().filter_map(shuffled)).collect();
         (!piles.is_empty()).then(|| ColumnRecord { piles, ..ColumnRecord::default() })
     }
 
     /// A hand-built game starts in the middle: its piles as they lie then.
     #[cfg(test)]
     pub(super) fn begin_at(&mut self, s: &State) {
-        for (heading, pile) in &mut self.piles {
-            let column = s.slot_of(*heading).and_then(|k| s.zones.column(k));
-            *pile = column.unwrap_or_default().iter().map(|&k| s.id(k)).collect();
+        for pile in &mut self.piles {
+            (pile.known, pile.hidden, pile.unseen) = lies(s, pile.heading);
         }
         for (p, k) in s.zones.play_order() {
             self.played[p.index()].push(s.id(k));
@@ -100,7 +149,20 @@ impl ColumnRecord {
     }
 
     fn pile(&mut self, c: CardId) -> Option<&mut Vec<CardId>> {
-        self.piles.iter_mut().find(|p| p.0 == heading(c)).map(|p| &mut p.1)
+        self.piles.iter_mut().find(|p| p.heading == heading(c)).map(|p| &mut p.known)
+    }
+
+    /// A card is turned up: the pile shows none, and `c` can be the next.
+    fn turned_up(&mut self, c: CardId) -> Option<String> {
+        let Some(pile) = self.piles.iter_mut().find(|p| p.heading == heading(c)) else {
+            return Some(format!("{} is turned up on no shuffled pile", c.name()));
+        };
+        if !pile.known.is_empty() || pile.hidden == 0 || !pile.see(c) {
+            return Some(format!("{} is turned up on {pile:?}", c.name()));
+        }
+        pile.hidden -= 1;
+        pile.known.push(c);
+        None
     }
 
     fn take(&mut self, c: CardId) -> Option<String> {
@@ -141,7 +203,7 @@ impl ColumnRecord {
         }
         let covered = |c: &Choice| match *c {
             Choice::Card(c) => {
-                self.piles.iter().any(|(h, pile)| *h == heading(c) && pile.last() != Some(&c)).then_some(c)
+                self.piles.iter().any(|p| p.heading == heading(c) && p.known.last() != Some(&c)).then_some(c)
             }
             _ => None,
         };
@@ -168,6 +230,7 @@ impl ColumnRecord {
                         self.played[player.index()].push(*card);
                     }
                 }
+                Entry::TurnedUp { card } => wrong = wrong.or(self.turned_up(*card)),
                 Entry::Bought { event: id::SALT_THE_EARTH, .. } => self.salted = true,
                 Entry::Moved { player, verb, cards, .. } => {
                     let p = player.index();
@@ -233,18 +296,40 @@ impl ColumnRecord {
     }
 
     fn piles_differ(&self, s: &State) -> Option<String> {
-        self.piles.iter().find_map(|(heading, want)| {
+        self.piles.iter().find_map(|pile| {
+            let Pile { heading, known: want, hidden, unseen } = pile;
             let names = |cards: &[CardId]| cards.iter().map(|c| c.name()).collect::<Vec<_>>().join(", ");
-            let column = s.slot_of(*heading).and_then(|k| s.zones.column(k));
-            let has: Vec<CardId> = column.unwrap_or_default().iter().map(|&k| s.id(k)).collect();
+            let (has, under, of) = lies(s, *heading);
             if has != *want {
                 return Some(format!("the pile from the bottom up is {}; by the moves {}", names(&has), names(want)));
+            }
+            if want.is_empty() && *hidden > 0 {
+                return Some(format!(
+                    "{hidden} cards lie face down in the pile {} and none is turned up",
+                    heading.name()
+                ));
+            }
+            let mut left = unseen.clone();
+            left.retain(|u| u.1 > 0 && *hidden > 0);
+            if (under, &of) != (*hidden, &left) {
+                return Some(format!(
+                    "{under} cards lie face down out of {of:?}; by the moves {hidden} out of {left:?}"
+                ));
             }
             let mut kinds = s.kinds.slots().filter(|&k| super::columns::heading(s.id(k)) == *heading);
             let wrong = kinds.find(|&k| s.in_supply(k) != (want.last() == Some(&s.id(k))))?;
             Some(format!("{} is or is not to be had, with {:?} on top", s.id(wrong).name(), want.last()))
         })
     }
+}
+
+/// How the engine's pile `heading` lies: the known cards from the bottom up, how many lie face down,
+/// and the cards those can be.
+fn lies(s: &State, heading: CardId) -> (Vec<CardId>, u8, Vec<(CardId, u8)>) {
+    let Some(k) = s.slot_of(heading) else { return Default::default() };
+    let known = s.zones.column(k).unwrap_or_default().iter().map(|&k| s.id(k)).collect();
+    let (hidden, of) = s.zones.face_down(k);
+    (known, hidden, of.iter().map(|(k, n)| (s.id(k), n)).collect())
 }
 
 #[cfg(test)]

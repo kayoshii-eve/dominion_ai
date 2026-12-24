@@ -71,9 +71,11 @@ const MARKET_SQUARE: &[Moves] =
 const TUNNEL: &[Moves] = &[Moves { card: Some(id::TUNNEL), ..moves(Verb::RevealDiscarded, 1, 0, 0) }, gain(id::GOLD)];
 
 /// The moves a card makes when a Boon, a Hex or a Watchtower trashes it (`docs/rules/cards/dark_ages.md`).
-const TRASHED: [(CardId, Moves); 5] = [
+const TRASHED: [(CardId, Moves); 7] = [
+    (id::SIR_VANDER, gain(id::GOLD)),
     (id::CRUMBLING_CASTLE, gain(id::SILVER)),
     (id::RATS, Moves { required: false, ..draw(1) }),
+    (id::CULTIST, Moves { required: false, ..draw(3) }),
     (id::SQUIRE, moves(Verb::Gain, 1, 0, 1)),
     (id::CATACOMBS, moves(Verb::Gain, 1, 0, 1)),
     (id::HUNTING_GROUNDS, moves(Verb::Gain, 3, 0, 1)),
@@ -338,7 +340,7 @@ impl Beside {
         if let (Some(by), Verb::Trash | Verb::TrashFromDeck) = (by, verb) {
             for &(c, m) in TRASHED.iter().filter(|t| cards.contains(&t.0)) {
                 // The start-of-turn record reads the others from the choices.
-                let place = place.filter(|_| c == id::RATS && by != id::THE_FLAMES_GIFT);
+                let place = place.filter(|_| super::draws_when_trashed(c) > 0 && by != id::THE_FLAMES_GIFT);
                 self.open.push(Open { by: c, player, to_come: vec![m], place });
             }
         }

@@ -360,6 +360,13 @@ impl State {
         self.zones.in_supply(k)
     }
 
+    /// The Ruins that can be gained now: the card on top of their pile, `None` when it is empty or not
+    /// in the game. Every gain of one turns up the next, so a card that gives two asks again after
+    /// the first (`Plan::then`).
+    pub(crate) fn top_ruins(&self) -> Option<Slot> {
+        self.zones.column(self.slot_of(id::ABANDONED_MINE)?)?.last().copied()
+    }
+
     /// The kind that names the pile of `k`, for what belongs to the whole pile (a Trait, Obelisk's
     /// choice, a pile gained from already): of a split pile the card on top as the game starts.
     pub(crate) fn pile_of(&self, k: Slot) -> Slot {

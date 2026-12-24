@@ -1929,7 +1929,7 @@ expect trade_record_leaves_out_a_catacombs_silver "test result: FAILED" \
   "edit src/selfcheck.rs 's/=> self\.brought \+= 1/=> self.brought += 0/'" \
   "trade_s_silvers_wait_for_what_the_trashed_card_asks"
 expect maroon_record_leaves_out_the_rats_card "test result: FAILED" \
-  "edit src/selfcheck.rs 's/i64::from\(before\.id\(k\) == id::RATS\)/i64::from(before.id(k) == id::RATS \&\& false)/'" \
+  "edit src/selfcheck.rs 's/let first = draws_when_trashed\(before\.id\(k\)\);/let first = 0;/'" \
   "the_hand_after_a_maroon_holds_the_card_a_trashed_rats_draws"
 expect count_record_counts_the_pool_as_the_step_began "test result: FAILED" \
   "edit src/selfcheck.rs 's/\.min\(could\);/.min(left);/'" \
@@ -1941,7 +1941,7 @@ expect owed_record_keeps_a_market_square_in_hand "test result: FAILED" \
   "edit src/selfcheck.rs 's/(Took\(id::MARKET_SQUARE\) => \(hand, left\) = )\(hand - 1, left \+ 1\)/\$1(hand, left)/'" \
   "a_trash_after_a_guide_changes_the_new_hand"
 expect owed_record_misses_the_rats_card_after_a_guide "test result: FAILED" \
-  "edit src/selfcheck.rs 's/(Act::Drew => \{\n\s*let n = )left\.min\(less\(1\)\);/\${1}0;/'" \
+  "edit src/selfcheck.rs 's/(Act::Drew\(n\) => \{\n\s*let n = )left\.min\(less\(n\)\);/\${1}0 * n;/'" \
   "a_trash_after_a_guide_changes_the_new_hand"
 expect way_record_counts_one_port_of_two "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(2 \* taken\)\.min\(pile\)/taken.min(pile)/'" \
@@ -3057,6 +3057,32 @@ expect crumbling_castle_token_given_twice "test result: FAILED" \
 expect opulent_castle_shows_one_of_the_discarded "test result: FAILED" \
   "edit src/cards/empires/opulent_castle.rs 's/discard_selected_shown\(sel\)/discard_selected(sel)/'" \
   "cards::empires::opulent_castle::"
+# The shuffled piles: the next card not turned up, one turned up and still counted as hidden, one
+# turned up out of the cards already seen. The attack of the Knights and the Ruins Cultist gives.
+expect shuffled_pile_turns_nothing_up "test result: FAILED" \
+  "edit src/zones.rs 's/if column\.cards\.len\(\) == 0 \&\& column\.hidden > 0 \{/if column.cards.len() == 99 {/'" \
+  "cards::dark_ages::abandoned_mine::"
+expect shuffled_pile_keeps_the_hidden_count "test result: FAILED" \
+  "edit src/zones.rs 's/column\.hidden -= 1;/column.hidden -= 0;/'" \
+  "cards::dark_ages::abandoned_mine::"
+expect cultist_gives_no_ruins "test result: FAILED" \
+  "edit src/cards/dark_ages/cultist.rs 's/h\.plan\(\)\.gain\(victim, ruins, GainTo::Discard\);/let _ = (victim, ruins);/'" \
+  "cards::dark_ages::cultist::"
+expect cultist_draws_two_when_trashed "test result: FAILED" \
+  "edit src/cards/dark_ages/cultist.rs 's/draw\(f\.player, 3\)/draw(f.player, 2)/'" \
+  "cards::dark_ages::cultist::"
+expect survivors_swap_does_nothing "test result: FAILED" \
+  "edit src/cards/dark_ages/survivors.rs 's/u8::from\(a == Both::BackSwapped\)/u8::from(false)/'" \
+  "cards::dark_ages::survivors::"
+expect knight_stays_after_a_knight "test result: FAILED" \
+  "edit src/card.rs 's/p\.trash_this\(self\.attacker\);/let _ = self.attacker;/'" \
+  "cards::dark_ages::dame_anna::"
+expect knight_takes_a_card_of_two_coins "test result: FAILED" \
+  "edit src/card.rs 's/Cost::coins\(3\)\.le\(cost\)/Cost::coins(2).le(cost)/'" \
+  "cards::dark_ages::dame_anna::"
+expect knight_leaves_the_rest_aside "test result: FAILED" \
+  "edit src/card.rs 's/p\.ask\(TrashOne \{ victim, attacker \}\);\n\s*p\.discard_aside\(victim\);/p.ask(TrashOne { victim, attacker });/'" \
+  "cards::dark_ages::dame_anna::"
 # The order in which the cards of a Reckless pile of two kinds go back: by the records' indices, lost
 # in the observation, lost where a record settles. Then a card that costs 4, a Silver, one kind.
 expect columns_go_back_by_the_records_and_not_the_plays "test result: FAILED" \

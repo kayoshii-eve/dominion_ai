@@ -219,6 +219,10 @@ fn debt(s: &State) -> i64 {
 /// cards drawn, by its text; Souk then loses a coin a card in hand. `None` for a card not written out here.
 fn play_gives(card: CardId) -> Option<[u16; 4]> {
     Some(match card {
+        id::ABANDONED_MINE => [0, 0, 1, 0],
+        id::RUINED_LIBRARY => [0, 0, 0, 1],
+        id::RUINED_MARKET => [0, 1, 0, 0],
+        id::RUINED_VILLAGE => [1, 0, 0, 0],
         id::BRIDGE => [0, 1, 1, 0],
         id::NOMADS => [0, 1, 2, 0],
         id::SOUK => [0, 1, 7, 0],

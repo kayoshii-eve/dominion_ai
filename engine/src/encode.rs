@@ -579,6 +579,9 @@ const NO_FIELD: [(CardId, &str); 14] = [
     (id::DEN_OF_SIN, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
 ];
 
+/// The cards that bring the pile of Ruins.
+const LOOTERS: [CardId; 1] = [id::CULTIST];
+
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
 /// The row carries every landscape's identity (`landscapes`, `mouse`, `inherited_*`, `pile_trait`).
@@ -608,7 +611,10 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
             why: "encoding version 7 has no field for Obelisk's pile",
         });
     }
-    if let Some(card) = obs.first_of_columns() {
+    if let Some(first) = obs.first_of_columns() {
+        // No kingdom names the Ruins: the card that brings them is refused.
+        let brings = LOOTERS.iter().copied().find(|c| first == id::ABANDONED_MINE && in_game(c));
+        let card = brings.unwrap_or(first);
         return Err(SetupError::NotEncoded {
             card,
             why: "encoding version 7 has no field for the order of a pile of several kinds",

@@ -560,6 +560,7 @@ fn visible(s: &State, viewer: Player) -> Visible {
         public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
     }
     public.extend(s.zones.columns().flatten().map(|k| k.index() as u8));
+    public.extend(s.kinds.slots().map(|k| s.zones.face_down(k).0));
     public.extend(s.zones.play_order().map(|(_, k)| k.index() as u8));
     let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer), Loc::VillageMat(viewer), Loc::Stranded(viewer)]
         .into_iter()
@@ -675,7 +676,7 @@ impl WorldChance {
 impl Chance for WorldChance {
     fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
         match (ev.player == self.viewer, ev.kind) {
-            (true, _) => self.shared.card(ev),
+            (true, _) | (_, DrawKind::Pile) => self.shared.card(ev),
             (false, DrawKind::Top) => ev.nth(0),
             (false, DrawKind::Deck) => self.own.card(ev),
         }

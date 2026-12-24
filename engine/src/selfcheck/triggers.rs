@@ -21,9 +21,9 @@ const TRASHED: [(CardId, Option<u8>); 5] = [
     (id::NOMADS, None),
 ];
 const GAINED: [CardId; 7] = [id::LOST_CITY, id::PORT, id::NOMADS, id::BORDER_VILLAGE, id::FARMLAND, id::INN, id::SOUK];
-/// Those of the piles of several kinds, whose effects `ColumnRecord` counts: only that each trigger
-/// fires once a move is compared here.
-const TRASHED_APART: [CardId; 1] = [id::CRUMBLING_CASTLE];
+/// Those of the piles of several kinds, whose effects `ColumnRecord` counts, Cultist and Sir Vander: only
+/// that each trigger fires once a move is compared here.
+const TRASHED_APART: [CardId; 3] = [id::CRUMBLING_CASTLE, id::CULTIST, id::SIR_VANDER];
 const GAINED_APART: [CardId; 9] = [
     id::DUCAT,
     id::SKULK,
