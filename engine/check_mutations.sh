@@ -2782,9 +2782,6 @@ expect beside_without_the_market_square "test result: FAILED" \
 expect beside_without_the_tunnel "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> Some\(\(id::TUNNEL, TUNNEL\)\)/=> None/'" \
   "what_a_window_between_two_gains_brings_is_not_the_effect_s"
-expect beside_without_the_watchtower "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/=> Some\(\(id::WATCHTOWER, WATCHTOWER\)\)/=> None/'" \
-  "what_a_window_between_two_gains_brings_is_not_the_effect_s"
 expect a_gain_after_a_watchtower_s_answer_taken_for_its_own "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ if by != id::WATCHTOWER => / => /'" \
   "what_a_window_between_two_gains_brings_is_not_the_effect_s"

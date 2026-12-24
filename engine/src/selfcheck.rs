@@ -10855,6 +10855,19 @@ mod tests {
         assert_eq!([id::SILVER, id::HORSE].map(|c| held(&s, Loc::Discard(P0), c)), [2, 2]);
     }
 
+    /// Haggler gains the one card left to it, a Copper, in the step in which a Watchtower trashes
+    /// the Squire bought. With no Attack to gain the Squire brings nothing, and the Copper is
+    /// Haggler's.
+    #[test]
+    fn the_copper_after_a_squire_a_watchtower_trashes_is_haggler_s() {
+        use kit::*;
+        let mut g = Game::new(&["Haggler", "Squire", "Watchtower"]);
+        g.drain(id::CURSE, 10);
+        g.arrange(P0, &[id::HAGGLER, id::WATCHTOWER], &[id::COPPER; 8], &[], &[]);
+        let script = [card(id::HAGGLER), card(id::SQUIRE), card(id::WATCHTOWER), Choice::Mode(0)];
+        scene(g, &script);
+    }
+
     /// A Watchtower trashes the Crumbling Castle a Groom gains: the Silver of the trash comes while
     /// that of the gain still waits, and the pile lost one of the two.
     #[test]
