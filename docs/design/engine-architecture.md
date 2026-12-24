@@ -1201,6 +1201,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | 型 | 幅 | 最大 | 判定 |
 |---|---|---|---|
 | `Deck::len` | `u16` | 65,535 | 足りる |
+| 持っている Debt（`Tokens::debt`） | `u32` | 約 43 億 | 足りる。札の指示で受け取る Debt は払わなければ積み上がる（プール 67 の Greedy は、1000 ターンで打ち切る 20,000 局で 14,930 まで持った）。符号化の行の欄は `i16` で、32,767 を超える Debt は 32,767 と書く（テスト `a_debt_past_the_row_reads_as_the_largest_number_it_holds`）。そこまでの Debt では、選べる手は変わらない |
 | `Counts` の1種 | `u8` | 255 | 足りる（`Zones::new` が 255 を超える種を拒む） |
 | `Counts::total` | `u16` | 16,065 | 足りる |
 | `Zones::size`、観測の `size` と `deck_position` の位置 | `u16` | 65,535 | 足りる |
@@ -1603,7 +1604,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - 自己検査のプール 63（`VILLAGE_POOL`）: プール 58 と、Bridge、Mining Village、Nomads、Border Village、Farmland、Inn、Souk。Bridge は Highway と同じ `Turn::cheaper` を増やすので、版 5 の行にその列がない間、`encode::check_setup` は拒む。Inn の獲得の能力は、選んだ Action を1枚ずつ山札の上に置き、最後に `ShuffleAsideIntoDeck`（開いた脇の札はない）で山札を混ぜる。獲得の能力の中の獲得は窓の中に窓を開くので、`Runs::chains` の行（Border Village、Farmland、Souk）の `on_gain` はフレームの上限に足し合わせる。自己検査は `selfcheck/villages.rs` で、Farmland を除く6種の使用の後のカウンタと引いた枚数、Mining Village と Nomads のコイン、Border Village と Farmland と Inn が選んだ札、Inn が捨てた枚数と混ぜた後の山札、Souk が廃棄した枚数を、カードの指示を読まずに比べる。Nomads と Mining Village のコインは、廃棄や獲得の窓がほかの効果を先に尋ねる間は遅れて入るので、`villages::gave` が窓に残る分を引いて1手ごとに数える。コインを比べるほかの記録も同じ関数を足す。ターンが終わった手のカウンタは、次のターンの値になっているので比べない。
 - Event のための足し分: 1ターンに1回の Event は `Behavior::ONCE_PER_TURN` で、使った印（`Tokens::events_used`）をターンの終わりに消す。Event も `COMPANIONS`（Horse の山）を持てる。購入がフレームを積む Event は、`stack_bound` に数える。
 - 獲得のたびに働く効果の記録（`ListenerRecord`、`selfcheck/listeners.rs`）: 効果の数を公開のログの使用（Reckless の山は2つ、Way を選んだ使用は0）から数え、ターンのプレイヤーの獲得ごとに、その前に作られた効果の数だけ働くべき数を足し、窓で選ばれた数と比べる。窓が全部閉じた時に一致しなければ失敗する。Haggler が取った札の値段と種別、Collection の勝利点トークンも数える。購入のあった区切りでは、ターンのプレイヤーの獲得が、買った札、Haggler が選んだ札、Hoard の効果1つにつき Gold 1枚、窓でターンのプレイヤーが使った Market Square 1枚につき Gold 1枚、Port ごとのもう1枚の Port と、山にある限り過不足なく一致し、どれも捨て札に置かれたことを公開のログから確かめる。購入で別の獲得を起こす札や、獲得の行き先を変える札は、この版にはない。そういう札の単位は、記録に足す。働く順の正しさは見ない。カードのテストだけが確かめる。
-- 自己検査のプール 0（`EVERY_CARD`）: 準備が受け入れる札の全部を持つ。番号のあるプールが一緒に持たない札の組が同じ対局に入るのは、このプールだけである。札を足すたびに王国が変わるので、版の間で比べる対局を持たない。CI は `selfcheck_runs_clean_with_every_card` と `ci/checks/32-engine-games.sh` で動かす。
+- 自己検査のプール 0（`EVERY_CARD`）: 準備が受け入れる札の全部を持つ。番号のあるプールが一緒に持たない札の組が同じ対局に入るのは、このプールだけである。札を足すたびに王国が変わるので、版の間で比べる対局を持たない。CI は `selfcheck_runs_clean_with_every_card` と `ci/checks/32-engine-games.sh` で動かす。このテストは準備が受け入れる Action の全部が一度は使われることを確かめる。プールが大きいのでランダムな王国の対局では使われない札があり、その札は、それを必ず入れた王国（`random_kingdom_with`）の対局（エージェントごとに 50 局、確かめは同じ）で使われることを確かめる。
 - 自己検査のプール 41（`ALCHEMY_POOL`）: プール 38 と、Familiar、University、Apprentice、Transmute、Philosopher's Stone、Vineyard。38 までと 40 のプールの対局は変わらない。
 - 自己検査のプール 52（`INTRIGUE_POOL`）: プール 40 と 41 の札と、Harem、Duke、Mill、Courtyard、Shanty Town、Baron、Trading Post、Upgrade、Ironworks、Replace、Swindler、Wishing Well、Steward、Nobles、Minion、Torturer、Pawn、Courtier。40 と 41 までのプールの対局は変わらない。
 - 自己検査のプール 55（`ALLIES_POOL`）: プール 52 の札と、Town、Innkeeper、Marquis、Hunter、Sentinel、Modify、Carpenter、Courier、Barbarian。52 までのプールの対局は変わらない。Allies の記録（`selfcheck/allies.rs`）は、獲得の選択肢と Courier の選択肢、Town と Innkeeper と Marquis の後の数、Hunter が取る札と捨てる札、Barbarian の廃棄と Curse を、ルールから数え直す。
@@ -1836,3 +1837,13 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 - 一度に捨てて全部を見せる: Opulent Castle は手札の勝利点の札を先に選び、まとめて捨てる（`Plan::discard_selected_shown`）。1枚ずつの公開の移動をしてから、捨てた時の窓を開く（Q-0421）。
 - 大きさと速さ: 列（`Supply::columns`）と使った順（`InPlay::order` と `InPlay::ordered`、22 バイト）の分だけ `State` は大きい。王国の札の種類の一覧は `Kingdom::kinds` に1度だけ作る。`speed play 33 3000 1 5` は 633 億命令、`speed play 0 3000 1 5` は 846 億命令である（`/usr/bin/time -l`）。この3つの山のない対局も、`in_supply` が山の一番上を見る分などを払う。その内訳は切り分けていない。
 - 上限（プール 65 の王国 20,000 個、テスト `column_bounds_and_the_kingdoms_setup_refuses`）: 準備が拒む王国はない。種類は、3つの山を全部入れて最も多くて 30（`MAX_KINDS` は 63）、スタックの上限は 277、待つ効果の上限は 14 である。
+
+## Debt を指示で受け取る札の単位
+
+Root Cellar、Imperial Envoy、Forum、Craftsman、Gold Mine、Engineer を動かす。自己検査のプール 67（`DEBT_POOL`）は、プール 62 にこの6枚を足す。
+
+- 札の指示で受け取る Debt は `Plan::take_debt`（`Counter::Debt`）の1つで足す。受け取るのはそのターンを操る人で、買った札の Debt と同じである（`turn.rs` の `pay`）。
+- Forum の Buy は、この札自身の獲得の能力（`When::Gain`）で、ターンの持ち主が獲得した時だけ足す。
+- 自己検査: `DebtRecord` が、購入、返済、指示の3つから各プレイヤーの Debt を持つ。指示の分は公開のログの「使った」の行で数え（Reckless の山は2回、Way を選んだ使用は0回、Gold Mine は受け取る方を選んだ回）、エンジンがまだ積んでいる分を引いて比べる。
+- 自己検査の Forum: Buy は `Beside` が、公開のログの獲得から、能力がまだ窓で待っている分を引いて数える。能力が届いた手で数えるので、獲得より後の手でも、手番の開始でも合う。ほかの記録はその Buy を手の前の Buy に足して読み、手番の開始の記録は手番の分を足す。`forum_buys` は、購入、Craftsman の獲得、相手の Forum の能力が届いて札を使わない手で、Buy を確かめる。
+- 自己検査の Engineer: `EngineerRecord` が、5以上か Debt か Potion を含むコストの札が獲得の選択肢に出ないことと、自分を廃棄したら2枚目の獲得があることを確かめる。
