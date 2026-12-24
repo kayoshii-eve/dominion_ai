@@ -10874,6 +10874,19 @@ mod tests {
         assert_eq!(at.count(Loc::Supply, id::LACKEYS), 9);
     }
 
+    /// Priest's coins for a later trash can be picked in the window of that trash, whose answer
+    /// gives no coins otherwise.
+    #[test]
+    fn priests_coins_picked_in_a_window_are_not_a_failure() {
+        use kit::*;
+        let k = Kingdom::from_names(&["Priest", "Chapel", "Village", "Farmland"], &["Tomb"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::VILLAGE, id::PRIEST, id::CHAPEL, id::ESTATE, id::COPPER], &[], &[], &[]);
+        let script = [id::VILLAGE, id::PRIEST, id::ESTATE, id::CHAPEL, id::COPPER, id::PRIEST].map(card);
+        let (found, _, _) = records_until(g, &script, 2);
+        assert_eq!(found, None);
+    }
+
     /// Both kinds of the Reckless pile in play in one turn, which random games seldom reach as the
     /// Settlers go back on top each turn: the record compares the order in which they go back. In
     /// the last case a Vassal under Throne Room plays the Village, then leaves play by the Way, and

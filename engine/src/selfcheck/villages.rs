@@ -212,6 +212,20 @@ fn held_back(s: &State) -> u16 {
     2 * stack.iter().enumerate().filter(|&f| waits(f)).count() as u16
 }
 
+/// Whether Priest's effect for the trashes of the turn may have paid in the step: it is waiting,
+/// and the step trashed a card or answered a window. This record does not count those coins.
+fn priest_may_pay(before: &State, d: Decision, log: &[Entry]) -> bool {
+    let waits = before.pending.entries().iter().any(|e| e.frame.is_some_and(|f| f.card_id() == id::PRIEST));
+    let window = d.kind.step == 1 && matches!(d.kind.asker, Asker::Turn(_));
+    let trashed = log.iter().any(|e| {
+        matches!(
+            e,
+            Entry::Moved { verb: Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck | Verb::TrashThis, .. }
+        )
+    });
+    waits && (window || trashed)
+}
+
 /// The Debt of both players.
 fn debt(s: &State) -> i64 {
     s.tokens.iter().map(|t| i64::from(t.debt)).sum()
@@ -369,7 +383,7 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     let paid_off = debt(before) + i64::from(paid.debt) - debt(s);
     coins += earn(gave(before, s, log)) - paid_off;
     let got = i64::from(s.turn.coins);
-    if got != coins {
+    if got != coins && !priest_may_pay(before, d, log) {
         return Some(format!("{got} coins after {c:?} of {:?}, {coins} due", d.kind.asker));
     }
     // A First Mate around the play draws once it is done.
