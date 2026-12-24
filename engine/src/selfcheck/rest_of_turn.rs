@@ -76,8 +76,12 @@ impl RestRecord {
     /// Galleria's Buys that came in the step from `before` to `s`, for the records that compare
     /// Buys: those of the gains in it when nothing waits any more.
     pub(super) fn landed_buys(&self, before: &State, s: &State, log: &[Entry]) -> u8 {
+        // Or when the Event just bought asks for its next instruction: Demand's second gain.
         let done = s.turn.number == before.turn.number
-            && s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
+            && s.decision().is_some_and(|d| match d.kind.asker {
+                Asker::Turn(_) => d.kind.step == 0,
+                Asker::Card(by) => by == id::DEMAND,
+            });
         if !done || self.turn != before.turn.number {
             return 0;
         }
@@ -483,6 +487,18 @@ mod tests {
         assert_eq!((g.actions(), g.size(Loc::Hand(P0)), g.asks().map(|a| a.1)), (5, 3, Some(Asker::Turn(Phase::Buy))));
         let g = buying("Practice", &[id::VILLAGE], &[id::GOLD]);
         assert_eq!(judged(g, &[card(id::PRACTICE), card(id::VILLAGE)]), None);
+        // A Royal Carriage called between the two plays.
+        let mut g = ready("Village", &["Practice"], &[id::ROYAL_CARRIAGE, id::VILLAGE, id::GOLD], &[id::SMITHY]);
+        g.set_actions(2);
+        let script = [
+            card(id::ROYAL_CARRIAGE),
+            Choice::Stop,
+            card(id::GOLD),
+            card(id::PRACTICE),
+            card(id::VILLAGE),
+            card(id::ROYAL_CARRIAGE),
+        ];
+        assert_eq!(judged(g, &script), None);
         // Twice, with exactly the money and Buys.
         let mut g = buying("Practice", &[id::VILLAGE, id::VILLAGE], &[id::GOLD, id::GOLD]);
         g.set_buys(3);
@@ -600,6 +616,14 @@ mod tests {
         g.step(Choice::Mode(0));
         g.step(card(id::GALLERIA));
         assert_eq!((g.buys(), g.count(Loc::Discard(P0), id::GALLERIA)), (1, 1));
+    }
+
+    /// Demand's Horse is heard before Demand asks for its second gain.
+    #[test]
+    fn a_galleria_buy_lands_between_demand_s_gains() {
+        let g = ready("Galleria", &["Demand"], &[id::GALLERIA, id::GOLD], &[]);
+        let script = [card(id::GALLERIA), card(id::GOLD), card(id::DEMAND), card(id::SILVER)];
+        assert_eq!(judged(g, &script), None);
     }
 
     #[test]

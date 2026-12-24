@@ -4233,8 +4233,8 @@ impl Resolving {
         // An Event has no record: the card it plays is a play of its own, as from the turn's
         // decision.
         if info(by).types.has(Types::EVENT) {
-            if let (Some(_), Choice::Card(card)) = (plays_picked(by, d.kind.step), c) {
-                self.fresh_play(card, 1);
+            if let (Some(times), Choice::Card(card)) = (plays_picked(by, d.kind.step), c) {
+                self.fresh_play(card, times);
             }
             return None;
         }
