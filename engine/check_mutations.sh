@@ -3290,6 +3290,18 @@ expect lasting_record_reads_no_lighthouse "test result: FAILED" \
 expect records_skip_every_action_under_enchantress "test result: FAILED" \
   "edit src/selfcheck.rs 's/let mut found = if asks_way\(before, p\) \{/let mut found = if before.slot_of(id::ENCHANTRESS).is_some() {/'" \
   "only_the_first_action_of_a_charmed_turn_is_replaced"
+expect replayed_horse_of_an_enchantress_uncounted "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/how == Play::Again && kept/false \&\& kept/'" \
+  "a_horse_an_enchantress_kept_in_play_goes_back_when_played_again"
+expect horse_stays_under_an_enchantress "by the plays and choices" \
+  "edit src/cards/menagerie/horse.rs 's/let mut p = h\.plan\(\);/let keep = h.state().slot_of(id::ENCHANTRESS).is_some();\n    let mut p = h.plan();/; s/p\.to_pile\(me\);/if !keep { p.to_pile(me); }/'" \
+  "a_horse_an_enchantress_kept_in_play_goes_back_when_played_again"
+expect enchantress_waits_in_the_action_phase_only "test result: FAILED" \
+  "edit src/state.rs 's/self\.turn\.player == p && !self\.turn\.has\(Flag::ActionPlayed\)/self.turn.player == p \&\& self.turn.phase == crate::turn::Phase::Action \&\& !self.turn.has(Flag::ActionPlayed)/'" \
+  "the_first_action_may_come_in_the_buy_phase_or_at_night"
+expect a_lost_play_keeps_its_protection "test result: FAILED" \
+  "edit src/frame.rs 's/d\.policy\.life == Life::ThisTurn/d.policy.life != Life::NextStart/'" \
+  "a_lost_play_protects_no_longer_than_its_turn"
 expect records_take_a_called_card_for_the_first_action "test result: FAILED" \
   "edit src/selfcheck.rs 's/!calls && player == p && before/player == p \&\& before/; s/let calls = called/let _ = called/'" \
   "only_the_first_action_of_a_charmed_turn_is_replaced"
