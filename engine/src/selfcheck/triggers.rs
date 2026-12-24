@@ -168,7 +168,18 @@ impl TriggerRecord {
             self.offers.take_if(|o| (o.0, o.1) == last);
         }
         let next = self.last.filter(held).map(|(i, p)| (i, p, height(before))).or(self.offers.take());
-        if let Some((i, p, own)) = next {
+        // Another effect can take the other copy while its offer waits: Sewers trashes it under the
+        // window of a Gold a Watchtower trashed. A hand the Clean-up discarded tells nothing.
+        let left = |&(i, p, _): &(usize, Player, usize)| {
+            let reaction = REACTIONS[i].0;
+            let cleaned = log.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. }));
+            let trashed = log.iter().any(|e| {
+                matches!(e, Entry::Moved { player, verb: Verb::Trash, cards, .. }
+                    if *player == p && cards.contains(&reaction))
+            });
+            s.slot_of(reaction).is_some_and(|k| s.count(Loc::Hand(p), k) == 0) && (trashed || !cleaned)
+        };
+        if let Some((i, p, own)) = next.filter(|n| !left(n)) {
             if height(s) > own {
                 self.offers = next;
             } else if let Some(e) = offered_again(s, i, p) {

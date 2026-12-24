@@ -2791,6 +2791,9 @@ expect beside_asks_for_a_third_port "test result: FAILED" \
 expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/ \+ further \+ given\)/ + further)/g'" \
   "a_watchtower_trashes_the_castle_a_groom_gains"
+expect a_square_that_left_the_hand_still_due "test result: FAILED" \
+  "edit src/selfcheck/triggers.rs 's/next\.filter\(\|n\| !left\(n\)\)/next/'" \
+  "a_market_square_sewers_trashed_is_not_offered_again"
 expect a_horse_of_the_step_s_picks_counted_as_given "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/horses_in_log\.saturating_sub\(picked\)/horses_in_log/'" \
   "a_horse_of_a_scrap_s_picks_is_not_that_of_the_six_still_to_come"

@@ -10868,6 +10868,23 @@ mod tests {
         scene(g, &script);
     }
 
+    /// A Watchtower trashes the Copper bought, and a Market Square answers. It trashes the Gold
+    /// too, under whose window Sewers trashes the second Market Square: the Copper's window has
+    /// none left to offer.
+    #[test]
+    fn a_market_square_sewers_trashed_is_not_offered_again() {
+        use kit::*;
+        let mut g = Game::traits(&["Watchtower", "Market Square"], &["Sewers"], &[]);
+        g.own(P0, id::SEWERS);
+        let hand = [id::WATCHTOWER, id::MARKET_SQUARE, id::MARKET_SQUARE];
+        g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+        let trashed = [card(id::WATCHTOWER), Choice::Mode(0)];
+        let square = card(id::MARKET_SQUARE);
+        let script = [&[card(id::COPPER)][..], &trashed, &[square], &trashed, &[card(id::SEWERS), square]].concat();
+        let s = scene(g, &script);
+        assert_eq!([id::GOLD, id::MARKET_SQUARE].map(|c| held(&s, Loc::Trash, c)), [1, 1]);
+    }
+
     /// A Watchtower trashes the Crumbling Castle a Groom gains: the Silver of the trash comes while
     /// that of the gain still waits, and the pile lost one of the two.
     #[test]
