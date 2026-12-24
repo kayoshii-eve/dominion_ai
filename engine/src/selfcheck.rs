@@ -3509,7 +3509,7 @@ struct TraitRecord {
     /// Way choices answered with the Way, and those of them by a Reckless card.
     ways: u64,
     reckless_ways: u64,
-    /// Reckless cards put into play from a hand or a discard pile.
+    /// Reckless cards put into play from a hand, a deck or a discard pile.
     entered: u64,
     /// Reckless cards a Way sent from play back to their pile.
     sent: u64,
@@ -3543,6 +3543,10 @@ impl TraitRecord {
                     || plays_picked(by, step).is_some() =>
             {
                 self.entered += u64::from(on(card));
+            }
+            // The card Crystal Ball looked at, played from the deck.
+            (Asker::Card(id::CRYSTAL_BALL), 0, Choice::Mode(2)) => {
+                self.entered += u64::from(s.known_top(d.subject, 0).is_some_and(|k| on(s.id(k))));
             }
             _ => {}
         }

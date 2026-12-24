@@ -211,7 +211,10 @@ impl Beside {
                     let lost = 1 - super::cards_due(before, *player, &log[..i], 1);
                     self.received(*player, *fate, lost);
                 }
-                Entry::Played { .. } | Entry::Bought { .. } | Entry::Moved { verb: Verb::Cleanup, .. } => {
+                // Procession trashes a card when its plays are over, all they set off included.
+                Entry::Played { .. }
+                | Entry::Bought { .. }
+                | Entry::Moved { verb: Verb::Cleanup | Verb::TrashThis, .. } => {
                     self.close(s, false)?;
                 }
                 Entry::Moved { player, verb, count, cards, .. } => {
