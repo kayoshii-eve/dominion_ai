@@ -1914,6 +1914,7 @@ mod tests {
             "Native Village",
             "Obelisk",
             "Patrician",
+            "Priest",
             "Ritual",
             "Sacrifice",
             "Salt the Earth",
