@@ -8521,6 +8521,17 @@ mod tests {
         assert_eq!((first, g.actions()), (2, 4), "each time gives two");
     }
 
+    /// A Reckless Chapel trashes the two Tunnels of a possessed player, whose turn then ends with
+    /// nothing to discard in its Clean-up: their return to the discard pile asks about neither.
+    #[test]
+    fn the_tunnels_returned_after_a_possessed_turn_are_not_discarded() {
+        let mut g = kit::Game::traits(&["Chapel", "Possession", "Tunnel"], &["Reckless"], &[("Reckless", "Chapel")]);
+        g.arrange(kit::P0, &[id::POSSESSION], &[id::COPPER; 10], &[], &[]);
+        g.arrange(kit::P1, &[id::CHAPEL, id::TUNNEL, id::TUNNEL], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
+        assert_eq!(said(g, &[id::POSSESSION, id::CHAPEL, id::TUNNEL, id::TUNNEL], 2), None);
+    }
+
     /// What a Boon, a Hex, a gained Skulk and Conclave add to a step is in no other card's count
     /// (`docs/rules/cards/nocturne.md`): a purchase with a Haggler in play, an Event's pick, a
     /// Way's counters, the next hand, a turn's start, a Swindler's trash, a Tragic Hero's hand.

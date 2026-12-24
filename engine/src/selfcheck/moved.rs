@@ -9,7 +9,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, CardId, Player};
 use crate::state::State;
-use crate::turn::{About, EngineFrame, Phase, Step as Planned, TurnKind, When};
+use crate::turn::{About, EngineFrame, Step as Planned, TurnKind, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -125,7 +125,7 @@ impl MovedRecord {
         let answered = self.answered(before, s, logs);
         for p in [Player::P0, Player::P1] {
             let log = &logs[p.index()];
-            self.read(before, p, log);
+            self.read(before, s, p, log);
             let (den, pile) = (before.slot_of(id::DEN_OF_SIN), Loc::Discard(p));
             if den.is_some_and(|k| s.count(pile, k) > before.count(pile, k)) && !log.iter().any(|e| discards(e, p)) {
                 return Some(format!("{p:?} gained a Den of Sin to the discard pile"));
@@ -284,18 +284,23 @@ impl MovedRecord {
         gained.iter().position(|g| g.0 == c).map(|i| gained.swap_remove(i)).is_some()
     }
 
-    fn read(&mut self, before: &State, p: Player, log: &[Entry]) {
-        // A possessed player's trashed cards come back to the discard pile, which is no discard.
-        let t = &before.turn;
-        let mut ending = t.phase == Phase::Cleanup;
+    fn read(&mut self, before: &State, s: &State, p: Player, log: &[Entry]) {
+        // The cards a possessed player trashed come back to their discard pile as that turn ends,
+        // which is no discard. They are those no longer set aside, and in a step that returns them
+        // they are the first Tunnels its log discards: a discard before them would have asked first.
+        let mut back = match before.slot_of(id::TUNNEL) {
+            Some(k) if before.turn.kind == TurnKind::Possessed && p == before.turn.player => {
+                let aside = |s: &State| usize::from(s.count(Loc::PossessedTrash(p), k));
+                (aside(before) + trashed_tunnels(log, p)).saturating_sub(aside(s))
+            }
+            _ => 0,
+        };
         for e in log {
             let Entry::Moved { player, verb, cards, top, .. } = e else { continue };
             if *player != p {
                 continue;
             }
-            let back = t.kind == TurnKind::Possessed && p == t.player && ending && *verb == Verb::Discard;
             match verb {
-                Verb::Cleanup => ending = true,
                 Verb::Gain | Verb::GainFromTrash => {
                     self.counts.dens += cards.iter().filter(|&&c| c == id::DEN_OF_SIN).count() as u64;
                     self.gained[p.index()].extend(cards.iter().map(|&c| (c, top.is_some())));
@@ -304,13 +309,30 @@ impl MovedRecord {
                     self.unasked[p.index()] = 0;
                     self.gained[p.index()].retain(|&(_, piled)| !piled);
                 }
-                Verb::Discard | Verb::DiscardFromDeck | Verb::DiscardTogether | Verb::DiscardAside if !back => {
-                    self.unasked[p.index()] += cards.iter().filter(|&&c| c == id::TUNNEL).count() as i64;
+                Verb::Discard | Verb::DiscardFromDeck | Verb::DiscardTogether | Verb::DiscardAside => {
+                    let discarded = cards.iter().filter(|&&c| c == id::TUNNEL).count();
+                    let returned = if *verb == Verb::Discard { discarded.min(back) } else { 0 };
+                    back -= returned;
+                    self.unasked[p.index()] += (discarded - returned) as i64;
                 }
                 _ => {}
             }
         }
     }
+}
+
+/// The Tunnels of `p` the log trashes.
+fn trashed_tunnels(log: &[Entry], p: Player) -> usize {
+    let trashed = |e: &Entry| match e {
+        Entry::Moved { player, verb, cards, .. }
+            if *player == p
+                && matches!(verb, Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether | Verb::TrashThis) =>
+        {
+            cards.iter().filter(|&&c| c == id::TUNNEL).count()
+        }
+        _ => 0,
+    };
+    log.iter().map(trashed).sum()
 }
 
 /// Whether the entry puts cards of `p` from another place than the Supply onto the discard pile.
