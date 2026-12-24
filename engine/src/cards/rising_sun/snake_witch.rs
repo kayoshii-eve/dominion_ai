@@ -18,6 +18,12 @@ fn play(h: Hook<'_, SnakeWitch>, me: Me) {
     p.then(Look { me });
 }
 
+/// Assumption (Q-0520): the hand is not offered to be shown when this cannot go back.
+fn may_return(s: &State, me: Me) -> bool {
+    let hand = Loc::Hand(me.owner());
+    u16::from(s.names(hand)) == s.size(hand) && s.can_return(me)
+}
+
 modes!(
     pub(crate) enum Accept {
         Return,
@@ -31,9 +37,7 @@ pub(crate) struct Look {
 
 impl Then<SnakeWitch> for Look {
     fn resume(self, h: Hook<'_, SnakeWitch>) {
-        let hand = Loc::Hand(self.me.owner());
-        let s = h.state();
-        if u16::from(s.names(hand)) == s.size(hand) && s.can_return(self.me) {
+        if may_return(h.state(), self.me) {
             h.plan().ask(Reveal { me: self.me });
         }
     }
@@ -52,6 +56,12 @@ impl Decide<SnakeWitch> for Reveal {
     }
 
     fn among(&self, _s: &State) {}
+
+    /// Also in the answer: another player's sample of this question may hold a hand with a name
+    /// twice (`State::observe`).
+    fn allows(&self, s: &State, a: Option<Accept>) -> bool {
+        a.is_none() || may_return(s, self.me)
+    }
 
     /// The other player's immunity is read before the card leaves play, which forgets it.
     fn resume(self, h: Hook<'_, SnakeWitch>, a: Option<Accept>) {

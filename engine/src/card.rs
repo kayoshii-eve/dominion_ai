@@ -577,8 +577,8 @@ impl<'a, C> Plan<'a, C> {
     }
 
     /// Coins taken away, never under 0 (Poor House). Debt may be paid first, with the coins that
-    /// are there: this verb is the only way to take coins, so no card leaves the place out. Both
-    /// players can count `n`.
+    /// are there: this verb makes the place for it, and `pay_coins` follows a choice that was one.
+    /// Both players can count `n`.
     pub(crate) fn lose_coins(&mut self, n: u8) -> Did<'_, 'a, C>
     where
         C: Behavior,

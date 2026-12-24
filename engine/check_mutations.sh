@@ -3358,6 +3358,18 @@ expect galleria_hears_no_three "test result: FAILED" \
 expect groundskeeper_counts_actions "test result: FAILED" \
   "edit src/cards/empires/groundskeeper.rs 's/Types::VICTORY/Types::ACTION/'" \
   groundskeeper_counts
+expect change_leaves_no_place_to_pay_debt_first "test result: FAILED" \
+  "edit src/cards/rising_sun/change.rs 's/p.may_act\(Act::PayDebtFromCoffers\);//'" \
+  change_under_throne_room_lets
+expect snake_witch_returns_without_showing "test result: FAILED" \
+  "edit src/cards/rising_sun/snake_witch.rs 's/p.reveal_hand\(owner\);//'" \
+  snake_witch_shown_shows
+expect capital_city_shows_its_discards "test result: FAILED" \
+  "edit src/cards/allies/capital_city.rs 's/p.discard_selected\(sel\)/p.discard_selected_shown(sel)/'" \
+  capital_city_s_discard_shows
+expect selfcheck_lets_galleria_buys_differ "test result: FAILED" \
+  "edit src/selfcheck/rest_of_turn.rs 's/i64::from\(s.turn.buys\) != want/false/'" \
+  a_purchase_beside_galleria_with_a_wrong
 
 if [[ $list == yes ]]; then
   exit 0

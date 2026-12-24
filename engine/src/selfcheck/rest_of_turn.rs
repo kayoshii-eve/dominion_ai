@@ -6,16 +6,44 @@
 
 use super::{chooses_way, has_landscape, is_landscape, reckless_pile};
 use crate::decision::{Asker, Choice, Decision};
+use crate::frame::Frame;
 use crate::ids::{id, CardId, Cost, Player, Slot, Types};
 use crate::state::State;
-use crate::turn::Phase;
+use crate::turn::{About, EngineFrame, Phase, When, Window};
 use crate::view::{Entry, Verb};
 
 /// The cards with a +Buy of their own at a gain, beside which Galleria's Buys are not judged.
-const OTHER_BUYS: [CardId; 3] = [id::FORUM, id::NOMADS, id::CAVALRY];
+const OTHER_BUYS: [CardId; 2] = [id::FORUM, id::CAVALRY];
 
 fn three_or_four(s: &State, k: Slot) -> bool {
     [Cost::coins(3), Cost::coins(4)].contains(&s.cost_of(k))
+}
+
+/// The Buys Galleria has still to give `p` for gains whose windows are open on the stack of `s`: in
+/// each, the copies of its listener that the marks below it have not seen act.
+fn owed_buys(s: &State, p: Player) -> i64 {
+    let listeners = s.pending.entries().iter().filter(|e| e.has_place(p)).enumerate();
+    let places: Vec<usize> = listeners
+        .filter(|(_, e)| e.frame.is_some_and(|f| f.card_id() == id::GALLERIA))
+        .map(|(place, _)| place)
+        .collect();
+    let stack = s.stack.as_slice();
+    let windows = stack.windows(2).filter_map(|pair| {
+        let Frame::Engine(EngineFrame::Marks(marks)) = pair[0] else { return None };
+        let (card, n) =
+            match pair[1] {
+                Frame::Engine(EngineFrame::Window(Window {
+                    when: When::Gain, player, about: About::Moved(m), ..
+                })) if player == p && m.by.player() == p => (m.card, 1),
+                Frame::Engine(EngineFrame::WindowEach { when: When::Gain, player, card, n, .. }) if player == p => {
+                    (card, n)
+                }
+                _ => return None,
+            };
+        let each: i64 = places.iter().map(|&i| i64::from(marks.left(i))).sum();
+        three_or_four(s, card).then(|| i64::from(n) * each)
+    });
+    windows.sum()
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -48,7 +76,9 @@ impl RestRecord {
 
     /// A choice, the agent's or the run loop's own, made in `before`.
     pub(super) fn see(&mut self, before: &State, d: Decision, c: Choice) {
-        if c != Choice::Stop && chooses_way(before).is_some() {
+        // The run loop's own answers come with the state before the step, which may still show the
+        // Way question the step has answered.
+        if c != Choice::Stop && chooses_way(before).is_some() && before.decision() == Some(d) {
             if let Some(card) = self.latest.take() {
                 let n = 1 + i64::from(reckless_pile(before) == Some(card));
                 *self.count_of(card) -= n;
@@ -74,27 +104,21 @@ impl RestRecord {
     }
 
     /// Galleria's Buys that came in the step from `before` to `s`, for the records that compare
-    /// Buys: those of the gains in it when nothing waits any more.
+    /// Buys: those the windows of `before` still owed and those of the gains in the step, less
+    /// those the windows of `s` still owe.
     pub(super) fn landed_buys(&self, before: &State, s: &State, log: &[Entry]) -> u8 {
-        // Or when the Event just bought asks for its next instruction: Demand's second gain.
-        let done = s.turn.number == before.turn.number
-            && s.decision().is_some_and(|d| match d.kind.asker {
-                Asker::Turn(_) => d.kind.step == 0,
-                Asker::Card(by) => by == id::DEMAND,
-            });
-        if !done || self.turn != before.turn.number {
+        if s.turn.number != before.turn.number || self.turn != before.turn.number {
             return 0;
         }
+        let player = before.turn.player;
         let gains = log.iter().filter_map(|e| match e {
-            Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. }
-                if *player == before.turn.player =>
-            {
+            Entry::Moved { player: p, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } if *p == player => {
                 Some(cards)
             }
             _ => None,
         });
         let heard = gains.flatten().filter_map(|&c| before.slot_of(c)).filter(|&k| three_or_four(before, k)).count();
-        (self.gallerias * heard as i64) as u8
+        (owed_buys(before, player) + self.gallerias * heard as i64 - owed_buys(s, player)).max(0) as u8
     }
 
     /// The first difference after the choice `c` of `d`, made in `before`, led to `s`.

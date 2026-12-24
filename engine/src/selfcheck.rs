@@ -3034,8 +3034,9 @@ impl Empires {
 /// empires.md`, Debt; `rising_sun.md`). A purchase gives the turn's controller the printed Debt of
 /// what is bought, and nothing is bought while the turn's player holds Debt. Root Cellar gives 3,
 /// Imperial Envoy 2 and Craftsman 2 each time their instructions are followed: at each play, twice
-/// on a Reckless pile, not where a Way stood in. Gold Mine gives 4 each time they are taken. All of
-/// it goes to the turn's controller. A payment takes one from the turn's player, and nothing else
+/// on a Reckless pile, not where a Way stood in, and Litter 1 the same way. Gold Mine gives 4 each
+/// time they are taken. With a card gained, Change gives the difference in coins and Credit the cost
+/// (`rest_of_turn`). All of it goes to the turn's controller. A payment takes one from the turn's player, and nothing else
 /// changes anybody's Debt. What the engine still has planned has not arrived yet.
 #[derive(Clone, Copy, Debug, Default)]
 struct DebtRecord([i64; Player::COUNT]);
@@ -5331,10 +5332,14 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
         let room = LANDSCAPES - k.landscapes.len();
         for _ in 0..rng.below(room.min(events.len()) as u32 + 1) {
             let name = events.swap_remove(rng.below(events.len() as u32) as usize);
-            // Practice is refused with a Way that sends a card back and an Action Duration card.
-            let Ok(with) = k.with_landscape(name) else { continue };
-            if with.capacity().is_ok() {
-                k = with;
+            match k.with_landscape(name) {
+                Ok(with) if with.capacity().is_ok() => k = with,
+                Ok(_) => {}
+                // Practice is refused beside a Way that sends a card back and an Action Duration.
+                Err(crate::setup::SetupError::Way {
+                    card: id::WAY_OF_THE_HORSE | id::WAY_OF_THE_BUTTERFLY, ..
+                }) if name == "Practice" => {}
+                Err(e) => panic!("the Event {name} the run loop runs: {e:?}"),
             }
         }
     }
