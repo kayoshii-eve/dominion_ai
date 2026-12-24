@@ -227,7 +227,7 @@ const RUNS: [Runs; 341] = [
     row(id::RUINED_LIBRARY, 1, 0, 0),
     row(id::RUINED_MARKET, 1, 0, 0),
     row(id::RUINED_VILLAGE, 1, 0, 0),
-    // The look, the ask; then the discard, or the ask for the order.
+    // The look, the ask; then the discard, or the two put back.
     row(id::SURVIVORS, 2, 1, 0),
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
@@ -2393,7 +2393,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 273, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 275, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2505,6 +2505,7 @@ mod tests {
             }
             let pile = match info(r.card).class {
                 Class::Kingdom => vec![r.card.name()],
+                _ if RUINS.contains(&r.card) => vec!["Cultist"],
                 _ if r.card == id::POTION => vec!["Possession"],
                 _ if r.card == id::ESTATE => vec!["Village"],
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
@@ -2575,6 +2576,7 @@ mod tests {
             let piles = match info(r.card).class {
                 Class::Kingdom if r.on_trash > 0 => vec![r.card.name(), "Chapel"],
                 Class::Kingdom => vec![r.card.name()],
+                _ if RUINS.contains(&r.card) => vec!["Cultist"],
                 _ if r.card == id::POTION => vec!["Possession"],
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
                 _ if r.card == id::GOAT => vec!["Pixie"],
@@ -4097,22 +4099,27 @@ mod tests {
         assert_eq!(refused, 0);
     }
 
-    /// The kingdoms of pool 65, as drawn and with the three piles of several kinds put into each:
-    /// setup refuses none, and the eight Castles leave the kinds well under `MAX_KINDS`.
+    /// The kingdoms of pools 65 and 71, as drawn and with the piles of several kinds put into each:
+    /// setup refuses none, and the eight Castles, five Ruins and ten Knights leave the kinds under
+    /// `MAX_KINDS`.
     #[test]
     fn column_bounds_and_the_kingdoms_setup_refuses() {
-        let three = [id::SETTLERS, id::PATRICIAN, id::HUMBLE_CASTLE];
-        for forced in [false, true] {
-            let mut rng = Rng::new(65);
+        let piles = [id::SETTLERS, id::PATRICIAN, id::HUMBLE_CASTLE, id::CULTIST, id::DAME_ANNA];
+        let pools: [(u64, &[&str], usize); 2] =
+            [(65, &crate::selfcheck::COLUMN_POOL, 3), (71, &crate::selfcheck::SHUFFLED_POOL, 5)];
+        for ((pool, names, several), forced) in pools.into_iter().flat_map(|p| [(p, false), (p, true)]) {
+            let several = &piles[..several];
+            let mut rng = Rng::new(pool);
             let (mut refused, mut kinds, mut worst) = (0u32, 0, [0usize; 3]);
             for _ in 0..20_000 {
-                let mut k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::COLUMN_POOL);
+                let mut k = crate::selfcheck::random_kingdom_of(&mut rng, names);
                 if forced {
                     let plain: Vec<usize> = (0..k.piles.len())
-                        .filter(|&i| !three.contains(&k.piles.as_slice()[i]))
+                        .filter(|&i| !several.contains(&k.piles.as_slice()[i]))
                         .filter(|&i| k.traits.as_slice().iter().all(|&(_, p)| p != k.piles.as_slice()[i]))
                         .collect();
-                    let missing = three.into_iter().filter(|c| !k.piles.as_slice().contains(c)).collect::<Vec<_>>();
+                    let missing =
+                        several.iter().filter(|&c| !k.piles.as_slice().contains(c)).copied().collect::<Vec<_>>();
                     for (i, c) in plain.into_iter().zip(missing) {
                         k.set_pile(i, c);
                     }
@@ -4127,7 +4134,7 @@ mod tests {
                 }
             }
             println!(
-                "20,000 kingdoms of pool 65, three such piles forced {forced}: refused {refused}; most kinds {kinds}; worst stack, pending, waiting {worst:?}"
+                "20,000 kingdoms of pool {pool}, such piles forced {forced}: refused {refused}; most kinds {kinds}; worst stack, pending, waiting {worst:?}"
             );
             assert_eq!(refused, 0);
             assert!(kinds <= MAX_KINDS);
