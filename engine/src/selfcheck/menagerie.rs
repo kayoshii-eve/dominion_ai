@@ -327,7 +327,7 @@ impl MenagerieRecord {
         let due = (
             before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
                 - beside.landed,
-            before.turn.buys + gives.buys + more.buys as u8,
+            before.turn.buys + gives.buys + more.buys as u8 - beside.landed_buys,
             before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers + more.coins as u16 + gave),
             silvers(before).saturating_sub(was.silvers + gives.silvers + further + given).saturating_sub(brings),
         );

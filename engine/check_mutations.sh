@@ -652,7 +652,7 @@ expect check_setup_refuses_a_landscape "test result: FAILED" \
   "edit src/encode.rs 's/\n    fits\(ZONES\.iter\(\)\.map/\n    if !obs.landscapes().is_empty() { return fits(DECK + 1); }\n    fits(ZONES.iter().map/'" \
   "_is_accepted_at_setup_and_its_row_carries"
 expect debt_of_the_other_player "test result: FAILED" \
-  "edit src/encode.rs 's/i16::from\(obs\.debt\(p\)\)/i16::from(obs.debt(p.other()))/'" \
+  "edit src/encode.rs 's/obs\.debt\(p\)\.min\(/obs.debt(p.other()).min(/'" \
   "a_row_carries_each_players_debt"
 expect heir_card_off_by_one "test result: FAILED" \
   "edit src/encode.rs 's/heir\.flatten\(\)\.map_or\(-1, card_number\)/heir.flatten().map_or(-1, |c| card_number(c) + 1)/'" \
@@ -3081,6 +3081,52 @@ expect obelisk_counts_one_kind_of_a_split_pile "test result: FAILED" \
 expect lost_in_the_woods_marked_as_the_artifact "test result: FAILED" \
   "edit src/turn.rs 's/const STAYING_STATE: u8 = 1 << 6;/const STAYING_STATE: u8 = 1 << 7;/'" \
   "the_key_and_lost_in_the_woods_both_act_at_one_start_of_turn"
+expect root_cellar_takes_no_debt "test result: FAILED" \
+  "edit src/cards/rising_sun/root_cellar.rs 's/p\.take_debt\(3\);//'" \
+  "cards::rising_sun::root_cellar::"
+expect imperial_envoy_takes_one_debt "test result: FAILED" \
+  "edit src/cards/rising_sun/imperial_envoy.rs 's/p\.take_debt\(2\);/p.take_debt(1);/'" \
+  "cards::rising_sun::imperial_envoy::"
+expect forum_buy_out_of_turn "test result: FAILED" \
+  "edit src/cards/empires/forum.rs 's/if f\.player == h\.state\(\)\.turn_player\(\) \{/if true {/'" \
+  "cards::empires::forum::"
+expect forum_discards_one "test result: FAILED" \
+  "edit src/cards/empires/forum.rs 's/\.min\(2\) as u8/.min(1) as u8/'" \
+  "cards::empires::forum::"
+expect craftsman_gains_at_six "test result: FAILED" \
+  "edit src/cards/rising_sun/craftsman.rs 's/Cost::coins\(5\)/Cost::coins(6)/'" \
+  "cards::rising_sun::craftsman::"
+expect gold_mine_debt_needs_a_gold "test result: FAILED" \
+  "edit src/cards/rising_sun/gold_mine.rs 's/if a == Vein::Take \{/if a == Vein::Take && h.state().slot_of(id::GOLD).is_some_and(|g| h.state().count(Loc::Supply, g) > 0) {/'" \
+  "cards::rising_sun::gold_mine::"
+expect engineer_second_without_a_trash "test result: FAILED" \
+  "edit src/cards/empires/engineer.rs 's/if did\.moved > 0 \{/if true {/; s/a == Fate::Keep \|\| s\.still_in_play\(self\.me\)/true/'" \
+  "cards::empires::engineer::"
+expect debt_past_the_row_wraps "test result: FAILED" \
+  "edit src/encode.rs 's/obs\.debt\(p\)\.min\(i16::MAX as u32\) as i16/obs.debt(p) as i16/'" \
+  "a_debt_past_the_row_reads_as_the_largest_number_it_holds"
+# What the self-check knows of Forum and Engineer (the review of pull request 154).
+expect forum_buy_read_at_its_gain "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/had\[p\.index\(\)\] \+ forum_gains\(log, p\) - waits\[p\.index\(\)\]/forum_gains(log, p) + 0 * (had[p.index()] + waits[p.index()])/'" \
+  "a_forum_s_buy_is_counted_when_it_comes"
+expect forum_buy_forgotten_at_a_turn_s_start "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\[1 \+ actions \+ given\(\|f\| f\.actions\), 1 \+ buys, coins\]/[1 + actions + given(|f| f.actions), 1 + buys - i64::from(forums), coins]/'" \
+  "a_forum_s_buy_is_counted_when_it_comes"
+expect forum_buy_to_the_turn_s_player_at_any_gain "test result: FAILED" \
+  "edit src/cards/empires/forum.rs 's/if f\.player == h\.state\(\)\.turn_player\(\) \{/if true {/'" \
+  "a_forum_s_buy_is_counted_when_it_comes"
+expect engineer_that_left_still_a_play_to_call "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \| \(id::ENGINEER, 1\) if c == Choice::Mode\(1\)/ if c == Choice::Mode(1)/'" \
+  "an_engineer_that_trashed_itself_is_no_play_to_call"
+expect engineer_trash_brings_no_second_gain "test result: FAILED" \
+  "edit src/cards/empires/engineer.rs 's/if did\.moved > 0 \{/if did.moved > 9 {/'" \
+  "an_engineer_s_gains_are_judged"
+expect engineer_gains_at_five "test result: FAILED" \
+  "edit src/cards/empires/engineer.rs 's/Cost::coins\(4\)/Cost::coins(5)/'" \
+  "an_engineer_s_gains_are_judged"
+expect engineer_gains_debt_and_potion_costs "test result: FAILED" \
+  "edit src/cards/empires/engineer.rs 's/s\.cost_of\(card\)\.le\(Cost::coins\(4\)\)/s.cost_of(card).coins <= 4/'" \
+  "an_engineer_s_gains_are_judged"
 
 # Unit T: where a moved card goes.
 expect watchtower_puts_on_the_deck_what_it_should_trash "test result: FAILED" \

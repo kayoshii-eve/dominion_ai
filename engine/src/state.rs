@@ -994,8 +994,9 @@ pub(crate) struct FateDecks {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Tokens {
     pub(crate) vp: i16,
-    /// Having any blocks buying cards and Events (Dominion-Empires-Rules p.4).
-    pub(crate) debt: u8,
+    /// Having any blocks buying cards and Events (Dominion-Empires-Rules p.4). Cards give it
+    /// with no limit, and a player who never pays gathers it for a whole game.
+    pub(crate) debt: u32,
     /// Coffers: a token is one coin, returned at any decision of its player's own turn.
     pub(crate) coffers: u16,
     /// Villagers: a token is one Action, returned in its player's own Action phase.
