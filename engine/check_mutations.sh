@@ -3252,6 +3252,9 @@ expect quest_takes_any_card_for_an_attack "test result: FAILED" \
 expect mountain_village_draws_over_one_card "test result: FAILED" \
   "edit src/cards/renaissance/mountain_village.rs 's/== 0;/<= 1;/'" \
   "cards::renaissance::mountain_village::"
+expect quest_counts_what_possession_returns "test result: FAILED" \
+  "edit src/selfcheck/looks.rs 's/if !drawn && \*p/if *p/'" \
+  "a_quest_s_discards_end_at_the_draws_of_its_step"
 expect raze_leaves_the_rest_on_the_deck "test result: FAILED" \
   "edit src/cards/adventures/raze.rs 's/p\.discard_top\(self\.owner, self\.rest\);/let _ = self.rest;/'" \
   "selfcheck_runs_clean_with_the_looks"

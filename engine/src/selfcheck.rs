@@ -8786,6 +8786,54 @@ mod tests {
         assert_eq!(r.failures(), 0, "{r}");
     }
 
+    /// A possessed turn whose last purchase is a Quest that empties the hand with nothing in play:
+    /// Clean-up moves only its draw, and then the Village that Advance trashed comes back to the
+    /// discard pile, in the Quest's own step. P1 is at the Quest's price, holding one Curse.
+    fn a_quest_that_ends_a_possessed_turn() -> kit::Game {
+        use kit::{P0, P1};
+        let k = Kingdom::from_names(&["Possession", "Village"], &["Advance", "Quest"]).expect("a kingdom");
+        let mut g = kit::Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.arrange(P1, &[id::VILLAGE, id::CURSE], &[id::COPPER; 6], &[], &[]);
+        g.next_turn();
+        g.action_phase();
+        g.until(P1, Phase::Buy);
+        g.set_buys(2);
+        g.step(kit::card(id::ADVANCE));
+        while g.s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::ADVANCE)) {
+            let village = g.legal().into_iter().find(|&c| c == kit::card(id::VILLAGE));
+            g.step(village.expect("Advance takes and gains a Village"));
+        }
+        g.step(kit::card(id::QUEST));
+        g
+    }
+
+    /// Possession's return is no discard of the Quest's, and a second discard before the draws is.
+    #[test]
+    fn a_quest_s_discards_end_at_the_draws_of_its_step() {
+        let g = a_quest_that_ends_a_possessed_turn();
+        assert_eq!(said_choosing(g, &[Choice::Mode(1)], 1), None);
+
+        let mut g = a_quest_that_ends_a_possessed_turn();
+        let mut record = looks::LooksRecord::default();
+        let bought = g.s.decision().expect("the price");
+        let (before, c) = (g.s, Choice::Mode(1));
+        let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+        g.s.step_with(c, &mut watched, &mut Steps::new()).expect("a legal price");
+        assert_ne!(g.s.turn.number, before.turn.number, "the step ended the turn");
+        let mut log = watched.journal.in_order_seen_by(Player::P0);
+        assert!(!log.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. })), "{log:?}");
+        let discards = log.iter().filter(|e| matches!(e, Entry::Moved { verb: Verb::Discard, .. })).count();
+        assert_eq!(discards, 2, "the Curse and the returned Village: {log:?}");
+        let mut once = record;
+        assert_eq!(once.stepped(&before, &g.s, bought, c, &[], &log), None);
+        log.insert(0, log[0].clone());
+        let wrong = record.stepped(&before, &g.s, bought, c, &[], &log);
+        assert!(wrong.as_deref().is_some_and(|w| w.ends_with("discarded 2, 1 by its text")), "{wrong:?}");
+    }
+
     /// What the self-check says of `turns` turns from `g` in which each card of `wanted` is chosen,
     /// in order, at the first decision that offers it, and `Mode(0)`, `Stop` or the first choice at the others.
     fn said(g: kit::Game, wanted: &[CardId], turns: u16) -> Option<String> {

@@ -124,11 +124,15 @@ impl LooksRecord {
             }
         }
         if let Some(mut b) = self.bought.take() {
-            // What follows a Clean-up in the step is the next turn's.
+            // What follows a Clean-up in the step is the next turn's. With no card in hand or play it
+            // shows only its draw, and Possession's return of trashed cards reads as discards after
+            // that: what is discarded after the buyer draws is not the purchase's.
             let cleanup = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. });
+            let mut drawn = false;
             for e in log.iter().take_while(|e| !cleanup(e)) {
                 let Entry::Moved { player: p, verb, count, cards, .. } = e else { continue };
-                if *p == b.buyer && matches!(verb, Verb::Discard | Verb::DiscardTogether) {
+                drawn |= *p == b.buyer && *verb == Verb::Draw;
+                if !drawn && *p == b.buyer && matches!(verb, Verb::Discard | Verb::DiscardTogether) {
                     b.discarded += count;
                 }
                 if *p == b.gainer && *verb == Verb::Gain {
