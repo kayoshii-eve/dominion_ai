@@ -310,27 +310,24 @@ const EMPIRES: [&str; 13] = [
 
 /// The Events `with_ways` draws by their number, after every other landscape.
 const EVENTS: [&str; 29] = joined(
-    &joined::<26>(
-        &joined::<23>(
-            &[
-                "Delve",
-                "Windfall",
-                "Dominate",
-                "Ritual",
-                "Wedding",
-                "Salt the Earth",
-                "Advance",
-                "Banquet",
-                "Amass",
-                "Gather",
-                "Sea Trade",
-                "Ball",
-            ],
-            &MENAGERIE_EVENTS,
-        ),
-        &["Expedition", "Quest", "Scouting Party"],
+    &joined::<23>(
+        &[
+            "Delve",
+            "Windfall",
+            "Dominate",
+            "Ritual",
+            "Wedding",
+            "Salt the Earth",
+            "Advance",
+            "Banquet",
+            "Amass",
+            "Gather",
+            "Sea Trade",
+            "Ball",
+        ],
+        &MENAGERIE_EVENTS,
     ),
-    &["Credit", "Asceticism", "Practice"],
+    &["Expedition", "Quest", "Scouting Party", "Credit", "Asceticism", "Practice"],
 );
 
 /// `INTRIGUE_POOL` and the Menagerie Events that needed next to nothing new of the kernel: pool
