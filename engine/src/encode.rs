@@ -19,7 +19,7 @@ use crate::{Asker, CARD_COUNT};
 use crate::{CardId, Choice, Decision, DecisionKind, GameResult, Legal, Observation, Phase, Player, Position, Zone};
 
 /// Bumped whenever a field moves, changes meaning, or changes size. Every row carries it.
-pub const VERSION: i16 = 7;
+pub const VERSION: i16 = 8;
 /// Kinds one game can hold (ADR 0010: a deck position keeps its kind in 6 bits, one value is
 /// the unknown marker).
 pub const KINDS: usize = 63;
@@ -348,8 +348,9 @@ pub mod field {
     pub const COFFERS: Field = Field::after(&PILE_TRAIT, "coffers", 2, "(2,)", "coffers", "Coffers each player holds");
     pub const VILLAGERS: Field =
         Field::after(&COFFERS, "villagers", 2, "(2,)", "villagers", "Villagers each player holds");
+    pub const FAVORS: Field = Field::after(&VILLAGERS, "favors", 2, "(2,)", "favors", "Favors each player holds");
     pub const MINUS_CARD: Field =
-        Field::after(&VILLAGERS, "minus_card", 2, "(2,)", "minus_card", "1 when the player holds their -1 Card token");
+        Field::after(&FAVORS, "minus_card", 2, "(2,)", "minus_card", "1 when the player holds their -1 Card token");
     pub const MINUS_COIN: Field =
         Field::after(&MINUS_CARD, "minus_coin", 2, "(2,)", "minus_coin", "1 when the player holds their -1 coin token");
     pub const JOURNEY: Field = Field::after(
@@ -433,7 +434,7 @@ pub mod field {
         "which of the top 15 cards of each deck the player who is not the viewer has seen: bit i for position i from the top",
     );
 
-    pub const ALL: [Field; 58] = [
+    pub const ALL: [Field; 59] = [
         VERSION,
         VIEWER,
         DECIDING,
@@ -480,6 +481,7 @@ pub mod field {
         PILE_TRAIT,
         COFFERS,
         VILLAGERS,
+        FAVORS,
         MINUS_CARD,
         MINUS_COIN,
         JOURNEY,
@@ -496,7 +498,7 @@ pub mod field {
 }
 
 /// Every field in row order.
-pub const FIELDS: [Field; 58] = field::ALL;
+pub const FIELDS: [Field; 59] = field::ALL;
 /// Entries in one row.
 pub const LEN: usize = field::DECK_SHOWN.offset + field::DECK_SHOWN.len;
 
@@ -560,24 +562,26 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
     id::COLLECTION,
 ];
 
+const WINDOW_CARD: &str =
+    "encoding version 8 has no field for the card a window is about or whether it still lies there";
+
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 15] = [
-    (id::ISLAND, "encoding version 7 has no field for the Island mats"),
-    (id::HAVEN, "encoding version 7 has no field for cards that wait set aside"),
-    (id::ARCHIVE, "encoding version 7 has no field for cards that wait set aside"),
-    (id::GEAR, "encoding version 7 has no field for cards that wait set aside"),
-    (id::CRYPT, "encoding version 7 has no field for cards that wait set aside"),
-    (id::NATIVE_VILLAGE, "encoding version 7 has no field for the Native Village mats"),
-    (id::HIGHWAY, "encoding version 7 has no field for the turn's cost reduction"),
-    (id::BRIDGE, "encoding version 7 has no field for the turn's cost reduction"),
-    (id::FOOL, "encoding version 7 has no field for the States"),
-    (id::HAGGLER, "encoding version 7 has no field for the effects that act on each gain of the turn"),
-    (id::HOARD, "encoding version 7 has no field for the effects that act on each gain of the turn"),
-    (id::WATCHTOWER, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
-    (id::UNDERLING, "encoding version 7 has no field for the Favors a player holds"),
-    (id::TUNNEL, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
-    (id::DEN_OF_SIN, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
+const NO_FIELD: [(CardId, &str); 14] = [
+    (id::ISLAND, "encoding version 8 has no field for the Island mats"),
+    (id::HAVEN, "encoding version 8 has no field for cards that wait set aside"),
+    (id::ARCHIVE, "encoding version 8 has no field for cards that wait set aside"),
+    (id::GEAR, "encoding version 8 has no field for cards that wait set aside"),
+    (id::CRYPT, "encoding version 8 has no field for cards that wait set aside"),
+    (id::NATIVE_VILLAGE, "encoding version 8 has no field for the Native Village mats"),
+    (id::HIGHWAY, "encoding version 8 has no field for the turn's cost reduction"),
+    (id::BRIDGE, "encoding version 8 has no field for the turn's cost reduction"),
+    (id::FOOL, "encoding version 8 has no field for the States"),
+    (id::HAGGLER, "encoding version 8 has no field for the effects that act on each gain of the turn"),
+    (id::HOARD, "encoding version 8 has no field for the effects that act on each gain of the turn"),
+    (id::WATCHTOWER, WINDOW_CARD),
+    (id::TUNNEL, WINDOW_CARD),
+    (id::DEN_OF_SIN, WINDOW_CARD),
 ];
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
@@ -594,7 +598,8 @@ const NO_FIELD: [(CardId, &str); 15] = [
 /// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler and
 /// Hoard are refused, and Collection by its tokens: no field holds how many effects of theirs act
 /// on a gain of the turn. Desperation is refused: no field says
-/// it was bought this turn. A Liaison is refused, and with it every Ally: no field holds the Favors.
+/// it was bought this turn. Trappers' Lodge is refused for Watchtower's reason: its window asks about
+/// a card gained that the row does not name. The other Allies are accepted: `favors` holds what pays them.
 /// Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
@@ -602,35 +607,38 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
     let in_game =
         |&c: &CardId| obs.landscapes().contains(&c) || obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c);
     if let Some(&card) = TOKEN_GIVERS.iter().find(|&c| in_game(c)) {
-        return Err(SetupError::NotEncoded { card, why: "encoding version 7 has no field for victory tokens" });
+        return Err(SetupError::NotEncoded { card, why: "encoding version 8 has no field for victory tokens" });
     }
     if in_game(&id::OBELISK) {
         return Err(SetupError::NotEncoded {
             card: id::OBELISK,
-            why: "encoding version 7 has no field for Obelisk's pile",
+            why: "encoding version 8 has no field for Obelisk's pile",
         });
     }
     if let Some(card) = obs.first_of_columns() {
         return Err(SetupError::NotEncoded {
             card,
-            why: "encoding version 7 has no field for the order of a pile of several kinds",
+            why: "encoding version 8 has no field for the order of a pile of several kinds",
         });
     }
     if obs.druid_boons().next().is_some() {
         return Err(SetupError::NotEncoded {
             card: id::DRUID,
-            why: "encoding version 7 has no field for Druid's Boons",
+            why: "encoding version 8 has no field for Druid's Boons",
         });
+    }
+    if obs.landscapes().contains(&id::TRAPPERS_LODGE) {
+        return Err(SetupError::NotEncoded { card: id::TRAPPERS_LODGE, why: WINDOW_CARD });
     }
     if obs.landscapes().contains(&id::DESPERATION) {
         return Err(SetupError::NotEncoded {
             card: id::DESPERATION,
-            why: "encoding version 7 has no field for the Events bought this turn",
+            why: "encoding version 8 has no field for the Events bought this turn",
         });
     }
     if obs.has_hexes() {
         let card = [id::WEREWOLF, id::SKULK, id::CURSED_VILLAGE].into_iter().find(in_game).unwrap_or(id::WEREWOLF);
-        return Err(SetupError::NotEncoded { card, why: "encoding version 7 has no field for the States" });
+        return Err(SetupError::NotEncoded { card, why: "encoding version 8 has no field for the States" });
     }
     let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c));
     if let Some(&(card, why)) = no_field {
@@ -642,7 +650,7 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
 fn fits(cards: usize) -> Result<(), SetupError> {
     if cards > DECK {
         return Err(SetupError::Capacity {
-            what: "cards in the game that a row of encoding version 7 can encode",
+            what: "cards in the game that a row of encoding version 8 can encode",
             need: cards,
             max: DECK,
         });
@@ -769,6 +777,7 @@ pub fn encode(obs: &Observation, kinds: &Kinds, row: &mut [i16]) -> Result<(), E
         row[f::DEBT.offset + i] = obs.debt(p).min(i16::MAX as u32) as i16;
         row[f::COFFERS.offset + i] = int(obs.coffers(p).into(), "the Coffers")?;
         row[f::VILLAGERS.offset + i] = int(obs.villagers(p).into(), "the Villagers")?;
+        row[f::FAVORS.offset + i] = int(obs.favors(p), "the Favors")?;
         row[f::MINUS_CARD.offset + i] = obs.minus_card(p) as i16;
         row[f::MINUS_COIN.offset + i] = obs.minus_coin(p) as i16;
         row[f::JOURNEY.offset + i] = obs.journey_face_down(p) as i16;
@@ -1014,6 +1023,10 @@ impl<'a> Decoded<'a> {
         field::VILLAGERS.of(self.row)[p.index()] as u16
     }
 
+    pub fn favors(&self, p: Player) -> u16 {
+        field::FAVORS.of(self.row)[p.index()] as u16
+    }
+
     pub fn minus_card(&self, p: Player) -> bool {
         field::MINUS_CARD.of(self.row)[p.index()] != 0
     }
@@ -1241,6 +1254,7 @@ pub fn difference(obs: &Observation, row: &[i16]) -> Option<String> {
         check(&|| format!("debt of {p:?}"), d.debt(p) == obs.debt(p).min(i16::MAX as u32));
         check(&|| format!("coffers of {p:?}"), d.coffers(p) == obs.coffers(p));
         check(&|| format!("villagers of {p:?}"), d.villagers(p) == obs.villagers(p));
+        check(&|| format!("favors of {p:?}"), d.favors(p) == obs.favors(p));
         check(&|| format!("minus_card of {p:?}"), d.minus_card(p) == obs.minus_card(p));
         check(&|| format!("minus_coin of {p:?}"), d.minus_coin(p) == obs.minus_coin(p));
         check(&|| format!("journey of {p:?}"), d.journey_face_down(p) == obs.journey_face_down(p));
@@ -1522,7 +1536,7 @@ mod tests {
             match check_setup(&tomb.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::TOMB);
-                    assert!(why.contains("encoding version 7") && why.contains("victory tokens"), "{why}");
+                    assert!(why.contains("encoding version 8") && why.contains("victory tokens"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1548,7 +1562,7 @@ mod tests {
             match check_setup(&g.s.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::DRUID);
-                    assert!(why.contains("encoding version 7") && why.contains("Druid's Boons"), "{why}");
+                    assert!(why.contains("encoding version 8") && why.contains("Druid's Boons"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1566,7 +1580,7 @@ mod tests {
             match check_setup(&g.s.observe(viewer)) {
                 Err(SetupError::NotEncoded { card, why }) => {
                     assert_eq!(card, id::WEREWOLF);
-                    assert!(why.contains("encoding version 7") && why.contains("the States"), "{why}");
+                    assert!(why.contains("encoding version 8") && why.contains("the States"), "{why}");
                 }
                 other => panic!("{other:?}"),
             }
@@ -1588,7 +1602,7 @@ mod tests {
                 match check_setup(&g.s.observe(viewer)) {
                     Err(SetupError::NotEncoded { card, why }) => {
                         assert_eq!(card, want);
-                        assert!(why.contains("encoding version 7"), "{why}");
+                        assert!(why.contains("encoding version 8"), "{why}");
                     }
                     other => panic!("{other:?}"),
                 }
@@ -1596,6 +1610,28 @@ mod tests {
         }
         let drawn = crate::batch::accepted_kingdom_cards();
         assert!(drawn.contains(&id::TREASURE_MAP) && NO_FIELD.iter().all(|(c, _)| !drawn.contains(c)), "{drawn:?}");
+    }
+
+    /// Favors are in the row of both players, and pay an Ally. Trappers' Lodge asks about a card the
+    /// row does not name, so its games are refused; a game with another Ally is encoded.
+    #[test]
+    fn a_row_carries_the_favors_and_a_game_with_trappers_lodge_is_refused() {
+        let held = |s: &State| [P0, P1].iter().any(|&p| s.observe(p).favors(p) > 1);
+        let (s, kinds) = reach(&["Underling", "Smithy"], &["Circle of Witches"], None, &[id::UNDERLING], held);
+        for viewer in [P0, P1] {
+            let (view, row) = row_of(&s, &kinds, viewer);
+            assert_eq!(field::FAVORS.of(&row), &[P0, P1].map(|p| s.favors(p) as i16), "viewer {viewer:?}");
+            assert_eq!([P0, P1].map(|p| Decoded::new(&row).favors(p)), [P0, P1].map(|p| view.favors(p)));
+        }
+        for ally in ["Cave Dwellers", "Circle of Witches", "Coastal Haven", "Trappers' Lodge"] {
+            let k = Kingdom::from_names(&["Underling"], &[ally]).expect("a kingdom");
+            let g = k.start(Rules::default(), &mut Rng::new(3)).expect("set up");
+            let refused = match check_setup(&g.observe(P0)) {
+                Err(SetupError::NotEncoded { card, .. }) => Some(card),
+                other => other.map(|()| None).expect("no other refusal"),
+            };
+            assert_eq!(refused, Some(id::TRAPPERS_LODGE).filter(|c| c.name() == ally), "{ally}");
+        }
     }
 
     /// A game without a Way has no landscape and no set-aside card in the row.
@@ -1766,7 +1802,9 @@ mod tests {
             let (view, row) = row_of(&s, &kinds, viewer);
             let want = [P0, P1].map(|p| view.coffers(p) as i16);
             assert_eq!(field::COFFERS.of(&row), &want, "viewer {viewer:?}");
-            for f in [field::COFFERS, field::VILLAGERS, field::MINUS_CARD, field::MINUS_COIN, field::JOURNEY] {
+            for f in
+                [field::COFFERS, field::VILLAGERS, field::FAVORS, field::MINUS_CARD, field::MINUS_COIN, field::JOURNEY]
+            {
                 let mut changed = row.clone();
                 changed[f.offset] += 1;
                 if f.offset >= field::MINUS_CARD.offset {
@@ -2050,7 +2088,7 @@ mod tests {
         let actor = s.decision().expect("a game that never buys goes on").actor;
         let e = encode(&s.observe(actor), &kinds, &mut row).expect_err("the turn number does not fit");
         assert_eq!(e.field, "the turn number");
-        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 7", MAX_TURN as u32 + 1));
+        assert_eq!(e.to_string(), format!("the turn number {} does not fit encoding version 8", MAX_TURN as u32 + 1));
     }
 
     /// The comparison sees a change in any field: a row with one entry changed is not lossless.

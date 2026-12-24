@@ -2183,7 +2183,7 @@ enum Act {
     /// Cards gained to the discard pile, as Amulet's Silver.
     ToDiscard(i64),
     /// A card just gained, to the hand or elsewhere, that a Watchtower trashed (0) or put on the
-    /// deck.
+    /// deck, as Trappers' Lodge does.
     Sent {
         hand: bool,
         to: u8,
@@ -2299,6 +2299,10 @@ impl OwedRecord {
             }
             (Asker::Turn(Phase::Start), _, Choice::Card(id::CAVE_DWELLERS))
             | (Asker::Card(id::CAVE_DWELLERS), 1, Choice::Mode(0)) => Act::Cave,
+            // What the other player gains, or a possessor, was in no hand of the turn's player.
+            (Asker::Turn(Phase::Start), _, Choice::Card(id::TRAPPERS_LODGE)) if d.subject == s.turn.player => {
+                Act::Sent { hand: gained_to_hand(s), to: 1 }
+            }
             (Asker::Turn(Phase::Start), _, Choice::Card(card)) => Act::Took(card),
             (Asker::Card(id::AMULET), 0, Choice::Mode(0)) => Act::Coin,
             (Asker::Card(id::AMULET), 0, Choice::Mode(1))
@@ -6413,10 +6417,8 @@ impl Game {
         }
         if let (None, Some(r)) = (&self.failure, &mut self.triggers) {
             let fired = steps.measured().unwrap_or_default();
-            // A Watchtower and Trappers' Lodge ask in the window of a gain, before what the gained card
-            // does; when the window is over the draw must have come all the same.
+            // A Watchtower asks in the window of a gain, before what the gained card does.
             let listened = before.slot_of(id::WATCHTOWER).is_some()
-                || has_landscape(&before, id::TRAPPERS_LODGE)
                 || self.listeners.as_ref().is_some_and(|l| l.made_in(&before, &log));
             self.failure = r.differs(&before, s, &log, &fired, listened).map(|e| (Failure::Invariant, e));
         }
@@ -7646,6 +7648,24 @@ mod tests {
             let e = r.differs(&hs, &hs, &log, &fired([[0, 0], [1, 0]]), false).unwrap_or_default();
             assert!(e.contains("drew nothing for a Lost City"), "{e}");
         }
+        // Trappers' Lodge may put the Lost City itself onto the deck before the draw, and no other
+        // card; without the Lodge nothing may.
+        let lodge = |ally: &str, on_deck: CardId, draws: usize| {
+            let g =
+                Game::of(Kingdom::from_names(&["Lost City", "Underling"], &[ally]).expect("runs"), Rules::default(), 5);
+            let mut log = vec![moved(P0, Verb::Gain, id::LOST_CITY), moved(P0, Verb::TakeMoved, on_deck)];
+            log.extend(vec![moved(P1, Verb::Draw, id::COPPER); draws]);
+            let mut r = TriggerRecord::of(&g.s).expect("a game with the cards");
+            r.differs(&g.s, &g.s, &log, &fired([[0, 0], [1, 0]]), false).unwrap_or_default()
+        };
+        assert_eq!(lodge("Trappers' Lodge", id::LOST_CITY, 1), "");
+        for wrong in [
+            lodge("Trappers' Lodge", id::LOST_CITY, 0),
+            lodge("Trappers' Lodge", id::SILVER, 1),
+            lodge("Coastal Haven", id::LOST_CITY, 1),
+        ] {
+            assert!(wrong.contains("drew nothing for a Lost City"), "{wrong}");
+        }
 
         let window = Decision {
             actor: P1,
@@ -8649,6 +8669,32 @@ mod tests {
     /// cards had waiting for a later turn after the last of `choices`.
     fn checked(g: kit::Game, choices: &[Choice], turns: u16) -> (Game, u16) {
         checked_owing(g, OwedRecord::default(), choices, turns)
+    }
+
+    /// A card gained to the hand as the turn starts, which a Favor then puts onto the deck, is not in
+    /// the hand the turn opens with; the second Port, gained to the discard pile, never was.
+    #[test]
+    fn a_card_gained_to_the_hand_at_the_start_goes_onto_the_deck_for_a_favor() {
+        use kit::{card, P0};
+        let lodge = card(id::TRAPPERS_LODGE);
+        for lodged in [&[][..], &[lodge]] {
+            let k = Kingdom::from_names(&["Cobbler", "Underling", "Port"], &["Trappers' Lodge"]).expect("runs");
+            let mut g = kit::Game::of(k, Rules::default(), 17);
+            g.arrange(P0, &[id::COBBLER], &[id::COPPER; 12], &[], &[]);
+            g.until(P0, Phase::Night);
+            // Cobbler, the other player's turn, and Cobbler's gain as P0's next turn starts.
+            let (mut ahead, mut script) = (g, vec![card(id::COBBLER)]);
+            ahead.step(script[0]);
+            while ahead.asks().is_none_or(|a| a.1 != Asker::Card(id::COBBLER)) {
+                let take = ahead.legal().contains(&card(id::COBBLER));
+                script.push(if take { card(id::COBBLER) } else { Choice::Stop });
+                ahead.step(script[script.len() - 1]);
+            }
+            script.push(card(id::PORT));
+            script.extend(lodged);
+            let (game, _) = checked(g, &script, 3);
+            assert_eq!(game.failure, None, "{lodged:?}");
+        }
     }
 
     /// Sewers acts in the windows between a Treasure Map's two trashes and its Golds. What it

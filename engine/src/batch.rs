@@ -276,7 +276,8 @@ impl KingdomRule for ListedKingdoms {
 
 /// The kingdom cards a game of the batch environment can have today: each one alone makes a
 /// kingdom that setup accepts and whose observations a row can say (`encode::check_setup`, which
-/// refuses Druid, Werewolf and the cards on a mat or set aside).
+/// refuses Druid, Werewolf and the cards on a mat or set aside). A Liaison is none of them: a game
+/// with one has an Ally, which a kingdom of piles alone does not name.
 pub fn accepted_kingdom_cards() -> Vec<CardId> {
     (0..CARD_COUNT as u16)
         .filter_map(|n| match Choice::from_index(Choice::FIRST_CARD + n) {
@@ -1899,10 +1900,7 @@ mod tests {
             "Archive",
             "Bishop",
             "Bridge",
-            "Cave Dwellers",
             "Chariot Race",
-            "Circle of Witches",
-            "Coastal Haven",
             "Collection",
             "Crypt",
             "Cursed Village",
@@ -1930,7 +1928,6 @@ mod tests {
             "Tomb",
             "Trappers' Lodge",
             "Tunnel",
-            "Underling",
             "Watchtower",
             "Wedding",
             "Werewolf",
@@ -2307,7 +2304,7 @@ mod tests {
             assert_eq!(e.reset(&mut a.buffers()), Ok(()), "832 cards");
         }
         let _more = ExtraCards::add(547);
-        let what = "cards in the game that a row of encoding version 7 can encode";
+        let what = "cards in the game that a row of encoding version 8 can encode";
         assert_eq!(
             e.reset(&mut a.buffers()),
             Err(BatchError::Setup { game: 0, error: SetupError::Capacity { what, need: 833, max: 832 } }),

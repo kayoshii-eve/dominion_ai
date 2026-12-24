@@ -86,6 +86,25 @@ mod tests {
         }
     }
 
+    /// An Inn that shuffled itself into the deck no longer lies where it was gained; one that stayed
+    /// in the discard pile does.
+    #[test]
+    fn a_card_that_has_moved_on_is_not_offered() {
+        for (back, offered) in [(true, false), (false, true)] {
+            let mut g = game(&["Inn"]);
+            g.buy_phase(P0, &[id::GOLD, id::GOLD]);
+            g.set_buys(2);
+            g.step(card(id::INN));
+            g.accepted(&[LODGE, card(id::INN)]);
+            g.step(card(id::INN));
+            g.step(if back { card(id::INN) } else { Choice::Stop });
+            if g.asks().is_some_and(|a| a.1 == Asker::Card(id::INN)) {
+                g.step(Choice::Stop);
+            }
+            assert_eq!(g.legal().contains(&LODGE), offered, "{back}");
+        }
+    }
+
     /// In the other player's turn the player who gains is asked, and pays.
     #[test]
     fn a_gain_in_the_other_player_s_turn_is_heard() {

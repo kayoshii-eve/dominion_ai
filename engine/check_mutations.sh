@@ -3186,6 +3186,66 @@ expect waiting_tunnels_left_unmarked_for_the_other_player "and the observation t
 expect tunnels_waiting_to_be_shown_counted_by_the_observation_check "test result: FAILED" \
   "edit src/obscheck.rs 's/\.filter\(\|g\| !unseen\(g\)\)//'" \
   "the_number_of_tunnels_waiting"
+expect underling_gives_two_favors "test result: FAILED" \
+  "edit src/cards/allies/underling.rs 's/p\.add_favors\(me\.owner\(\), 1\);/p.add_favors(me.owner(), 2);/'" \
+  "cards::allies::underling::"
+expect cave_dwellers_draws_two_cards "test result: FAILED" \
+  "edit src/cards/allies/cave_dwellers.rs 's/p\.draw\(self\.owner, 1\);/p.draw(self.owner, 2);/'" \
+  "cards::allies::cave_dwellers::"
+expect cave_dwellers_offered_without_a_favor "test result: FAILED" \
+  "edit src/cards/allies/cave_dwellers.rs 's/Some\(\|s, f\| s\.favors\(f\.player\) > 0\);/Some(|_, _| true);/'" \
+  "cards::allies::cave_dwellers::"
+expect circle_of_witches_offered_for_two_favors "test result: FAILED" \
+  "edit src/cards/allies/circle_of_witches.rs 's/s\.favors\(f\.player\) >= FAVORS\.into\(\)/s.favors(f.player) + 1 >= FAVORS.into()/'" \
+  "cards::allies::circle_of_witches::"
+expect circle_of_witches_curses_its_own_player "test result: FAILED" \
+  "edit src/cards/allies/circle_of_witches.rs 's/p\.gain\(f\.player\.other\(\), curse/p.gain(f.player, curse/'" \
+  "cards::allies::circle_of_witches::"
+expect trappers_lodge_offered_once_the_card_has_left "test result: FAILED" \
+  "edit src/cards/allies/trappers_lodge.rs 's/f\.lies && s\.favors/s.favors/'" \
+  "cards::allies::trappers_lodge::"
+expect trappers_lodge_moves_the_card_for_nothing "test result: FAILED" \
+  "edit src/cards/allies/trappers_lodge.rs 's/    p\.spend_favors\(f\.player, 1\);\n//'" \
+  "cards::allies::trappers_lodge::"
+expect coastal_haven_keeps_more_cards_than_favors "test result: FAILED" \
+  "edit src/cards/allies/coastal_haven.rs 's/s\.favors\(p\)\.min\(s\.size\(Loc::Hand\(p\)\)\)/s.size(Loc::Hand(p))/'" \
+  "cards::allies::coastal_haven::"
+expect a_kept_card_discarded_in_clean_up "test result: FAILED" \
+  "edit src/zones.rs 's/\(0\.\.n\)\.for_each\(\|_\| _ = hand\.remove\(card\)\);/_ = (card, n);/'" \
+  "cards::allies::coastal_haven::"
+expect the_window_of_an_ally_offers_the_tavern_mat "test result: FAILED" \
+  "edit src/turn.rs 's/!self\.for_an_ally\(\) && s\.count/s.count/'" \
+  "cards::allies::circle_of_witches::"
+expect a_replay_opens_no_window_for_the_ally "test result: FAILED" \
+  "edit src/turn.rs 's/(plan_one\(s, steps, Me::new\(owner, r, This::InPlay, card\), card, true\);\n\s+if )landscape_hears\(s, When::ActionResolved\)/\${1}false/'" \
+  "cards::allies::circle_of_witches::"
+expect a_second_ally_accepted "test result: FAILED" \
+  "edit src/setup.rs 's/self\.allies\(\)\.nth\(1\)/self.allies().nth(2)/'" \
+  "a_game_has_one_ally_exactly_when_it_has_a_liaison"
+expect a_liaison_without_an_ally_accepted "test result: FAILED" \
+  "edit src/setup.rs 's/\(Some\(card\), None\) => return Err\(SetupError::Ally \{ card, why: \"a Liaison[^\n]*/(Some(_), None) => {}/'" \
+  "a_game_has_one_ally_exactly_when_it_has_a_liaison"
+expect the_ally_s_windows_under_replays_left_out_of_the_bound "test result: FAILED" \
+  "edit src/setup.rs 's/kept \+ usize::from\(replays\)/{ _ = replays; kept }/'" \
+  "an_ally_that_hears_each_play_adds_a_window_for_each_replay"
+expect a_row_swaps_the_favors "test result: FAILED" \
+  "edit src/encode.rs 's/int\(obs\.favors\(p\), /int(obs.favors(p.other()), /'" \
+  "a_row_carries_the_favors_and_a_game_with_trappers_lodge_is_refused"
+expect a_game_with_trappers_lodge_encoded "test result: FAILED" \
+  "edit src/encode.rs 's/obs\.landscapes\(\)\.contains\(&id::TRAPPERS_LODGE\)/false/'" \
+  "a_row_carries_the_favors_and_a_game_with_trappers_lodge_is_refused"
+expect any_card_the_lodge_moves_lets_a_lost_city_wait "test result: FAILED" \
+  "edit src/selfcheck/triggers.rs 's/\n\s+&& cards\[\.\.\] == \[id::LOST_CITY\]//'" \
+  "the_trigger_record_reports_each_difference"
+expect a_lost_city_the_lodge_moved_need_not_draw "test result: FAILED" \
+  "edit src/selfcheck/triggers.rs 's/if listened \|\| lodged \{/if listened {/'" \
+  "the_trigger_record_reports_each_difference"
+expect an_inn_the_lodge_moved_may_lie_anywhere "test result: FAILED" \
+  "edit src/selfcheck/favors.rs 's/moved_since \|\| lies/moved_since || c == id::INN || lies/'" \
+  "the_favor_record_reports_an_effect_that_does_not_happen"
+expect favor_record_passes_a_second_curse "test result: FAILED" \
+  "edit src/selfcheck/favors.rs 's/ \|\| second\)/)/; s/let second = /let _second = /'" \
+  "the_favor_record_reports_an_effect_that_does_not_happen"
 
 if [[ $list == yes ]]; then
   exit 0

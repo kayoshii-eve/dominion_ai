@@ -32,6 +32,10 @@ Apprentice	1	step:TrashOne
 Transmute	1	step:TrashOne		
 University	1	step:GainAction		
 Barbarian	1	step:Cheaper		
+Cave Dwellers	1	window:StartOfTurn,step:Again		
+Cave Dwellers	2	step:DiscardOne		
+Circle of Witches	1	window:ActionResolved		
+Coastal Haven	1	window:HandCleanup,step:Keep		
 Carpenter	1	step:GainUpTo		
 Carpenter	2	step:TrashOne		
 Carpenter	3	step:GainUpTo		
@@ -49,6 +53,7 @@ Modify	3	step:GainUpTo
 Sentinel	1	step:TrashLooked		
 Sentinel	2	step:Place		
 Town	1	step:Choose		
+Trappers' Lodge	1	window:Gain		
 Carnival	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Hamlet	1	step:ForAction		
 Hamlet	2	step:ForBuy		

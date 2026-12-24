@@ -155,6 +155,12 @@ pub(crate) fn has_own_trigger(c: CardId, when: When) -> bool {
     all.any(|t| t.when == when && t.live == Live::Moved)
 }
 
+/// Whether `c` has a trigger at `when`.
+fn hears(c: CardId, when: When) -> bool {
+    let imp = Impl::of(c);
+    (0..).map_while(|i| imp.and_then(|imp| imp.trigger(i))).any(|t| t.when == when)
+}
+
 const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
     Runs {
         card,
@@ -853,14 +859,16 @@ const RUNS: [Runs; 336] = [
     // (`Kingdom::sewers_bound`).
     row(id::SEWERS, 0, 0, 0).trashes(1).on_trash(1),
     row(id::UNDERLING, 3, 0, 0),
-    // Allies have no play. The payment, the ask and `More`; or the draw's shuffle window and the draw
-    // again over `More`.
+    // Allies have no play, and a game with one has a Liaison: Underling, whose play reaches 6 frames.
+    // The discard, the draw and `More`, or the draw's shuffle window and the draw again over `More`:
+    // over `START` those are 6 too, so the value sets no bound.
     row(id::CAVE_DWELLERS, 0, 0, 0).starts(3),
-    // The payment and the Curse; its gain's window.
+    // The payment and the Curse. The window of its gain lies where the two did, over the play's
+    // `NextPlay` and the window: 3 frames under `gain_bound`, and Underling's play has 4.
     row(id::CIRCLE_OF_WITCHES, 0, 0, 2),
-    // The payment and the move, over a gain's window.
+    // The payment and the move, over a gain's window; the move opens none.
     row(id::TRAPPERS_LODGE, 0, 0, 0).on_gain(2),
-    // In Clean-up, where nothing is below it but `CleanupDiscard`: the pick, then the payment.
+    // In Clean-up, over its window and `CleanupDiscard`: the pick, or the payment and the marks.
     row(id::COASTAL_HAVEN, 0, 0, 0),
     // The Villagers, then the trash: it runs last, so its window is within a running step's two.
     row(id::ACTING_TROUPE, 2, 0, 0).trashes(1),
@@ -1397,10 +1405,15 @@ impl Kingdom {
     }
 
     /// The frames that cards keep below the plays they start (`Runs::under`), one set for each
-    /// level of a chain that can be a play of theirs.
+    /// level of a chain that can be a play of theirs. With an Ally that hears each play, a replay
+    /// keeps the Ally's window below it, over the window that offered Royal Carriage
+    /// (`Step::Replay`): one frame more for each copy, which is called once a turn.
     fn under_levels(&self, table: &[Runs]) -> usize {
-        let rows = self.kingdom_kinds().filter_map(|c| find(table, c));
-        rows.filter(|r| r.under > 0).map(|r| r.under * self.levels_of(r.card, table)).sum()
+        let rows = || self.kingdom_kinds().filter_map(|c| find(table, c));
+        let kept: usize = rows().filter(|r| r.under > 0).map(|r| r.under * self.levels_of(r.card, table)).sum();
+        let heard = self.allies().any(|a| hears(a, When::ActionResolved));
+        let replays = if heard && self.has(id::ROYAL_CARRIAGE) { kingdom_pile_size(id::ROYAL_CARRIAGE) } else { 0 };
+        kept + usize::from(replays)
     }
 
     /// The levels Inheritance adds to a chain of plays. An Estate's play plays the card under
@@ -4691,6 +4704,46 @@ mod tests {
         assert!(plays.iter().all(|&n| n > 0), "Band of Misfits and Caravan were played: {plays:?}");
         assert!(m.stack <= stack && m.pinned <= pinned && m.pending <= pending, "{m:?}");
         assert!(m.stack > declined.stack, "the calls deepen the stack: {m:?} {declined:?}");
+    }
+
+    /// One chain of replays under an Ally that hears each play and under one that hears none: each replay
+    /// keeps a window of the Ally below it, which the bound counts once for each copy.
+    #[test]
+    fn an_ally_that_hears_each_play_adds_a_window_for_each_replay() {
+        use crate::selfcheck::kit::{card, Choice, Game};
+        let piles = ["Royal Carriage", "Throne Room", "Underling"];
+        let run = |ally: &str| {
+            let k = Kingdom::from_names(&piles, &[ally]).expect("runs");
+            let bound = k.stack_bound();
+            let mut g = Game::of(k, Rules::default(), 17);
+            for _ in 0..10 {
+                g.to_mat(P0, id::ROYAL_CARRIAGE);
+            }
+            g.arrange(P0, &[id::THRONE_ROOM; 10], &[], &[id::COPPER; 6], &[]);
+            g.action_phase();
+            g.play(id::THRONE_ROOM);
+            // A Throne Room plays nothing until a Royal Carriage replays it: then it plays the next one,
+            // so each replay goes on inside the last.
+            let mut replayed = false;
+            for _ in 0..20_000 {
+                if matches!(g.asks(), Some((p, Asker::Turn(_), 0)) if p == P0) {
+                    break;
+                }
+                let legal = g.legal();
+                let wish = card(if replayed { id::THRONE_ROOM } else { id::ROYAL_CARRIAGE });
+                let c = if legal.contains(&wish) { wish } else { Choice::Stop };
+                replayed = c == card(id::ROYAL_CARRIAGE);
+                g.step(c);
+            }
+            assert_eq!(g.count(Loc::Tavern(P0), id::ROYAL_CARRIAGE), 0, "every copy was called");
+            println!("{ally}: stack {}/{bound}", g.max.stack);
+            assert!(g.max.stack <= bound, "{ally}: {:?}", g.max);
+            (g.max.stack, bound)
+        };
+        let (heard, unheard) = (run("Circle of Witches"), run("Cave Dwellers"));
+        assert!(heard.0 >= unheard.0 + 8, "a window for each replay under the deepest: {heard:?} {unheard:?}");
+        // One for each copy, and the frame by which Circle's trigger is deeper than Royal Carriage's.
+        assert_eq!(heard.1, unheard.1 + 10 + 1);
     }
 
     /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card

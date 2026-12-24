@@ -66,6 +66,8 @@ pub(super) struct FavorRecord {
     gained: [Vec<CardId>; Player::COUNT],
     /// The cards Coastal Haven keeps for the next hand of the player whose Clean-up it is.
     kept: Vec<CardId>,
+    /// The choice of an Inn's Actions ended in the step, which shuffles the deck.
+    shuffled: bool,
 }
 
 fn gain_of(e: &Entry) -> Option<(Player, CardId)> {
@@ -102,12 +104,14 @@ impl FavorRecord {
             ally,
             gained: Default::default(),
             kept: Vec::new(),
+            shuffled: false,
         })
     }
 
     /// One answer, the agent's or the run loop's.
     pub(super) fn see(&mut self, d: Decision, c: Choice) {
         let n = u64::from(paid(d, c));
+        self.shuffled |= (d.kind.asker, c) == (Asker::Card(id::INN), Choice::Stop);
         match (d.kind.asker, c) {
             (Asker::Card(id::COASTAL_HAVEN), Choice::Card(card)) => {
                 self.kept.push(card);
@@ -152,6 +156,7 @@ impl FavorRecord {
             self.gained[p.index()].push(card);
         }
         let wrong = wrong.or_else(|| self.not_kept(before, s, log, own));
+        self.shuffled = false;
         if s.turn.number != before.turn.number || s.result.is_some() {
             self.kept.clear();
         }
@@ -200,11 +205,16 @@ impl FavorRecord {
                     (0..=apart(before, p)).any(|n| s.known_top(p, n).map(|k| s.id(k)) == Some(c))
                 };
                 let right = match taken(log.first()) {
-                    // With another act in the step the deck may have changed since; an Inn, gained,
-                    // shuffles it, which the log does not show.
+                    // With another act of the player in the step the deck may have changed since. An
+                    // Inn, gained, looks at the discard pile and then shuffles the deck: it is in it still.
                     Some(c) => {
-                        let moved_since = log.len() > 1 || c == id::INN;
-                        gained.contains(&c) && taken(log.get(1)).is_none() && (moved_since || on_top(s, c))
+                        let inn = |e: &Entry| {
+                            matches!(e, Entry::Moved { verb: Verb::LookDiscard | Verb::ShuffleAsideIntoDeck, .. })
+                        };
+                        let moved_since = log[1..].iter().any(|e| moves_of(e, p) && !inn(e));
+                        let held = |s: &State| s.slot_of(c).map_or(0, |k| s.count(Loc::Deck(p), k));
+                        let lies = if self.shuffled { held(s) == held(before) + 1 } else { on_top(s, c) };
+                        gained.contains(&c) && taken(log.get(1)).is_none() && (moved_since || lies)
                     }
                     // Gained onto the deck, it lies there already.
                     None => gained.iter().any(|&c| on_top(before, c)),
@@ -362,6 +372,33 @@ mod tests {
                 ("onto the deck", |g, _| g.onto_deck(P0, id::COPPER)),
                 ("onto the deck", |_, log| log.clear()),
                 ("onto the deck", |_, log| doubled(log, Verb::TakeMoved)),
+            ],
+        );
+
+        // An Inn put onto the deck lies on it while its own question is open, and is somewhere in the
+        // deck once that has shuffled it.
+        let bought = |discard: &[CardId]| {
+            let k = Kingdom::from_names(&["Underling", "Inn", "Village"], &["Trappers' Lodge"]).expect("runs");
+            let mut g = Game::of(k, Rules::default(), 43);
+            g.buy_phase(P0, &[id::GOLD, id::GOLD]);
+            g.set_buys(2);
+            g.arrange(P0, &[], &[id::COPPER; 5], &[], discard);
+            g
+        };
+        let picks = [card(id::INN), card(id::TRAPPERS_LODGE)];
+        finds(
+            "an Inn that asks",
+            bought(&[id::VILLAGE]),
+            &picks,
+            &[("onto the deck", |g, _| g.onto_deck(P0, id::COPPER))],
+        );
+        finds(
+            "an Inn that shuffles",
+            bought(&[id::COPPER]),
+            &picks,
+            &[
+                ("onto the deck", |g, _| g.arrange(P0, &[], &[id::COPPER; 6], &[], &[id::INN])),
+                ("onto the deck", |g, _| g.onto_deck(P0, id::INN)),
             ],
         );
 
