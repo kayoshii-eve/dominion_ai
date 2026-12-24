@@ -32,6 +32,9 @@ mod alone;
 mod beside;
 #[path = "selfcheck/coffers.rs"]
 mod coffers;
+#[cfg(test)]
+#[path = "selfcheck/coffers_scenes.rs"]
+mod coffers_scenes;
 #[path = "selfcheck/columns.rs"]
 mod columns;
 #[path = "selfcheck/groups.rs"]
@@ -2576,6 +2579,15 @@ impl OwedRecord {
         None
     }
 
+    fn spent_a_token(&mut self, number: u16, c: Choice) {
+        let spent = self.spent.entry(number).or_default();
+        if c == Choice::SPEND_COFFERS {
+            spent.0 += 1;
+        } else {
+            spent.1 += 1;
+        }
+    }
+
     /// The first difference when the start-of-turn window of turn `number` closes, its player
     /// having `now`. A turn starts with one Action, one Buy and no coins (Dominion2nd p.4, p.5), and in
     /// the window only the owed effects add to them and only Debt takes coins. The hand is
@@ -2586,15 +2598,6 @@ impl OwedRecord {
     /// and a Market Square that answers a trash leaves the hand. A gained Cursed Village brings a
     /// Hex and Lost in the Woods a Boon for a card: `fates`, what each added, in their order.
     /// Every effect owed is taken once. `forums`: the Buys Forum brought by its gains in the turn.
-    fn spent_a_token(&mut self, number: u16, c: Choice) {
-        let spent = self.spent.entry(number).or_default();
-        if c == Choice::SPEND_COFFERS {
-            spent.0 += 1;
-        } else {
-            spent.1 += 1;
-        }
-    }
-
     fn opened(&mut self, number: u16, now: &Counters, fates: &[Added], forums: u8) -> Option<String> {
         let Some((owed, at)) = self.due.remove(&number) else {
             return Some(format!("the start-of-turn window of turn {number} closed and the turn did not start"));
