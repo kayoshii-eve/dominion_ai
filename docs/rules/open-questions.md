@@ -604,7 +604,7 @@
   - A. [cards/dark_ages.md](cards/dark_ages.md) の「Knight ごとの能力」のとおり（エンジンが採る読み）。
   - B. 日本語のドミニオン wiki の「騎士」のページを取り、違う所を直す。
 - 回答（2026-12-22、出典から）: 選択肢 A の内容である。Dame Molly は Action +2、Dame Natalie はコスト 3 以下の札を 1 枚獲得してよい、Dame Sylvia はコイン +2、Sir Bailey は 1 枚引いて Action +1、Sir Destry は 2 枚引く、Sir Martin は Buy +2、Sir Michael は相手の手札を 3 枚まで減らさせる。出典: 日本語のドミニオン wiki の「騎士」のページ（2026-12-20 の版）。リポジトリには入れない。
-  - エンジンへの反映: Knights はまだ実装していない。裁定は [cards/dark_ages.md](cards/dark_ages.md) の「Knights（10種）」に書いた。
+  - エンジンへの反映: 10 種とも動く（`engine/src/cards/dark_ages/`）。裁定は [cards/dark_ages.md](cards/dark_ages.md) の「Knights（10種）」に書いた。
 
 ## Q-0081 廃棄で引いた Market Square は、その廃棄に反応できるか
 
