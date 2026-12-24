@@ -12,6 +12,15 @@ Craftsman	1	step:GainUpTo
 Dungeon	1	step:Discard		
 Dungeon	2	step:Discard		
 Inventor	1	step:GainUpToFour		
+Mountain Village	1	step:FromDiscard		
+Quest	1	step:Choose		
+Quest	2	step:AnAttack		
+Quest	3	step:TwoCurses,step:SixCards		
+Raze	1	step:Choose		
+Raze	2	step:FromHand		
+Raze	3	step:TakeOne		
+Scouting Party	1	step:DiscardThree		
+Scouting Party	2	step:Place		
 Engineer	1	step:GainUpTo		
 Engineer	2	step:Choose		
 Engineer	3	step:GainUpTo		

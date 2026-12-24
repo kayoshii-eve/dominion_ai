@@ -199,7 +199,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 330] = [
+const RUNS: [Runs; 335] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -797,6 +797,15 @@ const RUNS: [Runs; 330] = [
     row(id::INVENTOR, 2, 2, 0),
     // An Event: the larger next hand.
     row(id::EXPEDITION, 1, 0, 0),
+    // The ask and, on top of it, the take from the deck.
+    row(id::MOUNTAIN_VILLAGE, 3, 2, 0),
+    // A gain brings one more, which brings none.
+    row(id::EXPERIMENT, 3, 0, 0).on_gain(1),
+    row(id::QUEST, 1, 2, 0),
+    // The take's three frames over the frame that keeps the look, which the trash's continuation
+    // wrote; more than the trash, its continuation and its window.
+    row(id::RAZE, 2, 4, 0).trashes(1),
+    row(id::SCOUTING_PARTY, 4, 3, 0),
     // Menagerie Events: `plan` counts the frames of the `BUY` hook (`bought_bound_of`).
     // A gain.
     row(id::RIDE, 1, 0, 0),
@@ -2252,7 +2261,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 278, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 283, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2402,6 +2411,11 @@ mod tests {
                 s.tokens[0].inherited = crate::state::Heir::Bought(Some(slot(&s, id::VILLAGE)));
             }
             let me = Me::new(P0, host, This::InPlay(host), k);
+            if r.card == id::MOUNTAIN_VILLAGE {
+                // Its longer hook looks through the discard pile.
+                let other = slot(&s, id::COPPER);
+                s.zones.apply(&s.kinds, P0, P0, Move::Gain(other, crate::turn::GainTo::Discard), &mut rng);
+            }
             s.behavior(k).play(&s, &mut steps, me);
             assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
             assert_eq!(steps.holds() > 0, r.holds, "{}", r.card.name());
@@ -2881,6 +2895,11 @@ mod tests {
             "Inventor plan",
             "Inventor cont",
             "Expedition plan",
+            "Mountain Village cont",
+            "Quest plan",
+            "Quest cont",
+            "Raze plan",
+            "Scouting Party cont",
             // Events beside the base cards, at most the five frames of Copper's play from "play all".
             "Ride plan",
             "Bargain plan",
@@ -4085,6 +4104,15 @@ mod tests {
         g.step(card(id::MINING_VILLAGE));
         g.step(crate::decision::Choice::Mode(1));
         assert_eq!(g.max.stack, 2 + 3 + 1);
+        // Raze's trash of itself, with no other card in hand, reaches the same.
+        let k = twice(&["Raze"]);
+        let bound = k.stack_bound();
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::RAZE], &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        g.step(card(id::RAZE));
+        println!("Raze {:?}", (g.max.stack, bound));
+        assert!(g.max.stack <= bound);
         // Engineer gains before its trash, so the trash reaches the same.
         let k = twice(&["Engineer"]);
         let mut g = Game::of(k, Rules::default(), 17);

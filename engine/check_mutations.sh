@@ -1292,7 +1292,7 @@ expect village_record_reads_the_costs_after_the_turn "test result: FAILED" \
   "edit src/selfcheck/villages.rs 's/\{ s \} else \{ before \};/{ s } else { s };/'" \
   "a_highway_of_the_ended_turn_still_lowers_what_the_village_record_reads"
 expect a_kept_mining_village_ends_in_no_window "test result: FAILED" \
-  "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 9\] = \[/const MOVES_ITSELF: [CardId; 10] = [\n    id::MINING_VILLAGE,/'" \
+  "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 11\] = \[/const MOVES_ITSELF: [CardId; 12] = [\n    id::MINING_VILLAGE,/'" \
   "a_carriage_called_on_a_kept_mining_village_is_counted"
 expect apprentice_ignores_the_potion "test result: FAILED" \
   "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
@@ -2679,7 +2679,7 @@ expect listener_record_counts_no_market_square "test result: FAILED" \
   "edit src/selfcheck/listeners.rs 's/self\.squares \+= u64::from\(.*\);/self.squares += 0;/'" \
   "selfcheck::tests::the_listener_record_reports_each_difference"
 expect ball_is_listed_and_never_drawn "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\"Sea Trade\",\n        \"Ball\",/\"Sea Trade\",\n        \"Delve\",/'" \
+  "edit src/selfcheck.rs 's/\"Sea Trade\",\n            \"Ball\",/\"Sea Trade\",\n            \"Delve\",/'" \
   "selfcheck::tests::the_token_pool_draws_ball"
 expect observation_shows_no_minus_card_token "test result: FAILED" \
   "edit src/observe.rs 's/self\.masked\.has_minus_card\(p\)/false/'" \
@@ -2993,7 +2993,7 @@ expect owned_record_fails_a_project_bought_twice "test result: FAILED" \
   "edit src/state.rs 's/self\.projects >> l & 1 == 0 && //'" \
   "selfcheck_runs_clean_with_the_owned_landscapes a_player_buys_each_project_once_and_two_in_all"
 expect owned_record_fails_a_flag_that_draws_nothing "test result: FAILED" \
-  "edit src/turn.rs 's/ \+ u8::from\(s\.holder\(Artifact::Flag\) == Some\(p\)\)//'" \
+  "edit src/turn.rs 's/\.saturating_add\(u8::from\(s\.holder\(Artifact::Flag\) == Some\(p\)\)\)//'" \
   "selfcheck_runs_clean_with_the_owned_landscapes"
 expect owned_record_fails_a_flag_that_draws_two "test result: FAILED" \
   "edit src/turn.rs 's/u8::from\(s\.holder\(Artifact::Flag\) == Some\(p\)\)/2 * u8::from(s.holder(Artifact::Flag) == Some(p))/'" \
@@ -3089,6 +3089,21 @@ expect expedition_draws_one_more "test result: FAILED" \
 expect outpost_takes_two_off_each_time "test result: FAILED" \
   "edit src/cards/seaside/outpost.rs 's/if first \{/if true {/'" \
   "cards::seaside::outpost::"
+expect mountain_village_draws_as_well "test result: FAILED" \
+  "edit src/cards/renaissance/mountain_village.rs 's/p\.add_actions\(2\);/p.add_actions(1);/'" \
+  "cards::renaissance::mountain_village::"
+expect experiment_stays_in_play "test result: FAILED" \
+  "edit src/cards/renaissance/experiment.rs 's/p\.to_pile\(me\);/let _ = me;/'" \
+  "cards::renaissance::experiment::"
+expect quest_pays_for_one_curse "test result: FAILED" \
+  "edit src/cards/adventures/quest.rs 's/let paid = sel\.len\(\) == 2;/let paid = sel.len() >= 1;/'" \
+  "cards::adventures::quest::"
+expect raze_looks_at_one_more "test result: FAILED" \
+  "edit src/cards/adventures/raze.rs 's/let n = h\.state\(\)\.cost_of\(card\)\.coins;/let n = h.state().cost_of(card).coins + 1;/'" \
+  "cards::adventures::raze::"
+expect scouting_party_discards_two "test result: FAILED" \
+  "edit src/cards/adventures/scouting_party.rs 's/\.min\(3\) as u8;/.min(2) as u8;/'" \
+  "cards::adventures::scouting_party::"
 
 if [[ $list == yes ]]; then
   exit 0

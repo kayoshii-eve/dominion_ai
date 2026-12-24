@@ -301,7 +301,7 @@ const EMPIRES: [&str; 13] = [
 ];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 24] = joined(
+const EVENTS: [&str; 26] = joined(
     &joined::<23>(
         &[
             "Delve",
@@ -319,7 +319,7 @@ const EVENTS: [&str; 24] = joined(
         ],
         &MENAGERIE_EVENTS,
     ),
-    &["Expedition"],
+    &["Expedition", "Quest", "Scouting Party"],
 );
 
 /// `INTRIGUE_POOL` and the Menagerie Events that needed next to nothing new of the kernel: pool
@@ -404,7 +404,7 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 278] = joined(
+pub const EVERY_CARD: [&str; 283] = joined(
     &joined::<276>(
         &joined::<270>(
             &joined::<263>(&joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED), &COLUMNS),
@@ -614,10 +614,11 @@ const AROUND_DEBT: [&str; 6] = ["Root Cellar", "Imperial Envoy", "Forum", "Craft
 pub const DEBT_POOL: [&str; 102] = joined(&WAYS_B_POOL, &AROUND_DEBT);
 
 /// Cards and Events of Renaissance and Adventures that look, take and lower costs.
-const LOOKS_B: [&str; 2] = ["Inventor", "Expedition"];
+const LOOKS_B: [&str; 7] =
+    ["Inventor", "Expedition", "Mountain Village", "Experiment", "Quest", "Raze", "Scouting Party"];
 
 /// `DEBT_POOL` and those: pool 68.
-pub const LOOKS_B_POOL: [&str; 104] = joined(&DEBT_POOL, &LOOKS_B);
+pub const LOOKS_B_POOL: [&str; 109] = joined(&DEBT_POOL, &LOOKS_B);
 
 /// `LISTENER_POOL` and seven more plain Ways: pool 62. Setup refuses Way of the Horse or Way of
 /// the Butterfly beside an Action Duration that can be played again, so those kingdoms have no Way.
@@ -1616,7 +1617,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 56] = [
+const TRASHING: [(CardId, u8); 57] = [
     (id::FARMLAND, 0),
     (id::SOUK, 0),
     (id::SMALL_CASTLE, 1),
@@ -1673,6 +1674,7 @@ const TRASHING: [(CardId, u8); 56] = [
     (id::MODIFY, 0),
     (id::CARPENTER, 0),
     (id::WAY_OF_THE_GOAT, 0),
+    (id::RAZE, 1),
 ];
 
 /// Two things the Dark Ages cards must leave true, read from the observation and the log. No card
@@ -3792,7 +3794,7 @@ fn may_end_unasked(c: CardId) -> bool {
 /// window, unless it used the Way and the card stayed. Mining Village moves itself only when its
 /// player says so (`Resolving::see`). Another copy may stay in play that way,
 /// so the public zones alone do not say which play's card left.
-const MOVES_ITSELF: [CardId; 9] = [
+const MOVES_ITSELF: [CardId; 11] = [
     id::ACTING_TROUPE,
     id::ROYAL_CARRIAGE,
     id::RATCATCHER,
@@ -3802,6 +3804,8 @@ const MOVES_ITSELF: [CardId; 9] = [
     id::ISLAND,
     id::TREASURE_MAP,
     id::HORSE,
+    id::EXPERIMENT,
+    id::RAZE,
 ];
 
 /// The kinds of card whose replay by a Royal Carriage the self-check counts apart.
@@ -4031,6 +4035,12 @@ impl Resolving {
             (b, 0 | 1) if b == id::FIRST_MATE => 1,
             (b, 0) if b == id::SHOP || b == id::CONCLAVE => 1,
             (b, 0) if b == id::COURIER => 1,
+            // Raze trashing itself, by the play of a card that is Raze: a Way of the Mouse's Raze
+            // stays where it lies.
+            (b, 0) if b == id::RAZE && c == Choice::Mode(0) && Some(b) != self.mouse => {
+                self.left();
+                return None;
+            }
             (b, 0) if b == id::MINING_VILLAGE && c == Choice::Mode(1) => {
                 self.left();
                 return None;
@@ -5995,7 +6005,15 @@ impl Game {
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
         *chance = watched.inner;
         let log = watched.journal.in_order_seen_by(Player::P0);
-        self.tokens.read(&before, s, d, c, &log, &mut self.trashes);
+        let autos = steps.take_auto();
+        let looked_taken = std::iter::once((d, c))
+            .chain(autos.iter().map(|a| (a.decision, a.choice)))
+            .filter(|&(d, c)| {
+                let take = [(id::MOUNTAIN_VILLAGE, 0), (id::RAZE, 3)].map(|(c, step)| (Asker::Card(c), step));
+                matches!(c, Choice::Card(_)) && take.contains(&(d.kind.asker, d.kind.step))
+            })
+            .count() as u16;
+        self.tokens.read(&before, s, d, c, &log, &mut self.trashes, looked_taken);
         self.tokens.starts(&before, s, &log, &self.owed);
         self.way_gifts.token = self.tokens.at_cleanup;
         if let Some(r) = &mut self.druid {
@@ -6044,7 +6062,7 @@ impl Game {
         // A choice with one legal answer is made by the run loop inside the step: Band of
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
         let mut wrong = self.adventures.see(d, c, named);
-        for a in steps.take_auto() {
+        for a in autos {
             self.counted.auto(a.decision, a.choice, a.card);
             plays_of(s, a.decision, a.choice, &mut plays);
             self.traits.see(s, a.decision, a.choice);
