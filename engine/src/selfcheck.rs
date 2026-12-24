@@ -9190,7 +9190,12 @@ mod tests {
 
     /// `P0` with these cards over Coppers, and the Boons and Hexes to come.
     fn fated(k: Kingdom, hand: &[CardId], boons: &[CardId], hexes: &[CardId]) -> kit::Game {
+        let at_the_start = k.landscapes.as_slice().contains(&id::CAVE_DWELLERS);
         let mut g = kit::Game::of(k, Rules::default(), 17);
+        // Each player starts with a Favor: the first turn asks for it at its start.
+        if at_the_start {
+            g.step(Choice::Stop);
+        }
         g.arrange(kit::P0, hand, &[id::COPPER; 12], &[], &[]);
         g.arrange(kit::P1, &[id::COPPER; 5], &[id::SILVER; 8], &[], &[]);
         g.set_boons(boons, &[]);
@@ -9303,10 +9308,7 @@ mod tests {
             (&["Underling"], &["Trappers' Lodge"], &[], &[gold, id::TRAPPERS_LODGE, silver, estate]),
             (&["Highway"], &[], &[id::HIGHWAY], &[id::HIGHWAY, silver, estate]),
         ] {
-            let mut g = game("Growth", piles, more, hand, &[]);
-            if more.contains(&"Trappers' Lodge") {
-                g.set_favors(kit::P0, 2);
-            }
+            let g = game("Growth", piles, more, hand, &[]);
             run(&format!("Growth beside {piles:?}"), g, wanted, 2);
         }
         for hex in [id::GREED, id::PLAGUE, id::LOCUSTS, id::WAR, id::POVERTY] {
@@ -9316,7 +9318,7 @@ mod tests {
         let k = Kingdom::from_names(&["Rustic Village", "Tunnel"], &["Growth"]).expect("cards the loop runs");
         let mut g = fated(k, &[id::RUSTIC_VILLAGE, id::TUNNEL, copper], &[], &[]);
         g.set_sun(1);
-        let wanted = [id::RUSTIC_VILLAGE, id::TUNNEL, copper, id::TUNNEL, silver, estate];
+        let wanted = [id::RUSTIC_VILLAGE, id::TUNNEL, copper, silver, estate];
         assert_eq!(said(g, &wanted, 2), None, "a Tunnel's Gold");
 
         for (piles, more, hand, wanted) in [
@@ -9338,7 +9340,6 @@ mod tests {
             (&["Engineer"], &[], &[], &[id::ENGINEER, id::ENGINEER]),
         ] {
             let mut g = game("Kind Emperor", piles, more, hand, &[]);
-            g.set_favors(kit::P0, 2);
             if more.contains(&"Inheritance") {
                 g.set_heir(kit::P0, id::VILLAGE);
             }
@@ -9363,6 +9364,18 @@ mod tests {
             }
             run(&format!("Great Leader beside {piles:?}"), g, wanted, 2);
         }
+    }
+
+    /// A Reckless Groom gains its second Silver in the step in which Growth answers the end of the first
+    /// one's chain: the Silver that comes after the answer is not the one it is for.
+    #[test]
+    fn a_treasure_gained_after_growth_s_answer_waits_for_its_own() {
+        let k = Kingdom::from_names(&["Poet", "Groom", "Supplies"], &["Growth", "Reckless"]).expect("runs");
+        let k = k.with_trait("Reckless", "Groom").expect("a pile that takes the Trait");
+        let mut g = fated(k, &[id::POET, id::GROOM], &[], &[]);
+        g.set_sun(1);
+        let one = [id::SILVER, id::SUPPLIES, id::CURSE];
+        assert_eq!(said(g, &[&[id::POET, id::GROOM], &one[..], &one].concat(), 1), None);
     }
 
     /// Conclave's Action comes in the step of the card it picked, whatever counts that card's.

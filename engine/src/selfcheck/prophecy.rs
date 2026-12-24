@@ -234,7 +234,20 @@ impl ProphecyRecord {
 
     /// `log`: the step's, from the last Sun on.
     fn growth(&mut self, before: &State, s: &State, answers: &[Answer], log: &[Entry]) -> Option<String> {
+        let given = |a: &Answer| match (a.d.kind.asker, a.c) {
+            (Asker::Card(id::GROWTH), Choice::Card(card)) => Some((a.d.subject, card)),
+            _ => None,
+        };
+        let mut given = answers.iter().filter_map(given).peekable();
+        let mut grown = Vec::new();
+        // An answer is for a card gained before the one it brings.
         for (p, card) in log.iter().filter_map(gain_of) {
+            if let Some((p, card)) = given.next_if_eq(&(p, card)) {
+                if let Some(wrong) = self.grow(before, s, p, card) {
+                    return Some(wrong);
+                }
+                grown.push(card);
+            }
             if before.slot_of(card).is_some_and(|k| before.types_of(k).has(Types::TREASURE)) {
                 let (surely, perhaps) = step_has(before, s, |s, k| costs_less(s, s.id(k), card));
                 if perhaps {
@@ -242,17 +255,11 @@ impl ProphecyRecord {
                 }
             }
         }
-        let mut grown = Vec::new();
-        for a in answers {
-            let (Asker::Card(id::GROWTH), Choice::Card(card)) = (a.d.kind.asker, a.c) else { continue };
-            self.counts.grown += 1;
-            grown.push(card);
-            let owing = &mut self.owing[a.d.subject.index()];
-            let cheaper = |&(t, _): &(CardId, bool)| costs_less(before, card, t) || costs_less(s, card, t);
-            match owing.iter().rposition(cheaper) {
-                Some(i) => _ = owing.remove(i),
-                None => return Some(format!("Growth gave {:?} a {} for none of {owing:?}", a.d.subject, card.name())),
+        for (p, card) in given {
+            if let Some(wrong) = self.grow(before, s, p, card) {
+                return Some(wrong);
             }
+            grown.push(card);
         }
         if let Some(wrong) = not_gained(&grown, log) {
             return Some(wrong);
@@ -270,6 +277,20 @@ impl ProphecyRecord {
         let owing = std::mem::take(&mut self.owing);
         let left = owing.iter().flatten().find(|(_, surely)| *surely);
         left.map(|(t, _)| format!("Growth brought no card for a {}", t.name()))
+    }
+
+    /// Growth gave `p` this card: for the latest Treasure still waiting that costs more.
+    fn grow(&mut self, before: &State, s: &State, p: Player, card: CardId) -> Option<String> {
+        self.counts.grown += 1;
+        let owing = &mut self.owing[p.index()];
+        let cheaper = |&(t, _): &(CardId, bool)| costs_less(before, card, t) || costs_less(s, card, t);
+        match owing.iter().rposition(cheaper) {
+            Some(i) => {
+                owing.remove(i);
+                None
+            }
+            None => Some(format!("Growth gave {p:?} a {} for none of {owing:?}", card.name())),
+        }
     }
 
     /// Counts the plays of Actions in `log`: due an Action each when the Prophecy is `true_now` and the
