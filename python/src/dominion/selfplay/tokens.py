@@ -91,6 +91,11 @@ _SCENE = {name: i for i, name in enumerate(SCENE_NUMBERS)}
 # Entry x is the sum of 2 ** -i over the bits i that x has: exact in float32 for the rows' 15 bits.
 _PLACED = (((np.arange(1 << 15)[:, None] >> np.arange(15)) & 1) @ (0.5 ** np.arange(15))).astype(np.float32)
 
+OWNERS = np.zeros((len(CARD_NUMBERS), 2), np.float32)
+"""``card_numbers @ OWNERS`` is ``(n, k, 2)``: the tens of each card that the deciding player and the other own."""
+OWNERS[[_COLUMN[f"me_{place}"] for place in _PLACES], 0] = 1
+OWNERS[[*(_COLUMN[f"other_{place}"] for place in _PLACES), _COLUMN["other_unknown"]], 1] = 1
+
 
 class Tokens(NamedTuple):
     """``n`` decisions: NumPy arrays here, tensors after ``net.to_torch``."""
