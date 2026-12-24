@@ -33,7 +33,8 @@ impl MovedB {
     }
 }
 
-const PUTTERS: [CardId; 4] = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA];
+/// The cards whose yes puts a gained card on the deck.
+pub(super) const PUTTERS: [CardId; 4] = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA];
 
 /// A card gained while effects stood registered.
 #[derive(Clone, Copy, Debug)]
@@ -438,6 +439,82 @@ mod tests {
         assert!(g.legal().contains(&card(id::TUNNEL)), "{:?}", g.asks());
         g.play(id::TUNNEL);
         assert_eq!(g.count(Loc::Discard(P0), id::GOLD), 1);
+    }
+
+    /// P0 answers what is open, a "no" where there is one and a Royal Carriage called where it can
+    /// be, and then gains a Duchy: how often `by` asks about it.
+    fn asked_after(mut g: Game, by: CardId) -> u16 {
+        while !matches!(g.asks(), Some((_, Asker::Turn(_), 0))) {
+            let legal = g.legal();
+            let calls = legal.iter().find(|&&c| c == card(id::ROYAL_CARRIAGE));
+            let stops = legal.iter().find(|&&c| c == Choice::Stop);
+            g.step(*calls.or(stops).unwrap_or(&legal[0]));
+        }
+        gain(&mut g, id::DUCHY);
+        let mut asked = 0;
+        loop {
+            ask_order(&mut g);
+            if g.asks() != put(by) {
+                return asked;
+            }
+            asked += 1;
+            g.step(LEAVE);
+        }
+    }
+
+    /// Tracker by each card that can play it: every play registers once.
+    #[test]
+    fn each_way_of_playing_tracker_registers_once_a_play() {
+        for &host in Host::of(id::TRACKER) {
+            assert_eq!(asked_after(hosted(host, id::TRACKER, &[], &[]), id::TRACKER), host.plays(), "{host:?}");
+        }
+    }
+
+    /// A Village that Way of the Mouse makes a Tracker: the coin, the Boon and the effect.
+    #[test]
+    fn way_of_the_mouse_plays_a_tracker() {
+        let mut g = Game::mouse(&["Village"], "Tracker", Rules::default(), 17);
+        g.arrange(P0, &[id::VILLAGE], &[id::COPPER; 5], &[], &[]);
+        g.set_boons(&[id::THE_FIELDS_GIFT], &[]);
+        g.action_phase();
+        g.play(id::VILLAGE);
+        g.step(card(id::WAY_OF_THE_MOUSE));
+        assert_eq!((g.coins(), g.actions()), (2, 1));
+        assert_eq!(asked_after(g, id::TRACKER), 1);
+    }
+
+    /// Nothing to gain, to look at or to play: the rest of the card happens and nothing is asked.
+    #[test]
+    fn with_nothing_there_nothing_is_asked() {
+        let asks_nothing = |g: &Game| assert!(!matches!(g.asks(), Some((_, Asker::Card(_), _))), "{:?}", g.asks());
+        let mut g = Game::new(&["Tracker", "Ghost Town"]);
+        g.arrange(P0, &[id::TRACKER], &[id::COPPER; 5], &[], &[]);
+        g.set_boons(&[id::THE_MOUNTAINS_GIFT], &[]);
+        for c in [id::SILVER, id::GHOST_TOWN] {
+            g.drain(c, g.count(Loc::Supply, c));
+        }
+        g.action_phase();
+        g.play(id::TRACKER);
+        assert_eq!(g.coins(), 1);
+        asks_nothing(&g);
+        gain(&mut g, id::GHOST_TOWN);
+        assert_eq!(g.size(Loc::Hand(P0)), 0);
+        asks_nothing(&g);
+
+        let mut g = Game::new(&["Night Watchman"]);
+        g.arrange(P0, &[id::NIGHT_WATCHMAN; 2], &[], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Night);
+        g.play(id::NIGHT_WATCHMAN);
+        asks_nothing(&g);
+
+        let mut g = Game::new(&["Tiara"]);
+        g.arrange(P0, &[id::TIARA, id::ESTATE], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        g.play(id::TIARA);
+        assert_eq!(g.buys(), 2);
+        asks_nothing(&g);
     }
 
     /// Complete games of pool 75 with the record beside them.

@@ -5,6 +5,7 @@
 //! answer moves its one card once, no card moves without one, and each Tunnel discarded is asked
 //! about once while it lies in the discard pile.
 
+use super::moved_b::PUTTERS;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, CardId, Player};
@@ -13,12 +14,12 @@ use crate::turn::{About, EngineFrame, Step as Planned, TurnKind, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
-/// Games with Watchtower, Tunnel or Den of Sin, and what the cards did. Printed only when a game
-/// had one.
+/// Games with a card that moves a gained one on, Tunnel or a card gained to the hand, and what they
+/// did. Printed only when a game had one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MovedOn {
     pub games: u64,
-    /// Gained cards a Watchtower trashed, put on the deck, and left on the deck they were gained to.
+    /// Gained cards an answer trashed, put on the deck, and left on the deck they were gained to.
     pub trashed: u64,
     pub decked: u64,
     pub stayed: u64,
@@ -88,9 +89,11 @@ fn count(log: &[Entry], v: Verb) -> usize {
 impl MovedRecord {
     /// The record at the start of a game with one of the cards; `None` in a game without.
     pub(super) fn of(s: &State) -> Option<MovedRecord> {
-        [id::WATCHTOWER, id::TUNNEL, id::DEN_OF_SIN]
+        [id::WATCHTOWER, id::TUNNEL]
             .into_iter()
-            .any(|c| s.slot_of(c).is_some())
+            .chain(super::GAINED_TO_HAND)
+            .chain(PUTTERS)
+            .any(|c| s.slot_of(c).is_some() || super::has_landscape(s, c))
             .then(|| MovedRecord { counts: MovedOn { games: 1, ..Default::default() }, ..Default::default() })
     }
 
@@ -115,7 +118,7 @@ impl MovedRecord {
                 self.answer = Some(if to == 0 { Answer::Trash(p, card) } else { Answer::Deck(p, card) });
             }
             // The yes of the other cards that put a gained card on the deck (`MovedBRecord`).
-            (Asker::Card(id::TRACKER | id::WAY_OF_THE_SEAL | id::TRAVELLING_FAIR | id::TIARA), _, Choice::Mode(1)) => {
+            (Asker::Card(by), _, Choice::Mode(1)) if PUTTERS.contains(&by) => {
                 let Some(card) = about(s) else { return };
                 self.answer = Some(Answer::Deck(p, card));
             }
@@ -142,9 +145,10 @@ impl MovedRecord {
         for p in [Player::P0, Player::P1] {
             let log = &logs[p.index()];
             self.read(before, s, p, log);
-            let (den, pile) = (before.slot_of(id::DEN_OF_SIN), Loc::Discard(p));
-            if den.is_some_and(|k| s.count(pile, k) > before.count(pile, k)) && !log.iter().any(|e| discards(e, p)) {
-                return Some(format!("{p:?} gained a Den of Sin to the discard pile"));
+            let pile = Loc::Discard(p);
+            let more = |c: &CardId| before.slot_of(*c).is_some_and(|k| s.count(pile, k) > before.count(pile, k));
+            if let Some(c) = super::GAINED_TO_HAND.iter().find(|c| more(c) && !log.iter().any(|e| discards(e, p))) {
+                return Some(format!("{p:?} gained a {} to the discard pile", c.name()));
             }
         }
         if answered.is_some() {

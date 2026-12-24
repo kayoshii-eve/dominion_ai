@@ -1818,6 +1818,10 @@ fn opened(before: &State, s: &State, when: When) -> bool {
     asks_above(s, when, outer_windows(before, s, when))
 }
 
+/// The cards gained to the hand by their own text, written out here apart from the cards' own
+/// declarations.
+const GAINED_TO_HAND: [CardId; 3] = [id::DEN_OF_SIN, id::GHOST_TOWN, id::NIGHT_WATCHMAN];
+
 /// Whether the card the nearest window is about lay in the hand when the window opened.
 fn gained_to_hand(s: &State) -> bool {
     let about = s.stack.as_slice().iter().rev().find_map(|f| match f {
@@ -2377,7 +2381,7 @@ impl OwedRecord {
                 Act::ToDiscard(gained(card))
             }
             (Asker::Card(id::ENLARGE | id::CATACOMBS | id::SQUIRE), 1, Choice::Card(card)) if own => {
-                if matches!(card, id::DEN_OF_SIN | id::GHOST_TOWN | id::NIGHT_WATCHMAN) {
+                if GAINED_TO_HAND.contains(&card) {
                     Act::ToHand
                 } else {
                     Act::ToDiscard(gained(card))
@@ -3846,7 +3850,7 @@ impl WayRecord {
             (id::BORDER_VILLAGE, 0) | (id::FARMLAND, 1) => {
                 due.has[3] -= u16::from(self.copy.is_some_and(|k| s.id(k) == card));
                 let possessed = s.turn.kind == TurnKind::Possessed;
-                due.has[2] += u16::from(card == if possessed { id::LOST_CITY } else { id::DEN_OF_SIN });
+                due.has[2] += u16::from(if possessed { card == id::LOST_CITY } else { GAINED_TO_HAND.contains(&card) });
             }
             _ => {}
         }
@@ -11416,15 +11420,44 @@ mod tests {
         }
     }
 
-    /// The Border Village that Way of the Rat copies brings a Den of Sin, which goes to the hand.
+    /// The Border Village that Way of the Rat copies brings a card that is gained to the hand.
     #[test]
-    fn a_den_of_sin_a_copy_brings_comes_to_the_hand_of_the_way() {
+    fn a_card_a_copy_brings_comes_to_the_hand_of_the_way() {
         use kit::*;
-        let mut g = Game::traits(&["Border Village", "Den of Sin"], &["Way of the Rat"], &[]);
-        g.arrange(P0, &[id::BORDER_VILLAGE, id::COPPER], &[id::COPPER; 8], &[], &[]);
-        let copy = [id::BORDER_VILLAGE, id::WAY_OF_THE_RAT, id::COPPER, id::DEN_OF_SIN];
-        let s = scene(g, &copy.map(card));
-        assert_eq!(s.count(Loc::Supply, s.slot_of(id::DEN_OF_SIN).expect("a pile")), 9);
+        for to_hand in super::GAINED_TO_HAND {
+            let mut g = Game::traits(&["Border Village", to_hand.name()], &["Way of the Rat"], &[]);
+            g.arrange(P0, &[id::BORDER_VILLAGE, id::COPPER], &[id::COPPER; 8], &[], &[]);
+            let copy = [id::BORDER_VILLAGE, id::WAY_OF_THE_RAT, id::COPPER, to_hand];
+            let s = scene(g, &copy.map(card));
+            assert_eq!(held(&s, Loc::Supply, to_hand), 9, "{}", to_hand.name());
+        }
+    }
+
+    /// The same Ghost Town under a Tracker, which puts it from the hand onto the deck, and one that
+    /// a Catacombs trashed by Sewers gains: the hand the Way must leave follows both.
+    #[test]
+    fn a_ghost_town_in_a_way_s_windows_is_counted_where_it_goes() {
+        use kit::*;
+        let [village, rat, town] = [id::BORDER_VILLAGE, id::WAY_OF_THE_RAT, id::GHOST_TOWN].map(card);
+        for (onto, at) in [(Choice::Mode(0), Loc::Hand(P0)), (Choice::Mode(1), Loc::Deck(P0))] {
+            let mut g = Game::traits(&["Border Village", "Ghost Town", "Tracker"], &["Way of the Rat"], &[]);
+            g.set_boons(&[id::THE_FIELDS_GIFT], &[]);
+            // The second Border Village keeps the turn from ending.
+            let hand = [id::TRACKER, id::BORDER_VILLAGE, id::BORDER_VILLAGE, id::COPPER];
+            g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+            g.set_actions(2);
+            let script = [card(id::TRACKER), Choice::Stop, village, rat, card(id::COPPER), village, town, onto];
+            let g = stepped(g, &script);
+            assert_eq!(g.count(at, id::GHOST_TOWN), 1, "{onto:?}");
+        }
+        let mut g =
+            Game::traits(&["Rats", "Watchtower", "Catacombs", "Ghost Town"], &["Way of the Rat", "Sewers"], &[]);
+        g.own(P0, id::SEWERS);
+        let hand = [id::RATS, id::WATCHTOWER, id::CATACOMBS, id::COPPER, id::COPPER, id::COPPER];
+        g.arrange(P0, &hand, &[id::ESTATE; 8], &[], &[]);
+        let trashed = [card(id::RATS), rat, card(id::COPPER), card(id::WATCHTOWER), Choice::Mode(0)];
+        let s = scene(g, &[&trashed[..], &[id::SEWERS, id::CATACOMBS, id::GHOST_TOWN].map(card)].concat());
+        assert_eq!(held(&s, Loc::Supply, id::GHOST_TOWN), 9);
     }
 
     /// A Gold that Way of the Rat discards is not the pick of the Gold the Skulk it gains brings.
@@ -11759,6 +11792,38 @@ mod tests {
             g.arrange(P0, &[id::CRAFTSMAN, id::COPPER, watch], &[id::COPPER; 8], &[], &[]);
             let g = stepped(g, &[&[card(id::CRAFTSMAN), den][..], answers].concat());
             assert_eq!((g.count(at, id::DEN_OF_SIN), g.s.tokens[0].debt), (1, 2), "{answers:?}");
+        }
+    }
+
+    /// A Tracker puts a gained Lost City on the deck before the other player draws for it.
+    #[test]
+    fn a_tracker_moves_a_lost_city_before_its_draw() {
+        use kit::*;
+        for (onto, at) in [(Choice::Mode(0), Loc::Discard(P0)), (Choice::Mode(1), Loc::Deck(P0))] {
+            let mut g = Game::new(&["Tracker", "Lost City"]);
+            g.set_boons(&[id::THE_FIELDS_GIFT], &[]);
+            g.arrange(P0, &[id::TRACKER, id::GOLD, id::GOLD], &[id::COPPER; 8], &[], &[]);
+            g.set_buys(2);
+            let held = g.size(Loc::Hand(P1));
+            let bought = [id::TRACKER, id::GOLD, id::GOLD, id::LOST_CITY, id::TRACKER].map(card);
+            let g = stepped(g, &[&bought[..], &[onto]].concat());
+            assert_eq!((g.count(at, id::LOST_CITY), g.size(Loc::Hand(P1))), (1, held + 1), "{onto:?}");
+        }
+    }
+
+    /// The Earth's Gift of Lost in the Woods gains a card to the hand the turn opens with.
+    #[test]
+    fn a_boon_gains_a_card_to_the_hand_as_the_turn_starts() {
+        use kit::*;
+        for to_hand in [id::GHOST_TOWN, id::NIGHT_WATCHMAN] {
+            let mut g = Game::new(&["Fool", to_hand.name()]);
+            g.hold(P1, crate::ids::StateCard::LostInTheWoods);
+            g.set_boons(&[id::THE_EARTHS_GIFT], &[]);
+            g.arrange(P0, &[id::DUCHY], &[id::COPPER; 12], &[], &[]);
+            g.arrange(P1, &[id::ESTATE, id::DUCHY, id::COPPER], &[id::COPPER; 12], &[], &[]);
+            let script = [id::LOST_IN_THE_WOODS, id::ESTATE, id::COPPER, to_hand].map(card);
+            let s = scene_until(g, &script, 3);
+            assert_eq!(held(&s, Loc::Supply, to_hand), 9, "{}", to_hand.name());
         }
     }
 

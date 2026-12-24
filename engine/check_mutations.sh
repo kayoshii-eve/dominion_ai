@@ -3216,7 +3216,6 @@ expect engineer_gains_debt_and_potion_costs "test result: FAILED" \
   "edit src/cards/empires/engineer.rs 's/s\.cost_of\(card\)\.le\(Cost::coins\(4\)\)/s.cost_of(card).coins <= 4/'" \
   "an_engineer_s_gains_are_judged"
 
-# Unit T: where a moved card goes.
 # Unit m2-moved-b: the cards that use the card just gained.
 expect a_gain_offered_to_the_deck_once_the_card_has_left "test result: FAILED" \
   "edit src/cards/menagerie/way_of_the_seal.rs 's/f\.lies$/true/m'" \
@@ -3224,7 +3223,7 @@ expect a_gain_offered_to_the_deck_once_the_card_has_left "test result: FAILED" \
 expect the_yes_to_the_deck_moves_nothing "test result: FAILED" \
   "edit src/cards/menagerie/way_of_the_seal.rs 's/h\.plan\(\)\.take_moved\(TakeTo::DeckTop\);//'" \
   "selfcheck::moved_b::"
-expect tracker_hears_only_after_its_boon "test result: FAILED" \
+expect tracker_registers_nothing "test result: FAILED" \
   "edit src/cards/nocturne/tracker.rs 's/p\.each_time\(me\.owner\(\), When::Gain, Gained\);/p.add_coins(0);/'" \
   "selfcheck::moved_b::"
 expect pouch_without_its_buy "test result: FAILED" \
@@ -3243,6 +3242,7 @@ expect night_watchman_looks_at_four "test result: FAILED" \
   "edit src/cards/nocturne/night_watchman.rs 's/look_top\(me\.owner\(\), 5\)/look_top(me.owner(), 4)/'" \
   "selfcheck::moved_b::"
 
+# Unit T: where a moved card goes.
 expect watchtower_puts_on_the_deck_what_it_should_trash "test result: FAILED" \
   "edit src/cards/prosperity/watchtower.rs 's/Where::Trash => TakeTo::Trash,/Where::Trash => TakeTo::DeckTop,/'" \
   "cards::prosperity::watchtower::"
