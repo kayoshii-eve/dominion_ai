@@ -18,11 +18,8 @@ frames!(AbandonedMine => enum Frame {});
 /// The pile of Ruins, which this card names.
 #[cfg(test)]
 mod tests {
-    use crate::chance::Chance;
     use crate::selfcheck::kit::*;
     use crate::setup::Kingdom;
-    use crate::state::State;
-    use std::collections::BTreeMap;
 
     const M: CardId = id::ABANDONED_MINE;
     const RUINS: [CardId; 5] = [M, id::RUINED_LIBRARY, id::RUINED_MARKET, id::RUINED_VILLAGE, id::SURVIVORS];
@@ -159,59 +156,6 @@ mod tests {
         }
     }
 
-    /// Answers the pile's draws by a list of ranks, one a draw, and the rest from a seed.
-    struct Ranks<'a> {
-        ranks: &'a [u16],
-        at: usize,
-        /// Of how many cards each draw was.
-        of: Vec<u16>,
-        rng: crate::Rng,
-    }
-
-    impl Chance for Ranks<'_> {
-        fn card(&mut self, ev: &crate::DrawEvent<'_>) -> crate::DrawPick {
-            if ev.kind() != crate::DrawKind::Pile {
-                return self.rng.card(ev);
-            }
-            let r = self.ranks.get(self.at).copied().unwrap_or(0);
-            self.at += 1;
-            self.of.push(ev.total());
-            ev.nth(r)
-        }
-
-        fn fate(&mut self, deck: crate::FateDeck, remaining: u16) -> u8 {
-            self.rng.fate(deck, remaining)
-        }
-    }
-
-    /// Fifty cards shuffled once and ten dealt, or each card drawn as it is turned up: every order of
-    /// the first two cards is as likely. All 50 x 49 pairs of ranks are run through the engine and
-    /// counted against the pairs of places in a shuffled fifty, ten of each kind.
-    #[test]
-    fn card_by_card_is_the_distribution_of_one_shuffle() {
-        let kingdom = Kingdom::from_names(&["Cultist"], &[]).expect("a kingdom");
-        let mut drawn: BTreeMap<[CardId; 2], u32> = BTreeMap::new();
-        for first in 0..50 {
-            let ranks = |second: u16| [first, second];
-            for second in 0..49 {
-                let ranks = ranks(second);
-                let mut chance = Ranks { ranks: &ranks, at: 0, of: Vec::new(), rng: crate::Rng::new(1) };
-                let mut s: State = kingdom.start(Rules::default(), &mut chance).expect("setup");
-                let top = s.top_ruins().expect("a Ruins on top");
-                let m = crate::zones::Move::Trash(top, Loc::Supply);
-                s.zones.apply(&s.kinds, P0, P0, m, &mut chance);
-                let next = s.top_ruins().expect("the next");
-                assert_eq!(chance.of, [50, 49]);
-                *drawn.entry([s.id(top), s.id(next)]).or_default() += 1;
-            }
-        }
-        let mut shuffled: BTreeMap<[CardId; 2], u32> = BTreeMap::new();
-        for (i, j) in (0..50).flat_map(|i| (0..50).map(move |j| (i, j))).filter(|(i, j)| i != j) {
-            *shuffled.entry([RUINS[i / 10], RUINS[j / 10]]).or_default() += 1;
-        }
-        assert_eq!(drawn, shuffled);
-    }
-
     /// Both players' logs say which card was turned up, after the gain that uncovered it, and the
     /// game replays from its record.
     #[test]
@@ -221,11 +165,13 @@ mod tests {
         let (mut rng, mut events) = (crate::Rng::new(5), Vec::new());
         let rules = Rules::default();
         let mut s = kingdom.start(rules, &mut Recorder { inner: &mut rng, events: &mut events }).expect("setup");
-        // Each turn buys the Ruins on top, until the pile is empty; then nothing, up to turn 40.
-        while let Some(d) = s.decision().filter(|_| s.turn.number < 40) {
+        // Each turn buys the Ruins on top, until the pile is empty; then nothing.
+        for _ in 0..400 {
+            let Some(d) = s.decision() else { break };
             let ruins = s.top_ruins().map(|k| card(s.id(k)));
-            let legal = s.legal();
-            let c = ruins.filter(|c| legal.contains(c)).unwrap_or(Choice::Stop);
+            let legal = s.legal().as_slice().to_vec();
+            let stop = if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] };
+            let c = ruins.filter(|c| legal.contains(c)).unwrap_or(stop);
             events.push(Event::Choice { actor: d.actor, choice: c });
             s.step(c, &mut Recorder { inner: &mut rng, events: &mut events }).expect("legal");
         }

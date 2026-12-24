@@ -17,7 +17,7 @@ fn play(h: Hook<'_, Survivors>, me: Me) {
     p.ask(Choose { owner: me.owner() });
 }
 
-/// The two put back name the one that goes on top.
+// The two put back name the one that goes on top.
 modes!(
     pub(crate) enum Both {
         Discard,
@@ -92,7 +92,7 @@ mod tests {
             let mut g = g;
             g.step(c);
             assert!(g.past_actions());
-            [0, 1].map(|i| g.s.zones.known_top(P0, i).map(|k| g.s.id(k)))
+            [0, 1].map(|i| g.s.known_top(P0, i).map(|k| g.s.id(k)))
         };
         assert_eq!(after(BACK), [Some(id::GOLD), Some(id::ESTATE)]);
         assert_eq!(after(SWAPPED), [Some(id::ESTATE), Some(id::GOLD)]);
@@ -109,7 +109,7 @@ mod tests {
         let mut g = played(&[id::GOLD], &[], &[id::ESTATE]);
         assert_eq!((g.legal().len(), g.size(Loc::Deck(P0)), g.size(Loc::Discard(P0))), (3, 2, 0));
         g.step(SWAPPED);
-        assert_eq!(g.s.zones.known_top(P0, 0).map(|k| g.s.id(k)), Some(id::ESTATE));
+        assert_eq!(g.s.known_top(P0, 0).map(|k| g.s.id(k)), Some(id::ESTATE));
         let mut g = played(&[id::GOLD], &[], &[]);
         assert_eq!(g.legal().len(), 2);
         g.step(DISCARD);

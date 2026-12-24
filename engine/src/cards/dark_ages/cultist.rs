@@ -114,7 +114,7 @@ mod tests {
         assert!(g.past_actions(), "no Cultist is left");
         assert_eq!((g.count(Loc::InPlay(P0), id::CULTIST), g.size(Loc::Hand(P0))), (3, 6));
         let (hidden, _) = g.s.observe(P1).face_down(id::SURVIVORS);
-        assert_eq!((hidden, g.s.zones.left_in_pile(g.slot(id::SURVIVORS))), (6, 7));
+        assert_eq!((hidden, g.s.observe(P1).pile(id::SURVIVORS).len()), (6, 1));
     }
 
     /// Declined, or with no Cultist in hand, the play is over.

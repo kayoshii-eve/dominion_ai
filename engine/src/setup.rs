@@ -4099,6 +4099,58 @@ mod tests {
         assert_eq!(refused, 0);
     }
 
+    /// Answers a shuffled pile's draws by a list of ranks, one a draw, and the rest from a seed.
+    struct Ranks<'a> {
+        ranks: &'a [u16],
+        at: usize,
+        /// Of how many cards each draw was.
+        of: Vec<u16>,
+        rng: Rng,
+    }
+
+    impl Chance for Ranks<'_> {
+        fn card(&mut self, ev: &crate::DrawEvent<'_>) -> crate::DrawPick {
+            if ev.kind() != crate::DrawKind::Pile {
+                return self.rng.card(ev);
+            }
+            let r = self.ranks.get(self.at).copied().unwrap_or(0);
+            self.at += 1;
+            self.of.push(ev.total());
+            ev.nth(r)
+        }
+
+        fn fate(&mut self, deck: crate::FateDeck, remaining: u16) -> u8 {
+            self.rng.fate(deck, remaining)
+        }
+    }
+
+    /// Fifty cards shuffled once and ten dealt, or each card drawn as it is turned up: every order of
+    /// the first two cards is as likely. All 50 x 49 pairs of ranks are run through the engine and
+    /// counted against the pairs of places in a shuffled fifty, ten of each kind.
+    #[test]
+    fn card_by_card_is_the_distribution_of_one_shuffle() {
+        let kingdom = Kingdom::from_names(&["Cultist"], &[]).expect("a kingdom");
+        let mut drawn: std::collections::BTreeMap<[CardId; 2], u32> = std::collections::BTreeMap::new();
+        for first in 0..50 {
+            for second in 0..49 {
+                let ranks = [first, second];
+                let mut chance = Ranks { ranks: &ranks, at: 0, of: Vec::new(), rng: Rng::new(1) };
+                let mut s: State = kingdom.start(Rules::default(), &mut chance).expect("setup");
+                let top = s.top_ruins().expect("a Ruins on top");
+                let m = Move::Trash(top, Loc::Supply);
+                s.zones.apply(&s.kinds, P0, P0, m, &mut chance);
+                let next = s.top_ruins().expect("the next");
+                assert_eq!(chance.of, [50, 49]);
+                *drawn.entry([s.id(top), s.id(next)]).or_default() += 1;
+            }
+        }
+        let mut shuffled: std::collections::BTreeMap<[CardId; 2], u32> = std::collections::BTreeMap::new();
+        for (i, j) in (0..50).flat_map(|i| (0..50).map(move |j| (i, j))).filter(|(i, j)| i != j) {
+            *shuffled.entry([RUINS[i / 10], RUINS[j / 10]]).or_default() += 1;
+        }
+        assert_eq!(drawn, shuffled);
+    }
+
     /// The kingdoms of pools 65 and 71, as drawn and with the piles of several kinds put into each:
     /// setup refuses none, and the eight Castles, five Ruins and ten Knights leave the kinds under
     /// `MAX_KINDS`.
