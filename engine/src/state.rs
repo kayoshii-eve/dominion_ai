@@ -231,6 +231,11 @@ impl State {
         marked.fold(0, |sum: u8, (k, n)| sum.saturating_add(self.cost_of(k).coins.saturating_mul(n)))
     }
 
+    /// How many of the cards `p`'s set pick has marked have type `t` (Witch's Hut).
+    pub(crate) fn selected_of(&self, p: Player, t: Types) -> u8 {
+        self.zones.selected(p).iter().filter(|&(k, _)| self.types_of(k).has(t)).map(|(_, n)| n).sum()
+    }
+
     /// Different names among the cards in `at`: one kind, one name (Horn of Plenty).
     pub(crate) fn names(&self, at: Loc) -> u8 {
         let mut n = 0;

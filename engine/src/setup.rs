@@ -141,6 +141,13 @@ struct Runs {
 /// `Runs::trashes` of a card that trashes the hand, which can hold every card of the game.
 const HAND: usize = usize::MAX;
 
+/// Whether `c` has a trigger that acts when `c` itself is moved at `when`.
+pub(crate) fn has_own_trigger(c: CardId, when: When) -> bool {
+    let imp = Impl::of(c);
+    let mut all = (0..).map_while(|i| imp.and_then(|imp| imp.trigger(i)));
+    all.any(|t| t.when == when && t.live == Live::Moved)
+}
+
 const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
     Runs {
         card,
@@ -199,7 +206,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 328] = [
+const RUNS: [Runs; 331] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -586,6 +593,8 @@ const RUNS: [Runs; 328] = [
     // The coins. Over the window of the card bought: its marks, then the window of the card gained
     // for it and its marks.
     row(id::HAGGLER, 1, 0, 0).on_gain(3),
+    // Shown: `RevealMoved` and `Gain` over the window of the discard (`Kingdom::moved_bound`).
+    row(id::TUNNEL, 0, 0, 2),
     // Intrigue. A Treasure: the coins.
     row(id::HAREM, 1, 0, 0),
     row(id::DUKE, 0, 0, 0),
@@ -697,6 +706,10 @@ const RUNS: [Runs; 328] = [
     row(id::COLLECTION, 2, 0, 0).on_gain(2),
     // The coins. Over the window of the card bought: as Haggler, with a Gold.
     row(id::HOARD, 1, 0, 0).on_gain(3),
+    // Played: the draw. Over the window of a gain: `Reveal` and the question, then `TakeMoved`, and
+    // the window of a trash (`Kingdom::moved_bound`).
+    row(id::WATCHTOWER, 1, 0, 0).on_gain(2),
+    row(id::DEN_OF_SIN, 0, 0, 0).starts(2).pins(1),
     // The ask; the answer's trash, then its window under the gain ask.
     row(id::EXPAND, 1, 2, 0).trashes(1),
     // The coin, the token, the two asks. An answer's trash over the tokens: 2.
@@ -1464,6 +1477,16 @@ impl Kingdom {
 
     /// `gain_bound`, with `sewers` frames over an own trigger that trashes.
     fn gain_bound_with(&self, table: &[Runs], sewers: usize) -> usize {
+        self.gain_bound_over(table, sewers, true)
+    }
+
+    /// The gain triggers as they can start again above a moved card or a Hex: Sewers' loop apart,
+    /// and one Souk, the copies Cheap stacks being counted once already.
+    fn gain_bound_again(&self, table: &[Runs]) -> usize {
+        self.gain_bound_over(table, 0, false)
+    }
+
+    fn gain_bound_over(&self, table: &[Runs], sewers: usize, each_souk: bool) -> usize {
         let kinds = self.kinds();
         let rows = || kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_gain > 0);
         let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
@@ -1488,7 +1511,8 @@ impl Kingdom {
             .map(|r| {
                 // With Cheap a Souk costs less than a Catacombs, so each Souk a trashed Catacombs
                 // gains opens its window inside the last one.
-                let again = r.card == id::SOUK
+                let again = each_souk
+                    && r.card == id::SOUK
                     && kinds.contains(&id::CATACOMBS)
                     && self.traits.as_slice().contains(&(id::CHEAP, id::SOUK));
                 let levels = if again { kingdom_pile_size(id::SOUK) as usize } else { 1 };
@@ -1583,14 +1607,76 @@ impl Kingdom {
     /// each). A copy is in the chain or in the trashed hand, never both, and its levels are no
     /// fewer than the frames of one window, so an Action pile takes one window as any kind does.
     fn trash_windows(&self, beside_chain: bool) -> usize {
-        let own = |c: CardId| {
-            let imp = Impl::of(c);
-            let mut all = (0..).map_while(|i| imp.and_then(|imp| imp.trigger(i)));
-            all.any(|t| t.when == When::Trash && t.live == Live::Moved)
-        };
+        let own = |c: CardId| has_own_trigger(c, When::Trash);
         let in_chain = |c| beside_chain && info(c).types.has(Types::ACTION) && self.piles.as_slice().contains(&c);
         let frames = |&c: &CardId| if own(c) && !in_chain(c) { kingdom_pile_size(c) as usize } else { 1 };
         self.kinds().iter().map(frames).sum::<usize>() + 1
+    }
+
+    /// The frames the windows of a moved card add, one inside another. Watchtower trashes the card in
+    /// its gain window, so a trash window opens over that, and what gains when a card is trashed
+    /// opens the next gain window. A level is the two windows with their marks, Watchtower's frames
+    /// and the trigger's.
+    ///
+    /// How many levels: a kind that gains when trashed gains a cheaper card (Catacombs), an Attack
+    /// (Squire) or a plain Victory card (Hunting Grounds), so each kind is there once. The gain
+    /// triggers between them, with what they trash from the hand, are `gain_bound`'s. A Market Square
+    /// is there once a copy: it brings a Gold, so all above it are Golds gained and trashed, and what
+    /// hears those draws and discards nothing (`nothing_that_hears_a_gold_draws_or_discards`): the
+    /// copies spent stay in the discard pile, for no Inn is gained above them. For the same reason the windows of the Tunnels
+    /// discarded at once, one a copy, are there once, below the Golds of the one that acts.
+    ///
+    /// Sewers answers the Watchtower's trash, and what it trashes can gain the next card, so a level
+    /// can go through Sewers: its ask and a second trash window more. What it trashes from hand is
+    /// any copy, so then each copy of a card that gains when trashed is a level, and one more for the
+    /// last trash, which gains nothing. It can trash a Rats too, whose draw can bring back a spent
+    /// Market Square: each Rats is then a level.
+    ///
+    /// A Hex starts a Watchtower's kinds again, by a card it trashes from the deck, and of its cards only
+    /// Locusts and War trash. A Hex is in neither pile while it resolves, so `TRASHING_HEXES` at
+    /// most are one inside another. Between two of them there is room for one kind that gains the
+    /// next Cursed Village when trashed (Catacombs: Squire's Attack and Hunting Grounds' Victory
+    /// cards are none) and for the gain triggers that lead to it (Border Village, Souk), and the
+    /// same before the first.
+    ///
+    /// The gain triggers between two Hexes, or above the Tunnels, are `gain_bound_again`'s: the
+    /// copies of a Souk that `gain_bound` stacks, and Sewers' loop, are there once already.
+    fn moved_bound(&self, table: &[Runs]) -> usize {
+        let kinds = self.kinds();
+        let rows = || kinds.iter().filter_map(|&c| find(table, c));
+        let gain = self.gain_bound_again(table);
+        let mut add = 0;
+        if kinds.contains(&id::WATCHTOWER) {
+            let sewers = self.landscapes.as_slice().contains(&id::SEWERS);
+            let gains = |c: CardId| TRASH_GAINS.iter().any(|&(of, gains)| of == c && gains.is_some());
+            let gaining = || rows().filter(|r| r.on_trash > 0 && (!sewers || gains(r.card)));
+            let copies = |r: &Runs| {
+                let each = sewers || r.card == id::MARKET_SQUARE;
+                if each {
+                    kingdom_pile_size(r.card) as usize
+                } else {
+                    1
+                }
+            };
+            let drawn = [id::MARKET_SQUARE, id::RATS].iter().all(|c| kinds.contains(c));
+            let drawn = if sewers && drawn { kingdom_pile_size(id::RATS) as usize } else { 0 };
+            let levels = gaining().map(copies).sum::<usize>() + usize::from(sewers) + drawn;
+            let deepest = rows().map(|r| r.on_trash).max().unwrap_or(0);
+            let tower = find(table, id::WATCHTOWER).map_or(0, |r| r.on_gain);
+            let through = find(table, id::SEWERS).filter(|_| sewers).map_or(0, |r| 2 + r.on_trash);
+            add += levels * (4 + tower + deepest + through);
+        }
+        let trashed = rows().map(|r| r.on_trash).max().unwrap_or(0);
+        if kinds.contains(&id::WATCHTOWER) && kinds.contains(&id::CURSED_VILLAGE) && trashed > 0 {
+            add += (TRASHING_HEXES + 1) * (4 + gain + trashed);
+        }
+        let waiting = kinds.iter().filter(|&&c| has_own_trigger(c, When::Discard));
+        let shown: usize = waiting.map(|&c| kingdom_pile_size(c) as usize).sum();
+        if shown > 0 {
+            let fired = rows().map(|r| r.fires).max().unwrap_or(0);
+            add += shown + fired + 2 + gain;
+        }
+        add
     }
 
     /// The Ways of the kingdom: landscapes, so no kind of the game holds one.
@@ -1895,7 +1981,7 @@ impl Kingdom {
             Some(_) => card_players(piles, table, &plays) + 1,
         };
         let chain = deepest + levels + self.heir_levels(&plays) + self.again_levels(table, &plays);
-        let chain = chain + self.under_levels(table);
+        let chain = chain + self.under_levels(table) + self.moved_bound(table);
         chain.max(self.sea_trade_bound(table))
     }
 
@@ -2247,7 +2333,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 276, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 279, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2820,6 +2906,8 @@ mod tests {
             "Monument plan",
             "Bank plan",
             "Hoard plan",
+            "Watchtower plan",
+            "Den of Sin starts",
             "Expand trashes",
             "Expand plan",
             "Expand cont",
@@ -3314,9 +3402,14 @@ mod tests {
         let chapel = k(&["Chapel", "Collection", "Village"]);
         assert_eq!(trash(&chapel, &RUNS), 0);
         assert_eq!(trash(&chapel, &table), 3 * 2 + 2 + 2, "four windows, the first in the row of Chapel");
-        // Setup refuses none of 20,000 kingdoms of pool 58, nor of all the cards it accepts.
-        let pools = [(58, &crate::selfcheck::LISTENER_POOL[..]), (63, &crate::selfcheck::VILLAGE_POOL)];
-        for (n, pool) in pools.into_iter().chain([(0, &crate::selfcheck::EVERY_CARD[..])]) {
+        // Setup refuses none of 20,000 kingdoms of pools 58, 63 and 64, nor of all the cards it accepts.
+        let pools = [
+            (58, &crate::selfcheck::LISTENER_POOL[..]),
+            (63, &crate::selfcheck::VILLAGE_POOL),
+            (64, &crate::selfcheck::MOVED_POOL),
+            (0, &crate::selfcheck::EVERY_CARD),
+        ];
+        for (n, pool) in pools {
             let (mut rng, mut worst, mut heard) = (Rng::new(n), (0, 0, 0), 0);
             for _ in 0..20_000 {
                 let k = crate::selfcheck::random_kingdom_of(&mut rng, pool);
@@ -3815,6 +3908,36 @@ mod tests {
                 most = (most.0.max(k.pending_bound()), most.1.max(k.groups_bound()), most.2.max(k.waiting_bound()));
             }
             println!("20,000 kingdoms of pool {n}: none refused; worst (pending, groups, waiting) {most:?}");
+        }
+    }
+
+    /// What `moved_bound` rests on: of the cards that hear a card of another kind gained, trashed or
+    /// discarded, none draws or discards for a Gold but the Market Square, which discards itself, and
+    /// Sewers by way of the Rats it trashes. A
+    /// card that comes later and does lets a Market Square return to the hand inside the windows
+    /// its first copies opened, and has to be counted there before it is added here.
+    #[test]
+    fn nothing_that_hears_a_gold_draws_or_discards() {
+        // Watchtower moves the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
+        // card, Collection an Action. Sewers draws nothing itself, but the Rats it trashes from the
+        // hand does, which `moved_bound` counts a level each.
+        let known = [id::MARKET_SQUARE, id::WATCHTOWER, id::TOMB, id::HAGGLER, id::HOARD, id::COLLECTION, id::SEWERS];
+        let moves = [When::Gain, When::Trash, When::Discard];
+        let hears = |c: CardId| {
+            let others = |imp: Impl| {
+                (0..).map_while(|i| imp.trigger(i)).any(|t| moves.contains(&t.when) && t.live != Live::Moved)
+            };
+            Impl::of(c).is_some_and(others) || acts_each_time(c)
+        };
+        let sorted = |cards: Vec<CardId>| {
+            let mut names: Vec<&str> = cards.into_iter().map(CardId::name).collect();
+            names.sort_unstable();
+            names
+        };
+        let found = (0..crate::CARD_COUNT as u16).map(CardId).filter(|&c| hears(c)).collect();
+        assert_eq!(sorted(found), sorted(known.to_vec()));
+        for when in moves {
+            assert!(!has_own_trigger(id::GOLD, when));
         }
     }
 

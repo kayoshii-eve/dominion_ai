@@ -7,7 +7,7 @@
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Cost, Player, Types};
 use crate::state::State;
-use crate::turn::Phase;
+use crate::turn::{Phase, When};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
@@ -230,6 +230,10 @@ impl ProsperityRecord {
         let same_turn = s.turn.number == before.turn.number && !paid;
         if self.vault && same_turn && verb == Verb::DiscardTogether && player == before.turn.player {
             self.vault = false;
+            // `MovedRecord` counts the coins once the cards discarded have asked.
+            if super::opened(before, s, When::Discard) {
+                return None;
+            }
             let got = s.turn.coins - before.turn.coins;
             let count = coins_due(before, count);
             return (got != count).then(|| format!("Vault gave {got} coins for {count} cards"));

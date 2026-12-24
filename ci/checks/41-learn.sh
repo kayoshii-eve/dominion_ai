@@ -23,7 +23,7 @@ print(f"torch {torch.__version__}, CUDA {torch.version.cuda}, CUDA packages {cud
 if sys.platform == "linux" and (torch.version.cuda or cuda):
     sys.exit("a CUDA build or package came in")
 PY
-uv run --locked --group learn pytest -q -s tests/test_learn.py tests/test_ppo.py tests/test_selfplay.py
+uv run --locked --group learn pytest -q -s tests/test_learn.py tests/test_ppo.py tests/test_selfplay.py tests/test_way_a.py tests/test_ending.py
 # The speed script of docs/research/transformer-speed.md on its smallest case: it runs, it measures nothing.
 uv run --locked --group learn python bench/transformer_speed.py --quick
 echo "41-learn: ok"

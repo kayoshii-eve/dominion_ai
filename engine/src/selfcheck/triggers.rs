@@ -6,7 +6,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::{Frame, Measure};
 use crate::ids::{id, CardId, Player, Types};
 use crate::state::State;
-use crate::turn::{About, EngineFrame};
+use crate::turn::{About, EngineFrame, Step, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -82,9 +82,13 @@ impl Triggers {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct TriggerRecord {
+    /// The Reaction discarded with another of its kind in hand, while what it brought asks, and
+    /// the height of the stack at that answer: its own event's window on top.
+    offers: Option<(usize, Player, usize)>,
     pub(super) counts: Triggers,
-    /// Triggers due by the log: when trashed, when gained, by the player each acts for.
-    due: [[u64; Player::COUNT]; 2],
+    /// Triggers due by the log: when trashed, when gained, and when discarded those that were shown,
+    /// by the player each acts for.
+    due: [[u64; Player::COUNT]; 3],
     /// For each card of `TRASHED`, the copies each player trashed less the answers to its pause.
     unasked: [[i64; Player::COUNT]; 5],
     /// The next Port the player gains is a second one.
@@ -105,7 +109,7 @@ impl TriggerRecord {
     pub(super) fn of(s: &State) -> Option<TriggerRecord> {
         let cards = TRASHED.iter().map(|t| t.0).chain(GAINED).chain(REACTIONS.iter().map(|r| r.0));
         cards
-            .chain([id::COIN_OF_THE_REALM])
+            .chain([id::COIN_OF_THE_REALM, id::TUNNEL])
             .any(|c| s.slot_of(c).is_some())
             .then(|| TriggerRecord { counts: Triggers { games: 1, ..Triggers::default() }, ..TriggerRecord::default() })
     }
@@ -151,10 +155,37 @@ impl TriggerRecord {
         // A Reckless Port goes back to its pile, so the count starts anew at each step.
         self.ports_left = before.slot_of(id::PORT).map_or(0, |k| before.count(Loc::Supply, k));
         self.last = self.reaction.take();
-        if let Some(e) =
-            self.last.and_then(|(i, p)| reacted(before, log, i, p).or_else(|| offered_again(before, s, i, p)))
-        {
+        if let Some(e) = self.last.and_then(|(i, p)| reacted(before, s, log, i, p)) {
             return Some(e);
+        }
+        // The window of what the Reaction brings asks before its own event offers the next.
+        let held = |&(i, p): &(usize, Player)| {
+            before.slot_of(REACTIONS[i].0).is_some_and(|k| before.count(Loc::Hand(p), k) > 1)
+        };
+        let height = |s: &State| s.stack.as_slice().len();
+        // The last copy in hand goes to this event: one below it has none left to offer. What the
+        // state holds later does not say so, a hand is discarded when the turn ends.
+        if let Some(last) = self.last.filter(|l| !held(l)) {
+            self.offers.take_if(|o| (o.0, o.1) == last);
+        }
+        let next = self.last.filter(held).map(|(i, p)| (i, p, height(before))).or(self.offers.take());
+        // Another effect can take the other copy while its offer waits: Sewers trashes it under the
+        // window of a Gold a Watchtower trashed. A hand the Clean-up discarded tells nothing.
+        let left = |&(i, p, _): &(usize, Player, usize)| {
+            let reaction = REACTIONS[i].0;
+            let cleaned = log.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. }));
+            let trashed = log.iter().any(|e| {
+                matches!(e, Entry::Moved { player, verb: Verb::Trash, cards, .. }
+                    if *player == p && cards.contains(&reaction))
+            });
+            s.slot_of(reaction).is_some_and(|k| s.count(Loc::Hand(p), k) == 0) && (trashed || !cleaned)
+        };
+        if let Some((i, p, own)) = next.filter(|n| !left(n)) {
+            if height(s) > own {
+                self.offers = next;
+            } else if let Some(e) = offered_again(s, i, p) {
+                return Some(e);
+            }
         }
         if let Some(e) = drew_a_card_looked_at(before, s, log) {
             return Some(e);
@@ -174,6 +205,7 @@ impl TriggerRecord {
                 Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether | Verb::TrashThis => {
                     self.trashed(before, *player, cards);
                 }
+                Verb::RevealDiscarded => self.due[2][player.index()] += 1,
                 Verb::Gain => cards.iter().for_each(|&c| {
                     let city = super::cards_due(before, player.other(), &log[..i], 1);
                     self.gained(*player, c, city.into());
@@ -314,20 +346,18 @@ fn drew_a_card_looked_at(before: &State, s: &State, log: &[Entry]) -> Option<Str
     (!kept).then(|| format!("{p:?} drew one of {rest:?}, which lie apart, for a Rats: {log:?}"))
 }
 
-/// What is wrong after `p` discarded the Reaction `REACTIONS[i]`: with another in hand
-/// then, the same event offers it next. One a later instruction draws (Pooka's) comes too late.
-fn offered_again(before: &State, s: &State, i: usize, p: Player) -> Option<String> {
+/// What is wrong after `p` discarded the Reaction `REACTIONS[i]` with another in hand: the same event offers it next. One a later instruction draws (Pooka's) comes too late.
+fn offered_again(s: &State, i: usize, p: Player) -> Option<String> {
     let reaction = REACTIONS[i].0;
-    let held = before.slot_of(reaction).is_some_and(|k| before.count(Loc::Hand(p), k) > 1);
     let asked =
         s.decision().is_some_and(|d| d.subject == p && matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1)))
             && s.legal().contains(Choice::Card(reaction));
-    (held && !asked).then(|| format!("{p:?} holds another {} and is not offered it", reaction.name()))
+    (!asked).then(|| format!("{p:?} holds another {} and is not offered it", reaction.name()))
 }
 
 /// What is wrong with the answer of `p` that chose the Reaction `REACTIONS[i]`: its discard, then
-/// at once as many of the cards it brings as the pile has.
-fn reacted(before: &State, log: &[Entry], i: usize, p: Player) -> Option<String> {
+/// at once as many of the cards it brings as the pile has, and no more unless another gain waited.
+fn reacted(before: &State, s: &State, log: &[Entry], i: usize, p: Player) -> Option<String> {
     let (reaction, brings, n) = REACTIONS[i];
     let of =
         |e: &Entry, v: Verb, c: CardId| matches!(e, Entry::Moved { verb, cards, .. } if *verb == v && cards[..] == [c]);
@@ -335,7 +365,30 @@ fn reacted(before: &State, log: &[Entry], i: usize, p: Player) -> Option<String>
     let left = rest
         .next()
         .is_some_and(|e| of(e, Verb::Discard, reaction) && matches!(e, Entry::Moved { player, .. } if *player == p));
-    let brought = rest.take_while(|e| of(e, Verb::Gain, brings)).count();
+    // What a possessed player would gain goes to the possessor.
+    let gainer = if p == before.turn.player { before.turn.controller } else { p };
+    let its = |e: &&Entry| of(e, Verb::Gain, brings) && matches!(e, Entry::Moved { player, .. } if *player == gainer);
+    let brought = rest.take_while(its).count();
     let due = before.slot_of(brings).map_or(0, |k| usize::from(before.count(Loc::Supply, k))).min(n);
-    (!left || brought < due).then(|| format!("{p:?} answered with {}, {due} cards due: {log:?}", reaction.name()))
+    // The window of the first gain can ask before the next.
+    let due = if brought > 0 && super::opened(before, s, When::Gain) { due.min(brought) } else { due };
+    // One more of the same card can come in the step, where the run loop asks nothing: by what a card
+    // below the window does next (Swindler's gain, Upgrade's when one card has the cost), by a gain
+    // planned before it opened, by a play still to come, or by the last effect left in a gain window
+    // below (Hoard's, Skulk's).
+    let hoard = before.slot_of(id::HOARD).is_some_and(|k| before.count(Loc::InPlay(before.turn.player), k) > 0);
+    let waits = |f: &Frame| match f {
+        Frame::Card(_) => true,
+        Frame::Engine(EngineFrame::Step(Step::Gain { .. }) | EngineFrame::Playing { .. }) => true,
+        Frame::Engine(EngineFrame::Resolved { plays_left, .. } | EngineFrame::NextPlay { plays_left, .. }) => {
+            *plays_left > 0
+        }
+        Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain => {
+            hoard || matches!(w.about, About::Moved(m) if before.id(m.card) == id::SKULK)
+        }
+        _ => false,
+    };
+    let more = brought > due && !before.stack.as_slice().iter().any(waits);
+    (!left || brought < due || more)
+        .then(|| format!("{p:?} answered with {}, {due} cards due: {log:?}", reaction.name()))
 }

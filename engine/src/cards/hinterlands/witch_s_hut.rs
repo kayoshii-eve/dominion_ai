@@ -1,6 +1,5 @@
 //! Four cards, then two discarded face up; two Actions give each other player a Curse
-//! (Hinterlands-2022 p.7). With one card to discard, none is given (Q-0194). The two are asked
-//! one after the other, so that each is public.
+//! (Hinterlands-2022 p.7). With one card to discard, none is given (Q-0194).
 
 use crate::card::prelude::*;
 
@@ -14,61 +13,34 @@ impl Behavior for WitchsHut {
 fn play(h: Hook<'_, WitchsHut>, me: Me) {
     let mut p = h.plan();
     p.draw(me.owner(), 4);
-    p.ask(First { me });
+    p.pick(DiscardTwo { me });
 }
 
-/// Required while the hand holds a card.
+/// Two cards, or the whole hand when it holds fewer, shown and discarded at once: what one of them
+/// does when discarded waits for the other.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct First {
+pub(crate) struct DiscardTwo {
     me: Me,
 }
 
-impl Decide<WitchsHut> for First {
-    type Answer = Slot;
-
+impl Selects<WitchsHut> for DiscardTwo {
     fn subject(&self) -> Player {
         self.me.owner()
     }
 
-    fn among(&self, _s: &State) -> Among {
-        Among::hand(self.me.owner())
+    fn set(&self, s: &State) -> SetSpec {
+        let n = s.size(Loc::Hand(self.me.owner())).min(2) as u8;
+        SetSpec { from: Loc::Hand(self.me.owner()), min: n, max: n }
     }
 
-    fn resume(self, h: Hook<'_, WitchsHut>, card: Slot) {
-        let action = h.state().types_of(card).has(Types::ACTION);
-        let owner = self.me.owner();
+    fn take(self, h: Hook<'_, WitchsHut>, sel: Selection) -> Spent {
+        let both = h.state().selected_of(self.me.owner(), Types::ACTION) == 2;
         let mut p = h.plan();
-        p.discard(owner, card, Loc::Hand(owner));
-        p.ask(Second { me: self.me, action });
-    }
-}
-
-/// `action`: the first card discarded was one.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Second {
-    me: Me,
-    action: bool,
-}
-
-impl Decide<WitchsHut> for Second {
-    type Answer = Slot;
-
-    fn subject(&self) -> Player {
-        self.me.owner()
-    }
-
-    fn among(&self, _s: &State) -> Among {
-        Among::hand(self.me.owner())
-    }
-
-    fn resume(self, h: Hook<'_, WitchsHut>, card: Slot) {
-        let both = self.action && h.state().types_of(card).has(Types::ACTION);
-        let owner = self.me.owner();
-        let mut p = h.plan();
-        p.discard(owner, card, Loc::Hand(owner));
+        let spent = p.discard_selected_shown(sel);
         if both {
             p.attack_others(self.me, Hit);
         }
+        spent
     }
 }
 
@@ -84,12 +56,10 @@ impl Victim<WitchsHut> for Hit {
 }
 
 frames!(WitchsHut => enum Frame {
-    ask First(First),
-    ask Second(Second),
+    pick DiscardTwo(DiscardTwo),
     then Each(EachOther<Hit>),
 });
-holds!(First { me });
-holds!(Second { me, action });
+holds!(DiscardTwo { me });
 holds!(Hit {});
 
 #[cfg(test)]
@@ -126,12 +96,10 @@ mod tests {
         discard(&mut g, id::VILLAGE, id::VILLAGE);
         assert_eq!((curses(&g), g.size(Loc::Hand(P0))), (1, 3));
 
-        for (a, b) in [(id::COPPER, id::VILLAGE), (id::VILLAGE, id::COPPER)] {
-            let mut g = ready(&[id::WITCHS_HUT, id::COPPER]);
-            g.play(id::WITCHS_HUT);
-            discard(&mut g, a, b);
-            assert_eq!(curses(&g), 0);
-        }
+        let mut g = ready(&[id::WITCHS_HUT, id::COPPER]);
+        g.play(id::WITCHS_HUT);
+        discard(&mut g, id::COPPER, id::VILLAGE);
+        assert_eq!((curses(&g), g.known(P1, Loc::Discard(P0))), (0, 2), "both are shown");
     }
 
     /// One card in deck and discard pile and nothing else in hand: one discard, no Curse.
@@ -247,5 +215,21 @@ mod tests {
             g
         });
         assert!(a.s.observe(P1) == b.s.observe(P1), "the hand shows");
+    }
+
+    /// Both cards are discarded before a Tunnel among them is reacted to, so a Watchtower
+    /// discarded with it does not answer the Gold; the attack comes after the reaction.
+    #[test]
+    fn both_are_discarded_before_either_is_reacted_to() {
+        let mut g = Game::new(&["Witch's Hut", "Tunnel", "Watchtower"]);
+        g.arrange(P0, &[id::WITCHS_HUT, id::TUNNEL, id::WATCHTOWER], &[id::COPPER; 9], &[], &[]);
+        g.action_phase();
+        g.play(id::WITCHS_HUT);
+        // Picks go in the order of the kinds, so the Watchtower is the one card left to pick with it.
+        g.step(card(id::TUNNEL));
+        assert_eq!((offered(&g.legal()), g.size(Loc::Discard(P0))), (vec![None, Some("Tunnel")], 2));
+        g.step(card(id::TUNNEL));
+        assert_eq!((g.count(Loc::Discard(P0), id::GOLD), g.size(Loc::Discard(P0)), curses(&g)), (1, 3, 0));
+        assert_ne!(g.asks().map(|a| a.2), Some(1), "no Watchtower in the hand answers");
     }
 }
