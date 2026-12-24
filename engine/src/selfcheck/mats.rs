@@ -62,7 +62,18 @@ const RETURN: u8 = 2;
 
 /// The decisions whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed: the card and its pause's position in the card's frame list.
-const TRASH_ONE: [(CardId, u8); 43] = [
+const TRASH_ONE: [(CardId, u8); 54] = [
+    (id::DAME_ANNA, 1),
+    (id::DAME_JOSEPHINE, 1),
+    (id::DAME_MOLLY, 1),
+    (id::DAME_NATALIE, 1),
+    (id::DAME_SYLVIA, 1),
+    (id::SIR_BAILEY, 1),
+    (id::SIR_DESTRY, 1),
+    (id::SIR_MARTIN, 1),
+    (id::SIR_MICHAEL, 1),
+    (id::SIR_VANDER, 1),
+    (id::DAME_ANNA, 2),
     (id::FARMLAND, 0),
     (id::SMALL_CASTLE, 1),
     (id::GOAT, 0),
@@ -483,7 +494,6 @@ mod tests {
                 id::SALT_THE_EARTH,
                 id::FORGE,
             ],
-            &super::super::knights::KNIGHTS,
         ]
         .concat();
         for t in super::super::TRASHING {

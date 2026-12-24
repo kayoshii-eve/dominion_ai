@@ -339,6 +339,12 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     if plays && run.is_empty() && !before.has_way() {
         return None;
     }
+    // An Attack's instructions wait while a player hit may still react to the play.
+    let reacting = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::AttackPlayed);
+    if s.stack.as_slice().iter().any(reacting) {
+        return None;
+    }
+    let pile = |c: CardId| before.slot_of(c).map(|k| before.pile_of(k));
     let mut held = i64::from(before.size(Loc::Hand(p)));
     let mut coins = i64::from(before.turn.coins) - i64::from(paid.coins);
     let ([mut actions, mut buys], mut draws) = ([0i64; 2], 0);
@@ -350,7 +356,8 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     let mut earn = |n: u16| i64::from(n) - i64::from(n > 0 && std::mem::take(&mut token));
     for &(card, entered) in &run {
         held -= i64::from(entered);
-        let again = reckless_pile(before) == Some(card);
+        // The Trait is on a pile, and a Knight's pile holds ten names.
+        let again = reckless_pile(before).is_some_and(|c| pile(c) == pile(card));
         // A Reckless Mining Village stops its first pass at its question. Where no question is
         // left open, for an Inn, and for an Attack whose victim may be asked, one pass or two may
         // have run.

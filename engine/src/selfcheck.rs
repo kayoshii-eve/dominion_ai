@@ -9441,6 +9441,9 @@ mod tests {
         if let Some(r) = &mut game.hexes {
             r.left = g.s.fate.hexes;
         }
+        if let Some(r) = &mut game.columns {
+            r.begin_at(&g.s);
+        }
         let (mut steps, mut left, mut waiting) = (Steps::measuring(), choices.iter(), 0);
         let last = g.s.turn.number + turns;
         while game.failure.is_none() && g.s.turn.number < last {
@@ -10287,6 +10290,26 @@ mod tests {
             g.action_phase();
             let (game, _) = checked(g, choices, 1);
             assert_eq!(game.failure.map(|f| f.1), None, "{}", by.name());
+        }
+    }
+
+    /// A Knight's victim trashes a Treasure Map off the deck, and Dame Anna one from her player's
+    /// hand: each is the Knight's trash, and no map played.
+    #[test]
+    fn a_map_that_a_knight_trashes_is_counted_once() {
+        let (map, anna) = (id::TREASURE_MAP, id::DAME_ANNA);
+        let cases = [
+            (id::SIR_MARTIN, [id::COPPER; 1], [map, id::SILVER], vec![kit::card(id::SIR_MARTIN), kit::card(map)], [0, 1]),
+            (anna, [map], [id::COPPER; 2], vec![kit::card(anna), kit::card(map), Choice::Stop], [1, 0]),
+        ];
+        for (knight, held, deck, choices, trashed) in cases {
+            let mut g = kit::Game::new(&["Dame Anna", "Treasure Map"]);
+            g.arrange(kit::P0, &[knight, held[0]], &[id::COPPER; 5], &[], &[]);
+            g.arrange(kit::P1, &[], &deck, &[], &[]);
+            g.action_phase();
+            let (game, _) = checked(g, &choices, 1);
+            assert_eq!(game.failure.map(|f| f.1), None, "{}", knight.name());
+            assert_eq!(game.trashes.by, trashed, "{}", knight.name());
         }
     }
 
