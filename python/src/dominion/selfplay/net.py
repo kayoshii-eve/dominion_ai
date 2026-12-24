@@ -9,22 +9,35 @@ plays every legal action alike and gives one half. Nothing depends on the order 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import tau
 from typing import NamedTuple
 
 import torch
 from torch import nn
 
 from dominion import FIRST_CARD, layout
-from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, NO_CARD, SCENE_NUMBERS, STEPS, Tokens
+from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, COUNT_COLUMNS, NO_CARD, SCENE_NUMBERS, STEPS, Tokens
 
 HEADS = 4
 """Attention heads of every size; the weights do not depend on it."""
+
+
+CAP = 12
+"""The largest number of cards that has a mark or a vector of its own; the number in tens goes on."""
+PERIODS = (3, 6, 12, 24, 48, 96)
+"""The wavelengths, in cards, of the sines of ``waves``."""
+COUNTS = ("tenth", "units", "marks", "table", "waves")
+"""How a number of cards can be given, the same for every zone and card (docs/design/selfplay-base.md,
+section 1). ``tenth``: the number over 10 alone. ``units``: the number itself. The others add to
+``tenth`` one weight a column, width and feature: ``marks`` "at least k" for k to ``CAP``, ``table`` a
+vector for each number to ``CAP``, ``waves`` a sine and a cosine of each of ``PERIODS``."""
 
 
 @dataclass(frozen=True)
 class NetConfig:
     width: int
     layers: int
+    counts: str = "tenth"  # one of COUNTS
 
 
 SIZES = {
@@ -49,6 +62,17 @@ class Output(NamedTuple):
         return 2 * torch.sigmoid(self.win) - 1
 
 
+def count_features(n: torch.Tensor, form: str) -> torch.Tensor:
+    """``(..., 12)`` of numbers of cards ``n``, all 0 for none."""
+    k = torch.arange(1, CAP + 1, device=n.device)
+    if form == "marks":
+        return (n[..., None] >= k).float()
+    if form == "table":
+        return (n.clamp(max=CAP)[..., None] == k).float()
+    angle = n[..., None] * (tau / torch.tensor(PERIODS, device=n.device))
+    return torch.cat([angle.sin(), angle.cos() - 1], -1)
+
+
 class Block(nn.Module):
     """Pre-norm self-attention and feed-forward; ``seen`` is false at the rows nobody attends to."""
 
@@ -70,6 +94,9 @@ class EntityTransformer(nn.Module):
     def __init__(self, config: NetConfig):
         super().__init__()
         width = config.width
+        if config.counts not in COUNTS:
+            raise ValueError(f"counts must be one of {COUNTS}, got {config.counts!r}")
+        self.counts = config.counts
         self.card = nn.Embedding(CARDS + 1, width)
         self.card_numbers = nn.Linear(len(CARD_NUMBERS), width)
         self.scene_numbers = nn.Linear(len(SCENE_NUMBERS), width)
@@ -81,6 +108,8 @@ class EntityTransformer(nn.Module):
         self.card_score = nn.Linear(width, 1, bias=False)
         self.mode_scores = nn.Linear(width, FIRST_CARD)
         self.win = nn.Linear(width, 1)
+        if config.counts in ("marks", "table", "waves"):
+            self.of_count = nn.Linear(len(COUNT_COLUMNS) * CAP, width, bias=False)
         for vectors in (self.card, self.phase, self.step, self.given):
             nn.init.normal_(vectors.weight, std=0.1)
         for weight in (self.card_score.weight, *self.mode_scores.parameters(), *self.win.parameters()):
@@ -89,7 +118,7 @@ class EntityTransformer(nn.Module):
     def forward(self, tokens: Tokens) -> Output:
         t = tokens
         scene = self.scene_numbers(t.scene_numbers) + self.phase(t.phase) + self.step(t.step) + self.given(t.given)
-        cards = self.card(t.card) + self.card_numbers(t.card_numbers)
+        cards = self.card(t.card) + self._numbers(t.card_numbers)
         x = torch.cat([scene[:, None], cards], 1)
         seen = nn.functional.pad(t.card != NO_CARD, (1, 0), value=True)
         for block in self.blocks:
@@ -99,6 +128,18 @@ class EntityTransformer(nn.Module):
         scores = torch.cat([self.mode_scores(x[:, 0]), self.card_score(x[:, 1:]).squeeze(-1)], 1)
         policy = scores.gather(1, t.read).masked_fill(t.action < 0, -torch.inf).log_softmax(-1)
         return Output(policy, self.win(x[:, 0]).squeeze(-1))
+
+    def _numbers(self, numbers: torch.Tensor) -> torch.Tensor:
+        """What the numbers of the card rows add to them."""
+        if self.counts == "tenth":
+            return self.card_numbers(numbers)
+        columns = torch.tensor(COUNT_COLUMNS, device=numbers.device)
+        if self.counts == "units":
+            scale = torch.ones(numbers.shape[-1], device=numbers.device)
+            scale[columns] = 10
+            return self.card_numbers(numbers * scale)
+        n = (numbers[..., columns] * 10).round()
+        return self.card_numbers(numbers) + self.of_count(count_features(n, self.counts).flatten(-2))
 
 
 def to_torch(tokens: Tokens, device: torch.device | str = "cpu") -> Tokens:
