@@ -98,4 +98,3 @@ frames!(NightWatchman => enum Frame {
 holds!(DiscardLooked { owner });
 holds!(Arrange { owner, at, kept });
 holds!(Place { owner, at, kept });
-
