@@ -61,6 +61,8 @@
 
 テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が全部の項の最大を足して出す天井は 488 で、上の王国より小さい。廃棄と獲得の項をテストが選んだ王国から取るので、天井になっていない。そのためテストは上の3つの王国も持ち、どれも上限に収まることを確かめる（`cargo test --release --lib no_legal_kingdom_of_the_accepted -- --nocapture`）。
 
+Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる。`moved_bound` が、廃棄で札を得る札と Rats の1枚ごとに段を数えるからである。上の3つの王国の1山を Watchtower に替えた最大は、順に 678、762、1,107 である。Watchtower を残した局所探索（使い捨てのテスト）の最大は、Sewers ありで 1,527、Sewers なしで 746 である。超える王国は準備が拒む（`SetupError::Capacity`）。無作為に引いた Watchtower と Sewers の王国 100,000 個では超えるものがなく、最大は 634 だった（使い捨てのテスト。Inheritance も持つ 100,000 個では 553）。上の3つの王国は、Watchtower がないので、この段を持たない。
+
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
 | L 聞き手の表 | `Listener` の `Policy`。`Moved` に人と購入の印 | +48（実測） | 窓1つに `Marks` 1段。相手の窓で獲得1回に +1 段。項目は 24、そのうち `EachTime` は 14 まで |
