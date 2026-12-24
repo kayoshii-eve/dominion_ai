@@ -3367,7 +3367,7 @@ expect a_liaison_without_an_ally_accepted "test result: FAILED" \
   "a_game_has_one_ally_exactly_when_it_has_a_liaison"
 expect the_ally_s_windows_under_replays_left_out_of_the_bound "test result: FAILED" \
   "edit src/setup.rs 's/kept \+ usize::from\(replays\)/{ _ = replays; kept }/'" \
-  "an_ally_that_hears_each_play_adds_a_window_for_each_replay"
+  "a_landscape_that_hears_each_play_adds_a_window_for_each_replay"
 expect a_row_swaps_the_favors "test result: FAILED" \
   "edit src/encode.rs 's/int\(obs\.favors\(p\), /int(obs.favors(p.other()), /'" \
   "a_row_carries_the_favors_and_a_game_with_trappers_lodge_is_refused"
@@ -3410,6 +3410,51 @@ expect trappers_lodge_in_the_gainer_s_own_turn_alone "test result: FAILED" \
 expect cave_dwellers_never_offered "test result: FAILED" \
   "edit src/cards/allies/cave_dwellers.rs 's/s\.favors\(f\.player\) > 0/s.favors(f.player) > 200/'" \
   "the_favor_record_reports_an_ally_that_is_not_offered"
+expect the_last_sun_comes_one_early "test result: FAILED" \
+  "edit src/turn.rs 's/if s\.landscapes\.sun == 0 \{/if s.landscapes.sun <= 1 {/'" \
+  "the_last_sun_is_taken_by_an_omen_played_in_any_way"
+expect a_poet_takes_no_sun "test result: FAILED" \
+  "edit src/cards/rising_sun/poet.rs 's/p\.take_sun\(me\.owner\(\)\);//'" \
+  "the_last_sun_is_taken_by_an_omen_played_in_any_way"
+expect an_open_window_offers_the_new_prophecy "test result: FAILED" \
+  "edit src/turn.rs 's/w\.used_landscapes \|= 1 << l;\n(\s+\}\n\s+\}\n\s+imp\.last_sun)/w.used_landscapes |= 0;\n\${1}/'" \
+  "a_treasure_gained_before_the_last_sun_brings_nothing"
+expect kind_emperor_waits_for_the_next_turn "test result: FAILED" \
+  "edit src/cards/rising_sun/kind_emperor.rs 's/= Some\(gain\);/= None;/'" \
+  "the_last_sun_is_taken_by_an_omen_played_in_any_way"
+expect growth_brings_a_card_as_dear "test result: FAILED" \
+  "edit src/cards/rising_sun/growth.rs 's/cost_of\(card\)\.lt\(/cost_of(card).le(/'" \
+  "the_prophecies_beside_the_cards_that_meet_them"
+expect growth_gives_to_the_turn_s_player "test result: FAILED" \
+  "edit src/cards/rising_sun/growth.rs 's/h\.plan\(\)\.ask\(Cheaper \{ owner: f\.player, than \}\);/let owner = h.state().turn_player();\n        h.plan().ask(Cheaper { owner, than });/'" \
+  "in_a_possessed_turn_the_possessor_gains_both"
+expect great_leader_hears_a_treasure "test result: FAILED" \
+  "edit src/cards/rising_sun/great_leader.rs 's/s\.types_of\(p\.card\(\)\)\.has\(Types::ACTION\)/[Types::ACTION, Types::TREASURE].iter().any(|&t| s.types_of(p.card()).has(t))/'" \
+  "the_last_sun_is_taken_by_an_omen_played_in_any_way"
+expect growth_s_bound_forgets_the_skulk "test result: FAILED" \
+  "edit src/setup.rs 's/copies\(id::SKULK\) \* chain\(gold\)/0 * chain(gold)/'" \
+  "the_bound_holds_the_chains_that_start_anew"
+expect growth_s_bound_forgets_what_a_trash_gains "test result: FAILED" \
+  "edit src/setup.rs 's/gained \+ trashed \+ if times/gained + 0 * trashed + if times/'" \
+  "the_bound_holds_the_chains_that_start_anew"
+expect growth_s_bound_forgets_the_chain "test result: FAILED" \
+  "edit src/setup.rs 's/marks \* self\.links_from\(\|_, _\| true\) \+ r\.on_gain/0 * marks + r.on_gain/'" \
+  "growth_s_bound_refuses_only_kingdoms_made_for_it"
+expect prophecy_record_gives_an_answer_a_later_treasure "test result: FAILED" \
+  "edit src/selfcheck/prophecy.rs 's/given\.next_if_eq\(&\(p, card\)\)/given.next_if(|_| false)/'" \
+  "a_treasure_gained_after_growth_s_answer_waits_for_its_own"
+expect prophecy_record_takes_a_sun_for_a_way "test result: FAILED" \
+  "edit src/selfcheck/prophecy.rs 's/self\.left \+= std::mem::take\(&mut self\.latest\);/_ = std::mem::take(\&mut self.latest);/'" \
+  "the_last_sun_is_taken_by_an_omen_played_in_any_way"
+expect prophecy_record_takes_one_sun_of_a_reckless_omen "test result: FAILED" \
+  "edit src/selfcheck/prophecy.rs 's/1 \+ i64::from\(reckless_pile\(before\) == Some\(card\)\)/1 + 0 * i64::from(reckless_pile(before) == Some(card))/'" \
+  "the_last_sun_is_taken_by_an_omen_played_in_any_way"
+expect prophecy_record_lets_a_prophecy_act_early "test result: FAILED" \
+  "edit src/selfcheck/prophecy.rs 's/let early = offered\(s\) \|\| answers\.iter\(\)\.any\(acts\);/let early = false \&\& (offered(s) || answers.iter().any(acts));/'" \
+  "the_record_reports_a_prophecy_that_acts_early_not_at_all_or_twice"
+expect the_bound_of_replays_asks_the_allies_alone "test result: FAILED" \
+  "edit src/setup.rs 's/self\.landscape_hears\(When::ActionResolved\)/self.landscapes_of(Types::ALLY).any(|c| hears(c, When::ActionResolved))/'" \
+  "a_landscape_that_hears_each_play_adds_a_window_for_each_replay"
 
 if [[ $list == yes ]]; then
   exit 0
