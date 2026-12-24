@@ -486,6 +486,7 @@ mod tests {
                 id::SALT_THE_EARTH,
                 id::FORGE,
             ],
+            &super::super::knights::KNIGHTS,
         ]
         .concat();
         for t in super::super::TRASHING {

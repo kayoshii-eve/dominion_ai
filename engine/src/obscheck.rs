@@ -193,7 +193,8 @@ fn cap(turn_cap: u16) -> u64 {
 }
 
 /// The observation's readers account for every card of the game: for each kind, the cards
-/// `known` places in some zone, Way of the Mouse's card and the cards under the Estate tokens,
+/// `known` places in some zone, Way of the Mouse's card and the cards under the Estate tokens, the
+/// Ruins that nobody has seen,
 /// and the cards `unknown` leaves unplaced add up to the census,
 /// and the unplaced cards fill exactly the places of the other player's hand, deck, discard pile
 /// and face-down mat and set-aside cards that `size` counts and `known` does not. A reader that encodes an observation sees one
@@ -217,12 +218,15 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
         ]);
     }
     let mut unplaced = 0u16;
+    let sure = s.zones.surely_in_supply();
     for k in s.kinds.slots() {
         let c = s.id(k);
+        // The copies of a Ruins that can lie face down in the pile, or were never dealt to it.
+        let in_doubt = u16::from(s.count(Loc::Supply, k) - sure.get(k));
         let tokens = [Player::P0, Player::P1].iter().filter(|&&p| obs.inherited(p) == Some(Some(c))).count() as u16;
         let placed: u16 =
             zones.iter().map(|&z| u16::from(obs.known(z, c))).sum::<u16>() + u16::from(obs.mouse() == Some(c)) + tokens;
-        if placed + u16::from(obs.unknown(c)) != u16::from(totals.get(k)) {
+        if placed + in_doubt + u16::from(obs.unknown(c)) != u16::from(totals.get(k)) {
             return Err(format!(
                 "P{} observes {placed} {} placed and {} unplaced of {}",
                 v.index(),
@@ -2937,6 +2941,18 @@ mod tests {
         const PILES: [&str; 6] = ["Settlers", "Patrician", "Festival", "Cheap", "Reckless", "Way of the Horse"];
         let r = run(&Config { games: 150, seed: 65, agent: Agent::Uniform, turn_cap: 200, playouts: 1, pool: &PILES });
         assert_eq!((r.failures, r.panics), (0, 0), "{r}");
+    }
+
+    /// The Ruins and the Knights: what a sampled world and a replay turn up, and two worlds with the
+    /// same cards still to come, whose hidden hands and decks differ.
+    #[test]
+    fn obscheck_runs_clean_with_the_shuffled_piles() {
+        const PILES: [&str; 8] =
+            ["Cultist", "Dame Anna", "Village", "Workshop", "Festival", "Cheap", "Reckless", "Way of the Horse"];
+        let r = run(&Config { games: 100, seed: 71, agent: Agent::Uniform, turn_cap: 200, playouts: 1, pool: &PILES });
+        assert_eq!((r.failures, r.panics), (0, 0), "{r}");
+        assert_eq!((r.replays_equal, r.partial_equal), (r.replays, r.partial_replays), "{r}");
+        assert!(r.replays > 0 && r.playouts > 0, "{r}");
     }
 
     /// A short run of the observation check in a debug build. The CI check runs the release

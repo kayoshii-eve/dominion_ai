@@ -71,7 +71,6 @@ mod tests {
         let mut g = ready(&[id::GOLD, id::GOLD, id::COPPER, id::COPPER, id::COPPER], &[]);
         assert_eq!(g.asks(), Some((P1, Asker::Card(id::SIR_MICHAEL), 2)));
         g.step(card(id::GOLD));
-        g.step(card(id::GOLD));
         assert_eq!((g.count(Loc::Trash, id::GOLD), g.size(Loc::Hand(P1))), (1, 3));
         assert_eq!(g.count(Loc::Discard(P1), id::GOLD), 1);
 
@@ -81,6 +80,6 @@ mod tests {
         let mut g = ready(&[id::MOAT, id::COPPER, id::COPPER, id::COPPER], &[id::GOLD, id::COPPER]);
         g.step(card(id::MOAT));
         g.close(id::MOAT);
-        assert_eq!((g.size(Loc::Hand(P1)), g.size(Loc::Trash)), (4, 0));
+        assert_eq!((g.size(Loc::Hand(P1)), g.count(Loc::Trash, id::GOLD)), (4, 0));
     }
 }

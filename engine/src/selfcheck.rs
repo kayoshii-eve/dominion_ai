@@ -3790,7 +3790,7 @@ pub struct Reserve {
 /// three times.
 pub(crate) fn plays_picked(by: CardId, step: u8) -> Option<u8> {
     match (by, step) {
-        (id::FIRST_MATE, 0 | 1) | (id::SHOP | id::CONCLAVE | id::CULTIST, 0) => Some(1),
+        (id::FIRST_MATE, 0 | 1) | (id::SHOP | id::CONCLAVE, 0) | (id::CULTIST, 1) => Some(1),
         // Events: Toil from the hand, March from the discard pile, Gamble the card just put there.
         (id::TOIL | id::MARCH, 0) | (id::GAMBLE, 1) => Some(1),
         (id::KINGS_CACHE | id::KINGS_COURT, 0) => Some(3),
@@ -4106,7 +4106,8 @@ impl Resolving {
             (b, 1) if b == id::VASSAL => 1,
             // King's Cache plays Treasures, which no Carriage replays: it needs no record.
             (b, 0 | 1) if b == id::FIRST_MATE => 1,
-            (b, 0) if [id::SHOP, id::CONCLAVE, id::CULTIST].contains(&b) => 1,
+            (b, 0) if b == id::SHOP || b == id::CONCLAVE => 1,
+            (id::CULTIST, 1) => 1,
             (b, 0) if b == id::COURIER => 1,
             (b, 0) if b == id::MINING_VILLAGE && c == Choice::Mode(1) => {
                 self.left();
@@ -7057,6 +7058,52 @@ mod tests {
                 let r = run_with(&cfg, Checks { eager, ..CHECKS }, par::threads());
                 assert_eq!(r.failures(), 0, "{r}");
                 assert!(r.traits.returned > 0, "{r}");
+            }
+        }
+    }
+
+    /// Games with the Ruins and the Knights in every kingdom, beside cards that gain, trash, send
+    /// back and play cards, and with Traits on the piles.
+    #[test]
+    fn selfcheck_runs_clean_with_the_shuffled_piles() {
+        const PILES: [&str; 13] = [
+            "Cultist",
+            "Dame Anna",
+            "Village",
+            "Workshop",
+            "Remodel",
+            "Chapel",
+            "Moat",
+            "Market Square",
+            "Throne Room",
+            "Festival",
+            "Way of the Horse",
+            "Cheap",
+            "Reckless",
+        ];
+        const PLAIN: [&str; 10] = [
+            "Cultist",
+            "Dame Anna",
+            "Village",
+            "Workshop",
+            "Remodel",
+            "Chapel",
+            "Band of Misfits",
+            "Royal Carriage",
+            "Watchtower",
+            "Possession",
+        ];
+        for pool in [&PILES[..], &PLAIN[..]] {
+            for agent in [Agent::Uniform, Agent::Greedy] {
+                let cfg = Config { games: 150, seed: 71, agent, turn_cap: 200, pool };
+                for eager in [false, true] {
+                    let r = run_with(&cfg, Checks { eager, ..CHECKS }, par::threads());
+                    assert_eq!(r.failures(), 0, "{r}");
+                    for name in ["Cultist", "Survivors", "Ruined Library", "Dame Molly", "Sir Martin", "Sir Vander"] {
+                        let c = CardId::by_name(name).expect("a card");
+                        assert!(r.plays.get(&c).is_some_and(|&n| n > 0), "{name} is played: {r}");
+                    }
+                }
             }
         }
     }

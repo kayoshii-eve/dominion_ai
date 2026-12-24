@@ -29,12 +29,14 @@ struct Shown {
     fit: Vec<CardId>,
     trashed: Vec<CardId>,
     discarded: Vec<CardId>,
+    /// The discard pile was shuffled after them: the deck held too few, and more come.
+    more: bool,
 }
 
 impl Shown {
     /// The card that went to the trash, or what is wrong.
     fn settle(self) -> Result<Option<CardId>, String> {
-        let Shown { cards, fit, trashed, discarded } = &self;
+        let Shown { cards, fit, trashed, discarded, .. } = &self;
         let mut rest = cards.clone();
         for c in discarded {
             match rest.iter().position(|r| r == c) {
@@ -152,13 +154,25 @@ impl KnightRecord {
             Entry::Moved { player, verb, cards, .. } => {
                 let fight = self.fight.as_mut()?;
                 match verb {
+                    Verb::Shuffle if *player != fight.attacker => {
+                        if let Some(shown) = &mut fight.shown {
+                            shown.more =
+                                shown.cards.len() < 2 && shown.trashed.is_empty() && shown.discarded.is_empty();
+                        }
+                    }
                     Verb::RevealTop if *player != fight.attacker => {
-                        // Followed twice (Reckless), the play has one entry and two attacks.
-                        let wrong = self.close();
                         let cost = |c: CardId| before.slot_of(c).map_or(Cost::default(), |k| before.cost_of(k));
                         let fits =
                             |c: &CardId| (3..=6).contains(&cost(*c).coins) && cost(*c) == Cost::coins(cost(*c).coins);
-                        let fit = cards.iter().copied().filter(fits).collect();
+                        let fit: Vec<_> = cards.iter().copied().filter(fits).collect();
+                        if let Some(shown) = fight.shown.as_mut().filter(|shown| shown.more) {
+                            shown.more = false;
+                            shown.cards.extend_from_slice(cards);
+                            shown.fit.extend(fit);
+                            return None;
+                        }
+                        // Followed twice (Reckless), the play has one entry and two attacks.
+                        let wrong = self.close();
                         self.shows += 1;
                         if let Some(fight) = &mut self.fight {
                             fight.due = false;
@@ -230,6 +244,12 @@ mod tests {
         assert_eq!(said(Play::Entered, 1, &gold), None);
         assert_eq!(said(Play::Entered, 1, &[&knight[..], &[gone.clone()]].concat()), None);
         assert_eq!(said(Play::Supply, 1, &knight), None);
+        let shuffled = [
+            moved(P1, Verb::RevealTop, &[id::GOLD]),
+            moved(P1, Verb::Shuffle, &[]),
+            moved(P1, Verb::RevealTop, &[id::COPPER]),
+        ];
+        assert_eq!(said(Play::Entered, 1, &[&shuffled[..], &gold[1..]].concat()), None);
         assert_eq!(said(Play::Entered, 2, &[&knight[..], &[gone], &knight].concat()), None);
     }
 

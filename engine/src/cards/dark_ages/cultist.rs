@@ -81,7 +81,7 @@ mod tests {
         ["Cultist", "Moat", "Throne Room", "Chapel", "Royal Carriage", "Overlord", "Possession", "Watchtower"];
     const RUINS: [CardId; 5] =
         [id::ABANDONED_MINE, id::RUINED_LIBRARY, id::RUINED_MARKET, id::RUINED_VILLAGE, id::SURVIVORS];
-    const AGAIN: Option<(Player, Asker, u8)> = Some((P0, Asker::Card(id::CULTIST), 0));
+    const AGAIN: Option<(Player, Asker, u8)> = Some((P0, Asker::Card(id::CULTIST), 1));
 
     fn ready(hand: &[CardId], theirs: &[CardId]) -> Game {
         let mut g = Game::new(&PILES);
@@ -214,7 +214,7 @@ mod tests {
             g.step(Choice::Stop);
         }
         g.play(id::CULTIST);
-        assert_eq!((g.asks(), g.actor()), (Some((P1, Asker::Card(id::CULTIST), 0)), Some(P0)));
+        assert_eq!((g.asks(), g.actor()), (Some((P1, Asker::Card(id::CULTIST), 1)), Some(P0)));
         assert_eq!((ruins_of(&g, P0), ruins_of(&g, P1)), (1, 0));
     }
 

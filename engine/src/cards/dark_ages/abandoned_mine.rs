@@ -200,7 +200,7 @@ mod tests {
     /// the pile.
     #[test]
     fn other_cards_have_the_top_one_alone() {
-        let mut g = ready(&["Cultist", "Band of Misfits"], &[], &[id::BAND_OF_MISFITS]);
+        let mut g = ready(&["Cultist", "Band of Misfits", "Village"], &[], &[id::BAND_OF_MISFITS]);
         g.show_on_pile(id::RUINED_MARKET);
         g.play(id::BAND_OF_MISFITS);
         let offers = |g: &Game| RUINS.into_iter().filter(|&c| g.legal().contains(&card(c))).collect::<Vec<_>>();

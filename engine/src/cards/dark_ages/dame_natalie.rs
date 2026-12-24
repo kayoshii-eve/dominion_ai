@@ -67,7 +67,7 @@ mod tests {
         assert_eq!(g.asks(), Some((P0, Asker::Card(id::DAME_NATALIE), 2)));
         let legal = g.legal();
         assert!(legal.contains(&card(id::VILLAGE)) && legal.contains(&Choice::Stop));
-        assert!(!legal.contains(&card(id::MILITIA)) && g.size(Loc::Trash) == 0);
+        assert!(!legal.contains(&card(id::MILITIA)) && g.count(Loc::Trash, id::GOLD) == 0);
         let mut none = g;
         g.step(card(id::VILLAGE));
         none.step(Choice::Stop);

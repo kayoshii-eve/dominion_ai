@@ -85,7 +85,7 @@ mod tests {
             let mut g = ready(&[], &[id::DAME_ANNA, M, id::ESTATE, id::ESTATE], &[id::GOLD, id::COPPER]);
             g.play(id::DAME_ANNA);
             assert_eq!((g.asks(), out(&g, id::GOLD)), (Some((P0, Asker::Card(id::DAME_ANNA), 2)), false));
-            for c in [M, id::ESTATE].into_iter().take(n) {
+            for c in [id::ESTATE, M].into_iter().take(n) {
                 g.step(card(c));
             }
             if n < 2 {
@@ -107,13 +107,15 @@ mod tests {
             ([id::PROVINCE, id::ESTATE], None),
         ] {
             let mut g = ready(&[], &[M], &deck);
+            let had = g.size(Loc::Trash);
             g.play(M);
-            assert_eq!((g.size(Loc::Trash), g.size(Loc::Discard(P1))), (gone.iter().len() as u16, 2 - gone.iter().len() as u16));
+            let n = u16::from(gone.is_some());
+            assert_eq!((g.size(Loc::Trash) - had, g.size(Loc::Discard(P1))), (n, 2 - n));
             assert!(gone.is_none_or(|c| out(&g, c)));
         }
         let mut g = ready(&[], &[M], &[id::GOLD, id::SILVER, id::DUCHY]);
         g.play(M);
-        assert_eq!((g.asks(), offered(&g.legal())), (Some((P1, Asker::Card(M), 1)), vec![Some("Gold"), Some("Silver")]));
+        assert_eq!((g.asks(), offered(&g.legal())), (Some((P1, Asker::Card(M), 1)), vec![Some("Silver"), Some("Gold")]));
         g.refused(Choice::Stop);
         g.step(card(id::SILVER));
         assert!(out(&g, id::SILVER));
@@ -128,15 +130,16 @@ mod tests {
         g.arrange(P0, &[M], &[], &[], &[]);
         g.arrange(P1, &[], &[id::VILLAGE, id::COPPER], &[], &[]);
         g.action_phase();
+        let had = g.size(Loc::Trash);
         g.play(M);
-        assert_eq!((g.size(Loc::Trash), g.size(Loc::Discard(P1))), (0, 2));
+        assert_eq!((g.size(Loc::Trash) - had, g.size(Loc::Discard(P1))), (0, 2));
         let mut g = ready(&[], &[M], &[id::GOLD]);
         g.play(M);
         assert_eq!((out(&g, id::GOLD), g.size(Loc::Discard(P1))), (true, 0));
         let mut g = ready(&[], &[M], &[]);
+        let had = g.size(Loc::Trash);
         g.play(M);
-        assert!(g.past_actions() || g.asks().is_some_and(|a| a.0 == P0));
-        assert_eq!(g.size(Loc::Trash), 0);
+        assert_eq!((g.size(Loc::Trash), g.size(Loc::Discard(P1))), (had, 0));
     }
 
     /// A Knight trashed takes the one played with it, after the rest is discarded; a Knight that the
@@ -170,13 +173,13 @@ mod tests {
     #[test]
     fn played_from_the_pile_it_stays_there() {
         for by in [id::BAND_OF_MISFITS, id::OVERLORD] {
-            let mut g = ready(&["Band of Misfits", "Overlord"], &[by], &[id::SIR_DESTRY, id::COPPER]);
+            let mut g = ready(&["Band of Misfits", "Overlord", "Village"], &[by], &[id::SIR_DESTRY, id::COPPER]);
             g.show_on_pile(id::SIR_MARTIN);
             let pile = g.s.observe(P0).pile(M);
             g.play(by);
             assert_eq!(KNIGHTS.into_iter().filter(|&c| g.legal().contains(&card(c))).collect::<Vec<_>>(), [id::SIR_MARTIN]);
             g.step(card(id::SIR_MARTIN));
-            assert_eq!((g.buys(), g.count(Loc::InPlay(P0), by), g.size(Loc::Trash)), (3, 1, 1));
+            assert_eq!((g.buys(), g.count(Loc::InPlay(P0), by), g.count(Loc::Trash, id::SIR_DESTRY)), (3, 1, 1));
             assert_eq!(g.s.observe(P0).pile(M), pile);
         }
     }
