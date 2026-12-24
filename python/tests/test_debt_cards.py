@@ -33,7 +33,7 @@ def test_the_cards_around_debt_from_python():
                 prefer = order if asker == BUY else order + [PLAY_ALL]
                 action = next((c for c in prefer if mask[c]), action)
             g.step(action)
-            owed += int(g.observe(0)["debt"].sum() > 0)
+            owed += int(layout.get(g.observe(0)[0], "debt").any())
     print(f"asked={asked} owed={owed}")
     assert all(asked.values())
     assert owed
