@@ -156,8 +156,9 @@ def test_the_parts_of_a_minibatch_do_not_change_the_step(record):
 def test_an_update_is_ppo_under_its_settings(record):
     """Against the same update written out here: every epoch a new order, whole minibatches from its
     front and the rest left out, the mean loss of a minibatch, its gradient limited, a step of AdamW.
-    Every setting is away from its default, and the entropy weighs enough to be seen to win."""
-    s = Settings(epochs=3, minibatch=256, part=100, clip=0.1, entropy=3.0, rate=3e-3, decay=0.5, norm=0.5)
+    Every setting is away from its default, and the entropy weighs enough to be seen to win. One part
+    a minibatch: AdamW would blow the rounding of a sum of parts up to near the tolerance."""
+    s = Settings(epochs=3, minibatch=256, part=256, clip=0.1, entropy=3.0, rate=3e-3, decay=0.5, norm=0.5)
     learned, n = estimate(record, 0.99), len(record.column)
     net, plain = network(2), network(2)
     Learner(net, s, np.random.default_rng(4)).learn(record, learned)
@@ -180,7 +181,7 @@ def test_an_update_is_ppo_under_its_settings(record):
             adam.step()
 
     for got, want in zip(net.parameters(), plain.parameters(), strict=True):
-        torch.testing.assert_close(got, want, rtol=0, atol=2e-4)
+        torch.testing.assert_close(got, want, rtol=0, atol=1e-4)
     logs = (said(x, record.tokens)[0] for x in (network(2), net))
     start, after = (-(np.exp(q) * q).sum(1).mean() for q in (np.where(p > -np.inf, p, 0) for p in logs))
     assert after > start
