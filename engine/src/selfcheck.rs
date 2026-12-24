@@ -6661,7 +6661,9 @@ fn play_one(cfg: &Config, g: u64, checks: Checks, watch: &mut dyn FnMut(&State, 
         None => random_kingdom_of(&mut agent, cfg.pool),
     };
     // The records read a play that Enchantress replaces from the answer that says so, as a Way's: the
-    // answer is asked for and not given by the run loop inside the play's own step.
+    // answer is asked for and not given by the run loop inside the play's own step. So these games
+    // never run the records over steps with `auto_single` on; that the engine then reaches the same
+    // states is held by `lasting_scenes::enchantress::the_run_loop_s_own_answers_change_no_enchantress_game`.
     let replaces = kingdom.has(id::ENCHANTRESS);
     let rules = Rules { auto_single: g % 2 == 0 && !replaces };
     let bounds = (kingdom.stack_bound(), kingdom.waiting_effects_bound(), kingdom.pinned_bound());

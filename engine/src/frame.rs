@@ -367,7 +367,8 @@ impl Steps {
     /// repeated by a card that is not in play loses them at the end of the turn (the supplied
     /// page on the February 2025 errata). Entries for this turn stay; they expire with it. One that
     /// already holds (`Life::UntilMyTurn`) goes at once too: until the turn ends nobody can tell,
-    /// for the other player takes no turn, buys nothing and plays no Attack in it.
+    /// for the other player takes no turn, buys nothing and plays no Attack in it. A lasting effect
+    /// that hears the other player's gains in one's own turn breaks that and must stay to its end.
     pub(crate) fn drop_lasting(&mut self) {
         for d in self.deferred.drain_in_order().filter(|d| d.policy.life == Life::ThisTurn).collect::<Vec<_>>() {
             self.deferred.push(d);

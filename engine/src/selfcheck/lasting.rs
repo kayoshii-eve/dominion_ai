@@ -47,7 +47,7 @@ impl Lasting {
 
 /// What each player's plays since their last turn started keep up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Holds {
+struct Upheld {
     hags: [u64; Player::COUNT],
     shields: [bool; Player::COUNT],
     charms: [bool; Player::COUNT],
@@ -56,9 +56,9 @@ struct Holds {
 #[derive(Clone, Debug, Default)]
 pub(super) struct LastingRecord {
     pub(super) counts: Lasting,
-    holds: Holds,
+    holds: Upheld,
     /// The latest play while a Moat or a Way can still undo it: its player, and what stood before.
-    latest: Option<(Player, Holds, usize)>,
+    latest: Option<(Player, Upheld, usize)>,
     /// The turn's player has played an Action in the turn.
     acted: bool,
     /// The first Action of the turn was due to be replaced; the first answer of the turn's Way
