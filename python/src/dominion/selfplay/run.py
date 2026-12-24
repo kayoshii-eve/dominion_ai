@@ -28,6 +28,7 @@ from dominion._core import ACTIONS
 from dominion.bots import BigMoneyGreening, BigSmithy
 from dominion.policies import Uniform
 from dominion.selfplay.collect import Decisions
+from dominion.selfplay.ending import endings
 from dominion.selfplay.evaluation import versus
 from dominion.selfplay.explore import Backward, explained
 from dominion.selfplay.kingdoms import Kingdom, Split, split
@@ -62,6 +63,7 @@ class Config:
     rows: int = 1024  # games side by side
     settings: Settings = Settings()
     facts: bool = False  # ``net.NetConfig.facts``
+    foresee: bool = False  # ``net.NetConfig.foresee``
     backward: float = 0.0  # share of the games side by side that begin near their end: ``explore.Backward``
 
 
@@ -92,7 +94,7 @@ class Run:
     def __init__(self, config: Config, device: str):
         self.config = config
         torch.manual_seed(config.seed)
-        self.net = EntityTransformer(replace(SIZES[config.size], facts=config.facts)).to(device)
+        self.net = EntityTransformer(replace(SIZES[config.size], facts=config.facts, foresee=config.foresee)).to(device)
         self.draws, self.orders = (np.random.default_rng([config.seed, i]) for i in (1, 2))
         self.player = Sampler(self.net, self.draws)
         self.learner = Learner(self.net, config.settings, self.orders)
@@ -109,6 +111,8 @@ class Run:
         with _Awake() as clock:
             played = self.collector.collect(self.player, self.config.settings.decisions)
             learned = estimate(played, self.config.settings.trace)
+            if self.config.foresee:
+                learned = learned._replace(ending=endings(played, self.collector.played))
             losses = self.learner.learn(played, learned)
         self.seconds += clock.seconds
         self.updates += 1
@@ -269,6 +273,7 @@ def main() -> None:
     p.add_argument("--rows", type=int, default=Config.rows)
     p.add_argument("--trace", type=float, default=Settings.trace, help="the lambda of GAE")
     p.add_argument("--facts", action="store_true", help="the network reads tokens.FACTS")
+    p.add_argument("--foresee", action="store_true", help="the network also says at every decision how the game will end")
     p.add_argument("--backward", type=float, default=0.0, help="share of games begun near their end, then ever farther")
     p.add_argument("--kingdom", help="ten cards with commas between: every game is on them")
     p.add_argument("--every", type=int, default=16, help="updates from one evaluation to the next")
@@ -279,7 +284,8 @@ def main() -> None:
     stop: list[bool] = []
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.append(True))
-    config = Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace), args.facts, args.backward)
+    settings = Settings(trace=args.trace)
+    config = Config(args.size, args.seed, kingdom, args.rows, settings, args.facts, args.foresee, args.backward)
     run = Run(config, args.device)
     go(run, args.out, args.decisions, args.every, args.all_every, args.games, stop)
 

@@ -1,6 +1,6 @@
 # Prosperity のカード（第2版、王国25種と Platinum、Colony）
 
-Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、Colony の裁定を書く。`data/cards/prosperity/` の 27 件はこの 27 種である。エンジンが動かすのは Worker's Village、Monument、Bank、Expand、Bishop、Rabble、City、Magnate、Vault、Anvil、Forge、King's Court の 12 枚で、ほかはここが実装の拠り所になる。
+Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、Colony の裁定を書く。`data/cards/prosperity/` の 27 件はこの 27 種である。エンジンが動かすのは Worker's Village、Monument、Bank、Expand、Bishop、Rabble、City、Magnate、Vault、Anvil、Forge、King's Court、Watchtower の 13 枚で、ほかはここが実装の拠り所になる。
 
 出典は `sources/rulebooks/text/Prosperity~Rulebook~English~2022.txt` と同じ PDF（以下 Prosperity-2022）で、p は PDF のページ番号である。カードの記号の中の数は 4 ページ目から 7 ページ目の画像で読んだ。一般の決まりの後の変更は、ユーザーが提供したか統括が取得した日本語のドミニオン wiki の次のページに従う。どのページもリポジトリには入れない。
 
@@ -270,7 +270,7 @@ Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、C
 
 - 使うと、手札が 6 枚になるまで1枚ずつ引く。すでに 6 枚以上なら引かない。山札と捨て札が尽きれば、そこで止まる。
 - 札を獲得した直後に、手札の Watchtower を公開して、獲得した札を廃棄するか山札の上に置いてよい（任意）。Watchtower は手札に残る。
-  - 自分の番でなくても、獲得の方法を問わず使える。獲得ごとに別に決める。同じ獲得に2枚目を公開しても、札はもう動いていて何も起きない。
+  - 自分の番でなくても、獲得の方法を問わず使える。獲得ごとに別に決める。1枚目が札を動かした後は、2枚目を公開しても動かす札がないので、エンジンは候補に出さない（仮定、Q-0410）。
   - 手札や山札の上に獲得する札（Mine、Artisan、Bureaucrat）にも使える。手札に獲得した Watchtower は、自分の獲得にも公開できる（読み）。
   - 廃棄した札も獲得はされたので、獲得で働く効果は働き、廃棄の能力も働く。
   - 札を公開するので、相手は手札に Watchtower があると知る。動かした先は両方が知る。

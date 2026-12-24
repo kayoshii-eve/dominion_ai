@@ -94,7 +94,7 @@ def net(seed=2):
 
 
 def test_a_backward_run_that_stopped_goes_on_as_if_it_had_not(tmp_path):
-    config = way_a.Config("xxs", 3, KINGDOM, rows=4, settings=Settings(decisions=500, minibatch=256), backward=0.5)
+    config = way_a.Config("xxs", 3, KINGDOM, rows=4, settings=Settings(decisions=500, minibatch=256), foresee=True, backward=0.5)
 
     def played(name, *lengths):
         for updates in lengths:

@@ -4,6 +4,9 @@ scene row and one row a card kind. Needs PyTorch.
 A card's score is read from its row by one vector shared by all of them; the scores of the modes and
 of Stop, and the chance to win, from the scene row. The readouts start at 0, so an untrained network
 plays every legal action alike and gives one half. Nothing depends on the order of the card rows.
+
+With ``NetConfig.foresee`` it also says at every decision how the game will end: from each card row, the
+cards of that kind each player will own; from the scene row, the Province pile and the turns to come.
 """
 
 from __future__ import annotations
@@ -15,7 +18,8 @@ import torch
 from torch import nn
 
 from dominion import FIRST_CARD, layout
-from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, FACTS, NO_CARD, SCENE_NUMBERS, STEPS, Tokens
+from dominion.selfplay.collect import Ending
+from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, FACTS, NO_CARD, OWNERS, SCENE_NUMBERS, STEPS, Tokens
 
 HEADS = 4
 """Attention heads of every size; the weights do not depend on it."""
@@ -28,6 +32,8 @@ class NetConfig:
     facts: bool = False
     """Whether it reads the columns ``tokens.FACTS``. Without them its weights, those a seed draws
     included, and its answers are as if the rows did not hold these facts."""
+    foresee: bool = False
+    """Whether it says ``Output.ending``."""
 
 
 SIZES = {
@@ -45,6 +51,7 @@ class Output(NamedTuple):
 
     policy: torch.Tensor  # (n, a) log-probability of each of ``Tokens.action``; -inf past the last
     win: torch.Tensor  # (n,) logit of the chance p to win, a tie as half
+    ending: Ending | None = None
 
     def value(self) -> torch.Tensor:
         """``(n,)`` the chance to win less the chance to lose, ``2p - 1`` in -1..1: the value every
@@ -97,6 +104,13 @@ class EntityTransformer(nn.Module):
             nn.init.normal_(vectors.weight, std=0.1)
         for weight in (self.card_score.weight, *self.mode_scores.parameters(), *self.win.parameters()):
             nn.init.zeros_(weight)
+        self.foresee = config.foresee
+        if config.foresee:  # made last: the weights above are the same with it and without
+            self.register_buffer("owners", torch.from_numpy(OWNERS), persistent=False)
+            self.last_cards = nn.Linear(width, 2)
+            self.last_turn = nn.Linear(width, 2)
+            for weight in (*self.last_cards.parameters(), *self.last_turn.parameters()):
+                nn.init.zeros_(weight)
 
     def forward(self, tokens: Tokens) -> Output:
         t = tokens
@@ -114,7 +128,11 @@ class EntityTransformer(nn.Module):
 
         scores = torch.cat([self.mode_scores(x[:, 0]), self.card_score(x[:, 1:]).squeeze(-1)], 1)
         policy = scores.gather(1, t.read).masked_fill(t.action < 0, -torch.inf).log_softmax(-1)
-        return Output(policy, self.win(x[:, 0]).squeeze(-1))
+        ending = None
+        if self.foresee:
+            provinces, turns = self.last_turn(x[:, 0]).unbind(-1)
+            ending = Ending(t.card_numbers @ self.owners + self.last_cards(x[:, 1:]), provinces, turns)
+        return Output(policy, self.win(x[:, 0]).squeeze(-1), ending)
 
 
 def to_torch(tokens: Tokens, device: torch.device | str = "cpu") -> Tokens:

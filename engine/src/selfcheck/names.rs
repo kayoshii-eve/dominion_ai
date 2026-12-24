@@ -5,7 +5,7 @@
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::ids::{id, info, CardId, Cost, Player, Types};
 use crate::state::State;
-use crate::turn::Phase;
+use crate::turn::{Phase, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -18,6 +18,9 @@ pub(super) struct NameRecord {
     turn: u16,
     /// First Mate played its last card in this step, and drew.
     drew_up: bool,
+    /// The cards each player is still to draw for Curses whose windows ask, and the gain windows
+    /// open under the Soothsayer.
+    to_draw: Option<(usize, [i32; Player::COUNT])>,
 }
 
 impl NameRecord {
@@ -126,11 +129,20 @@ impl NameRecord {
         if self.turn != s.turn.number {
             (self.turn, self.latest) = (s.turn.number, None);
         }
+        // The window of a Curse asks before its gainer draws for it.
+        let carried = self.to_draw.take();
+        let outer = carried.map_or_else(|| super::outer_windows(before, s, When::Gain), |c| c.0);
+        let asks = super::asks_above(s, When::Gain, outer) && s.turn.number == before.turn.number;
+        let waited = carried.map_or([0; Player::COUNT], |c| c.1);
         [Player::P0, Player::P1].into_iter().find_map(|p| {
             let i = p.index();
             let due = super::cards_due(before, p, &log[..first[i]], curses[i]);
-            let left = i32::from(due) - i32::from(drew[i]);
+            let left = i32::from(due) + waited[i] - i32::from(drew[i]);
             let spent = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0;
+            if asks && left >= 0 {
+                self.to_draw.get_or_insert((outer, [0; Player::COUNT])).1[i] = left;
+                return None;
+            }
             (left < 0 || left > 0 && !spent)
                 .then(|| format!("Soothsayer: {p:?} drew {left} fewer than due for its Curses"))
         })
