@@ -3356,6 +3356,9 @@ expect villain_attacks_a_hand_of_four "test result: FAILED" \
 expect priest_counts_its_own_trash "test result: FAILED" \
   "edit src/cards/renaissance/priest.rs 's/(p\.ask\(TrashOne \{ owner: me\.owner\(\) \}\);)\n    (p\.then\(Listen \{ owner: me\.owner\(\) \}\);)/\$2\n    \$1/'" \
   "selfcheck::coffers::"
+expect priest_pays_three_for_a_later_trash "test result: FAILED" \
+  "edit src/cards/renaissance/priest.rs 's/h\.plan\(\)\.add_coins\(2\)/h.plan().add_coins(3)/'" \
+  "selfcheck::villages::"
 
 if [[ $list == yes ]]; then
   exit 0

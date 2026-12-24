@@ -212,18 +212,39 @@ fn held_back(s: &State) -> u16 {
     2 * stack.iter().enumerate().filter(|&f| waits(f)).count() as u16
 }
 
-/// Whether Priest's effect for the trashes of the turn may have paid in the step: it is waiting,
-/// and the step trashed a card or answered a window. This record does not count those coins.
-fn priest_may_pay(before: &State, d: Decision, log: &[Entry]) -> bool {
-    let waits = before.pending.entries().iter().any(|e| e.frame.is_some_and(|f| f.card_id() == id::PRIEST));
-    let window = d.kind.step == 1 && matches!(d.kind.asker, Asker::Turn(_));
-    let trashed = log.iter().any(|e| {
-        matches!(
-            e,
-            Entry::Moved { verb: Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck | Verb::TrashThis, .. }
-        )
-    });
-    waits && (window || trashed)
+/// The most coins Priest's effects for the trashes of the turn can pay the turn's player in the
+/// step: two from each one waiting for each of the player's cards that the step trashed, or whose
+/// trash window was still to be answered before it. A bound and not a full count: which of those
+/// windows paid in the step is not read.
+fn priest_owes_at_most(before: &State, log: &[Entry]) -> i64 {
+    let p = before.turn.player;
+    let priests =
+        before.pending.entries().iter().filter(|e| e.frame.is_some_and(|f| f.card_id() == id::PRIEST)).count();
+    let trashed: usize = log
+        .iter()
+        .map(|e| match e {
+            Entry::Moved {
+                player,
+                verb: Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck | Verb::TrashThis,
+                count,
+                ..
+            } if *player == p => usize::from(*count),
+            _ => 0,
+        })
+        .sum();
+    let open: usize = before
+        .stack
+        .as_slice()
+        .iter()
+        .map(|f| match f {
+            Frame::Engine(EngineFrame::Window(w)) if w.when == When::Trash && w.player == p => 1,
+            Frame::Engine(EngineFrame::WindowEach { when: When::Trash, player, n, .. }) if *player == p => {
+                usize::from(*n)
+            }
+            _ => 0,
+        })
+        .sum();
+    2 * (priests * (trashed + open)) as i64
 }
 
 /// The Debt of both players.
@@ -383,7 +404,10 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     let paid_off = debt(before) + i64::from(paid.debt) - debt(s);
     coins += earn(gave(before, s, log)) - paid_off;
     let got = i64::from(s.turn.coins);
-    if got != coins && !priest_may_pay(before, d, log) {
+    // Priest pays in twos; the -1 coin token can take one of them.
+    let more = got - coins;
+    let priests = (0..=priest_owes_at_most(before, log)).contains(&more);
+    if !priests || more % 2 != 0 && !before.has_minus_coin(p) {
         return Some(format!("{got} coins after {c:?} of {:?}, {coins} due", d.kind.asker));
     }
     // A First Mate around the play draws once it is done.
@@ -426,6 +450,32 @@ mod tests {
             let mut wrong = g.s;
             wrong.turn.coins += 1;
             assert_eq!(counters(&before, &wrong, d, c, &log).is_some(), c != Choice::PAY_DEBT, "{c:?}");
+        }
+        assert_eq!(g.coins(), 4);
+    }
+
+    /// A waiting Priest does not switch the comparison off: two coins for the one trash are due at
+    /// most, so a third, or an odd one, is reported.
+    #[test]
+    fn a_wrong_count_is_reported_while_a_priest_waits() {
+        let mut g = Game::new(&["Priest", "Chapel"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::PRIEST, id::CHAPEL, id::ESTATE, id::COPPER], &[], &[], &[]);
+        g.action_phase();
+        g.set_actions(2);
+        g.play(id::PRIEST);
+        g.step(card(id::ESTATE));
+        g.play(id::CHAPEL);
+        // The trash of Chapel's pick, and then its window, where Priest pays.
+        for c in [card(id::COPPER), card(id::PRIEST)] {
+            let (before, d) = (g.s, g.s.decision().expect("a decision"));
+            let log = g.logged(c);
+            assert_eq!(counters(&before, &g.s, d, c, &log), None, "{c:?}");
+            for more in [1, 3] {
+                let mut wrong = g.s;
+                wrong.turn.coins += more;
+                assert!(counters(&before, &wrong, d, c, &log).is_some(), "{c:?} and {more} more");
+            }
         }
         assert_eq!(g.coins(), 4);
     }
