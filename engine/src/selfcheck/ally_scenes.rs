@@ -681,6 +681,15 @@ fn coastal_haven_the_possessor_still_knows_the_card_they_kept() {
     keep(&mut g, &[id::GOLD]);
     assert_eq!((g.turn().0, g.turn().1, g.size(Loc::Hand(P1))), (P1, TurnKind::Normal, 6));
     assert_eq!([id::SILVER, id::GOLD].map(|c| known(&g, c)), [5, 1]);
+
+    // The whole hand stays and nothing is in play: Clean-up has nothing to discard.
+    let mut g = ready(HAVEN, &["Possession"], 0, &[id::POSSESSION], &[id::COPPER; 12]);
+    g.arrange(P1, &[id::ESTATE, id::ESTATE], &[id::SILVER; 12], &[], &[]);
+    g.set_favors(P1, 2);
+    g.play(id::POSSESSION);
+    g.next_turn();
+    keep(&mut g, &[id::ESTATE, id::ESTATE]);
+    assert_eq!((g.turn().1, [id::SILVER, id::ESTATE].map(|c| known(&g, c))), (TurnKind::Normal, [5, 2]));
 }
 
 /// The Clean-up of an Outpost turn keeps cards as any other does.

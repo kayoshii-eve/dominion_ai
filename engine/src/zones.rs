@@ -2424,6 +2424,11 @@ impl Zones {
             // A selection holds cards of the hand; of one that does not, nothing is kept.
             (0..n).for_each(|_| _ = hand.remove(card));
         }
+        let o = &mut self.own[p.index()];
+        if l.by(p.other()) {
+            // The possessor saw the hand they chose from, so they know what stays in it too.
+            o.hand_seen = o.hand;
+        }
         let mut moving = hand;
         moving.add_all(&played);
         let Some(top) = pick.top(p, &moving) else { return NONE };
@@ -2445,7 +2450,7 @@ impl Zones {
             return did(moving.total(), Some(top));
         }
         let o = &mut self.own[p.index()];
-        let known = if l.by(p.other()) { hand } else { o.hand_seen };
+        let known = o.hand_seen;
         o.hand = Counts::default();
         o.hand_seen = Counts::default();
         o.discard.add_all(&moving);
