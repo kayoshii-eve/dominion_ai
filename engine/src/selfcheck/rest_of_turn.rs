@@ -237,6 +237,58 @@ mod tests {
     }
 
     #[test]
+    fn a_purchase_beside_galleria_with_a_wrong_count_of_buys_is_a_difference() {
+        let mut g = ready("Galleria", &[], &[id::GALLERIA], &[]);
+        let mut record = super::RestRecord::of(&g.s).expect("a kingdom with Galleria");
+        g.play(id::GALLERIA);
+        g.until(P0, Phase::Buy);
+        g.set_buys(2);
+        (record.turn, record.gallerias) = (g.s.turn.number, 1);
+        let before = g.s.clone();
+        let (d, c) = (before.decision().expect("the Buy decision"), card(id::COPPER));
+        g.step(c);
+        assert_eq!(record.differs(&before, &g.s, d, c, &[]), None);
+        g.set_buys(2);
+        let wrong = record.differs(&before, &g.s, d, c, &[]);
+        assert_eq!(wrong.as_deref(), Some("2 Buys after a purchase, 1 with Galleria's"));
+    }
+
+    /// The run loop's own answers come with the state before the step, here still the Way question.
+    #[test]
+    fn an_automatic_answer_after_the_way_question_takes_no_play_back() {
+        let mut g = ready("Groundskeeper", &["Way of the Sheep"], &[id::GROUNDSKEEPER], &[]);
+        let buys = buying("Credit", &[], &[]).s.decision().expect("the Buy decision");
+        g.step(card(id::GROUNDSKEEPER));
+        let before = g.s.clone();
+        assert!(super::chooses_way(&before).is_some());
+        let mut record = super::RestRecord { latest: Some(id::GROUNDSKEEPER), keepers: 1, ..Default::default() };
+        record.see(&before, buys, card(id::SILVER));
+        assert_eq!(record.keepers, 1);
+        record.see(&before, before.decision().expect("the Way question"), card(id::WAY_OF_THE_SHEEP));
+        assert_eq!(record.keepers, 0);
+    }
+
+    /// The first gain's Buy comes while the same window still asks about another effect.
+    #[test]
+    fn galleria_s_buy_is_counted_while_its_window_still_asks() {
+        let mut g = kingdom(&["Galleria", "Watchtower"], &[]);
+        g.arrange(P0, &[id::GALLERIA, id::WATCHTOWER], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
+        g.play(id::GALLERIA);
+        g.until(P0, Phase::Buy);
+        let mut record = super::RestRecord { turn: g.s.turn.number, gallerias: 1, ..Default::default() };
+        g.step(card(id::SILVER));
+        let before = g.s.clone();
+        assert!(g.legal().contains(&card(id::GALLERIA)), "{:?}", g.legal());
+        g.step(card(id::GALLERIA));
+        assert_eq!((g.asks().map(|a| a.1), g.s.turn.buys), (Some(Asker::Turn(Phase::Buy)), before.turn.buys + 1));
+        assert_ne!(g.s.decision().map(|d| d.kind.step), Some(0));
+        assert_eq!(record.landed_buys(&before, &g.s, &[]), 1);
+        record.turn = 0;
+        assert_eq!(record.landed_buys(&before, &g.s, &[]), 0);
+    }
+
+    #[test]
     fn credit_gains_an_action_or_treasure_and_takes_its_cost_as_debt() {
         let mut g = buying("Credit", &[], &[id::SILVER]);
         g.step(card(id::CREDIT));

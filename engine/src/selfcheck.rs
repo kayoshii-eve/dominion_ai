@@ -89,6 +89,10 @@ mod menagerie;
 #[path = "selfcheck/rest_of_turn.rs"]
 mod rest_of_turn;
 
+#[cfg(test)]
+#[path = "selfcheck/debt_b_scenes.rs"]
+mod debt_b_scenes;
+
 /// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone draws
 /// the kingdoms it drew before the probe cards ran, seed for seed.
 pub const BASE_SET: [&str; 26] = [
