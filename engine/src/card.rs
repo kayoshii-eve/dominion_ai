@@ -295,15 +295,27 @@ pub(crate) struct AttackId {
     pub(in crate::kernel) host: PlayRef,
 }
 
-/// A play a window is about, by owner and kind. Made only by the engine. `Plan::replay` takes
-/// it as its target.
+/// A play, by owner and kind: the one a window is about (`Fired::play`), or the one a step of this
+/// card made (`Outcome::play`). Made only by the engine. `Plan::replay` plays its card again and
+/// `Plan::trash_played` trashes it. It outlives the card's stay in play: a frame may hold it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct PlayId {
     pub(in crate::kernel) owner: Player,
     pub(in crate::kernel) card: Slot,
-    /// The played card's record in play; `None` for a card played where it lies (a Supply card
-    /// Band of Misfits plays), which no record names, and for one that has left play.
-    pub(in crate::kernel) host: Option<PlayRef>,
+    pub(in crate::kernel) at: PlayAt,
+}
+
+/// Where a play stands. A record's handle finds nothing once its card has left play.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::kernel) enum PlayAt {
+    /// The window about it is open, and its card is in play.
+    InPlay(PlayRef),
+    /// The window about it is open, and its card has left play.
+    Gone(PlayRef),
+    /// It is over with every repeat and every window of its own, whether its card is in play or not.
+    Over(PlayRef),
+    /// The play of a card where it lies (a Supply card Band of Misfits plays): no record names it.
+    InPlace,
 }
 
 impl PlayId {
@@ -315,9 +327,17 @@ impl PlayId {
         self.card
     }
 
-    /// Whether the played card is in play, where this play put it or found it.
+    /// In a window about the play: whether the played card is in play, where this play put it or
+    /// found it.
     pub(crate) fn in_play(self) -> bool {
-        self.host.is_some()
+        matches!(self.at, PlayAt::InPlay(_))
+    }
+
+    pub(in crate::kernel) fn host(self) -> Option<PlayRef> {
+        match self.at {
+            PlayAt::InPlay(r) | PlayAt::Gone(r) | PlayAt::Over(r) => Some(r),
+            PlayAt::InPlace => None,
+        }
     }
 }
 
@@ -952,6 +972,16 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::MoveThis { me, to: Loc::Trash })
     }
 
+    /// Trashes the card of `play` from play, once its plays are over (Procession). `after` receives
+    /// `moved: 0` when it has left play since: a copy of its kind in play is another card.
+    pub(crate) fn trash_played(&mut self, play: PlayId) -> Did<'_, 'a, C> {
+        let (host, this) = match play.host() {
+            Some(host) => (host, This::InPlay),
+            None => (PlayRef::UNUSED, This::Aside),
+        };
+        self.step(Step::MoveThis { me: Me::new(play.owner, host, this, play.card), to: Loc::Trash })
+    }
+
     /// Hand to the Island mat, face up.
     pub(crate) fn hand_to_island_mat(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
         self.step(Step::ToMat { player: p, card, mat: Loc::IslandMat(p) })
@@ -1256,33 +1286,62 @@ impl<'a, C> Plan<'a, C> {
     }
 }
 
+/// What repeats a play, and whether the plays it adds keep what they set up for a later turn.
+///
+/// A card that was itself played where it lies (a Supply Throne Room that Band of Misfits played)
+/// is not in play: no card in play repeated the plays, so nothing keeps the played card, the Band
+/// of Misfits is discarded at that turn's Clean-up (Q-0020, answered B by the user), and the plays
+/// after the first lose what they set up for a later turn (the supplied page on the February 2025
+/// errata: a repeated Duration's later part is lost when the card that repeated it is not in play at
+/// the end of the turn; applying it here is a reading). This match is the one place both are
+/// decided.
+fn repeats(by: Option<Me>) -> (Option<PlayRef>, bool) {
+    match by.map(|m| (m.host, m.this)) {
+        Some((host, This::InPlay)) => (Some(host), true),
+        Some((_, This::Supply | This::Aside)) => (None, false),
+        None => (None, true),
+    }
+}
+
 /// The steps that play a card: only for a card that declares `PlaysCards` (and the engine).
+///
+/// Which verb. A card that enters play, from wherever it lies: `play`. The card of a play again:
+/// `replay`. A card that stays where it lies: `play_supply`, `play_aside`. For the cards still to
+/// come:
+/// - Golem: `reveal_top`, then `play` of each from `Loc::Aside`. The second waits face up while the
+///   first resolves, and that one may use the open group: its unit gives the two a place of their
+///   own first;
+/// - Prince: `play` from `Loc::Waiting` of its group at the start of a turn, `by` itself;
+/// - Scepter: `replay` of a card still in play that was played this turn; its unit needs a pick
+///   that gives a `PlayId` of a card in play, which may have settled (`Zones::settle`);
+/// - Captain: `play_supply`. Necromancer: `play_supply`'s step with a word of its own in the log
+///   (`view::Play`), since its card lies in the trash;
+/// - Citadel, Daimyo, Flagship: `replay` of `Fired::play` in the `ActionResolved` window, `by`
+///   `None` for Citadel, which is no card in play.
 impl<'a, C: PlaysCards> Plan<'a, C> {
     /// Plays `card` from `from` `times` times in a row: one play each, each resolved completely
     /// before the next (Dominion2nd p.14). `by`: the card that plays it keeps the
     /// played card (`Zones::keep`), so it leaves play no earlier than that card (G2). A card that
-    /// plays another without staying for it (Vassal) passes `None`.
+    /// plays another without staying for it (Vassal) passes `None`. When `by` is not in play
+    /// itself, see `repeats`.
     ///
-    /// When `by` was itself played where it lies (a Supply Throne Room that Band of Misfits
-    /// played), no card in play repeated the plays: nothing keeps it, so the Band of
-    /// Misfits is discarded at that turn's Clean-up (Q-0020, answered B by the user), and the
-    /// plays after the first lose what they set up for a later turn (the supplied page on the
-    /// February 2025 errata: a repeated Duration's later part is lost when the card that
-    /// repeated it is not in play at the end of the turn; applying it here is a reading). This
-    /// match is the one place both are decided.
+    /// `from`: the hand, the discard pile, the trash, the open group (`Loc::Aside`), the top of the
+    /// deck (`Loc::Deck`), or the cards this hook looks at there (`Loc::DeckTop(owner, looked)`),
+    /// which the played card leaves. Nothing happens when the card is not there. `after` runs once
+    /// every play and its windows are over, with the play in `Outcome::play`.
     pub(crate) fn play(&mut self, owner: Player, card: Slot, from: Loc, by: Option<Me>, times: u8) -> Did<'_, 'a, C> {
-        let (by, repeats_last) = match by.map(|m| (m.host, m.this)) {
-            Some((host, This::InPlay)) => (Some(host), true),
-            Some((_, This::Supply | This::Aside)) => (None, false),
-            None => (None, true),
-        };
+        let (by, repeats_last) = repeats(by);
         self.step(Step::Play { owner, card, from, by, times, repeats_last })
     }
 
-    /// A second play of `target`, which must still be in play (Royal Carriage); `by` stays for
-    /// it.
-    pub(crate) fn replay(&mut self, target: PlayId, by: Me) -> Did<'_, 'a, C> {
-        self.step(Step::Replay { target: target.host, by: by.host })
+    /// Plays the card of `target` again, whether or not it is still in play: a card that needs it
+    /// there asks `PlayId::in_play` first (Royal Carriage). `by`: the card that repeats it and stays
+    /// for it, `None` when what repeats is no card (Citadel). In a window about the play, the
+    /// window opens again afterwards. A play that is over (`Outcome::play`; Specialist) gets a
+    /// window of its own again.
+    pub(crate) fn replay(&mut self, target: PlayId, by: Option<Me>) -> Did<'_, 'a, C> {
+        let (by, lasts) = repeats(by);
+        self.step(Step::Replay { target, by, lasts })
     }
 
     /// Band of Misfits and Overlord: plays the top card of `card`'s Supply pile and leaves it there, one play

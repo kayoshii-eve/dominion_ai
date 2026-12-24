@@ -1281,12 +1281,12 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::SetAside { player, .. } => ("set aside", player, arrived(before, after, Loc::Aside(player))),
         Step::HandToTavern { player, .. } => ("to the mat", player, arrived(before, after, Loc::Tavern(player))),
         Step::Play { owner, card, from, .. } => {
+            let from = if let Loc::DeckTop(p, _) = from { Loc::Deck(p) } else { from };
             let entered = before.zones.size(from) > after.zones.size(from);
             (PLAY, owner, if entered { one(card) } else { Counts::default() })
         }
         Step::Replay { target, .. } => {
-            let owner = target.and_then(|r| before.zones.find(r))?.owner();
-            (PLAY_AGAIN, owner, played_in_place(before, after))
+            (PLAY_AGAIN, target.owner(), played_in_place(before, after))
         }
         Step::PlaySupply { me, .. } => (PLAY_SUPPLY, me.owner(), played_in_place(before, after)),
         Step::PlayAside { me, card: _ } => (PLAY_ASIDE, me.owner(), played_in_place(before, after)),

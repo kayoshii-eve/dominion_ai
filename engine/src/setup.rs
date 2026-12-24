@@ -207,7 +207,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 334] = [
+const RUNS: [Runs; 338] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -703,6 +703,18 @@ const RUNS: [Runs; 334] = [
     // Answer: the trash, then its window over the draw, the Actions and the tokens of a card with
     // two types; three types would be one more: 5.
     row(id::SACRIFICE, 1, 5, 0).trashes(1),
+    // Plays again and from other places. The ask; its answer is the play, the nested play's own
+    // level.
+    row(id::CROWN, 1, 1, 0).pins(1),
+    // The ask. Its answer's play stays over `Deliver` and `PlayedTwice`; then the trash, `Deliver`
+    // gone, and its window over the gain ask.
+    row(id::PROCESSION, 1, 3, 0).pins(1).under(2).trashes(1),
+    // The coin, the look, the ask, the look's end; over that the trash, or the play with the look's
+    // end below it.
+    row(id::CRYSTAL_BALL, 4, 2, 0).pins(1).under(1).trashes(1),
+    // The ask. Its answer's play stays over `Deliver` and `Played`; then the ask, whose answer is
+    // the second play, a level of its own, or a gain and its window.
+    row(id::SPECIALIST, 1, 3, 0).pins(1).under(2),
     // Prosperity.
     row(id::WORKERS_VILLAGE, 3, 0, 0),
     row(id::MONUMENT, 2, 0, 0),
@@ -1042,7 +1054,8 @@ fn acts_each_time(c: CardId) -> bool {
 
 /// The cards that play a card again while it is in play. Every other card of `Impl::plays_cards`
 /// plays each card it plays once, or a Treasure (King's Cache).
-const REPEATS: [CardId; 3] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE];
+const REPEATS: [CardId; 6] =
+    [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE, id::CROWN, id::PROCESSION, id::SPECIALIST];
 
 /// The Hexes that trash a card: War and Locusts.
 const TRASHING_HEXES: usize = 2;
@@ -2321,6 +2334,7 @@ mod tests {
             id::MARCH,
             id::COURIER,
             id::CONCLAVE,
+            id::CRYSTAL_BALL,
             id::ESTATE,
             id::WAY_OF_THE_MOUSE,
         ];

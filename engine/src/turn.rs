@@ -8,7 +8,7 @@
 
 use core::cmp::Ordering;
 
-use crate::card::{AttackId, Autoplay, Fired, Hook, Live, Me, PlayId, PlaysCards, This, TriggerSpec};
+use crate::card::{AttackId, Autoplay, Fired, Hook, Live, Me, PlayAt, PlayId, PlaysCards, This, TriggerSpec};
 use crate::cards::Impl;
 use crate::chance::Chance;
 use crate::decision::{
@@ -240,6 +240,9 @@ pub(crate) struct Outcome {
     pub(crate) card: Option<Slot>,
     /// Of a move that opened a window for its one card: where it put the card, while it lies there.
     pub(crate) by: By,
+    /// Of a step that played a card into play or again: the play, over by the time the
+    /// continuation runs.
+    pub(crate) play: Option<PlayId>,
 }
 
 impl Outcome {
@@ -680,10 +683,12 @@ pub(crate) enum Step {
         times: u8,
         repeats_last: bool,
     },
-    /// `target`: `None` for a play in place, which has no card in play to play again.
+    /// The card of `target` again. `by` keeps it; `lasts`: what the play sets up for a later turn
+    /// is kept (`Plan::replay` decides both). Nothing for a play in place.
     Replay {
-        target: Option<PlayRef>,
-        by: PlayRef,
+        target: PlayId,
+        by: Option<PlayRef>,
+        lasts: bool,
     },
     /// Band of Misfits or Overlord (`me`) plays the top card of `card`'s Supply pile where it
     /// lies.
@@ -1550,10 +1555,10 @@ impl Window {
         let (attack, play) = match self.about {
             About::Play(host) if self.when == When::AttackPlayed => (Some(AttackId { host }), None),
             About::Play(host) => {
-                let there = s.zones.find(host).map(|r| PlayId { owner: r.owner(), card: r.card(), host: Some(host) });
+                let there = s.zones.find(host).map(|r| PlayId { owner: r.owner(), card: r.card(), at: PlayAt::InPlay(host) });
                 (None, there.or_else(|| self.resolved_and_gone(s, host)))
             }
-            About::InPlace(card) => (None, Some(PlayId { owner: self.player, card, host: None })),
+            About::InPlace(card) => (None, Some(PlayId { owner: self.player, card, at: PlayAt::InPlace })),
             About::Nothing | About::Moved(_) => (None, None),
         };
         let (moved, bought, lies) = match self.about {
@@ -1580,7 +1585,7 @@ impl Window {
         }
         s.stack.as_slice().iter().rev().find_map(|f| match f {
             Frame::Engine(EngineFrame::NextPlay { me, .. }) if me.in_play() == Some(host) => {
-                Some(PlayId { owner: me.owner, card: me.card, host: None })
+                Some(PlayId { owner: me.owner, card: me.card, at: PlayAt::Gone(host) })
             }
             _ => None,
         })
@@ -1685,9 +1690,26 @@ fn moving<R>(s: &mut State, shuffled: Option<Player>, mv: impl FnOnce(&mut State
     r
 }
 
-/// A card of `owner` enters play with a record of its own (`Zones::enter_play`).
+/// A card of `owner` enters play with a record of its own (`Zones::enter_play`). From the deck it
+/// leaves as by a move (`apply`): one of the cards the resolving card looks at (`Loc::DeckTop`) from
+/// among those, and the top card from under those that lie apart.
 fn enter_play(s: &mut State, owner: Player, card: Slot, from: Loc, chance: &mut dyn Chance) -> Option<PlayRef> {
-    moving(s, None, |s| s.zones.enter_play(&s.kinds, owner, card, from, s.pending.hosts(), chance))
+    let looked = matches!(from, Loc::DeckTop(..));
+    let above = match from {
+        Loc::Deck(p) | Loc::DeckTop(p, _) => apart(s, p, looked),
+        _ => 0,
+    };
+    moving(s, None, |s| {
+        let hosts = s.pending.hosts();
+        let host = match above {
+            0 => s.zones.enter_play(&s.kinds, owner, card, from, hosts, chance),
+            n => s.zones.beneath(owner, n, |z| z.enter_play(&s.kinds, owner, card, from, hosts, chance)),
+        };
+        if looked && host.is_some() {
+            set_looked(s, owner, |n| n.saturating_sub(1));
+        }
+        host
+    })
 }
 
 /// Plans the window `w` of its player's event, and the window of the other player about the same
@@ -2629,13 +2651,15 @@ fn open_each(s: &State, steps: &mut Steps, player: Player, when: When, by: By, p
 }
 
 impl Step {
-    /// Whether the card of the step's outcome is in sight of both players: a trash, a gain, a
+    /// Whether the card of the step's outcome is in sight of both players: a play, a trash, a gain, a
     /// discard (of several together, the card is the one on top), or a move of the card a window
     /// is about.
     fn shows_its_card(&self) -> bool {
         match self {
             Step::Trash { .. }
             | Step::TrashFromDeck { .. }
+            | Step::Play { .. }
+            | Step::Replay { .. }
             | Step::Gain { .. }
             | Step::GainFromTrash { .. }
             | Step::TakeMoved { .. }
@@ -2922,7 +2946,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             }
             let me = Me::new(owner, host, This::InPlay, card);
             plan_play(s, steps, me, card, times.saturating_sub(1), repeats_last, true);
-            Outcome { moved: 1, card: Some(card), ..none }
+            Outcome { moved: 1, card: Some(card), play: Some(PlayId { owner, card, at: PlayAt::Over(host) }), ..none }
         }
         Step::MoveThis { me, to } => match me.this {
             This::InPlay if to == Loc::Trash => {
@@ -3002,22 +3026,30 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             s.zones.mark_unaffected(attack, player);
             none
         }
-        Step::Replay { target, by } => {
-            let found = target.and_then(|r| s.zones.find(r).map(|c| (r, c.owner(), c.card())));
-            let Some((r, owner, card)) = found else { return Some(none) };
+        Step::Replay { target, by, lasts } => {
+            let Some(r) = target.host() else { return Some(none) };
+            let PlayId { owner, card, at } = target;
             // `by` keeps the target (`Zones::keep`) before anything else runs, as Throne Room does in
             // `Step::Play`: the called Royal Carriage is not busy, and once kept it cannot settle.
             // It then leaves play no earlier than the target (Dominion-Adventures-Rules p.15).
             // Reading, through the one-step rule of `Zones::staying`: a Carriage that replayed a
             // Throne Room which played a Duration card is discarded while that Throne Room stays
             // (Q-0026).
-            s.zones.keep(r, by);
+            if let Some(by) = by {
+                s.zones.keep(r, by);
+            }
             played_in_place(s, owner, card, Play::Again, chance);
-            // One play and no `Resolved`: the replay runs inside the target's `ActionResolved`
-            // window, which opens again after it and offers the next call, and the target's own
-            // `NextPlay`, below that window, keeps its record busy until its last play is done.
-            plan_one(s, steps, Me::new(owner, r, This::InPlay, card), card, true);
-            none
+            let me = Me::new(owner, r, This::InPlay, card);
+            if matches!(at, PlayAt::Over(_)) {
+                s.zones.set_busy(r, true);
+                plan_play(s, steps, me, card, 0, true, lasts);
+            } else {
+                // One play and no `Resolved`: the replay runs inside the target's `ActionResolved`
+                // window, which opens again after it and offers the next call, and the target's own
+                // `NextPlay`, below that window, keeps its record busy until its last play is done.
+                plan_one(s, steps, me, card, lasts);
+            }
+            Outcome { moved: 1, card: Some(card), play: Some(PlayId { owner, card, at: PlayAt::Over(r) }), ..none }
         }
         Step::PlaySupply { card, me } => {
             played_in_place(s, me.owner, card, Play::Supply, chance);
@@ -3201,7 +3233,8 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
 /// (`Plan::instead_for_others`), each with what its frame receives. Which of them wants the play is
 /// decided once, as the card is played: what the windows between do does not change it.
 fn instead(s: &State, me: Me) -> impl Iterator<Item = (Listener, Fired)> + '_ {
-    let play = PlayId { owner: me.owner, card: me.card, host: me.in_play() };
+    let at = me.in_play().map_or(PlayAt::InPlace, PlayAt::InPlay);
+    let play = PlayId { owner: me.owner, card: me.card, at };
     let about = Fired {
         player: me.owner,
         subject: me.owner,

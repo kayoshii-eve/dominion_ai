@@ -1469,8 +1469,12 @@ impl Zones {
     /// (a Throne Room played twice keeps two); a card that keeps a card already kept replays it,
     /// once per record (Royal Carriage), and fills its own `kept`.
     ///
-    /// The assertion fires when `r` has a keeper and `host` already holds a `kept`. No game of
-    /// the cards on the tree reaches it:
+    /// When both are taken, the keeper `r` has moves to its own `kept` and leaves `by` to `host`: a
+    /// Specialist played twice, each of its two cards called upon by a Royal Carriage before it
+    /// plays them again. Of the keepers of one card only one keeps others (the card that played it),
+    /// so the one that moves has room.
+    ///
+    /// The assertion fires when it has none. No game of the cards on the tree reaches it:
     /// - `Step::Play` (`turn.rs`) calls it on the record `enter_play` has just returned. That
     ///   record is `Played::EMPTY` with its own `gen` and no keeper, and the handle goes to no
     ///   one else before the call, so the first branch runs and `by` fills.
@@ -1492,8 +1496,15 @@ impl Zones {
         if r.by == NO {
             self.play.cards[ix].by = h as u16;
         } else {
-            assert_eq!(host.kept, NO, "a record keeps two records that each have a keeper: see Played::kept");
-            self.play.cards[h].kept = ix as u16;
+            let (keeper, full) = (r.by, host.kept != NO);
+            if full {
+                let first = &mut self.play.cards[keeper as usize];
+                assert_eq!(first.kept, NO, "two records each keep two that have a keeper: see Played::kept");
+                first.kept = ix as u16;
+                self.play.cards[ix].by = h as u16;
+            } else {
+                self.play.cards[h].kept = ix as u16;
+            }
         }
     }
 

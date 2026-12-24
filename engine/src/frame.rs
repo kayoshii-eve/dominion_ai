@@ -4,7 +4,7 @@
 //! `State::stack` is the whole paused position. `step` answers the top frame and runs until the
 //! next decision that the caller must see.
 
-use crate::card::{Fired, Me};
+use crate::card::{Fired, Me, PlayAt, PlayId};
 use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
@@ -547,6 +547,16 @@ impl Public for Me {
     }
 }
 
+/// A play that is over, or that a window is about: its card was put into play face up.
+impl Public for PlayId {
+    fn records(&mut self, v: &mut dyn Hidden) {
+        match &mut self.at {
+            PlayAt::InPlay(r) | PlayAt::Gone(r) | PlayAt::Over(r) => v.record(r),
+            PlayAt::InPlace => {}
+        }
+    }
+}
+
 /// Used by `holds!` on each field of its first list: hands `v` the field's handles to in-play
 /// records, if it has any.
 pub(crate) fn public<T: Public>(x: &mut T, v: &mut dyn Hidden) {
@@ -617,7 +627,8 @@ impl Holds for EngineFrame {
                 | Source::Group(_)
                 | Source::PossessedTrash => {}
             },
-            EngineFrame::Deliver { outcome: Outcome { moved: _, card, by: _ }, shown } => {
+            EngineFrame::Deliver { outcome: Outcome { moved: _, card, by: _, play }, shown } => {
+                public(play, v);
                 if card.is_some() && !*shown {
                     v.unreached("a delivered outcome's card");
                 }
@@ -670,11 +681,11 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::SetAsideSelected { from: _, group: _ }
         | Step::ReturnGroup { group: _ }
         | Step::StrandGroup { group: _ } => {}
-        Step::Replay { target, by } => {
-            if let Some(t) = target {
-                v.record(t);
+        Step::Replay { target, by, lasts: _ } => {
+            public(target, v);
+            if let Some(b) = by {
+                v.record(b);
             }
-            v.record(by);
         }
         Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } | Step::HexOthers(me) => public(me, v),
         // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
