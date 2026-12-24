@@ -567,7 +567,7 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 14] = [
+const NO_FIELD: [(CardId, &str); 15] = [
     (id::ISLAND, "encoding version 8 has no field for the Island mats"),
     (id::HAVEN, "encoding version 8 has no field for cards that wait set aside"),
     (id::ARCHIVE, "encoding version 8 has no field for cards that wait set aside"),
@@ -576,6 +576,7 @@ const NO_FIELD: [(CardId, &str); 14] = [
     (id::NATIVE_VILLAGE, "encoding version 8 has no field for the Native Village mats"),
     (id::HIGHWAY, "encoding version 8 has no field for the turn's cost reduction"),
     (id::BRIDGE, "encoding version 8 has no field for the turn's cost reduction"),
+    (id::INVENTOR, "encoding version 8 has no field for the turn's cost reduction"),
     (id::FOOL, "encoding version 8 has no field for the States"),
     (id::HAGGLER, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::HOARD, "encoding version 8 has no field for the effects that act on each gain of the turn"),
@@ -593,7 +594,7 @@ const NO_FIELD: [(CardId, &str); 14] = [
 /// and the row names no Boon of theirs to tell it by. Werewolf, Skulk, Cursed Village and Fool are
 /// refused: no field holds the States, nor which Hexes are left. So are
 /// Haven, Archive, Gear, Crypt, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
-/// cards on the players' mats, nor those that wait set aside. Highway and Bridge are refused: no field holds how
+/// cards on the players' mats, nor those that wait set aside. Highway, Bridge and Inventor are refused: no field holds how
 /// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. A pile of
 /// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler and
 /// Hoard are refused, and Collection by its tokens: no field holds how many effects of theirs act

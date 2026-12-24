@@ -275,6 +275,11 @@ impl TriggerRecord {
 
     /// `by`: what brought the card. `city`: the cards a gained Lost City has the other player draw.
     fn gained(&mut self, p: Player, c: CardId, by: Option<CardId>, city: u64) {
+        // A gained Experiment brings a second one, which brings none and so fires nothing.
+        if c == id::EXPERIMENT {
+            self.due[1][p.index()] += u64::from(by != Some(id::EXPERIMENT));
+            return;
+        }
         // The report counts the nine cards only. What a card of `GAINED_APART` does at a gain is
         // judged elsewhere: Skulk's Gold by `OwedRecord`, Cursed Village's Hex by `HexRecord`.
         if GAINED_APART.contains(&c) {
