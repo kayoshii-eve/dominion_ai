@@ -1,8 +1,8 @@
 //! The whole game as one `Copy` value, and the reads card code may make of it.
 
 use crate::answers::Answers;
-use crate::card::{Me, This, TraitRule};
-use crate::cards::Impl;
+use crate::card::{Me, TraitRule};
+use crate::cards::{CardFrame, Impl};
 use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
 use crate::ids::{id, info, Artifact, CardId, Cost, Held, Player, Slot, StateCard, Types};
@@ -316,11 +316,6 @@ impl State {
         self.zones.empty_supply_piles()
     }
 
-    /// The card `me`'s instructions call "this" is still in play, where the play put it.
-    pub(crate) fn still_in_play(&self, me: crate::card::Me) -> bool {
-        matches!(me.this, crate::card::This::InPlay(r) if self.zones.find(r).is_some())
-    }
-
     pub(crate) fn phase(&self) -> Phase {
         self.turn.phase
     }
@@ -377,16 +372,16 @@ impl State {
         self.turn.player
     }
 
-    /// Whether "this" is still in play as this play left it (Small Castle). Never for a card
-    /// played where it lies.
-    pub(crate) fn this_in_play(&self, me: Me) -> bool {
-        matches!(me.this, This::InPlay(r) if self.zones.find(r).is_some())
+    /// Whether "this" is still in play as this play left it (Small Castle, Mining Village): never
+    /// for a card played where it lies.
+    pub(crate) fn still_in_play(&self, me: Me) -> bool {
+        me.in_play().is_some_and(|r| self.zones.find(r).is_some())
     }
 
     /// Whether "this" can go back to its pile: still in play as this play left it, and of a kind
     /// that has a pile.
     pub(crate) fn can_return(&self, me: Me) -> bool {
-        let This::InPlay(r) = me.this else { return false };
+        let Some(r) = me.in_play() else { return false };
         self.zones.find(r).is_some_and(|rec| self.zones.has_pile(rec.card()))
     }
 
@@ -517,6 +512,12 @@ impl KindTable {
 
     pub(in crate::kernel) fn len(&self) -> usize {
         self.len as usize
+    }
+
+    /// The place of kind `k` among the kinds with a trigger that stays (`Impl::stays`), in slot
+    /// order: its bit in `Window::used`.
+    pub(in crate::kernel) fn staying_place(&self, k: Slot) -> usize {
+        self.impls[..k.index()].iter().filter(|i| i.stays()).count()
     }
 
     /// The slots of this game's kinds, ascending.
@@ -710,7 +711,7 @@ pub(crate) struct Listener {
     /// one kind in one turn stay far below its limit.
     pub(crate) count: u16,
     pub(crate) hosts: HostSet,
-    pub(crate) frame: Option<Frame>,
+    pub(crate) frame: Option<CardFrame>,
 }
 
 impl Listener {
@@ -720,19 +721,28 @@ impl Listener {
         let heard = match self.policy.hears {
             Hears::Mine => w.happened_to() == self.player,
         };
-        let here = match self.policy.acts {
-            Acts::Owner => w.player == self.player,
-        };
-        self.when == w.when && self.frame.is_some() && heard && here
+        self.when == w.when && self.frame.is_some() && heard && self.acts_for(w.player)
+    }
+
+    /// Whether this entry stands in windows of `p`.
+    pub(in crate::kernel) fn acts_for(&self, p: Player) -> bool {
+        match self.policy.acts {
+            Acts::Owner => p == self.player,
+        }
+    }
+
+    /// Whether `Marks` below a window of `p` hold a place for this entry.
+    pub(in crate::kernel) fn has_place(&self, p: Player) -> bool {
+        self.policy.uses == Uses::EachTime && self.acts_for(p)
     }
 }
 
-/// Most distinct `EachTime` listeners alive at once (`Kingdom::each_time_bound`): one byte each
-/// in `Marks`, which is a frame.
-pub(crate) const EACH_TIME_CAP: usize = 14;
+/// Most distinct `EachTime` listeners that stand in the windows of one player at once
+/// (`Kingdom::each_time_bound`): one byte each in `Marks`, which is a frame.
+pub(crate) const EACH_TIME_CAP: usize = 11;
 
 /// For one event, the copies of each `EachTime` listener that have not acted on it, by the
-/// entry's place among the `EachTime` entries of the table. Taken when the event happens and
+/// entry's place among those of the table that stand in windows of the same player. Taken when the event happens and
 /// kept in the frame right below its window: a listener registered later is not in it, and a
 /// gain inside the window has its own. `EachTime` entries leave the table only at the end of the
 /// turn, when no window is open, so a place names the same entry while a window is. A byte holds
@@ -850,7 +860,7 @@ impl Pending {
         when: When,
         policy: Policy,
         host: Option<PlayRef>,
-        frame: Option<Frame>,
+        frame: Option<CardFrame>,
     ) {
         let hosts = HostSet::of(host);
         let same = |e: &Listener| e.player == player && e.when == when && e.policy == policy && e.frame == frame;
@@ -882,8 +892,8 @@ impl Pending {
     /// The card that registered entry `i`. Only an entry with a frame is named in a window.
     pub(crate) fn card_id(&self, i: u8) -> CardId {
         match self.listeners.as_slice()[i as usize].frame {
-            Some(Frame::Card(c)) => c.card_id(),
-            Some(Frame::Engine(_)) | None => unreachable!("a window names only entries with a card's frame"),
+            Some(f) => f.card_id(),
+            None => unreachable!("a window names only entries with a card's frame"),
         }
     }
 
@@ -891,16 +901,16 @@ impl Pending {
     /// them may act on it: then the window has no `Marks` below it.
     pub(in crate::kernel) fn marks(&self, w: &Window) -> Option<Marks> {
         let mut marks = Marks::NONE;
-        let each = self.entries().iter().filter(|e| e.policy.uses == Uses::EachTime);
+        let each = self.entries().iter().filter(|e| e.has_place(w.player));
         for (place, e) in each.enumerate().filter(|(_, e)| e.stands_in(w)) {
             marks.0[place] = u8::try_from(e.count).expect("more copies of a listener than `Marks` holds");
         }
         (marks != Marks::NONE).then_some(marks)
     }
 
-    /// The place of entry `i` in `Marks`.
-    pub(in crate::kernel) fn place(&self, i: usize) -> usize {
-        self.entries()[..i].iter().filter(|e| e.policy.uses == Uses::EachTime).count()
+    /// The place of entry `i` in the `Marks` below a window of `p`.
+    pub(in crate::kernel) fn place(&self, i: usize, p: Player) -> usize {
+        self.entries()[..i].iter().filter(|e| e.has_place(p)).count()
     }
 
     pub(crate) fn entries(&self) -> &[Listener] {
