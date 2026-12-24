@@ -3072,7 +3072,7 @@ expect craftsman_gains_at_six "test result: FAILED" \
   "edit src/cards/rising_sun/craftsman.rs 's/Cost::coins\(5\)/Cost::coins(6)/'" \
   "cards::rising_sun::craftsman::"
 expect gold_mine_debt_needs_a_gold "test result: FAILED" \
-  "edit src/cards/rising_sun/gold_mine.rs 's/(GainTo::Discard\);)\s*\}\s*(p\.take_debt\(4\);)/\$1 \$2 }/'" \
+  "edit src/cards/rising_sun/gold_mine.rs 's/if a == Vein::Take \{/if a == Vein::Take && h.state().slot_of(id::GOLD).is_some_and(|g| h.state().count(Loc::Supply, g) > 0) {/'" \
   "cards::rising_sun::gold_mine::"
 expect engineer_second_without_a_trash "test result: FAILED" \
   "edit src/cards/empires/engineer.rs 's/if did\.moved > 0 \{/if true {/; s/a == Fate::Keep \|\| s\.still_in_play\(self\.me\)/true/'" \
