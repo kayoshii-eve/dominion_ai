@@ -18,13 +18,15 @@ from dominion import layout
 from dominion._core import ACTIONS, OBS_LEN, Game
 from dominion.batch import Batch, VecEnv
 from dominion.selfplay.collect import TURN_CAP, Answer, Decisions, Opponents, Player, Start, Starts
+from dominion.selfplay.explore import midway, turns_left
 from dominion.selfplay.kingdoms import Split, split
-from dominion.selfplay.tokens import tokenize
+from dominion.selfplay.tokens import SCENE_NUMBERS, tokenize
 
 TURN_DECISIONS = 1000
 """Decisions of both seats within one turn at which a game is stopped, without a result."""
 
 _BLOCK = 1 << 13
+_POINTS = [SCENE_NUMBERS.index(name) for name in ("my_points", "other_points")]
 
 
 class Played(NamedTuple):
@@ -124,7 +126,9 @@ class Collector:
 
     Each game is against the learner itself or against ``past``, in the shares of ``opponents``
     (with no ``past``: all against itself). The decisions of ``past`` are not recorded. ``starts``
-    chooses where games start; without it every game is new, on a training kingdom of ``kingdoms``.
+    chooses where games start; without it every game is on a training kingdom of ``kingdoms``, and
+    new, but that the share ``backward`` of the rows plays ``explore.midway`` games, begun up to
+    ``reach`` turns from the end.
 
     ``played`` holds the finished games of the last ``collect``, ``stopped`` every game this
     collector has stopped at ``turn_decisions``, and ``longest_turn`` the most decisions any turn has had.
@@ -140,6 +144,7 @@ class Collector:
         kingdoms: Split | None = None,
         turn_cap: int = TURN_CAP,
         turn_decisions: int = TURN_DECISIONS,
+        backward: float = 0.0,
     ):
         if opponents is None:
             opponents = Opponents(1.0, 0.0) if past is None else Opponents()
@@ -147,9 +152,13 @@ class Collector:
             raise ValueError(f"the shares of {opponents} are not shares that sum to 1")
         if past is None and opponents.past > 0:
             raise ValueError("a share of games against a past self needs one")
+        if backward and starts is not None:
+            raise ValueError("backward and starts both choose where games start")
         self.n, self.seed, self.past, self.opponents, self.starts = n, seed, past, opponents, starts
         self.kingdoms = split() if kingdoms is None else kingdoms
-        self.turn_cap, self.turn_decisions = turn_cap, turn_decisions
+        self.turn_cap, self.turn_decisions, self.backward = turn_cap, turn_decisions, backward
+        self.reach = 0
+        self._reach = np.zeros(n, np.int64)  # as it was when the row's game began
         self.played: list[Played] = []
         self.stopped: list[Played] = []
         self.longest_turn = 0
@@ -163,6 +172,7 @@ class Collector:
         self._k = np.zeros(n, np.int64)
         self._past_seat = np.full(n, -1, np.int8)
         self._turn = np.zeros(n, np.int64)
+        self._last_turn = np.zeros(n, np.int64)  # a game that passes it is decided by its points
         self._in_turn = np.zeros(n, np.int64)
         # Finished and not yet returned: slots, then what their rows share: game, seat, result, margin, capped.
         self._ready: list[tuple[list[int], int, int, int, int, bool]] = []
@@ -212,12 +222,19 @@ class Collector:
         stop = ~batch.done & (self._in_turn >= self.turn_decisions)
         self._see_turn(batch)
         for i in np.flatnonzero(batch.done):
-            self._finish(int(i), batch)
+            self._finish(int(i), batch.outcome[i].tolist(), batch.score[i].tolist(), bool(batch.ended_limit[i]))
+        over = ~batch.done & ~stop & (self._turn > self._last_turn)
+        for i in np.flatnonzero(over):
+            points = tokenize(batch.obs[[i]], batch.mask[[i]]).scene_numbers[0, _POINTS]
+            mine, other = np.rint(10 * points).astype(int).tolist()
+            score = [mine, other] if batch.seat[i] == 0 else [other, mine]
+            ahead = int(np.sign(score[0] - score[1]))
+            self._finish(int(i), [ahead, -ahead], score, True)
         for i in np.flatnonzero(stop):
             for slots in self._slots[i]:
                 self._held.take(slots)
             self.stopped.append(self._leave(int(i), None, False))
-        free = np.flatnonzero(batch.done | stop)
+        free = np.flatnonzero(batch.done | stop | over)
         if len(free):
             self._deal(free, batch)
 
@@ -226,9 +243,7 @@ class Collector:
         self._in_turn[turn != self._turn] = 0
         self._turn = turn
 
-    def _finish(self, i: int, batch: Batch) -> None:
-        outcome, score = batch.outcome[i].tolist(), batch.score[i].tolist()
-        capped = bool(batch.ended_limit[i])
+    def _finish(self, i: int, outcome: list[int], score: list[int], capped: bool) -> None:
         game, start = self._games[i][:2]
         for s, slots in enumerate(self._slots[i]):
             if slots:
@@ -244,13 +259,14 @@ class Collector:
     def _deal(self, rows: np.ndarray, batch: Batch) -> None:
         """A new game in each of ``rows``."""
         for i in rows.tolist():
-            self._games[i] = self._new(i + self.n * int(self._k[i]))
+            self._reach[i] = self.reach
+            self._games[i] = self._new(i + self.n * int(self._k[i]), self.reach)
             self._k[i] += 1
             self._acts[i] = []
             self._slots[i] = ([], [])
         self._place(rows, batch)
 
-    def _new(self, game: int) -> tuple[int, Start, Game, int, tuple[int, ...]]:
+    def _new(self, game: int, reach: int) -> tuple[int, Start, Game, int, tuple[int, ...]]:
         rng = np.random.default_rng([self.seed, game])
         if self.starts is None:
             start = Start(self.kingdoms.draw(rng))
@@ -260,6 +276,9 @@ class Collector:
             if not set(k) <= set(self.kingdoms.train) or k in self.kingdoms.new_sets:
                 raise ValueError(f"a start on a kingdom kept out of training: {k}")
         setup, seed = (int(x) for x in rng.integers(2**63, size=2))
+        if start.position is None and game % self.n < round(self.backward * self.n):
+            distance = reach if rng.random() < 0.5 else int(rng.integers(reach + 1))
+            start = Start(start.kingdom, str(distance), midway(rng, start.kingdom, setup, distance, self.turn_cap))
         position = start.position or Game(list(start.kingdom), setup, turn_limit=self.turn_cap)
         past = int(rng.integers(2)) if rng.random() < self.opponents.past else -1
         return game, start, position, seed, tuple(s for s in (0, 1) if s != past)
@@ -271,6 +290,9 @@ class Collector:
         self._past_seat[rows] = [-1 if len(g[4]) == 2 else 1 - g[4][0] for g in games]
         self._turn[rows] = layout.get(batch.obs[rows], "turn_number")
         self._in_turn[rows] = 0
+        begun = [g[1].situation if self.backward else None for g in games]
+        left = [self.turn_cap if d is None else turns_left(int(d)) for d in begun]
+        self._last_turn[rows] = np.minimum(self._turn[rows] + left - 1, self.turn_cap)
 
     def state(self) -> dict[str, Any]:
         """What a ``Collector`` made with the same arguments needs to go on where this one is, by
@@ -285,6 +307,7 @@ class Collector:
             "answered": np.array([[len(one) for one in seats] for seats in self._slots]),
             "answers": tuple(self._held.answers(slots)),
             "longest_turn": self.longest_turn,
+            "reach": (self.reach, self._reach.copy()),
         }
 
     def restore(self, state: dict[str, Any]) -> None:
@@ -293,10 +316,11 @@ class Collector:
         if state["made"] != self._made() or self._batch is not None or self.starts is not None:
             raise ValueError(f"the state of {state['made']} needs a new collector made the same, not {self._made()}")
         self.longest_turn = state["longest_turn"]
+        self.reach, self._reach = state["reach"][0], state["reach"][1].copy()
         self._k = state["games"].copy()
         if not self._k.any():
             return
-        self._games = [self._new(i + self.n * (int(k) - 1)) for i, k in enumerate(self._k)]
+        self._games = [self._new(i + self.n * (int(k) - 1), int(self._reach[i])) for i, k in enumerate(self._k)]
         self._acts = [acts.tolist() for acts in state["acts"]]
         answers = Answer(*state["answers"])
         many = state["answered"]
@@ -326,7 +350,7 @@ class Collector:
             self._see_turn(batch)
 
     def _made(self) -> tuple:
-        return self.n, self.seed, self.opponents, self.kingdoms, self.turn_cap, self.turn_decisions
+        return self.n, self.seed, self.opponents, self.kingdoms, self.turn_cap, self.turn_decisions, self.backward
 
     def _record(self) -> Decisions:
         slots, *shared = zip(*self._ready)
