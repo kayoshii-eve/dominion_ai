@@ -1,11 +1,15 @@
-//! The self-check's record of the Allies: what a payment of Favors bought, read from the choices and
-//! the public log, never from the engine's windows, steps or the cards' own frames. How many Favors
-//! each player holds is counted beside the other tokens (`tokens.rs`).
+//! The self-check's record of the Allies: what a payment of Favors bought, read from the choices, what
+//! each question offers and the public log, never from the engine's windows or the cards' own frames.
+//! One thing is read from the stack: how many cards a player looks at lie apart from the deck
+//! (`apart`). How many Favors each player holds is counted beside the other tokens (`tokens.rs`).
 //!
 //! - The Ally is offered to the player whose moment it is, once for each: Circle of Witches while a
 //!   play of a Liaison by that player is left that no answer closed (a Royal Carriage replays the
 //!   Liaison before the first play's answer), Trappers' Lodge once the player gained a card in the
 //!   turn, the other two to the turn's player, once.
+//! - Each is offered at its moment to a player who can pay (`not_offered`): Cave Dwellers before the
+//!   Action phase, Circle of Witches after a Liaison played from the hand, Trappers' Lodge at a gain
+//!   in any player's turn, Coastal Haven before a turn of any kind ends with cards in the hand.
 //! - An Ally that hears each play opens windows of its own, which ask nothing about the Tavern mat: a
 //!   Royal Carriage or a Coin of the Realm is offered once after each Action, and the play a Royal
 //!   Carriage makes again brings no second offer.
@@ -79,6 +83,8 @@ pub(super) struct FavorRecord {
     /// The Actions each player played since the last decision of a phase, those a Royal Carriage made
     /// again apart, less the windows closed that offered a card of `AFTER_AN_ACTION`.
     uncalled: [i64; Player::COUNT],
+    /// The Ally was offered in the turn.
+    shown: bool,
 }
 
 /// The cards on the Tavern mat called right after an Action.
@@ -127,6 +133,7 @@ impl FavorRecord {
             shuffled: false,
             unanswered: [0; Player::COUNT],
             uncalled: [0; Player::COUNT],
+            shown: offered(s, ally),
         })
     }
 
@@ -182,9 +189,10 @@ impl FavorRecord {
                 self.offered_twice(before, s, d).or_else(|| self.bought(before, s, d.subject, log))
             }
             (Asker::Card(id::CAVE_DWELLERS), 0, Choice::Card(card)) => cave(before, s, d.subject, card, log),
-            (Asker::Turn(Phase::Action), 0, Choice::Card(card)) => self.not_offered(before, s, d.subject, card),
             _ => None,
         };
+        let wrong = wrong.or_else(|| self.not_offered(before, s, d, c, log));
+        self.shown = self.offers(s) || self.shown && s.turn.number == before.turn.number;
         if s.turn.number != before.turn.number {
             self.gained = Default::default();
         }
@@ -275,13 +283,41 @@ impl FavorRecord {
         }
     }
 
-    /// A Liaison played from the hand, with no Way that could replace what it does, that has resolved.
-    fn not_offered(&self, before: &State, s: &State, p: Player, card: CardId) -> Option<String> {
-        let hears = self.ally == id::CIRCLE_OF_WITCHES && info(card).types.has(Types::LIAISON);
-        let next = s.decision().is_some_and(|d| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 0)));
+    /// A player who could pay and whose moment of the Ally passed without the offer.
+    fn not_offered(&self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+        let phase_asks = |d: Decision| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 0));
         let same_turn = s.turn.number == before.turn.number;
-        (hears && next && same_turn && s.favors(p) >= 3)
-            .then(|| format!("{p:?} played {} with three Favors and was not offered the Ally", card.name()))
+        // Between two questions of a phase every window of what happened has closed.
+        let closed = same_turn && s.decision().is_some_and(phase_asks);
+        let missed = match self.ally {
+            id::CAVE_DWELLERS => {
+                let began = !same_turn || before.turn.phase == Phase::Start;
+                let p = s.turn.player;
+                let shown = self.offers(s) || same_turn && self.shown;
+                (began && s.result.is_none() && s.turn.phase != Phase::Start && !shown && s.favors(p) > 0).then_some(p)
+            }
+            // Played from the hand, with no Way that could replace what it does.
+            id::CIRCLE_OF_WITCHES => {
+                let liaison = matches!((d.kind.asker, d.kind.step, c),
+                    (Asker::Turn(Phase::Action), 0, Choice::Card(card)) if info(card).types.has(Types::LIAISON));
+                (liaison && closed && s.favors(d.subject) >= 3).then_some(d.subject)
+            }
+            // The gain is all that happened to the player's cards, so the card lies where it came.
+            id::TRAPPERS_LODGE => [Player::P0, Player::P1].into_iter().find(|&p| {
+                let mut moves = log.iter().filter(|e| moves_of(e, p));
+                let gained = moves.next().and_then(gain_of).is_some() && moves.next().is_none();
+                closed && gained && before.favors(p) > 0 && s.favors(p) > 0
+            }),
+            // From the last question of a phase on, no card leaves the hand before Clean-up.
+            id::COASTAL_HAVEN => {
+                let p = before.turn.player;
+                let ended = !same_turn || s.result.is_some();
+                let could = before.favors(p) > 0 && before.size(Loc::Hand(p)) > 0;
+                (ended && phase_asks(d) && c == Choice::Stop && !self.shown && could).then_some(p)
+            }
+            _ => None,
+        };
+        missed.map(|p| format!("{p:?} could pay for {} and was not offered it", self.ally.name()))
     }
 
     /// The cards Coastal Haven kept are among the next hand, when nothing but its draw touched it.
@@ -414,7 +450,7 @@ mod tests {
             g,
             &[card(id::UNDERLING)],
             &[
-                ("was not offered", |g, _| g.step(Choice::Stop)),
+                ("was not offered it", |g, _| g.step(Choice::Stop)),
                 ("with nothing to take it up at", |_, log| log.clear()),
             ],
         );
@@ -486,5 +522,41 @@ mod tests {
             &[Choice::Stop, card(id::COASTAL_HAVEN), card(id::GOLD), card(id::DUCHY)],
             &[("is not in the next hand", |g, _| g.arrange(P0, &[id::GOLD; 7], &[], &[], &[]))],
         );
+    }
+
+    /// Each Ally at its moment, for a player who can pay: closing the window behind the record's back
+    /// is an offer that never came.
+    #[test]
+    fn the_favor_record_reports_an_ally_that_is_not_offered() {
+        const NEVER: &[(&str, Spoil)] = &[("was not offered it", |g, _| g.step(Choice::Stop))];
+        let with = |ally: &str, pile: &str| {
+            Game::of(Kingdom::from_names(&["Underling", pile], &[ally]).expect("runs"), Rules::default(), 43)
+        };
+
+        let mut g = game("Cave Dwellers");
+        g.until(P0, Phase::Buy);
+        finds("the start of a turn", g, &[Choice::Stop], NEVER);
+
+        let mut g = game("Trappers' Lodge");
+        g.buy_phase(P0, &[id::GOLD]);
+        g.set_buys(2);
+        finds("a purchase", g, &[card(id::SILVER)], NEVER);
+
+        let mut g = with("Trappers' Lodge", "Witch");
+        g.arrange(P0, &[id::WITCH], &[id::COPPER; 8], &[], &[]);
+        g.set_favors(P0, 0);
+        g.action_phase();
+        finds("a gain in the other player's turn", g, &[card(id::WITCH)], NEVER);
+
+        let mut g = with("Coastal Haven", "Outpost");
+        g.arrange(P0, &[id::OUTPOST, id::ESTATE], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::OUTPOST);
+        g.until(P0, Phase::Buy);
+        finds("the end of a turn", g, &[Choice::Stop], NEVER);
+        (0..2).for_each(|_| g.step(Choice::Stop));
+        g.until(P0, Phase::Buy);
+        assert_eq!(g.turn().1, crate::selfcheck::TurnKind::Outpost);
+        finds("the end of an Outpost turn", g, &[Choice::Stop], NEVER);
     }
 }

@@ -3395,6 +3395,18 @@ expect a_boon_stays_open_under_cave_dwellers "test result: FAILED" \
 expect favor_record_takes_any_call_from_the_mat "test result: FAILED" \
   "edit src/selfcheck/favors.rs 's/called\.filter\(\|_\| self\.uncalled/called.filter(|_| false \&\& self.uncalled/'" \
   "the_favor_record_reports_an_effect_that_does_not_happen"
+expect the_possessor_forgets_the_card_they_kept "test result: FAILED" \
+  "edit src/zones.rs 's/if l\.by\(p\.other\(\)\) \{\s+\/\/[^\n]*\s+o\.hand_seen = o\.hand;\s+\}//'" \
+  "coastal_haven_the_possessor_still_knows_the_card_they_kept"
+expect no_coastal_haven_at_the_end_of_an_outpost_turn "test result: FAILED" \
+  "edit src/turn.rs 's/if landscape_hears\(s, When::HandCleanup\)/if s.turn.kind != TurnKind::Outpost \&\& landscape_hears(s, When::HandCleanup)/'" \
+  "the_favor_record_reports_an_ally_that_is_not_offered"
+expect trappers_lodge_in_the_gainer_s_own_turn_alone "test result: FAILED" \
+  "edit src/cards/allies/trappers_lodge.rs 's/f\.lies \&\& s\.favors/f.lies \&\& s.turn_player() == f.player \&\& s.favors/'" \
+  "the_favor_record_reports_an_ally_that_is_not_offered"
+expect cave_dwellers_never_offered "test result: FAILED" \
+  "edit src/cards/allies/cave_dwellers.rs 's/s\.favors\(f\.player\) > 0/s.favors(f.player) > 200/'" \
+  "the_favor_record_reports_an_ally_that_is_not_offered"
 
 if [[ $list == yes ]]; then
   exit 0
