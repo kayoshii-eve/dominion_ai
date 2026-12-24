@@ -375,8 +375,8 @@ impl TokenRecord {
                     if other != Some(i) {
                         self.played(before.has_way(), player, card);
                     }
-                    if card == id::RELIC {
-                        let victim = player.other();
+                    let victim = player.other();
+                    if card == id::RELIC && !super::shielded(before, victim) {
                         if asked(victim) {
                             self.attacked = Some(victim);
                         } else {
