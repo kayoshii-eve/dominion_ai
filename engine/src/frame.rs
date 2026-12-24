@@ -400,6 +400,7 @@ impl Steps {
             "frame stack would pass STACK_CAP: the stack_bound row of the capacity table is wrong"
         );
         self.flush_planned(&mut s.stack);
+        s.answers.settle(s.stack.as_slice());
         for e in self.groups.drain(..) {
             s.pending.add_group(e);
         }
@@ -836,7 +837,8 @@ impl Paused for Frame {
     }
 
     fn answer(self, s: &mut State, steps: &mut Steps, c: Choice) -> Result<Answered, Illegal> {
-        if self.asking(s).is_some_and(|a| c.is_token_move(a.kind)) {
+        let asking = self.asking(s);
+        if asking.is_some_and(|a| c.is_token_move(a.kind)) {
             let mut legal = Legal::EMPTY;
             self.legal(s, &mut legal);
             if !legal.contains(c) {
@@ -851,7 +853,14 @@ impl Paused for Frame {
         }
         match self {
             Frame::Engine(f) => f.answer(s, steps, c),
-            Frame::Card(f) => f.answer(s, steps, c),
+            Frame::Card(f) => {
+                let done = f.answer(s, steps, c)?;
+                if let (Some(a), Choice::Mode(mode)) = (asking, c) {
+                    let by = s.actor(a.subject);
+                    s.answers.note(s.stack.as_slice(), f.card_id(), by, mode);
+                }
+                Ok(done)
+            }
         }
     }
 

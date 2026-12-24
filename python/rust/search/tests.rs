@@ -425,10 +425,10 @@ fn a_root_with_one_legal_action_asks_nothing() {
     assert!(said.rows[0] == free.row(&free.state, ROOT), "the first question is about the other root");
 }
 
-/// Chapel's picks of equal cards show the same row in encoding version 6: each pick is a node of its
-/// own, so the root's visits stay one a simulation.
+/// The row tells Chapel's picks of equal cards apart (`picked`): no walk meets a row twice, and the
+/// root's visits stay one a simulation.
 #[test]
-fn a_row_met_twice_in_a_walk_is_two_nodes() {
+fn each_pick_of_equal_cards_has_a_row_of_its_own() {
     let mine = [C, C, C, E, E, C, C, C, C, E, "Chapel", C, C, C, C];
     let theirs = [C; 5];
     let mut actions = vec![card(C); 3];
@@ -441,6 +441,28 @@ fn a_row_met_twice_in_a_walk_is_two_nodes() {
         p.state.step(Choice::Stop, &mut rng).expect("every decision can stop");
     }
     p.state.step(Choice::from_index(card("Chapel")).expect("a card"), &mut rng).expect("in hand");
+    let search = searched(&p, config(300), 2, even);
+    let root = &search.roots[0];
+    assert!(root.reach.depth > 3, "the walks go through the picks");
+    assert!(root.at.keys().all(|&(_, before)| before == 0), "a row was met twice in one walk");
+    assert_eq!(root.result().0.iter().sum::<i32>(), 300);
+}
+
+/// Cartographer puts back four cards of two kinds. A Copper put where a Copper lay leaves the same row
+/// before the next question: the second is a node of its own, so no walk turns back on itself and the
+/// root's visits stay one a simulation.
+#[test]
+fn a_row_met_twice_in_a_walk_is_two_nodes() {
+    let cart = "Cartographer";
+    let mine = [C, C, C, C, C, C, C, E, E, E, cart, E, E, C, C, C, C, C, E, C];
+    let actions = [vec![card(C); 5], vec![card(cart)], vec![Choice::STOP; 2]].concat();
+    let s = played(&[cart], [&mine, &[C; 5]], &actions);
+    let mut p = Position::new((s, 5));
+    let mut script = Script { wanted: [mine[10..].iter().copied().collect(), VecDeque::new()], rng: Rng::new(1) };
+    while p.state.observe(ROOT).turn_number() < 5 {
+        p.state.step(Choice::Stop, &mut script).expect("every decision can stop");
+    }
+    p.state.step(Choice::from_index(card(cart)).expect("a card"), &mut script).expect("in hand");
     let search = searched(&p, config(300), 2, even);
     let root = &search.roots[0];
     assert!(root.at.keys().any(|&(_, before)| before > 0), "no row was met twice");

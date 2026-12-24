@@ -884,6 +884,36 @@ expect row_drops_the_plays_of_the_way_s_card "test result: FAILED" \
 expect row_names_no_pile_for_a_trait "test result: FAILED" \
   "edit src/encode.rs 's/on_piles\[j\] = card_number\(card\);/let _ = (j, card);/'" \
   "a_game_with_a_trait_is_accepted_and_its_row_names"
+# The decision in progress and what the other player knows, in the row: the other player's hand read
+# as what that player knows of the viewer's, the picks left out, the modes chosen shown to the other
+# player, and the deck cards the viewer has seen in place of those the other has.
+expect observation_reads_the_other_hand_into_the_marks "test result: FAILED" \
+  "edit src/observe.rs 's/(\n        Observation \{\n            viewer,)/\n        masked.zones.own[viewer.index()].hand_seen = self.zones.own[other.index()].hand;\$1/'" \
+  "two_worlds_the_viewer_cannot_tell_apart"
+expect row_drops_the_picks "test result: FAILED" \
+  "edit src/encode.rs 's/\n    kind_counts\(row, &f::PICKED, ids, obs\.picked\(\)\);//'" \
+  "a_row_holds_the_cards_already_picked"
+expect observation_shows_the_modes_chosen_to_both "test result: FAILED" \
+  "edit src/observe.rs 's/\n        masked\.answers\.keep_only\(viewer\);//'" \
+  "a_row_holds_the_modes_chosen"
+expect modes_chosen_shared_with_an_effect_inside "test result: FAILED" \
+  "edit src/answers.rs 's/position\(\|a\| \(a\.floor, a\.card, a\.by\) == \(floor, card, by\)\)/position(|a| (a.card, a.by) == (card, by))/'" \
+  "an_effect_inside_another_has_modes_of_its_own"
+expect modes_chosen_outlive_the_effect "test result: FAILED" \
+  "edit src/answers.rs 's/if own\.any\(\|f\| matches!\(f, Frame::Card\(_\)\)\)/if own.any(|_| true) || stack.len() > a.floor.into()/'" \
+  "an_effect_inside_another a_second_play_starts a_boon_received_twice"
+expect modes_chosen_kept_by_the_effect_below "test result: FAILED" \
+  "edit src/answers.rs 's/Frame::Card\(c\) => c\.card_id\(\) == card,/Frame::Card(_) => true,/'" \
+  "a_boon_received_twice_is_two_effects"
+expect modes_chosen_are_the_turn_player_s "test result: FAILED" \
+  "edit src/frame.rs 's/let by = s\.actor\(a\.subject\);/let by = s.turn.player;/'" \
+  "the_modes_are_of_the_player_who_chose"
+expect row_forgets_the_order_of_the_plays_owed "test result: FAILED" \
+  "edit src/encode.rs 's/\n        before \+= usize::from\(n\);//'" \
+  "a_row_holds_the_order_of"
+expect observation_calls_what_the_viewer_saw_shown "test result: FAILED" \
+  "edit src/observe.rs 's/seen\.by\(self\.viewer\.other\(\)\)/seen.by(self.viewer)/'" \
+  "a_row_holds_which_top_cards a_row_holds_what_the_other_player_knows"
 # Seaside, pool 40.
 expect bazaar_gives_one_action "test result: FAILED" \
   "edit src/cards/seaside/bazaar.rs 's/p\.add_actions\(2\);/p.add_actions(1);/'" \

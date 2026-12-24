@@ -49,7 +49,7 @@
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 22,534 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 24 KiB（24,576 バイト）である。上限は、`m2-state-size` の単位がフレームを小さくした後に下げる。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 22,632 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 24 KiB（24,576 バイト）である。上限は、`m2-state-size` の単位がフレームを小さくした後に下げる。
 
 フレームの積みの上限は `STACK_CAP` = 800 である。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
 

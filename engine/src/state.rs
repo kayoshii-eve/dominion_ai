@@ -1,5 +1,6 @@
 //! The whole game as one `Copy` value, and the reads card code may make of it.
 
+use crate::answers::Answers;
 use crate::card::{Me, This, TraitRule};
 use crate::cards::Impl;
 use crate::decision::{Choice, GameResult};
@@ -54,6 +55,8 @@ pub struct State {
     /// the card Library drew. Each frame type declares what it holds (`frame::Holds`), and the
     /// observation hides what the declaration says (design document, "フレームが持つ札").
     pub(in crate::kernel) stack: Stack,
+    /// The modes chosen in the effects on `stack`.
+    pub(in crate::kernel) answers: Answers,
     pub(in crate::kernel) landscapes: Landscapes,
     pub(in crate::kernel) fate: FateDecks,
     pub(in crate::kernel) tokens: [Tokens; Player::COUNT],
@@ -67,13 +70,15 @@ impl Clone for State {
     }
 
     fn clone_from(&mut self, from: &State) {
-        let State { kinds, zones, turn, extra, pending, stack, landscapes, fate, tokens, rules, result } = from;
+        let State { kinds, zones, turn, extra, pending, stack, answers, landscapes, fate, tokens, rules, result } =
+            from;
         self.kinds = *kinds;
         self.zones.copy_live(zones);
         self.turn = *turn;
         self.extra = *extra;
         self.pending.copy_live(pending);
         self.stack.copy_live(stack);
+        self.answers = *answers;
         self.landscapes = *landscapes;
         self.fate = *fate;
         self.tokens = *tokens;

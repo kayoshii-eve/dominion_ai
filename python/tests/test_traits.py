@@ -138,7 +138,7 @@ def test_a_mapping_that_is_not_two_names_and_a_trait_without_a_kingdom_are_refus
 def test_get_refuses_a_row_of_another_version_and_names_both():
     old = np.zeros((2, 2090), np.int16)
     old[:, 0] = 3
-    with pytest.raises(ValueError, match="2090 entries and says encoding version 3; this dominion reads version 6"):
+    with pytest.raises(ValueError, match="2090 entries and says encoding version 3; this dominion reads version 7"):
         layout.get(old, "turn_coins")
 
 

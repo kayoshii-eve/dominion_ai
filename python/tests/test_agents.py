@@ -141,7 +141,7 @@ def test_play_stops_when_no_game_ends():
         dm.play(dm.VecEnv(2, 1), never_buy, never_buy, 1, patience=50)
 
 
-MAX_ROWS = 1 << 16
+MAX_ROWS = 1 << 15  # one of the tests held over 7 GB at twice this
 STEP_TARGET = 0.15
 STEP_FLOOR = 0.05
 WINDOW_FLOOR = 0.02
