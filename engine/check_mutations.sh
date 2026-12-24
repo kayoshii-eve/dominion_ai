@@ -1288,6 +1288,12 @@ expect souk_keeps_its_coins "test result: FAILED" \
 expect souk_trashes_one "test result: FAILED" \
   "edit src/cards/hinterlands/souk.rs 's/max: 2/max: 1/'" \
   "cards::hinterlands::souk::"
+expect way_record_forgets_what_the_mole_s_discard_brings "test result: FAILED" \
+  "edit src/selfcheck.rs 's/due\.has\[2\] = n\.min\(has\[2\] \+ left\);/let _ = n;/'" \
+  "the_way_record_allows_what_the_mole_s_discard_brings_to_draw"
+expect moved_record_asks_a_shuffled_inn_for_its_place "test result: FAILED" \
+  "edit src/selfcheck/moved.rs 's/&& !shuffled //'" \
+  "an_inn_put_on_the_deck_is_shuffled_in_the_same_step"
 expect village_record_reads_the_costs_after_the_turn "test result: FAILED" \
   "edit src/selfcheck/villages.rs 's/let at = if ended \{ before \} else \{ s \};/let at = s;/'" \
   "a_highway_of_the_ended_turn_still_lowers_what_the_village_record_reads"

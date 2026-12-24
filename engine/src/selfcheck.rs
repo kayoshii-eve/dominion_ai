@@ -3694,6 +3694,9 @@ struct WayDue {
     has: [u16; 5],
     /// A First Mate played the card: once its plays end it draws up to six, maybe in this step.
     mate: bool,
+    /// The cards Way of the Mole draws, when it found fewer: what its discard brings (a Tunnel's
+    /// Gold) can be drawn too.
+    short: Option<u16>,
     /// The gain and discard windows open when the Way was chosen.
     outer: [usize; 2],
 }
@@ -3718,6 +3721,11 @@ impl WayRecord {
                 // A Way used at Night can have no further choice before Clean-up's, by when the
                 // next hand has replaced the one the Way left: the hand alone is not read then.
                 let mut has = has;
+                // It drew all there was to draw, or all it draws.
+                let mut due = due;
+                if let Some(n) = due.short {
+                    due.has[2] = n.min(has[2] + left);
+                }
                 if s.turn.phase == Phase::Cleanup {
                     (has[2], drawn_up[2]) = (due.has[2], due.has[2]);
                 }
@@ -3744,7 +3752,7 @@ impl WayRecord {
         let mate = s.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(f) if f.card_id() == id::FIRST_MATE));
         let mut due = |way, player, has| {
             let outer = [When::Gain, When::Discard].map(|w| windows(s, w).count());
-            self.due = (!again).then_some(WayDue { way, player, turn: s.turn.number, has, mate, outer });
+            self.due = (!again).then_some(WayDue { way, player, turn: s.turn.number, has, mate, short: None, outer });
         };
         let p = d.subject;
         match (d.kind.asker, d.kind.step, c) {
@@ -3756,7 +3764,11 @@ impl WayRecord {
                 let [actions, coins, hand, pile, buys] = WayRecord::now(s, p, self.copy);
                 let drawable = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
                 if way == id::WAY_OF_THE_MOLE {
-                    due(way, p, [actions + 1, coins, cards_due(s, p, &[], 3).min(hand + drawable), pile, buys]);
+                    let n = cards_due(s, p, &[], 3);
+                    due(way, p, [actions + 1, coins, n.min(hand + drawable), pile, buys]);
+                    if let Some(due) = &mut self.due {
+                        due.short = (n > hand + drawable).then_some(n);
+                    }
                 } else if way == id::WAY_OF_THE_OWL {
                     due(way, p, [actions, coins, hand.max((hand + drawable).min(6)), pile, buys]);
                 } else if way == id::WAY_OF_THE_OX {
@@ -12337,6 +12349,31 @@ mod tests {
         }
     }
 
+    /// Way of the Mole finds nothing to draw but the Tunnel it discards and the Gold that brings,
+    /// and draws both.
+    #[test]
+    fn the_way_record_allows_what_the_mole_s_discard_brings_to_draw() {
+        use kit::*;
+        let k = Kingdom::from_names(&["Village", "Tunnel"], &["Way of the Mole"]).expect("a kingdom with the Way");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::VILLAGE, id::TUNNEL], &[], &[], &[]);
+        let script = [Some(id::VILLAGE), Some(id::WAY_OF_THE_MOLE), Some(id::TUNNEL)];
+        let (found, then) = under_the_records(g, &script);
+        assert_eq!((found, held(&then.s, Loc::Hand(P0), id::GOLD)), (None, 1));
+    }
+
+    /// A Watchtower puts a gained Inn onto the deck, and the Inn then shuffles the deck with
+    /// nothing of the discard pile to show (Q-0193): no player knows the top card after that step.
+    #[test]
+    fn an_inn_put_on_the_deck_is_shuffled_in_the_same_step() {
+        use kit::*;
+        let mut g = Game::new(&["Watchtower", "Inn", "Craftsman"]);
+        g.arrange(P0, &[id::CRAFTSMAN, id::WATCHTOWER], &[id::COPPER; 8], &[], &[]);
+        let script = [card(id::CRAFTSMAN), card(id::INN), card(id::WATCHTOWER), Choice::Mode(1)];
+        let s = scene(g, &script);
+        assert_eq!(held(&s, Loc::Discard(P0), id::INN), 0);
+    }
+
     /// A Way's gift read at Clean-up's choice: the next hand has replaced the one the Way left,
     /// so only the hand may differ.
     #[test]
@@ -12350,7 +12387,7 @@ mod tests {
             s.turn.phase = phase;
             let (way, turn, mut left) = (id::WAY_OF_THE_SQUIRREL, s.turn.number, has);
             left[part] += 1;
-            let due = super::WayDue { way, player: P0, turn, has: left, mate: false, outer: [0; 2] };
+            let due = super::WayDue { way, player: P0, turn, has: left, mate: false, short: None, outer: [0; 2] };
             let mut r = super::WayRecord { due: Some(due), ..Default::default() };
             r.see(&s, d, Choice::Stop);
             r.wrong.is_some()

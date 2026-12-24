@@ -240,7 +240,10 @@ impl MovedRecord {
                 } else {
                     due.0 = 1;
                     self.counts.decked += 1;
-                    if !is(log.first(), p, Verb::TakeMoved, c) || log.len() == 1 && !top(s) {
+                    // A gained Inn shuffles the deck in the same step when its player has nothing to
+                    // show for it, and the log says nothing of that (Q-0193).
+                    let shuffled = c == id::INN && s.known_top(p, apart).is_none();
+                    if !is(log.first(), p, Verb::TakeMoved, c) || log.len() == 1 && !top(s) && !shuffled {
                         return wrong("a gained card not put on the deck");
                     }
                 }
