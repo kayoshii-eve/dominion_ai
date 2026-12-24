@@ -46,6 +46,10 @@ struct Config {
     simulations: u32,
     /// The weight of the prior in PUCT.
     explore: f64,
+    /// The other player's nodes choose by priors and visits alone.
+    blind: bool,
+    /// The n-th walk through a root action has the deal of the n-th through every other.
+    paired: bool,
     /// The share of Dirichlet noise in the root's prior; 0 outside training.
     noise_share: f64,
     /// The Dirichlet parameters' sum over the root's legal actions.
@@ -376,15 +380,16 @@ impl Root {
 
     /// PUCT at node `at`: the value of the action, or of the node while the action is untried, and
     /// `explore * prior * sqrt(visits of the node) / (1 + visits of the action)`. The first of equals.
-    fn choose(&mut self, at: usize, explore: f64) -> u16 {
+    fn choose(&mut self, at: usize, c: &Config) -> u16 {
         let node = &mut self.nodes[at];
+        let (explore, blind) = (c.explore, c.blind && node.actor != self.seen.viewer());
         node.walk = self.done + 1;
         let mean = node.total / f64::from(node.visits);
         let scale = explore * f64::from(node.visits).sqrt();
         let mut best = (f64::NEG_INFINITY, node.edges.start);
         for i in node.edges.clone() {
             let e = &self.edges[i];
-            let value = if e.visits > 0 { e.total / f64::from(e.visits) } else { mean };
+            let value = if blind { 0.0 } else if e.visits > 0 { e.total / f64::from(e.visits) } else { mean };
             let score = value + scale * f64::from(e.prior) / f64::from(1 + e.visits);
             if score > best.0 {
                 best = (score, i);
@@ -412,12 +417,13 @@ impl Root {
             clock = now;
         };
         let walk = self.done + 1;
-        let mut rng = stream(seed, self.id, walk);
+        self.path.clear();
+        let mut action = self.choose(0, c);
+        let number = if c.paired { self.edges[self.path[0].1].visits + 1 } else { walk };
+        let mut rng = stream(seed, self.id, number);
         let mut state = self.deal(&mut rng);
         let mut dice = Dice { rng, me: self.seen.viewer(), left: self.unseen, shuffled: false };
         lap(&mut self.counts.deal_ns);
-        self.path.clear();
-        let mut action = self.choose(0, c.explore);
         let mut passed = 1;
         loop {
             let choice = Choice::from_index(action).expect("an edge's action came from a choice");
@@ -470,7 +476,7 @@ impl Root {
                     return Ok(End::Leaf);
                 }
                 Some(i) if deep => return Ok(End::Value(f64::from(self.nodes[i].value), d.actor)),
-                Some(i) => action = self.choose(i, c.explore),
+                Some(i) => action = self.choose(i, c),
             }
         }
     }
@@ -610,6 +616,8 @@ impl NativeSearch {
     fn new(
         simulations: u32,
         explore: f64,
+        blind: bool,
+        paired: bool,
         noise_share: f64,
         noise_total: f64,
         depth: u32,
@@ -631,7 +639,7 @@ impl NativeSearch {
         if depth == 0 || threads == 0 {
             return refuse("depth and threads must be at least 1");
         }
-        let config = Config { simulations, explore, noise_share, noise_total, depth, threads };
+        let config = Config { simulations, explore, blind, paired, noise_share, noise_total, depth, threads };
         Ok(NativeSearch { search: Search::new(config) })
     }
 

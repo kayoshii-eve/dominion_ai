@@ -27,6 +27,8 @@ Evaluate = Callable[[np.ndarray, np.ndarray], Leaves]
 class SearchConfig:
     simulations: int = 32
     explore: float = 1.25  # the weight of the prior in PUCT
+    blind: bool = False  # the other player's nodes choose by priors and visits alone
+    paired: bool = False  # the n-th walk through a root action has the deal of the n-th through every other
     noise_share: float = 0.25  # of Dirichlet noise in the root's prior, in training only
     noise_total: float = 10.0  # the Dirichlet parameters' sum over the root's legal actions
 

@@ -15,7 +15,7 @@ import torch
 from torch import nn
 
 from dominion.selfplay.collect import Answer, Decisions, Ending, Roots
-from dominion.selfplay.net import EntityTransformer, to_torch
+from dominion.selfplay.net import EntityTransformer, Output, to_torch
 from dominion.selfplay.tokens import NO_CARD, Tokens
 
 
@@ -115,13 +115,10 @@ class Learner:
     ) -> torch.Tensor:
         """Adds the gradient of the rows ``part`` of a minibatch of ``size``; the sums of what
         ``Losses`` averages."""
-        arrays = (gain, learned.target, before, decisions.column)
-        gain, target, before, column = (torch.from_numpy(x[part]).to(self.device) for x in arrays)
+        target = torch.from_numpy(learned.target[part]).to(self.device)
         tokens = to_torch(Tokens(*(x[part] for x in decisions.tokens)), self.device)
         out = self.net(tokens)
-        moved = out.policy.gather(1, column[:, None])[:, 0] - before
-        ratio, clip = moved.exp(), self.settings.clip
-        policy = -torch.minimum(ratio * gain, ratio.clamp(1 - clip, 1 + clip) * gain).sum()
+        policy, clipped, drift = self._acts(out, decisions, gain, before, part)
         win = nn.functional.binary_cross_entropy_with_logits(out.win, target, reduction="sum")
         entropy = -(out.policy.exp() * out.policy.masked_fill(out.policy == -torch.inf, 0)).sum()
         ending = torch.zeros_like(win)
@@ -130,7 +127,19 @@ class Learner:
             ending = _ending(out.ending, came, tokens.card != NO_CARD)
         ((policy + win - self.settings.entropy * entropy + self.settings.foresee * ending) / size).backward()
         with torch.no_grad():
-            return torch.stack([policy, win, entropy, ending, ((ratio - 1).abs() > clip).sum(), (ratio - 1 - moved).sum()])
+            return torch.stack([policy, win, entropy, ending, clipped, drift])
+
+    def _acts(
+        self, out: Output, decisions: Decisions, gain: np.ndarray, before: np.ndarray, part: np.ndarray
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """What the actions of the rows ``part`` teach the policy: the sums of the loss, of ``Losses.clipped``
+        and of ``Losses.drift``."""
+        gain, before, column = (torch.from_numpy(x[part]).to(self.device) for x in (gain, before, decisions.column))
+        moved = out.policy.gather(1, column[:, None])[:, 0] - before
+        ratio, clip = moved.exp(), self.settings.clip
+        policy = -torch.minimum(ratio * gain, ratio.clamp(1 - clip, 1 + clip) * gain).sum()
+        with torch.no_grad():
+            return policy, ((ratio - 1).abs() > clip).sum(), (ratio - 1 - moved).sum()
 
 
 def _ending(said: Ending, came: Ending, present: torch.Tensor) -> torch.Tensor:

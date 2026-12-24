@@ -1,4 +1,4 @@
-"""One run of way A: self-play, an update, a line of ``log.jsonl``, again (docs/design/selfplay-base.md,
+"""One run of way A, or of way B with ``--search``: self-play, an update, a line of ``log.jsonl``, again (docs/design/selfplay-base.md,
 section 4). Needs PyTorch.
 
     uv run --locked --group learn python -m dominion.selfplay.run OUT --size xs --seed 1 --decisions 4e6 --device mps
@@ -36,7 +36,9 @@ from dominion.selfplay.loop import Collector
 from dominion.selfplay.net import SIZES, EntityTransformer
 from dominion.selfplay.opponents import ChapelMoney, DoubleWitch, VillageSmithy
 from dominion.selfplay.ppo import Estimate, Learner, Sampler, Settings, estimate
+from dominion.selfplay.search import SearchConfig
 from dominion.selfplay.tokens import CARD_NUMBERS
+from dominion.selfplay.zero import Searcher, VisitLearner, results
 
 RIVALS = {
     "uniform": Uniform,
@@ -65,6 +67,8 @@ class Config:
     facts: bool = False  # ``net.NetConfig.facts``
     foresee: bool = False  # ``net.NetConfig.foresee``
     backward: float = 0.0  # share of the games side by side that begin near their end: ``explore.Backward``
+    search: int = 0  # simulations of way B at every decision; 0 is way A
+    begin: str | None = None  # a file of weights to begin from
 
 
 class _Awake:
@@ -96,8 +100,14 @@ class Run:
         torch.manual_seed(config.seed)
         self.net = EntityTransformer(replace(SIZES[config.size], facts=config.facts, foresee=config.foresee)).to(device)
         self.draws, self.orders = (np.random.default_rng([config.seed, i]) for i in (1, 2))
-        self.player = Sampler(self.net, self.draws)
-        self.learner = Learner(self.net, config.settings, self.orders)
+        if config.begin:
+            self.net.load_state_dict(torch.load(config.begin, map_location=device))
+        if config.search:
+            self.player = Searcher(self.net, SearchConfig(config.search), self.draws)
+            self.learner = VisitLearner(self.net, replace(config.settings, entropy=0.0), self.orders)
+        else:
+            self.player = Sampler(self.net, self.draws)
+            self.learner = Learner(self.net, config.settings, self.orders)
         fixed = config.kingdom and Split(tuple(sorted(config.kingdom)), (), ())
         self.collector = Collector(config.rows, config.seed, kingdoms=fixed, backward=config.backward)
         self.kingdoms = [fixed.train] if fixed else list(split().new_sets)
@@ -110,7 +120,7 @@ class Run:
         stopped = len(self.collector.stopped)
         with _Awake() as clock:
             played = self.collector.collect(self.player, self.config.settings.decisions)
-            learned = estimate(played, self.config.settings.trace)
+            learned = results(played) if self.config.search else estimate(played, self.config.settings.trace)
             if self.config.foresee:
                 learned = learned._replace(ending=endings(played, self.collector.played))
             losses = self.learner.learn(played, learned)
@@ -125,7 +135,7 @@ class Run:
             "seconds": round(self.seconds, 1),
             "load": round(os.getloadavg()[0], 1),
             **_rounded(losses._asdict()),
-            "explained": round(float(1 - ((result - said) ** 2).mean() / result.var()), 4),
+            "explained": round(float(1 - np.nanmean((result - said) ** 2) / result.var()), 4),
             "games": len(games),
             "game_decisions": round(len(played.column) / len(games), 1),
             "capped": sum(g.capped for g in games) / len(games),
@@ -264,7 +274,7 @@ def go(run: Run, out: Path, decisions: float, every: int, all_every: int, games:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="One run of way A.")
+    p = argparse.ArgumentParser(description="One run of way A or B.")
     p.add_argument("out", type=Path)
     p.add_argument("--size", choices=SIZES, default="xs")
     p.add_argument("--seed", type=int, default=1)
@@ -275,6 +285,8 @@ def main() -> None:
     p.add_argument("--facts", action="store_true", help="the network reads tokens.FACTS")
     p.add_argument("--foresee", action="store_true", help="the network also says at every decision how the game will end")
     p.add_argument("--backward", type=float, default=0.0, help="share of games begun near their end, then ever farther")
+    p.add_argument("--search", type=int, default=0, help="way B with so many simulations a decision")
+    p.add_argument("--begin", help="a file of weights to begin from")
     p.add_argument("--kingdom", help="ten cards with commas between: every game is on them")
     p.add_argument("--every", type=int, default=16, help="updates from one evaluation to the next")
     p.add_argument("--all-every", type=int, default=64, help="the same against every fixed player")
@@ -285,7 +297,7 @@ def main() -> None:
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.append(True))
     settings = Settings(trace=args.trace)
-    config = Config(args.size, args.seed, kingdom, args.rows, settings, args.facts, args.foresee, args.backward)
+    config = Config(args.size, args.seed, kingdom, args.rows, settings, args.facts, args.foresee, args.backward, args.search, args.begin)
     run = Run(config, args.device)
     go(run, args.out, args.decisions, args.every, args.all_every, args.games, stop)
 

@@ -215,7 +215,7 @@ fn from_row(row: &[i16], legal: &[usize]) -> (Vec<f32>, f32) {
 }
 
 fn config(simulations: u32) -> Config {
-    Config { simulations, explore: 1.25, noise_share: 0.0, noise_total: 10.0, depth: 200, threads: 1 }
+    Config { simulations, explore: 1.25, blind: false, paired: false, noise_share: 0.0, noise_total: 10.0, depth: 200, threads: 1 }
 }
 
 /// What a search answered and every row it asked about.

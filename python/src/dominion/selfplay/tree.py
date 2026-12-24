@@ -42,7 +42,7 @@ class Tree:
 
     def __init__(self, config: SearchConfig, *, threads: int = 8, depth: int = DEPTH):
         c = config
-        self._native = NativeSearch(c.simulations, c.explore, c.noise_share, c.noise_total, depth, threads)
+        self._native = NativeSearch(c.simulations, c.explore, c.blind, c.paired, c.noise_share, c.noise_total, depth, threads)
         self._obs = np.zeros((0, OBS_LEN), np.int16)
         self._mask = np.zeros((0, ACTIONS), np.bool_)
 
