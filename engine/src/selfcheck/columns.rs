@@ -48,6 +48,17 @@ fn acts(verb: Verb) -> bool {
     matches!(verb, Verb::Gain | Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck)
 }
 
+/// The Silvers that the Crumbling Castles gained and trashed in `log` bring.
+pub(super) fn crumbling_silvers(log: &[Entry]) -> u8 {
+    let crumbling = |e: &Entry| match e {
+        Entry::Moved { verb, cards, .. } if acts(*verb) => {
+            cards.iter().filter(|&&c| c == id::CRUMBLING_CASTLE).count() as u8
+        }
+        _ => 0,
+    };
+    log.iter().map(crumbling).sum()
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct ColumnRecord {
     /// The piles of the game, each from the bottom up, with the card that names it.
@@ -344,7 +355,7 @@ mod tests {
             r.tokens
         };
         let crumbling = [moved(Verb::Gain, id::CRUMBLING_CASTLE), moved(Verb::Trash, id::CRUMBLING_CASTLE)];
-        assert_eq!(tokens(&crumbling), [2, 0]);
+        assert_eq!((tokens(&crumbling), crumbling_silvers(&crumbling)), ([2, 0], 2));
         assert_eq!(tokens(&[moved(Verb::Gain, id::EMPORIUM)]), [0, 0]);
         let grand = [moved(Verb::Gain, id::GRAND_CASTLE), moved(Verb::RevealHand, id::ESTATE)];
         assert_eq!(tokens(&grand), [1, 0]);

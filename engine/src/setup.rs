@@ -206,7 +206,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 331] = [
+const RUNS: [Runs; 341] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -849,6 +849,26 @@ const RUNS: [Runs; 331] = [
     row(id::ACTING_TROUPE, 2, 0, 0).trashes(1),
     // An Event: the gain over the second ask.
     row(id::BALL, 0, 0, 0),
+    // The Action, the Buy, the Coffers.
+    row(id::CANDLESTICK_MAKER, 3, 0, 0),
+    // The draw, the Actions, the ask; the discard and the Coffers.
+    row(id::PLAZA, 3, 2, 0),
+    // The Coffers and the ask; the answer's trash and its window over the number asked.
+    row(id::BUTCHER, 2, 2, 0).trashes(1),
+    // The draw; its gain gives the Villagers.
+    row(id::LACKEYS, 1, 0, 0).on_gain(1),
+    // The coins and the Buy; its gain gives the Coffers.
+    row(id::SPICES, 2, 0, 0).on_gain(1),
+    // The draw and the Buy; a Coffers and a Villager at a gain and at a trash.
+    row(id::SILK_MERCHANT, 2, 0, 0).on_gain(2).on_trash(2),
+    // The draw and the ask; the answer's trash and the Villagers.
+    row(id::RECRUITER, 2, 2, 0).trashes(1),
+    // The ask; the answer's gain keeps `Gained`, `Deliver` and the window.
+    row(id::SCULPTOR, 1, 3, 0),
+    // The Coffers and the attack; the victim's ask.
+    row(id::VILLAIN, 2, 1, 0),
+    // The coins, the ask and `Listen`; the answer's trash. Later, two coins at each trash.
+    row(id::PRIEST, 3, 1, 0).trashes(1).on_trash(1),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1048,7 +1068,9 @@ type Gains = Option<fn(CardId) -> bool>;
 /// there. `Kingdom::sewers_bound` counts a card as a level of a loop when it can gain a card that
 /// trashes as it is gained. The test `every_card_that_hears_a_trash_says_what_it_gains` fails on a
 /// card left out, and on one that gains what its entry does not allow.
-const TRASH_GAINS: [(CardId, Gains); 10] = [
+const TRASH_GAINS: [(CardId, Gains); 12] = [
+    (id::PRIEST, None),
+    (id::SILK_MERCHANT, None),
     // A cheaper card: any one.
     (id::CATACOMBS, Some(|_| true)),
     (id::SQUIRE, Some(|c| info(c).types.has(Types::ATTACK))),
@@ -2379,7 +2401,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 279, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 289, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -3037,6 +3059,22 @@ mod tests {
             "Sewers trashes",
             "Acting Troupe trashes",
             "Acting Troupe plan",
+            "Plaza cont",
+            "Butcher trashes",
+            "Butcher plan",
+            "Butcher cont",
+            "Lackeys plan",
+            "Silk Merchant plan",
+            "Recruiter trashes",
+            "Recruiter plan",
+            "Recruiter cont",
+            "Sculptor plan",
+            "Sculptor cont",
+            "Villain plan",
+            "Villain cont",
+            "Priest trashes",
+            "Priest plan",
+            "Priest cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -3978,9 +4016,18 @@ mod tests {
     #[test]
     fn nothing_that_hears_a_gold_draws_or_discards() {
         // Watchtower moves the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
-        // card, Collection an Action. Sewers draws nothing itself, but the Rats it trashes from the
+        // card, Collection an Action, Priest gives coins. Sewers draws nothing itself, but the Rats it trashes from the
         // hand does, which `moved_bound` counts a level each.
-        let known = [id::MARKET_SQUARE, id::WATCHTOWER, id::TOMB, id::HAGGLER, id::HOARD, id::COLLECTION, id::SEWERS];
+        let known = [
+            id::MARKET_SQUARE,
+            id::WATCHTOWER,
+            id::TOMB,
+            id::HAGGLER,
+            id::HOARD,
+            id::COLLECTION,
+            id::SEWERS,
+            id::PRIEST,
+        ];
         let moves = [When::Gain, When::Trash, When::Discard];
         let hears = |c: CardId| {
             let others = |imp: Impl| {

@@ -363,3 +363,11 @@ Naming a card	1	Wishing Well:Name
 Choosing at one time	1	-		not built: Masquerade
 Haven	forced	step:Return		cannot matter: one Haven holds one card
 Small Castle	forced	step:GainTop		cannot matter: one Castle lies on top of the pile
+Butcher	1	step:MayTrash		
+Butcher	2	step:Return		
+Butcher	3	step:Gain		
+Plaza	1	step:MayDiscard		
+Priest	1	step:TrashOne		
+Recruiter	1	step:TrashOne		
+Sculptor	1	step:GainToHand		
+Villain	1	step:Discard		

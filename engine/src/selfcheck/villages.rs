@@ -9,7 +9,7 @@
 //! step as a card not named in `play_gives`, and the first pass of a Reckless Mining Village or Inn,
 //! whose second one may or may not follow in the step.
 
-use crate::decision::{Asker, Choice, Decision, DecisionKind};
+use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Types};
 use crate::state::State;
@@ -104,10 +104,8 @@ impl VillageRecord {
     /// that ended the turn took its cost cuts along, and can have put cards back on their piles:
     /// the costs, and the piles that were empty, are then those before it.
     fn required(&mut self, before: &State, s: &State) -> Option<String> {
-        // A turn that has ended left none of its windows open, and the next can start with one.
-        let ended = !super::turn_goes_on(before, s);
-        let turn_asks = |k: DecisionKind| matches!(k.asker, Asker::Turn(_)) && (k.step == 0 || ended);
-        if !s.decision().is_some_and(|d| turn_asks(d.kind)) && s.status().over().is_none() {
+        let settled = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
+        if !settled && s.status().over().is_none() {
             return None;
         }
         let (gained, picked) = (std::mem::take(&mut self.gained), std::mem::take(&mut self.picked));
@@ -116,7 +114,7 @@ impl VillageRecord {
             return Some(format!("{souks} Souks gained trashed {trashed} cards"));
         }
         let two_more = self.two_more.take();
-        let at = if ended { before } else { s };
+        let at = if super::turn_goes_on(before, s) { s } else { before };
         let pile = |fits: &dyn Fn(Cost, CardId) -> bool| {
             let left = |k| s.count(Loc::Supply, k) > 0 && before.count(Loc::Supply, k) > 0;
             let mut kinds = s.kinds.slots().filter(|&k| s.in_supply(k) && left(k));
