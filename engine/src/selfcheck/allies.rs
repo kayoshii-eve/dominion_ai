@@ -59,7 +59,7 @@ fn reckless(s: &State, card: CardId) -> bool {
 }
 
 /// The kinds on top of a Supply pile that `fits`, in slot order.
-fn piles(s: &State, fits: impl Fn(Slot) -> bool) -> Vec<CardId> {
+pub(super) fn piles(s: &State, fits: impl Fn(Slot) -> bool) -> Vec<CardId> {
     let supply = |k: Slot| matches!(info(s.id(k)).class, Class::Kingdom | Class::BasicSupply | Class::SpecialSupply);
     let pile = |k: Slot| supply(k) && s.landscapes.mouse != Some(k);
     let had = |k: Slot| s.count(Loc::Supply, k) > 0 && s.zones.column(k).is_none_or(|c| c.last() == Some(&k));

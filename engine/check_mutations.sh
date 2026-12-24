@@ -3080,6 +3080,12 @@ expect survivors_swap_does_nothing "test result: FAILED" \
 expect knight_stays_after_a_knight "test result: FAILED" \
   "edit src/card.rs 's/p\.trash_this\(self\.attacker\);/let _ = self.attacker;/'" \
   "cards::dark_ages::dame_anna::"
+expect cultist_s_ruins_missing_and_not_said "test result: FAILED" \
+  "edit src/selfcheck/knights.rs 's/\(got < due \|\| got > due/(got > due/'" \
+  "selfcheck::knights::"
+expect sir_vander_s_gold_missing_and_not_said "test result: FAILED" \
+  "edit src/selfcheck/knights.rs 's/if golds > 0 &&/if golds > 1 \&\&/'" \
+  "selfcheck::knights::"
 expect knight_takes_a_card_of_two_coins "test result: FAILED" \
   "edit src/card.rs 's/Cost::coins\(3\)\.le\(cost\)/Cost::coins(2).le(cost)/'" \
   "cards::dark_ages::dame_anna::"

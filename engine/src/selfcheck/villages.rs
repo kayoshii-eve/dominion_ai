@@ -223,6 +223,12 @@ fn play_gives(card: CardId) -> Option<[u16; 4]> {
         id::RUINED_LIBRARY => [0, 0, 0, 1],
         id::RUINED_MARKET => [0, 1, 0, 0],
         id::RUINED_VILLAGE => [1, 0, 0, 0],
+        id::CULTIST | id::SIR_DESTRY => [0, 0, 0, 2],
+        id::DAME_MOLLY => [2, 0, 0, 0],
+        id::DAME_SYLVIA => [0, 0, 2, 0],
+        id::SIR_BAILEY => [1, 0, 0, 1],
+        id::SIR_MARTIN => [0, 2, 0, 0],
+        id::DAME_ANNA | id::DAME_JOSEPHINE | id::DAME_NATALIE | id::SIR_MICHAEL | id::SIR_VANDER => [0; 4],
         id::BRIDGE => [0, 1, 1, 0],
         id::NOMADS => [0, 1, 2, 0],
         id::SOUK => [0, 1, 7, 0],
@@ -344,9 +350,11 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
         held -= i64::from(entered);
         let again = reckless_pile(before) == Some(card);
         // A Reckless Mining Village stops its first pass at its question. Where no question is
-        // left open, and for an Inn, one pass or two may have run.
+        // left open, for an Inn, and for an Attack whose victim may be asked, one pass or two may
+        // have run.
         let asking = card == id::MINING_VILLAGE && s.decision().is_some_and(|d| d.kind.asker == Asker::Card(card));
-        let unsaid = card == id::INN || card == id::MINING_VILLAGE && !asking;
+        let attacks = card == id::CULTIST || super::knights::KNIGHTS.contains(&card);
+        let unsaid = card == id::INN || attacks || card == id::MINING_VILLAGE && !asking;
         // A Souk's loss waits while its player has Debt to pay with the coins it gave.
         let waits = card == id::SOUK && s.decision().is_some_and(pays_before_loss);
         if again && unsaid || draws > 0 && card == id::SOUK {

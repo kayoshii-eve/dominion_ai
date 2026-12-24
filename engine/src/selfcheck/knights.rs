@@ -3,7 +3,7 @@
 //! that goes with a Knight. Read from the public log; how many attacks there are comes from the
 //! engine's attack loop, which no card writes.
 
-use crate::decision::Asker;
+use crate::decision::{Asker, Choice};
 use crate::ids::{id, info, CardId, Cost, Player, Types};
 use crate::state::State;
 use crate::view::{Entry, Play, Verb};
@@ -77,6 +77,9 @@ pub(super) struct KnightRecord {
     shows: u32,
     /// One of them showed a single card and trashed none: the victim had no other.
     short: bool,
+    /// The Sir Vanders trashed less the Golds gained since the last settling: each brings its player
+    /// one, in a possessed turn the possessor.
+    golds: i64,
     /// The Knights each player lost from play to a Knight, until `take_gone`.
     gone: [u64; Player::COUNT],
 }
@@ -127,18 +130,30 @@ impl KnightRecord {
                 self.sure += u32::from(has);
             }
         }
-        let mut wrong = None;
+        let mut wrong = own_parts_differ(before, s);
         for e in log {
             wrong = wrong.or(self.read(before, e));
+            if let Entry::Moved { verb, cards, .. } = e {
+                let of = |c: CardId| cards.iter().filter(|&&k| k == c).count() as i64;
+                self.golds += match verb {
+                    Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck => of(id::SIR_VANDER),
+                    Verb::Gain => -of(id::GOLD),
+                    _ => 0,
+                };
+            }
         }
+        let wrong = wrong.or_else(|| self.hand_differs(before, s, log));
         let quiet =
             s.decision().is_none_or(|d| matches!(d.kind, k if k.step == 0 && matches!(k.asker, Asker::Turn(_))));
         if wrong.is_some() || !quiet {
             return wrong;
         }
         let wrong = self.close();
-        let KnightRecord { sure, hits, shows, short, gone, .. } = std::mem::take(self);
+        let KnightRecord { sure, hits, shows, short, gone, golds, .. } = std::mem::take(self);
         self.gone = gone;
+        if golds > 0 && s.slot_of(id::GOLD).is_some_and(|k| s.count(Loc::Supply, k) > 0) {
+            return wrong.or(Some(format!("{golds} Sir Vanders trashed brought no Gold")));
+        }
         let more = |p: Player| before.turn_player() == p.other() && s.size(Loc::Deck(p)) > 0;
         if short && super::turn_goes_on(before, s) && [Player::P0, Player::P1].into_iter().any(more) {
             return wrong.or(Some("a Knight shows one card of a deck that has more".to_string()));
@@ -147,6 +162,22 @@ impl KnightRecord {
         wrong.or_else(|| {
             (!right).then(|| format!("{hits} attacks of Knights, {sure} on a deck, showed cards {shows} times"))
         })
+    }
+
+    /// Sir Michael's victim holds three cards when the cards of the attack are shown, or the fewer
+    /// they had. What it sets off may draw them more, or a Market Square leave the hand.
+    fn hand_differs(&self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
+        let fight = self.fight.as_ref().filter(|f| f.card == id::SIR_MICHAEL)?;
+        let victim = fight.attacker.other();
+        let did = |v: Verb| {
+            log.iter().any(|e| matches!(e, Entry::Moved { player, verb, .. } if (*player, *verb) == (victim, v)))
+        };
+        let moved = did(Verb::Draw) || s.slot_of(id::MARKET_SQUARE).is_some() || !super::turn_goes_on(before, s);
+        if !did(Verb::RevealTop) || moved {
+            return None;
+        }
+        let [had, has] = [before, s].map(|s| s.size(Loc::Hand(victim)));
+        (has != had.min(3)).then(|| format!("Sir Michael leaves {has} cards in a hand of {had}"))
     }
 
     fn read(&mut self, before: &State, e: &Entry) -> Option<String> {
@@ -219,6 +250,39 @@ impl KnightRecord {
     }
 }
 
+/// Dame Natalie offers the cards of the Supply that cost up to three, and no other.
+fn own_parts_differ(before: &State, s: &State) -> Option<String> {
+    s.decision().filter(|d| (d.kind.asker, d.kind.step) == (Asker::Card(id::DAME_NATALIE), 2))?;
+    let due = super::allies::piles(s, |k| s.cost_of(k).le(Cost::coins(3)));
+    let legal = s.legal();
+    let offers = |c: &CardId| legal.contains(Choice::Card(*c));
+    let has = legal.as_slice().iter().filter(|c| matches!(c, Choice::Card(_))).count();
+    (super::turn_goes_on(before, s) && (has != due.len() || !due.iter().all(offers)))
+        .then(|| format!("Dame Natalie offers {legal:?}, due {due:?}"))
+}
+
+/// Each Cultist that reaches a player gives them the Ruins on top at once, while there is one.
+/// `hits`: the attacks of the step from `before` to `s`, by the engine's attack loop.
+pub(super) fn ruins_differ(
+    before: &State,
+    s: &State,
+    hits: &[(CardId, Player, bool)],
+    log: &[Entry],
+) -> Option<String> {
+    let victim = hits.iter().find(|h| h.0 == id::CULTIST)?.1;
+    let reached = hits.iter().filter(|h| (h.0, h.1) == (id::CULTIST, victim)).count();
+    let due = reached.min(usize::from(super::columns::left_in_pile(before, id::ABANDONED_MINE)));
+    let ruins = |e: &Entry| match e {
+        Entry::Moved { player, verb: Verb::Gain, cards, .. } if *player == victim => {
+            cards.iter().filter(|&&c| info(c).types.has(Types::RUINS)).count()
+        }
+        _ => 0,
+    };
+    let got: usize = log.iter().map(ruins).sum();
+    (got < due || got > due && super::turn_goes_on(before, s))
+        .then(|| format!("{reached} Cultists reached {victim:?}, who gained {got} Ruins, {due} due"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +301,35 @@ mod tests {
         let mut r = KnightRecord::of(&g.s).expect("a game with Knights");
         let log = [&[Entry::Played { player: P0, card: M, how }], acts].concat();
         r.differs(&g.s, &g.s, &vec![(M, P1, true); hits], &log)
+    }
+
+    /// A Ruins not given and one given twice; with the pile empty none is due.
+    #[test]
+    fn the_ruins_of_a_cultist_are_counted() {
+        let mut g = Game::new(&["Cultist"]);
+        g.action_phase();
+        let gain = moved(P1, Verb::Gain, &[id::SURVIVORS]);
+        let said = |g: &Game, log: &[Entry]| ruins_differ(&g.s, &g.s, &[(id::CULTIST, P1, true)], log);
+        assert_eq!(said(&g, &[gain.clone()]), None);
+        assert!(said(&g, &[]).is_some() && said(&g, &[gain.clone(), gain]).is_some());
+        while let Some(k) = g.s.top_ruins() {
+            g.drain(g.s.id(k), 1);
+        }
+        assert_eq!(said(&g, &[]), None);
+    }
+
+    /// A Sir Vander trashed brings one Gold, before the attack is settled.
+    #[test]
+    fn the_gold_of_a_sir_vander_is_counted() {
+        let acts = [
+            moved(P1, Verb::RevealTop, &[id::COPPER, id::SIR_VANDER]),
+            moved(P1, Verb::Trash, &[id::SIR_VANDER]),
+            moved(P1, Verb::Gain, &[id::GOLD]),
+            moved(P1, Verb::DiscardAside, &[id::COPPER]),
+            moved(P0, Verb::TrashThis, &[M]),
+        ];
+        assert_eq!(said(Play::Entered, 1, &acts), None);
+        assert!(said(Play::Entered, 1, &[&acts[..2], &acts[3..]].concat()).is_some());
     }
 
     #[test]

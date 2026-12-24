@@ -6288,6 +6288,7 @@ impl Game {
         let owed = owed.or_else(|| self.groups.as_mut().and_then(|r| r.differs(s, &log, &turns)));
         let owed = owed.or_else(|| self.columns.as_mut().and_then(|r| r.differs(&before, s, &log)));
         let owed = owed.or_else(|| self.knights.as_mut().and_then(|r| r.differs(&before, s, &hits, &log)));
+        let owed = owed.or_else(|| knights::ruins_differ(&before, s, &hits, &log));
         if let Some(r) = &mut self.knights {
             self.trashes.lost_knights(before.turn.kind, r.take_gone());
         }
