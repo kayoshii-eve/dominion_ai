@@ -11106,6 +11106,20 @@ mod tests {
         assert_eq!(left - held(&s, Loc::Supply, id::SILVER), 1);
     }
 
+    /// Under a Highway nothing costs two more than the Market a Farmland trashes. The next turn starts
+    /// in its window, without the Highway, and a Gold would cost that then.
+    #[test]
+    fn a_farmland_s_gain_is_judged_at_the_costs_of_its_own_turn() {
+        use kit::*;
+        let mut g = Game::new(&["Haven", "Cobbler", "Highway", "Farmland", "Market"]);
+        let bought = [id::HIGHWAY, id::GOLD, id::GOLD, id::MARKET, id::CURSE];
+        g.arrange(P0, &[id::CURSE; 5], &[&bought[..], &[id::CURSE]].concat(), &[], &[]);
+        g.arrange(P1, &[id::HAVEN, id::COBBLER, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        let script = [id::HAVEN, id::COPPER, id::COBBLER, id::HIGHWAY, id::GOLD, id::GOLD, id::FARMLAND, id::MARKET];
+        let s = scene_until(g, &script.map(card), 5);
+        assert_eq!(held(&s, Loc::Trash, id::MARKET), 1);
+    }
+
     /// Locusts trashes a Province for a Haunted Castle, whose Gold is not one the purchase brings.
     #[test]
     fn the_gold_of_a_haunted_castle_of_locusts_is_not_the_purchase_s() {

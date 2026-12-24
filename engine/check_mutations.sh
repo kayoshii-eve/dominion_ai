@@ -2825,6 +2825,9 @@ expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
 expect beside_without_the_watchtower "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> about\(Verb::Trash, from_hand\)/=> None/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
+expect farmland_record_waits_for_the_next_turn_s_window "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/\(k\.step == 0 \|\| ended\)/k.step == 0/'" \
+  "a_farmland_s_gain_is_judged_at_the_costs_of_its_own_turn"
 expect an_answer_of_the_next_turn_names_a_gain "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ \&\& p\.turn <= turn/ \&\& p.turn < turn + 9/'" \
   "a_card_the_next_turn_returns_names_no_gain_of_this_one"
