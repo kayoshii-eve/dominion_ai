@@ -1856,3 +1856,11 @@ Litter、Change、Snake Witch、Capital City、Galleria、Groundskeeper と、Ev
 - Asceticism は払う枚数を1コインずつ聞く。行にその数の欄がないので、`encode::check_setup` は Asceticism を拒む。Galleria（獲得のたびに働く効果の列がない）と Groundskeeper（勝利点トークン）も拒む。
 - 自己検査（`selfcheck/rest_of_turn.rs`）: Change と Credit の Debt を `DebtRecord` に足し、Groundskeeper のトークンをゲームの終わりの数え直しに足し、Galleria の Buy を購入で比べる。同じ手で届いた Galleria の Buy は、Forum の Buy と同じく、ほかの記録が手の前の Buy に足して読む。
 
+## 見て、取り、値を下げる札の単位
+
+Inventor、Expedition、Mountain Village、Experiment、Quest、Raze、Scouting Party を動かす（Expedition、Quest、Scouting Party は Event）。自己検査のプール 68（`LOOKS_B_POOL`）は、プール 67 にこの7つを足す。
+
+- Inventor は Bridge と同じ `Turn::cheaper` を上げる。行にこの欄がないので、Python の準備は Inventor を Bridge と同じく拒む。
+- Clean-up で引く枚数は増減で持つ（`Step::CleanupDraw` は符号付き）。Outpost はターンに1回 2 減らし、Expedition は買うたびに 2 増やすので、どちらが先でも同じになる。
+- Mountain Village は `Plan::take_discard`（`Move::DiscardToHand` の見せない形）で捨て札から手札に移す。山札は通らない。相手がその札を知るのは、取った札が捨て札の一番上だった時だけである。Settlers と Bustling Village は見せる形（`discard_to_hand`）を使う。
+- 自己検査: `LooksRecord`（`selfcheck/looks.rs`）が、Quest の捨てる枚数と Gold、Scouting Party の Buy と捨てる枚数、Raze が見る枚数（廃棄した時のコスト）を、選択と公開のログから数える。Expedition の次の手札は次の手札の大きさの記録が、Inventor の値下げは `TurnCounts` が持つ。

@@ -19,10 +19,14 @@ impl Behavior for Outpost {
 /// does nothing in a later turn.
 fn play(h: Hook<'_, Outpost>, me: Me) {
     let s = h.state();
-    let stays = !s.turn_has(Flag::OutpostPlayed) && !s.previous_turn_was_mine();
+    let first = !s.turn_has(Flag::OutpostPlayed);
+    let stays = first && !s.previous_turn_was_mine();
     let mut p = h.plan();
     p.set_flag(Flag::OutpostPlayed);
-    p.cleanup_draw(3);
+    // Three and not five, once a turn: what else changes the draw adds to it (Expedition).
+    if first {
+        p.cleanup_draw(-2);
+    }
     p.extra_turn(me.owner(), TurnKind::Outpost);
     if stays {
         p.hold_until_next_turn(me);
