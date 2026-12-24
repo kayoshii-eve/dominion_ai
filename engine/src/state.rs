@@ -416,6 +416,12 @@ impl State {
         self.tokens[p.index()].villagers
     }
 
+    /// What `p` can pay the Ally (`Plan::spend_favors`): an Ally's `WANTS` asks it, so that the
+    /// window offers the Ally only to a player who can.
+    pub(crate) fn favors(&self, p: Player) -> u16 {
+        self.tokens[p.index()].favors
+    }
+
     pub(crate) fn has_minus_card(&self, p: Player) -> bool {
         self.tokens[p.index()].marks & Tokens::MINUS_CARD != 0
     }
@@ -1000,6 +1006,8 @@ pub(crate) struct Tokens {
     pub(crate) coffers: u16,
     /// Villagers: a token is one Action, returned in its player's own Action phase.
     pub(crate) villagers: u16,
+    /// Favors: what the game's Ally is paid with, and nothing else. Without an Ally nobody has any.
+    pub(crate) favors: u16,
     /// The tokens a player has one of at most, a bit each: `MINUS_CARD`, `MINUS_COIN`,
     /// `JOURNEY_DOWN`.
     pub(crate) marks: u8,

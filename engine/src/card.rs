@@ -597,6 +597,21 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::Villagers(p, n)))
     }
 
+    /// `p` gets `n` Favors ("+n Favors").
+    pub(crate) fn add_favors(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::Favors(p, n)))
+    }
+
+    /// `p` pays the Ally `n` Favors: the first step of an Ally's trigger, before what they buy, which
+    /// they buy also when it then does nothing. The trigger is `Live::Table` and optional, its `WANTS`
+    /// asks for `State::favors(f.player) >= n`, and `p` is `f.player`: who gained the card, whoever's
+    /// turn it is. A window offers the Ally once; one that "may repeat" asks again itself, while the
+    /// player can pay (Cave Dwellers). One that reads the Favors and takes none (League of Bankers)
+    /// plans no payment.
+    pub(crate) fn spend_favors(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::SpendFavors(p, n)))
+    }
+
     /// `p` returns `n` Coffers for no coin (Butcher). The card asks how many, at most
     /// `State::coffers`.
     #[allow(dead_code, reason = "a verb for the card units that wait for the tokens")]
@@ -916,6 +931,14 @@ impl<'a, C> Plan<'a, C> {
     pub(crate) fn trash_selected(&mut self, sel: Selection) -> Spent {
         let from = sel.from;
         self.step(Step::TrashSelected { from });
+        Spent::of(sel)
+    }
+
+    /// The cards of the hand `sel` marks stay in it: this turn's Clean-up discards the others. Only
+    /// from a trigger at `When::HandCleanup`, right before that discard, which takes the marks
+    /// (Coastal Haven).
+    pub(crate) fn keep_selected(&mut self, sel: Selection) -> Spent {
+        assert!(matches!(sel.from, Loc::Hand(_)), "only cards of the hand are kept");
         Spent::of(sel)
     }
 

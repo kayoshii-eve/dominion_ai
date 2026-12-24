@@ -51,7 +51,9 @@ pub(crate) enum When {
     /// A card was played: after it entered play, before its instructions (Merchant's Silver).
     Played,
     /// An Action played from a zone has finished resolving (Dominion-Adventures-Rules p.8, p.14),
-    /// in play still or not: `Fired::play` says which (`PlayId::in_play`).
+    /// in play still or not: `Fired::play` says which (`PlayId::in_play`). With an Ally that hears
+    /// it, every play, of a Treasure too, of a card where it lies and of a replay: its `WANTS` reads
+    /// the kind.
     ActionResolved,
     /// The Buy phase starts: when the Action phase ends, before the first Treasure decision.
     /// Deluded and Envious take hold here (Dominion-Nocturne-Rules p.10, Dominion2nd p.5).
@@ -61,6 +63,10 @@ pub(crate) enum When {
     Discard,
     Shuffle,
     CleanupStart,
+    /// The hand is about to be discarded in Clean-up, after the effects of its start (Coastal Haven).
+    /// Opens only in a game whose Ally hears it. What `Plan::keep_selected` marks here stays in the
+    /// hand.
+    HandCleanup,
     /// After the Clean-up draw and before this turn's pending effects expire (The River's Gift,
     /// Dominion-Nocturne-Rules p.11).
     TurnEnd,
@@ -100,7 +106,8 @@ pub(crate) enum About {
     /// Merchant.
     Play(PlayRef),
     /// A play of a card where it lies, by kind: it has no record in play (Band of Misfits'
-    /// Supply card). Only its `Played` window is about it.
+    /// Supply card). Its `Played` window is about it, and with an Ally that hears one its
+    /// `ActionResolved` window.
     InPlace(Slot),
     /// The card a gain, trash or discard moved (Tomb, Market Square, Rats).
     Moved(Moved),
@@ -428,6 +435,9 @@ pub(crate) enum Counter {
     /// Coffers and Villagers a player gets; in a possessed turn too they stay with that player.
     Coffers(Player, u8),
     Villagers(Player, u8),
+    /// Favors a player gets, and pays the Ally; in a possessed turn too they are that player's.
+    Favors(Player, u8),
+    SpendFavors(Player, u8),
     /// Coffers removed without the coin (Butcher), never under 0.
     #[allow(dead_code, reason = "made by a verb no card uses yet")]
     RemoveCoffers(Player, u8),
@@ -1850,11 +1860,17 @@ impl Paused for EngineFrame {
             }
             EngineFrame::Resolved { me, plays_left, repeats_last } => {
                 // A card played where it lies opens no window of its own: its host's play resolves
-                // right after it, with nothing between the two, and opens one (Q-0140).
-                if let Some(r) = me.in_play() {
-                    if s.types_of(me.card).has(Types::ACTION) {
-                        steps.push(Frame::Engine(window(When::ActionResolved, me.owner, About::Play(r))));
-                    }
+                // right after it, with nothing between the two, and opens one (Q-0140). An Ally acts
+                // once for each play, that one and a Treasure's too, so with one that hears them each
+                // has its window.
+                let heard = landscape_hears(s, When::ActionResolved);
+                let about = match me.in_play() {
+                    Some(r) if heard || s.types_of(me.card).has(Types::ACTION) => Some(About::Play(r)),
+                    None if heard => Some(About::InPlace(me.card)),
+                    _ => None,
+                };
+                if let Some(about) = about {
+                    steps.push(Frame::Engine(window(When::ActionResolved, me.owner, about)));
                 }
                 steps.push(Frame::Engine(EngineFrame::NextPlay { me, plays_left, repeats_last }));
             }
@@ -1880,6 +1896,9 @@ impl Paused for EngineFrame {
             EngineFrame::Cleanup => {
                 let p = s.turn.player;
                 steps.push(Frame::Engine(window(When::CleanupStart, p, About::Nothing)));
+                if landscape_hears(s, When::HandCleanup) {
+                    steps.push(Frame::Engine(window(When::HandCleanup, p, About::Nothing)));
+                }
                 steps.push(Frame::Engine(EngineFrame::CleanupDiscard));
             }
             EngineFrame::CleanupDiscard => cleanup_discard(s, steps, chance),
@@ -2065,13 +2084,25 @@ fn call(s: &mut State, owner: Player, card: Slot, chance: &mut dyn Chance) -> Op
 /// opens its windows, one per card moved, only then. Otherwise each would close at once (W7),
 /// and one move would put a frame per card on the stack, past any bound setup can derive.
 fn listens(s: &State, when: When) -> bool {
-    let at = |imp: Impl| (0..).map_while(|i| imp.trigger(i)).any(|t| t.when == when);
+    let at = |imp: Impl| triggers(imp).any(|t| t.when == when);
     let held = || [Player::P0, Player::P1].into_iter().flat_map(|p| s.held(p));
     s.kinds.triggers && s.kinds.slots().any(|k| at(s.behavior(k)))
         || s.landscapes.ids.as_slice().iter().filter_map(|&id| Impl::of(id)).any(at)
         || held().filter_map(|h| Impl::of(h.card())).any(at)
         || s.pending.entries().iter().any(|e| e.when == when && e.frame.is_some())
         || when == When::StartOfTurn && !s.pending.groups().is_empty()
+}
+
+/// Whether a landscape has a trigger at `when`: for a moment that has a window only in the games of
+/// the Allies that hear it.
+fn landscape_hears(s: &State, when: When) -> bool {
+    let l = &s.landscapes;
+    let at = |i: usize| Impl::of(l.ids.as_slice()[i]).is_some_and(|imp| triggers(imp).any(|t| t.when == when));
+    l.triggers != 0 && (0..l.ids.len()).any(|i| l.triggers >> i & 1 != 0 && at(i))
+}
+
+fn triggers(imp: Impl) -> impl Iterator<Item = TriggerSpec> {
+    (0..).map_while(move |i| imp.trigger(i))
 }
 
 /// Turn-structure 1 and 2: the next turn, its counters, the player's hold-only entries used
@@ -2241,8 +2272,8 @@ fn buy_landscape(s: &mut State, steps: &mut Steps, player: Player, index: u8, ch
     }
 }
 
-/// Turn-structure 10.2 to 10.5: hand and every in-play card that does not stay go to the
-/// discard pile at once, the next hand is drawn, the end-of-turn window opens, the turn ends.
+/// Turn-structure 10.2 to 10.5: hand, less the cards the Ally keeps in it, and every in-play card
+/// that does not stay go to the discard pile at once, the next hand is drawn, the end-of-turn window opens, the turn ends.
 /// Of the in-play cards, those of a Reckless pile go to that pile (DomPlunder p.8). They are
 /// discarded and then returned; they move before the rest because nothing can act between the
 /// two, so that the top `Chance` draws is a card that is still in the discard pile.
@@ -2609,6 +2640,14 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                     let v = &mut s.tokens[p.index()].villagers;
                     *v = v.saturating_add(n as u16);
                 }
+                Counter::Favors(p, n) => {
+                    let f = &mut s.tokens[p.index()].favors;
+                    *f = f.saturating_add(n as u16);
+                }
+                Counter::SpendFavors(p, n) => {
+                    let f = &mut s.tokens[p.index()].favors;
+                    *f = f.checked_sub(n as u16).expect("an Ally is offered to a player who can pay it");
+                }
                 Counter::RemoveCoffers(p, n) => {
                     let c = &mut s.tokens[p.index()].coffers;
                     *c = c.saturating_sub(n as u16);
@@ -2941,8 +2980,13 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             played_in_place(s, owner, card, Play::Again, chance);
             // One play and no `Resolved`: the replay runs inside the target's `ActionResolved`
             // window, which opens again after it and offers the next call, and the target's own
-            // `NextPlay`, below that window, keeps its record busy until its last play is done.
+            // `NextPlay`, below that window, keeps its record busy until its last play is done. An
+            // Ally that hears a play has acted in that window perhaps, and this is another play: it
+            // has a window of its own.
             plan_one(s, steps, Me::new(owner, r, This::InPlay, card), card, true);
+            if landscape_hears(s, When::ActionResolved) {
+                steps.push(Frame::Engine(window(When::ActionResolved, owner, About::Play(r))));
+            }
             none
         }
         Step::PlaySupply { card, me } => {

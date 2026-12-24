@@ -1,0 +1,345 @@
+//! The self-check's record of the Allies: what a payment of Favors bought, read from the choices and
+//! the public log, never from the engine's windows, steps or the cards' own frames. How many Favors
+//! each player holds is counted beside the other tokens (`tokens.rs`).
+//!
+//! - The Ally is taken up once at a moment: right after it, it is offered again only when the log
+//!   shows a new one.
+//! - Cave Dwellers: each Favor discards the card named and draws one card, once.
+//! - Circle of Witches: a Liaison played from the Action phase by a player with three Favors offers
+//!   it; taken up, the other player gains one Curse while there is one.
+//! - Trappers' Lodge: the card gained last lies on its player's deck.
+//! - Coastal Haven: the cards named are in the next hand, beside the cards drawn for it.
+
+use crate::decision::{Asker, Choice, Decision};
+use crate::ids::{id, info, CardId, Player, Types};
+use crate::state::State;
+use crate::turn::Phase;
+use crate::view::{Entry, Verb};
+use crate::zones::Loc;
+
+/// Games with an Ally, and what was seen in them. Printed only when a game had one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Favors {
+    pub games: u64,
+    /// Favors paid to Cave Dwellers, plays of a Liaison Circle of Witches took up, cards Trappers'
+    /// Lodge moved and cards Coastal Haven kept.
+    pub caves: u64,
+    pub circles: u64,
+    pub lodges: u64,
+    pub kept: u64,
+    /// Of the circles, those that found no Curse left; of the lodges, those out of the player's turn.
+    pub no_curse: u64,
+    pub out_of_turn: u64,
+}
+
+impl Favors {
+    pub(super) fn absorb(&mut self, later: &Favors) {
+        let Favors { games, caves, circles, lodges, kept, no_curse, out_of_turn } = *later;
+        self.games += games;
+        self.caves += caves;
+        self.circles += circles;
+        self.lodges += lodges;
+        self.kept += kept;
+        self.no_curse += no_curse;
+        self.out_of_turn += out_of_turn;
+    }
+}
+
+/// The Favors the answer `c` pays: the window's answer that names an Ally of a fixed price, the
+/// repeat of Cave Dwellers, and each card Coastal Haven keeps.
+pub(super) fn paid(d: Decision, c: Choice) -> u8 {
+    match (d.kind.asker, d.kind.step, c) {
+        (Asker::Turn(_), 1, Choice::Card(id::CAVE_DWELLERS | id::TRAPPERS_LODGE)) => 1,
+        (Asker::Turn(_), 1, Choice::Card(id::CIRCLE_OF_WITCHES)) => 3,
+        (Asker::Card(id::CAVE_DWELLERS), 1, Choice::Mode(0)) => 1,
+        (Asker::Card(id::COASTAL_HAVEN), 0, Choice::Card(_)) => 1,
+        _ => 0,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct FavorRecord {
+    pub(super) counts: Favors,
+    ally: CardId,
+    /// The card each player gained last.
+    gained: [Option<CardId>; Player::COUNT],
+    /// The cards Coastal Haven keeps for the next hand of the player whose Clean-up it is.
+    kept: Vec<CardId>,
+}
+
+fn gain_of(e: &Entry) -> Option<(Player, CardId)> {
+    match e {
+        Entry::Moved { player, verb: Verb::Gain, cards, .. } => cards.first().map(|&c| (*player, c)),
+        _ => None,
+    }
+}
+
+fn moves_of(e: &Entry, p: Player) -> bool {
+    matches!(e, Entry::Moved { player, .. } if *player == p)
+}
+
+/// Of `p`: how many entries of `verb` move one card.
+fn ones(log: &[Entry], p: Player, of: Verb) -> usize {
+    let one = |e: &&Entry| matches!(e, Entry::Moved { player, verb, count: 1, .. } if *player == p && *verb == of);
+    log.iter().filter(one).count()
+}
+
+impl FavorRecord {
+    pub(super) fn of(s: &State) -> Option<FavorRecord> {
+        let ally = s.landscapes.ids.as_slice().iter().find(|&&c| info(c).types.has(Types::ALLY));
+        ally.map(|&ally| FavorRecord {
+            counts: Favors { games: 1, ..Favors::default() },
+            ally,
+            gained: [None; Player::COUNT],
+            kept: Vec::new(),
+        })
+    }
+
+    /// One answer, the agent's or the run loop's.
+    pub(super) fn see(&mut self, d: Decision, c: Choice) {
+        let n = u64::from(paid(d, c));
+        match (d.kind.asker, c) {
+            (Asker::Card(id::COASTAL_HAVEN), Choice::Card(card)) => {
+                self.kept.push(card);
+                self.counts.kept += n;
+            }
+            _ if n == 0 => {}
+            _ => match self.ally {
+                id::CAVE_DWELLERS => self.counts.caves += n,
+                id::CIRCLE_OF_WITCHES => self.counts.circles += 1,
+                _ => self.counts.lodges += 1,
+            },
+        }
+    }
+
+    /// The cards the next hand has beside those drawn for it.
+    pub(super) fn kept(&self) -> u16 {
+        self.kept.len() as u16
+    }
+
+    /// The first difference after the step in which `c` answered `d` and led from `before` to `s`,
+    /// with P0's `log` of it, of which `own` entries came before the turn that began in it.
+    pub(super) fn differs(
+        &mut self,
+        (before, s): (&State, &State),
+        d: Decision,
+        c: Choice,
+        log: &[Entry],
+        own: usize,
+    ) -> Option<String> {
+        let wrong = match (d.kind.asker, d.kind.step, c) {
+            (Asker::Turn(_), 1, Choice::Card(card)) if card == self.ally => {
+                self.offered_twice(before, s, d, log).or_else(|| self.bought(before, s, d.subject, log))
+            }
+            (Asker::Card(id::CAVE_DWELLERS), 0, Choice::Card(card)) => cave(before, s, d.subject, card, log),
+            (Asker::Turn(Phase::Action), 0, Choice::Card(card)) => self.not_offered(before, s, d.subject, card),
+            _ => None,
+        };
+        for (p, card) in log.iter().filter_map(gain_of) {
+            self.gained[p.index()] = Some(card);
+        }
+        let wrong = wrong.or_else(|| self.not_kept(before, s, log, own));
+        if s.turn.number != before.turn.number || s.result.is_some() {
+            self.kept.clear();
+        }
+        wrong
+    }
+
+    fn offers(&self, s: &State) -> bool {
+        let window = |d: Decision| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1));
+        s.decision().is_some_and(window) && s.legal().contains(Choice::Card(self.ally))
+    }
+
+    fn offered_twice(&self, before: &State, s: &State, d: Decision, log: &[Entry]) -> Option<String> {
+        let new = match self.ally {
+            id::CIRCLE_OF_WITCHES => log.iter().any(|e| matches!(e, Entry::Played { .. })),
+            id::TRAPPERS_LODGE => log.iter().any(|e| gain_of(e).is_some()),
+            _ => s.turn.number != before.turn.number,
+        };
+        // Of cards trashed or gained together each has a window of its own.
+        let again = self.ally != id::TRAPPERS_LODGE && !new && self.offers(s);
+        again.then(|| format!("{:?} took up {} and is offered it again", d.subject, self.ally.name()))
+    }
+
+    fn bought(&mut self, before: &State, s: &State, p: Player, log: &[Entry]) -> Option<String> {
+        match self.ally {
+            id::CIRCLE_OF_WITCHES => {
+                let curse = Some((p.other(), id::CURSE));
+                let left = before.slot_of(id::CURSE).map_or(0, |k| before.count(Loc::Supply, k));
+                self.counts.no_curse += u64::from(left == 0);
+                let first = log.first().and_then(gain_of) == curse;
+                let second = log.get(1).and_then(gain_of) == curse;
+                (first != (left > 0) || second)
+                    .then(|| format!("{:?} was to gain one Curse, with {left} left: {log:?}", p.other()))
+            }
+            id::TRAPPERS_LODGE => {
+                self.counts.out_of_turn += u64::from(before.turn.player != p);
+                let card = self.gained[p.index()]?;
+                // With another act in the step the deck may have changed since.
+                let alone = log.len() <= 1;
+                let on_top = s.known_top(p, 0).map(|k| s.id(k)) == Some(card);
+                (alone && !on_top).then(|| format!("{p:?} was to put the {} gained onto the deck", card.name()))
+            }
+            _ => None,
+        }
+    }
+
+    /// A Liaison played from the hand, with no Way that could replace what it does, that has resolved.
+    fn not_offered(&self, before: &State, s: &State, p: Player, card: CardId) -> Option<String> {
+        let hears = self.ally == id::CIRCLE_OF_WITCHES && info(card).types.has(Types::LIAISON);
+        let next = s.decision().is_some_and(|d| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 0)));
+        let same_turn = s.turn.number == before.turn.number;
+        (hears && next && same_turn && s.favors(p) >= 3)
+            .then(|| format!("{p:?} played {} with three Favors and was not offered the Ally", card.name()))
+    }
+
+    /// The cards Coastal Haven kept are among the next hand, when nothing but its draw touched it.
+    fn not_kept(&self, before: &State, s: &State, log: &[Entry], own: usize) -> Option<String> {
+        let p = before.turn.player;
+        let next = s.turn.number.wrapping_sub(before.turn.number) == 1;
+        if self.kept.is_empty() || !next || log[own..].iter().any(|e| moves_of(e, p)) {
+            return None;
+        }
+        let copies = |c: CardId| self.kept.iter().filter(|&&k| k == c).count();
+        let held = |c: CardId| s.slot_of(c).map_or(0, |k| s.count(Loc::Hand(p), k));
+        let gone = self.kept.iter().find(|&&c| usize::from(held(c)) < copies(c));
+        gone.map(|c| format!("{p:?} kept a {} that is not in the next hand", c.name()))
+    }
+}
+
+/// One card discarded and one drawn. A Tunnel asks between the two, and the -1 Card token takes the
+/// draw.
+fn cave(before: &State, s: &State, p: Player, card: CardId, log: &[Entry]) -> Option<String> {
+    let named = matches!(log.first(), Some(Entry::Moved { player, verb: Verb::Discard, cards, .. })
+        if *player == p && cards[..] == [card]);
+    if !named {
+        return Some(format!("{p:?} was to discard {}: {log:?}", card.name()));
+    }
+    if card == id::TUNNEL || before.has_minus_card(p) {
+        return None;
+    }
+    let (discards, draws) = (ones(log, p, Verb::Discard), ones(log, p, Verb::Draw));
+    // Asked for another Favor, the player has done nothing else.
+    let only = s.decision().is_some_and(|d| (d.kind.asker, d.kind.step) == (Asker::Card(id::CAVE_DWELLERS), 1));
+    let right = if only { (discards, draws) == (1, 1) } else { draws >= 1 };
+    (!right).then(|| format!("{p:?} was to draw one card for {}: {log:?}", card.name()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frame::Steps;
+    use crate::selfcheck::kit::{card, Game, P0, P1};
+    use crate::selfcheck::Watched;
+    use crate::setup::Kingdom;
+    use crate::state::Rules;
+    use crate::view::Journal;
+
+    type Spoil = fn(&mut Game, &mut Vec<Entry>);
+
+    /// What the record says of the choices `picks` from `g`, when `spoil` changes what the last of
+    /// them leaves: the state, or the log the record is shown.
+    fn says(mut g: Game, picks: &[Choice], spoil: Spoil) -> String {
+        let mut r = FavorRecord::of(&g.s).expect("a game with an Ally");
+        for (i, &c) in picks.iter().enumerate() {
+            let (before, d) = (g.s, g.s.decision().expect("a decision"));
+            r.see(d, c);
+            let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+            let mut steps = Steps::measuring();
+            g.s.step_with(c, &mut watched, &mut steps).expect("legal");
+            g.rng = watched.inner;
+            steps.take_auto().iter().for_each(|a| r.see(a.decision, a.choice));
+            let mut log = watched.journal.in_order_seen_by(P0);
+            let began = g.s.turn.number != before.turn.number;
+            let next = if began { watched.journal.latest_turn_seen_by(P0).len() } else { 0 };
+            let own = log.len() - next;
+            if i + 1 == picks.len() {
+                spoil(&mut g, &mut log);
+            }
+            if let Some(wrong) = r.differs((&before, &g.s), d, c, &log, own.min(log.len())) {
+                return wrong;
+            }
+        }
+        String::new()
+    }
+
+    /// `picks` are right by the record, and wrong with each of `spoils`, for the reason it names.
+    fn finds(name: &str, g: Game, picks: &[Choice], spoils: &[(&str, Spoil)]) {
+        assert_eq!(says(g, picks, |_, _| {}), "", "{name}");
+        for (i, &(why, spoil)) in spoils.iter().enumerate() {
+            let said = says(g, picks, spoil);
+            assert!(said.contains(why), "{name}, wrong {i}: {said:?} without {why:?}");
+        }
+    }
+
+    fn game(ally: &str) -> Game {
+        let k = Kingdom::from_names(&["Underling", "Village"], &[ally]).expect("cards the loop runs");
+        Game::of(k, Rules::default(), 43)
+    }
+
+    fn of_verb(e: &Entry, of: Verb) -> bool {
+        matches!(e, Entry::Moved { verb, .. } if *verb == of)
+    }
+
+    fn doubled(log: &mut Vec<Entry>, of: Verb) {
+        let i = log.iter().position(|e| of_verb(e, of)).expect("it happened");
+        log.insert(i, log[i].clone());
+    }
+
+    /// Each effect left out, and done twice.
+    #[test]
+    fn the_favor_record_reports_an_effect_that_does_not_happen_and_one_that_happens_twice() {
+        let mut g = game("Cave Dwellers");
+        g.set_favors(P1, 2);
+        g.arrange(P1, &[id::ESTATE, id::COPPER], &[id::GOLD; 8], &[], &[]);
+        g.next_turn();
+        finds(
+            "Cave Dwellers",
+            g,
+            &[card(id::CAVE_DWELLERS), card(id::ESTATE)],
+            &[
+                ("was to draw one card", |_, log| log.retain(|e| !of_verb(e, Verb::Draw))),
+                ("was to draw one card", |_, log| doubled(log, Verb::Draw)),
+                ("was to draw one card", |_, log| doubled(log, Verb::Discard)),
+                ("was to discard", |_, log| log.retain(|e| !of_verb(e, Verb::Discard))),
+            ],
+        );
+
+        let mut g = game("Circle of Witches");
+        g.set_favors(P0, 5);
+        g.arrange(P0, &[id::UNDERLING, id::UNDERLING], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        finds(
+            "Circle of Witches",
+            g,
+            &[card(id::UNDERLING), card(id::CIRCLE_OF_WITCHES)],
+            &[
+                ("was to gain one Curse", |_, log| log.clear()),
+                ("was to gain one Curse", |_, log| doubled(log, Verb::Gain)),
+            ],
+        );
+        finds("a Liaison", g, &[card(id::UNDERLING)], &[("was not offered", |g, _| g.step(Choice::Stop))]);
+
+        let mut g = game("Trappers' Lodge");
+        g.buy_phase(P0, &[id::GOLD]);
+        g.set_buys(2);
+        finds(
+            "Trappers' Lodge",
+            g,
+            &[card(id::SILVER), card(id::TRAPPERS_LODGE)],
+            &[("onto the deck", |g, _| g.onto_deck(P0, id::COPPER))],
+        );
+
+        let mut g = game("Coastal Haven");
+        g.set_favors(P0, 2);
+        g.arrange(P0, &[id::GOLD, id::DUCHY, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Buy);
+        finds(
+            "Coastal Haven",
+            g,
+            &[Choice::Stop, card(id::COASTAL_HAVEN), card(id::GOLD), card(id::DUCHY)],
+            &[("is not in the next hand", |g, _| g.arrange(P0, &[id::GOLD; 7], &[], &[], &[]))],
+        );
+    }
+}

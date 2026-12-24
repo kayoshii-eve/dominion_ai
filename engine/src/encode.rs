@@ -562,7 +562,7 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 14] = [
+const NO_FIELD: [(CardId, &str); 15] = [
     (id::ISLAND, "encoding version 7 has no field for the Island mats"),
     (id::HAVEN, "encoding version 7 has no field for cards that wait set aside"),
     (id::ARCHIVE, "encoding version 7 has no field for cards that wait set aside"),
@@ -575,6 +575,7 @@ const NO_FIELD: [(CardId, &str); 14] = [
     (id::HAGGLER, "encoding version 7 has no field for the effects that act on each gain of the turn"),
     (id::HOARD, "encoding version 7 has no field for the effects that act on each gain of the turn"),
     (id::WATCHTOWER, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
+    (id::UNDERLING, "encoding version 7 has no field for the Favors a player holds"),
     (id::TUNNEL, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
     (id::DEN_OF_SIN, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
 ];
@@ -593,7 +594,8 @@ const NO_FIELD: [(CardId, &str); 14] = [
 /// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler and
 /// Hoard are refused, and Collection by its tokens: no field holds how many effects of theirs act
 /// on a gain of the turn. Desperation is refused: no field says
-/// it was bought this turn. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
+/// it was bought this turn. A Liaison is refused, and with it every Ally: no field holds the Favors.
+/// Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {

@@ -13,7 +13,7 @@
 //! `next_hand`, which take the two tokens off.
 
 use crate::decision::{Asker, Choice, Decision};
-use crate::ids::{id, Artifact, CardId, Player};
+use crate::ids::{id, info, Artifact, CardId, Player, Types};
 use crate::state::{Heir, State};
 use crate::turn::{Phase, TurnKind};
 use crate::view::{Entry, Play, Verb};
@@ -264,14 +264,25 @@ pub(super) struct TokenRecord {
     pub(super) at_cleanup: Lies,
     coffers: [i64; Player::COUNT],
     villagers: [i64; Player::COUNT],
+    favors: [i64; Player::COUNT],
     card: [Lies; Player::COUNT],
     coin: [Lies; Player::COUNT],
     /// A Relic was played at this player, who has not got its token yet.
     attacked: Option<Player>,
-    /// The Coffers and Villagers the latest play of the log gave, which a Way used instead takes
-    /// back.
-    latest: Option<(Player, i64, i64)>,
+    /// The Coffers, Villagers and Favors the latest play of the log gave, which a Way used instead
+    /// takes back.
+    latest: Option<(Player, [i64; 3])>,
     wrong: Option<String>,
+}
+
+/// The Favors each player starts with (`docs/rules/cards/allies.md`), read from the kinds of the game.
+fn first_favors(s: &State) -> i64 {
+    let liaison = s.kinds.slots().any(|k| info(s.id(k)).types.has(Types::LIAISON));
+    match (liaison, s.slot_of(id::IMPORTER)) {
+        (false, _) => 0,
+        (true, None) => 1,
+        (true, Some(_)) => 5,
+    }
 }
 
 fn to_draw(s: &State, p: Player) -> u16 {
@@ -283,6 +294,7 @@ impl TokenRecord {
         let start = i64::from(s.slot_of(id::BAKER).is_some());
         TokenRecord {
             coffers: [start; Player::COUNT],
+            favors: [first_favors(s); Player::COUNT],
             card: [Player::P0, Player::P1].map(|p| Lies::told(s.has_minus_card(p))),
             coin: [Player::P0, Player::P1].map(|p| Lies::told(s.has_minus_coin(p))),
             ..TokenRecord::default()
@@ -297,7 +309,7 @@ impl TokenRecord {
 
     /// Whether a game of `s` can hold a token, and so needs the log's moves.
     pub(super) fn reads_moves(s: &State) -> bool {
-        [id::BAKER, id::DUCAT, id::RELIC, id::ACTING_TROUPE].into_iter().any(|c| s.slot_of(c).is_some())
+        [id::BAKER, id::DUCAT, id::RELIC, id::ACTING_TROUPE, id::UNDERLING].into_iter().any(|c| s.slot_of(c).is_some())
             || has_landscape(s, id::BALL)
     }
 
@@ -486,18 +498,23 @@ impl TokenRecord {
         }
     }
 
-    /// The Coffers and Villagers a play of `card` gives `p`.
+    /// The Favors the answer `c` pays the Ally.
+    pub(super) fn paid(&mut self, d: Decision, c: Choice) {
+        self.favors[d.subject.index()] -= i64::from(super::favors::paid(d, c));
+    }
+
+    /// The Coffers, Villagers and Favors a play of `card` gives `p`.
     fn gave(&mut self, s: &State, p: Player, card: CardId) {
         self.latest = None;
         let follows = 1 + i64::from(reckless_pile(s) == Some(card));
-        let (coffers, villagers) = match card {
-            id::BAKER | id::DUCAT => (follows, 0),
-            id::ACTING_TROUPE => (0, 4 * follows),
+        let gives = match card {
+            id::BAKER | id::DUCAT => [follows, 0, 0],
+            id::ACTING_TROUPE => [0, 4 * follows, 0],
+            id::UNDERLING => [0, 0, follows],
             _ => return,
         };
-        self.coffers[p.index()] += coffers;
-        self.villagers[p.index()] += villagers;
-        self.latest = Some((p, coffers, villagers));
+        self.add(p, gives, 1);
+        self.latest = Some((p, gives));
     }
 
     /// A Coffers or a Villager spent: one coin or one Action more, compared when the step did that
@@ -546,6 +563,9 @@ impl TokenRecord {
             let i = p.index();
             let (coffers, villagers) = (i64::from(s.coffers(p)), i64::from(s.villagers(p)));
             let (card, coin) = (s.has_minus_card(p), s.has_minus_coin(p));
+            if i64::from(s.favors(p)) != self.favors[i] {
+                return Some(format!("{p:?} holds {} Favors, {} due", s.favors(p), self.favors[i]));
+            }
             let counted = (coffers, villagers) == (self.coffers[i], self.villagers[i]);
             if !counted || !self.card[i].fits(card) || !self.coin[i].fits(coin) {
                 let has = (coffers, villagers, card, coin);
@@ -559,10 +579,15 @@ impl TokenRecord {
 
     fn take_back(&mut self) {
         self.attacked = None;
-        if let Some((p, coffers, villagers)) = self.latest.take() {
-            self.coffers[p.index()] -= coffers;
-            self.villagers[p.index()] -= villagers;
+        if let Some((p, gave)) = self.latest.take() {
+            self.add(p, gave, -1);
         }
+    }
+
+    fn add(&mut self, p: Player, [coffers, villagers, favors]: [i64; 3], sign: i64) {
+        self.coffers[p.index()] += sign * coffers;
+        self.villagers[p.index()] += sign * villagers;
+        self.favors[p.index()] += sign * favors;
     }
 }
 

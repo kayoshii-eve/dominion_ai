@@ -674,7 +674,7 @@ pub mod check {
     use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
     use crate::decision::{Choice, Decision};
     use crate::encode::{self, Decoded, Kinds};
-    use crate::ids::{id, info, CardId, Class, Player};
+    use crate::ids::{id, info, CardId, Class, Player, Types};
     use crate::observe::{Observation, Zone};
     use crate::selfcheck::{self, choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent};
     use crate::setup::{Kingdom, KingdomRule, SetupError, UniformKingdom};
@@ -785,6 +785,12 @@ pub mod check {
             let SetupError::NotEncoded { card, .. } = e else { panic!("a refusal that names no card: {e:?}") };
             let before = pool.len();
             pool.retain(|&n| n != card.name());
+            let has =
+                |pool: &[&str], t: Types| pool.iter().any(|n| CardId::by_name(n).is_some_and(|c| info(c).types.has(t)));
+            if !has(&pool, Types::LIAISON) {
+                // An Ally is in a game only with a Liaison.
+                pool.retain(|&n| !has(&[n], Types::ALLY));
+            }
             assert!(pool.len() < before, "{e:?} names a card outside the pool");
             refused.push(e);
         }
@@ -1893,7 +1899,10 @@ mod tests {
             "Archive",
             "Bishop",
             "Bridge",
+            "Cave Dwellers",
             "Chariot Race",
+            "Circle of Witches",
+            "Coastal Haven",
             "Collection",
             "Crypt",
             "Cursed Village",
@@ -1919,7 +1928,9 @@ mod tests {
             "Settlers",
             "Skulk",
             "Tomb",
+            "Trappers' Lodge",
             "Tunnel",
+            "Underling",
             "Watchtower",
             "Wedding",
             "Werewolf",
