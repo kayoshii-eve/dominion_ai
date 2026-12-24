@@ -29,8 +29,9 @@ mod tests {
         assert_eq!(g.count(Loc::Supply, id::PLATINUM), 12);
         g.buy_phase(P0, &[id::PLATINUM, id::GOLD, id::COPPER]);
         assert_eq!(g.coins(), 9);
+        let left = g.count(Loc::Supply, id::PLATINUM);
         g.step(card(id::PLATINUM));
-        assert_eq!(g.count(Loc::Discard(P0), id::PLATINUM), 1);
+        assert_eq!(g.count(Loc::Supply, id::PLATINUM), left - 1, "it can be bought");
         assert_eq!(Game::new(&["Village"]).s.slot_of(id::PLATINUM), None, "only when asked for");
     }
 }

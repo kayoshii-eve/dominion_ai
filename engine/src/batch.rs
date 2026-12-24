@@ -1911,6 +1911,7 @@ mod tests {
             "Haven",
             "Highway",
             "Hoard",
+            "Hovel",
             "Humble Castle",
             "Island",
             "Monument",
@@ -1927,6 +1928,7 @@ mod tests {
             "Watchtower",
             "Wedding",
             "Werewolf",
+            "Young Witch",
         ];
         assert_eq!(left_out, want, "{refused:?}");
         let without_familiar = |obs: &Observation| {

@@ -11,7 +11,7 @@ impl Behavior for Hovel {
     /// pass one to the other player (Masquerade).
     const TRIGGERS: &'static [Trigger<Self>] =
         &[Trigger { when: When::Gain, live: Live::Hand, optional: true, fire: react }];
-    const WANTS: Option<WantsFn> = Some(|s, f| f.card().is_some_and(|k| s.types_of(k).has(Types::VICTORY)));
+    const WANTS: Option<WantsFn> = Some(|s, f| f.moved.is_some_and(|k| s.types_of(k).has(Types::VICTORY)));
 }
 
 fn react(h: Hook<'_, Hovel>, f: Fired) {
@@ -80,8 +80,8 @@ mod tests {
         g.arrange(P1, &[id::HOVEL], &[id::ESTATE, id::COPPER], &[], &[]);
         g.action_phase();
         let had = hovels(&g, P1);
+        // The Estate is the one card of its cost, which is no choice.
         g.play(id::SWINDLER);
-        g.step(card(id::ESTATE));
         assert_eq!(g.asks(), Some((P1, Asker::Turn(Phase::Action), 1)));
         g.step(HOVEL);
         assert_eq!(hovels(&g, P1), (had.0 - 1, had.1 + 1));

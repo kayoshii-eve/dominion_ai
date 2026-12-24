@@ -3634,10 +3634,12 @@ impl Ways {
     }
 }
 
-/// The card the Way choice in progress would send back to its pile: the played card while in play.
+/// The card the Way choice in progress would send back to its pile: the played card while in play. A
+/// Shelter has no pile and stays (`docs/rules/cards/dark_ages.md`, Shelters).
 fn in_play_at_the_way(s: &State) -> Option<crate::ids::Slot> {
     let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() else { return None };
-    s.zones.find(w.me.in_play()?).map(|rec| rec.card())
+    let card = s.zones.find(w.me.in_play()?).map(|rec| rec.card())?;
+    (!info(s.id(card)).types.has(Types::SHELTER)).then_some(card)
 }
 
 /// What a plain Way gives, counted from the choice and the state before it, apart from the
@@ -7051,6 +7053,46 @@ mod tests {
             });
             println!("{} plays in 50 games of each agent whose kingdoms hold it: {held:?}", c.name());
             assert!(held != [0, 0], "{} is never played", c.name());
+        }
+    }
+
+    /// The piles and the starting cards that setup adds, among the cards that trash, gain, attack and
+    /// return them.
+    #[test]
+    fn selfcheck_runs_clean_with_what_setup_adds() {
+        const POOL: [&str; 20] = [
+            "Bandit Camp",
+            "Young Witch",
+            "Moat",
+            "Chapel",
+            "Hamlet",
+            "Village",
+            "Cellar",
+            "Market Square",
+            "Workshop",
+            "Swindler",
+            "Watchtower",
+            "Throne Room",
+            "King's Cache",
+            "Salvager",
+            "Cultist",
+            "Fool",
+            "Way of the Horse",
+            "Way of the Butterfly",
+            "Colony",
+            "Hovel",
+        ];
+        let mut plays: BTreeMap<CardId, u64> = BTreeMap::new();
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 78, agent, turn_cap: 400, pool: &POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            for (c, n) in r.plays {
+                *plays.entry(c).or_default() += n;
+            }
+        }
+        for c in [id::BANDIT_CAMP, id::SPOILS, id::YOUNG_WITCH, id::NECROPOLIS, id::PLATINUM] {
+            assert!(plays.get(&c).is_some_and(|&n| n > 50), "{} is seldom played", c.name());
         }
     }
 

@@ -750,7 +750,7 @@ mod tests {
             &[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::DESPERATION, id::KEY],
         ]
         .concat();
-        // Lost City when gained, Sea Trade when bought, the Way at its choice, The Sea's Gift when
+        // Overgrown Estate when trashed, Lost City when gained, Sea Trade when bought, the Way at its choice, The Sea's Gift when
         // received, The River's Gift after a next hand that took the token; the last three draw
         // two or more, or none.
         let draws = [
@@ -758,7 +758,14 @@ mod tests {
             &MAY_DRAW_ONE,
             &OTHER_DRAWS_ONE,
             &DRAWS_ONE_LATER,
-            &[id::LOST_CITY, id::SEA_TRADE, id::WAY_OF_THE_PIG, id::THE_SEAS_GIFT, id::THE_RIVERS_GIFT],
+            &[
+                id::OVERGROWN_ESTATE,
+                id::LOST_CITY,
+                id::SEA_TRADE,
+                id::WAY_OF_THE_PIG,
+                id::THE_SEAS_GIFT,
+                id::THE_RIVERS_GIFT,
+            ],
             &[id::CATACOMBS, id::MAROON, id::SHEPHERD],
         ]
         .concat();

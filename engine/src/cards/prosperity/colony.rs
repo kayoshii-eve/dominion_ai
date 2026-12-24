@@ -40,7 +40,7 @@ mod tests {
         for (gone, n, over) in [(id::COLONY, 7, false), (id::PROVINCE, 8, true)] {
             let mut g = game();
             g.drain(gone, n);
-            g.buy_phase(P0, &[]);
+            g.buy_phase(P0, &[id::COPPER]);
             while g.s.status().over().is_none() && g.turn().0 == P0 {
                 g.step(Choice::Stop);
             }

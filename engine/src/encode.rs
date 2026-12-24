@@ -560,9 +560,8 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
     id::COLLECTION,
 ];
 
-/// The cards that put cards in a place this version has no field for. Each has a pile, full when
-/// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 15] = [
+/// The cards that put cards in a place this version has no field for, or ask what it cannot say.
+const NO_FIELD: [(CardId, &str); 16] = [
     (id::YOUNG_WITCH, "encoding version 7 has no field for the Bane"),
     (id::ISLAND, "encoding version 7 has no field for the Island mats"),
     (id::HAVEN, "encoding version 7 has no field for cards that wait set aside"),
@@ -576,6 +575,7 @@ const NO_FIELD: [(CardId, &str); 15] = [
     (id::HAGGLER, "encoding version 7 has no field for the effects that act on each gain of the turn"),
     (id::HOARD, "encoding version 7 has no field for the effects that act on each gain of the turn"),
     (id::WATCHTOWER, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
+    (id::HOVEL, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
     (id::TUNNEL, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
     (id::DEN_OF_SIN, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
 ];
@@ -597,8 +597,9 @@ const LOOTERS: [CardId; 1] = [id::CULTIST];
 /// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler and
 /// Hoard are refused, and Collection by its tokens: no field holds how many effects of theirs act
 /// on a gain of the turn. Desperation is refused: no field says
-/// it was bought this turn. Young Witch is refused: no field says which pile is the Bane. Platinum,
-/// Colony, the Shelters and Spoils are kinds of the row as any other. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
+/// it was bought this turn. Young Witch is refused: no field says which pile is the Bane. A game with
+/// Shelters is refused for Hovel: no field says which card was gained when it asks. Platinum, Colony and
+/// Spoils are kinds of the row as any other. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
@@ -638,7 +639,7 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         let card = [id::WEREWOLF, id::SKULK, id::CURSED_VILLAGE].into_iter().find(in_game).unwrap_or(id::WEREWOLF);
         return Err(SetupError::NotEncoded { card, why: "encoding version 7 has no field for the States" });
     }
-    let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c));
+    let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.kinds().contains(&c) || obs.mouse() == Some(c));
     if let Some(&(card, why)) = no_field {
         return Err(SetupError::NotEncoded { card, why });
     }
@@ -1588,7 +1589,18 @@ mod tests {
         use crate::selfcheck::kit::Game;
         use crate::state::Rules;
         let mouse = Game::mouse(&["Village"], "Native Village", Rules::default(), 3);
-        let piles = NO_FIELD.iter().map(|&(c, _)| (c, Game::new(&[c.name()])));
+        let alone = |c: CardId| {
+            use crate::setup::Kingdom;
+            let k = match c {
+                id::HOVEL => Kingdom::from_names(&["Village"], &[]).and_then(Kingdom::with_shelters),
+                id::YOUNG_WITCH => {
+                    Kingdom::from_names(&[c.name()], &[]).and_then(|k| k.with_added("Young Witch", "Village"))
+                }
+                _ => Kingdom::from_names(&[c.name()], &[]),
+            };
+            Game::of(k.expect("a kingdom setup accepts"), Rules::default(), 3)
+        };
+        let piles = NO_FIELD.iter().map(|&(c, _)| (c, alone(c)));
         for (want, g) in piles.chain([(id::NATIVE_VILLAGE, mouse)]) {
             for viewer in [P0, P1] {
                 match check_setup(&g.s.observe(viewer)) {

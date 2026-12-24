@@ -2852,6 +2852,12 @@ mod tests {
         }
         println!("{}", lines.join("\n"));
         let expected = [
+            "Bandit Camp plan",
+            "Spoils plan",
+            "Young Witch plan",
+            "Young Witch cont",
+            "Necropolis plan",
+            "Platinum plan",
             "Cultist plan",
             "Cultist cont",
             "Dame Anna trashes",
@@ -4236,9 +4242,19 @@ mod tests {
         };
         assert_eq!(["Gear", "Archive"].map(|r| worst(r).groups_bound()), [GROUPS_CAP; 2]);
         // The most cards a search found: the largest piles, Potion costs, the Horses, the Wisps,
-        // the Goats, the Cursed Gold and the Ruins beside them.
-        let piles =
-            ["King's Court", "Supplies", "Archive", "Crypt", "Gear", "Pixie", "Rats", "Pooka", "Cultist", "Possession"];
+        // the Goats, the Spoils and the Ruins beside them.
+        let piles = [
+            "King's Court",
+            "Supplies",
+            "Gear",
+            "Archive",
+            "Crypt",
+            "Philosopher's Stone",
+            "Bandit Camp",
+            "Pixie",
+            "Rats",
+            "Cultist",
+        ];
         let most =
             Kingdom::from_names(&piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", "Gear")).expect("runs");
         println!("the most cards that wait set aside: {} in {:?}", most.waiting_bound(), piles);
@@ -4263,8 +4279,17 @@ mod tests {
     fn nothing_that_hears_a_gold_draws_or_discards() {
         // Watchtower moves the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
         // card, Collection an Action. Sewers draws nothing itself, but the Rats it trashes from the
-        // hand does, which `moved_bound` counts a level each.
-        let known = [id::MARKET_SQUARE, id::WATCHTOWER, id::TOMB, id::HAGGLER, id::HOARD, id::COLLECTION, id::SEWERS];
+        // hand does, which `moved_bound` counts a level each. Hovel hears a Victory card, and is trashed.
+        let known = [
+            id::MARKET_SQUARE,
+            id::WATCHTOWER,
+            id::TOMB,
+            id::HAGGLER,
+            id::HOARD,
+            id::COLLECTION,
+            id::SEWERS,
+            id::HOVEL,
+        ];
         let moves = [When::Gain, When::Trash, When::Discard];
         let hears = |c: CardId| {
             let others = |imp: Impl| {
