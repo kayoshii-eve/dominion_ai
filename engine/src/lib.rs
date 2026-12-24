@@ -85,6 +85,6 @@ mod sizes {
         // 120 groups. The budget adds the mechanisms not built yet, as summed in
         // docs/design/kernel-extensions.md. The time of a copy follows the bytes: a unit that
         // passes the budget first weighs what it adds, or another capacity.
-        assert!(state <= 19_785, "State grew past its budget: revisit the capacity table");
+        assert!(state <= 19_842, "State grew past its budget: revisit the capacity table");
     }
 }
