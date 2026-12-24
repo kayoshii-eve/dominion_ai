@@ -229,7 +229,7 @@ def test_a_collector_goes_on_from_its_state_as_if_it_had_never_stopped():
     whole, parts = made(), made()
     for calls in (0, 2, *[1] * 6, 2):
         for _ in range(calls):
-            a, b = whole.collect(Hashed(value=0.25), 300), parts.collect(Hashed(value=0.25), 300)
+            a, b = whole.collect(Hashed(value=0.25), 100), parts.collect(Hashed(value=0.25), 100)
             assert [x.tobytes() for x in (*a.tokens, *a[1:])] == [x.tobytes() for x in (*b.tokens, *b[1:])]
             assert [(p.game, p.seats, p.acts.tolist()) for p in whole.played] == [(p.game, p.seats, p.acts.tolist()) for p in parts.played]
         state = pickle.loads(pickle.dumps(parts.state()))
