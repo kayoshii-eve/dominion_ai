@@ -11,7 +11,7 @@ use crate::state::{
     FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, Tokens, EACH_TIME_CAP, GROUPS_CAP, MAX_KINDS,
     PENDING_CAP, STACK_CAP,
 };
-use crate::turn::{EngineFrame, ExtraTurns, Turn, When, STAYING_CAP};
+use crate::turn::{hears, EngineFrame, ExtraTurns, Turn, When, STAYING_CAP};
 use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP, WAITING_CAP};
 
 /// Kingdom piles in one game: ten and a bane. `from_names` refuses more.
@@ -153,12 +153,6 @@ pub(crate) fn has_own_trigger(c: CardId, when: When) -> bool {
     let imp = Impl::of(c);
     let mut all = (0..).map_while(|i| imp.and_then(|imp| imp.trigger(i)));
     all.any(|t| t.when == when && t.live == Live::Moved)
-}
-
-/// Whether `c` has a trigger at `when`.
-fn hears(c: CardId, when: When) -> bool {
-    let imp = Impl::of(c);
-    (0..).map_while(|i| imp.and_then(|imp| imp.trigger(i))).any(|t| t.when == when)
 }
 
 const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
@@ -1042,7 +1036,8 @@ fn beside_size(c: CardId) -> u8 {
 /// and the shuffle window (4); a purchase: the Buy decision under the gain window and `gain`; and the
 /// start-of-turn window when it fires a later effect: the
 /// Action decision and `SetPhase` below it, the window again, and the effect's `starts` frames
-/// (the deepest of the kingdom's kinds).
+/// (the deepest of the kingdom's kinds). `gain` is not added to these, so the row of a landscape
+/// that gains a card at the start of a turn needs that term here first.
 fn stack_bound_of(r: &Runs, fires: usize, starts: usize, trash: usize, gain: usize, again: bool) -> usize {
     const STEP_OPENS: usize = 2;
     const CLEANUP: usize = 4;
@@ -1419,13 +1414,13 @@ impl Kingdom {
     }
 
     /// The frames that cards keep below the plays they start (`Runs::under`), one set for each
-    /// level of a chain that can be a play of theirs. With an Ally that hears each play, a replay
-    /// keeps the Ally's window below it, over the window that offered Royal Carriage
+    /// level of a chain that can be a play of theirs. With a landscape that hears each play, a
+    /// replay keeps its window below it, over the window that offered Royal Carriage
     /// (`Step::Replay`): one frame more for each copy, which is called once a turn.
     fn under_levels(&self, table: &[Runs]) -> usize {
         let rows = || self.kingdom_kinds().filter_map(|c| find(table, c));
         let kept: usize = rows().filter(|r| r.under > 0).map(|r| r.under * self.levels_of(r.card, table)).sum();
-        let heard = self.allies().any(|a| hears(a, When::ActionResolved));
+        let heard = self.landscape_hears(When::ActionResolved);
         let replays = if heard && self.has(id::ROYAL_CARRIAGE) { kingdom_pile_size(id::ROYAL_CARRIAGE) } else { 0 };
         kept + usize::from(replays)
     }
@@ -1476,6 +1471,11 @@ impl Kingdom {
     /// too: with one the game has an Ally and Favors (Allies-2023 p.2).
     pub(crate) fn liaison(&self) -> Option<CardId> {
         self.kingdom_kinds().chain(self.mouse).find(|&c| info(c).types.has(Types::LIAISON))
+    }
+
+    /// Whether a landscape has a window of its own at `when` (`turn::landscape_hears`).
+    fn landscape_hears(&self, when: When) -> bool {
+        self.landscapes.as_slice().iter().any(|&c| hears(c, when))
     }
 
     fn allies(&self) -> impl Iterator<Item = CardId> + '_ {
@@ -1552,8 +1552,8 @@ impl Kingdom {
 
     fn gain_bound_over(&self, table: &[Runs], sewers: usize, each_souk: bool) -> usize {
         let kinds = self.kinds();
-        let heard = || kinds.iter().copied().chain(self.allies());
-        let rows = || heard().filter_map(|c| find(table, c)).filter(|r| r.on_gain > 0);
+        let landscapes = self.landscapes.as_slice();
+        let rows = || kinds.iter().chain(landscapes).filter_map(|&c| find(table, c)).filter(|r| r.on_gain > 0);
         let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
         let marks = if each > 0 { 2 } else { 1 };
         let frames = |r: &Runs| marks * r.on_gain;

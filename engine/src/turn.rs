@@ -1872,10 +1872,9 @@ impl Paused for EngineFrame {
                 // right after it, with nothing between the two, and opens one (Q-0140). An Ally acts
                 // once for each play, that one and a Treasure's too, so with one that hears them each
                 // has its window (`Window::for_an_ally`).
-                let heard = landscape_hears(s, When::ActionResolved);
                 let about = match me.in_play() {
                     Some(r) if s.types_of(me.card).has(Types::ACTION) => Some(About::Play(r)),
-                    _ if heard => Some(About::InPlace(me.card)),
+                    _ if landscape_hears(s, When::ActionResolved) => Some(About::InPlace(me.card)),
                     _ => None,
                 };
                 if let Some(about) = about {
@@ -2103,11 +2102,15 @@ fn listens(s: &State, when: When) -> bool {
 }
 
 /// Whether a landscape has a trigger at `when`: for a moment that has a window only in the games of
-/// the Allies that hear it.
+/// the landscapes that hear it. `Kingdom::landscape_hears` asks the same for the bounds.
 fn landscape_hears(s: &State, when: When) -> bool {
     let l = &s.landscapes;
-    let at = |i: usize| Impl::of(l.ids.as_slice()[i]).is_some_and(|imp| triggers(imp).any(|t| t.when == when));
-    l.triggers != 0 && (0..l.ids.len()).any(|i| l.triggers >> i & 1 != 0 && at(i))
+    l.triggers != 0 && (0..l.ids.len()).any(|i| l.triggers >> i & 1 != 0 && hears(l.ids.as_slice()[i], when))
+}
+
+/// Whether `c` has a trigger at `when`.
+pub(crate) fn hears(c: CardId, when: When) -> bool {
+    Impl::of(c).is_some_and(|imp| triggers(imp).any(|t| t.when == when))
 }
 
 fn triggers(imp: Impl) -> impl Iterator<Item = TriggerSpec> {
