@@ -38,6 +38,9 @@ mod groups;
 mod landmarks;
 #[path = "selfcheck/lasting.rs"]
 mod lasting;
+#[cfg(test)]
+#[path = "selfcheck/lasting_scenes.rs"]
+mod lasting_scenes;
 #[path = "selfcheck/listeners.rs"]
 mod listeners;
 #[path = "selfcheck/mats.rs"]
