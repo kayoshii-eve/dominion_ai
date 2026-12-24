@@ -593,9 +593,9 @@ const NO_FIELD: [(CardId, &str); 17] = [
 /// Haven, Archive, Gear, Crypt, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
 /// cards on the players' mats, nor those that wait set aside. Highway, Bridge and Inventor are refused: no field holds how
 /// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. A pile of
-/// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler and
-/// Hoard are refused, and Collection by its tokens: no field holds how many effects of theirs act
-/// on a gain of the turn. Desperation is refused: no field says
+/// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler,
+/// Hoard, Tracker, Tiara, Way of the Seal and Travelling Fair are refused, and Collection by its
+/// tokens: no field holds how many effects of theirs act on a gain of the turn. Desperation is refused: no field says
 /// it was bought this turn. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
