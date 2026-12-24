@@ -36,7 +36,7 @@ impl Selects<WitchsHut> for DiscardTwo {
     fn take(self, h: Hook<'_, WitchsHut>, sel: Selection) -> Spent {
         let both = h.state().selected_of(self.me.owner(), Types::ACTION) == 2;
         let mut p = h.plan();
-        let spent = p.discard_shown(sel);
+        let spent = p.discard_selected_shown(sel);
         if both {
             p.attack_others(self.me, Hit);
         }

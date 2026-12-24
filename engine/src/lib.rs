@@ -42,7 +42,7 @@ pub use batch::{
 };
 pub use chance::{Chance, DrawEvent, DrawKind, DrawPick, FateDeck, Rng};
 pub use decision::{Asker, Choice, Decision, DecisionKind, GameResult, Illegal, Legal, Status};
-pub use ids::{CardId, Cost, Player, StateCard, Types, CARD_COUNT};
+pub use ids::{Artifact, CardId, Cost, Player, StateCard, Types, CARD_COUNT};
 pub use log::{replay, Event, GameLog, Mismatch, Recorder, Script};
 pub use observe::{Observation, Position, Zone};
 pub use setup::{Kingdom, KingdomRule, RatedKingdom, SetupError, UniformKingdom};
@@ -79,9 +79,9 @@ mod sizes {
         println!("Observation {}", size_of::<crate::observe::Observation>());
         println!("Legal {}", size_of::<crate::decision::Legal>());
         assert!(frame <= crate::frame::FRAME_MAX);
-        // 17,254 bytes, with 512 frames, 256 in-play records, a deck of 1,024, 342 cards waiting and
+        // 22,534 bytes, with 800 frames, 256 in-play records, a deck of 1,024, 342 cards waiting and
         // 120 groups. The time of a copy follows the bytes; the design document has it measured at each
         // size (the capacity of the frame stack).
-        assert!(state <= 18 * 1024, "State grew past 18 KiB: revisit the capacity table");
+        assert!(state <= 24 * 1024, "State grew past 24 KiB: revisit the capacity table");
     }
 }

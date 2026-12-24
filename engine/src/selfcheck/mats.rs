@@ -63,10 +63,12 @@ const RETURN: u8 = 2;
 
 /// The decisions whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed: the card and its pause's position in the card's frame list.
-const TRASH_ONE: [(CardId, u8); 41] = [
+const TRASH_ONE: [(CardId, u8); 43] = [
     (id::FARMLAND, 0),
+    (id::SMALL_CASTLE, 1),
     (id::GOAT, 0),
     (id::DUCAT, 0),
+    (id::SEWERS, 0),
     (id::ENHANCE, 0),
     (id::REMODEL, 0),
     (id::SALVAGER, 0),
@@ -364,6 +366,8 @@ impl MatRecord {
         let mut run = self.run;
         let mut square = false;
         let mut war = None;
+        // Sewers acts in the windows between a map's two trashes and its Golds.
+        let sewers = [Player::P0, Player::P1].iter().any(|&p| before.owns_project(p, id::SEWERS));
         // Watchtower's question and its move of a gained card are no part of the run, and its trash is
         // a choice.
         let mut sent = std::mem::take(&mut self.tower);
@@ -387,7 +391,11 @@ impl MatRecord {
                 pile -= 1;
                 continue;
             }
+            // What another card's choice trashes there is not the map's copy, a map included, and
+            // neither is what that trash does.
+            let window = sewers && e.is_some() && !gold && ((verb, card) != (Some(Verb::Trash), map) || chosen > 0);
             run = match run {
+                Run::This | Run::Both { golds: 0 } if window => run,
                 Run::This | Run::Copy if gold => return Some(format!("Golds after one Treasure Map: {log:?}")),
                 Run::Both { golds } if gold => Run::Both { golds: golds + 1 },
                 Run::Both { golds } if golds > 4 || golds < 4 && pile > 0 => {

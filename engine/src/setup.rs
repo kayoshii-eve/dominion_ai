@@ -1,7 +1,7 @@
 //! Kingdoms and the first state. The boundary where card names from outside become `CardId`s
 //! and every check that needs the whole kingdom runs once.
 
-use crate::card::{Companion, Live};
+use crate::card::{Companion, Live, TraitRule};
 use crate::cards::Impl;
 use crate::chance::{Chance, FateDeck, Rng};
 use crate::frame::Frame;
@@ -15,6 +15,8 @@ use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP, WAITING_CAP};
 
 /// Kingdom piles in one game: ten and a bane. `from_names` refuses more.
 const PILES: usize = 11;
+/// Kinds in the kingdom piles: more than the three piles of several kinds and eight others hold (20).
+const KINGDOM_KINDS: usize = 32;
 
 /// Events, Landmarks, Ways and Traits in one game.
 pub(crate) const LANDSCAPES: usize = 6;
@@ -22,7 +24,10 @@ pub(crate) const LANDSCAPES: usize = 6;
 /// What a game is played with. Built from names by `Kingdom::from_names`, or by a `KingdomRule`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Kingdom {
-    pub(crate) piles: Inline<CardId, PILES>,
+    /// Written by `add_pile` and, in tests, `set_pile`, which keep `kinds` with it.
+    piles: Inline<CardId, PILES>,
+    /// The kinds of the piles, pile by pile and from the top down: setup asks for them many times.
+    kinds: Inline<CardId, KINGDOM_KINDS>,
     pub(crate) landscapes: Inline<CardId, LANDSCAPES>,
     pub(crate) colony: bool,
     pub(crate) shelters: bool,
@@ -200,7 +205,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 307] = [
+const RUNS: [Runs; 325] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -649,6 +654,27 @@ const RUNS: [Runs; 307] = [
     row(id::CITY_QUARTER, 3, 0, 0),
     // The draw, the reveal, the check; the check's discard over the check again: 2.
     row(id::ROYAL_BLACKSMITH, 3, 2, 0),
+    // The draw, the Action, the look, the ask; then the card to hand.
+    row(id::SETTLERS, 4, 1, 0),
+    row(id::BUSTLING_VILLAGE, 4, 1, 0),
+    // The draw, the Action, the reveal, the check; the check's move to hand.
+    row(id::PATRICIAN, 5, 2, 0),
+    // Gained: the tokens.
+    row(id::EMPORIUM, 3, 0, 0).on_gain(1),
+    row(id::HUMBLE_CASTLE, 1, 0, 0),
+    // Gained or trashed: the token, the gain.
+    row(id::CRUMBLING_CASTLE, 0, 0, 0).on_gain(2).on_trash(2),
+    // The choice; the trash of the answer, its window and `Deliver` over the gain it waits for.
+    row(id::SMALL_CASTLE, 1, 3, 0).trashes(1),
+    // Gained: the Gold's window over the other player's part, then a card put back and the next ask.
+    row(id::HAUNTED_CASTLE, 0, 0, 0).on_gain(2),
+    // The pick; its discard, then the coins.
+    row(id::OPULENT_CASTLE, 1, 2, 0),
+    // Gained: the choice; three gains, the first one's window over two.
+    row(id::SPRAWLING_CASTLE, 0, 0, 0).on_gain(3),
+    // Gained: the reveal, the tokens.
+    row(id::GRAND_CASTLE, 0, 0, 0).on_gain(2),
+    row(id::KINGS_CASTLE, 0, 0, 0),
     // Events: no `PLAY` hook. Bought, `Event` gives way to the `BUY` hook's steps over the Buy
     // decision, at most 3 (Windfall), below a Treasure play's 5.
     row(id::DELVE, 0, 0, 0),
@@ -797,6 +823,16 @@ const RUNS: [Runs; 307] = [
     row(id::RELIC, 2, 1, 0),
     // Gained: the ask, or its trash and that trash's window.
     row(id::DUCAT, 2, 0, 0).trashes(1).on_gain(2),
+    // Its own trigger takes the Flag: the step alone. The Flag is a number the Clean-up draw reads.
+    row(id::FLAG_BEARER, 1, 0, 0).on_gain(1).on_trash(1),
+    row(id::FLAG, 0, 0, 0),
+    // Artifacts and Projects have no play. At the start of a turn: the Action, the Buy, the coin.
+    row(id::KEY, 0, 0, 0).starts(1),
+    row(id::BARRACKS, 0, 0, 0).starts(1),
+    row(id::FAIR, 0, 0, 0).starts(1),
+    // The ask, or the window of the card it trashes, in which other triggers fire again
+    // (`Kingdom::sewers_bound`).
+    row(id::SEWERS, 0, 0, 0).trashes(1).on_trash(1),
     // The Villagers, then the trash: it runs last, so its window is within a running step's two.
     row(id::ACTING_TROUPE, 2, 0, 0).trashes(1),
     // An Event: the gain over the second ask.
@@ -846,10 +882,61 @@ const HORSES: u8 = 30;
 /// Boons set aside face up for Druid (Dominion-Nocturne-Rules p.6).
 const DRUID_BOONS: usize = 3;
 
-/// A kingdom pile holds 10 cards, a Victory one 8 with two players (Dominion2nd p.3), Rats 20
-/// (Dominion-Rules-DarkAges p.9), Port 12 (Dominion-Adventures-Rules p.14).
+/// A kingdom pile of several kinds, in the order every player knows.
+struct ColumnPile {
+    /// Each kind from the top down. The first names the pile in a `Kingdom`.
+    kinds: &'static [CardId],
+    /// The copies of each kind in a two-player game.
+    copies: u8,
+    /// The types of the pile's heading card, where they are not those of the card on top at setup.
+    types: Option<Types>,
+}
+
+/// The piles of several kinds in a public order. A unit that runs another one adds its row here,
+/// a row in `RUNS` for each of its cards, and the first card's name to its pool; the kingdom, the
+/// bounds and the zones read the pile from here.
+const COLUMN_PILES: [ColumnPile; 3] = [
+    ColumnPile { kinds: &[id::SETTLERS, id::BUSTLING_VILLAGE], copies: 5, types: None },
+    ColumnPile { kinds: &[id::PATRICIAN, id::EMPORIUM], copies: 5, types: None },
+    // One of each with two players; the heading card is a Victory and a Castle and no Treasure
+    // (Dominion-Empires-Rules p.5).
+    ColumnPile {
+        kinds: &[
+            id::HUMBLE_CASTLE,
+            id::CRUMBLING_CASTLE,
+            id::SMALL_CASTLE,
+            id::HAUNTED_CASTLE,
+            id::OPULENT_CASTLE,
+            id::SPRAWLING_CASTLE,
+            id::GRAND_CASTLE,
+            id::KINGS_CASTLE,
+        ],
+        copies: 1,
+        types: Some(Types::VICTORY.with(Types::CASTLE)),
+    },
+];
+
+fn column_pile(c: CardId) -> Option<&'static ColumnPile> {
+    COLUMN_PILES.iter().find(|p| p.kinds.contains(&c))
+}
+
+/// The card that names the kingdom pile of `c`: `c` itself, or the first of a pile of several kinds.
+fn heading(c: CardId) -> CardId {
+    column_pile(c).map_or(c, |p| p.kinds[0])
+}
+
+/// The types of the pile that `heading` names, for what asks for a kind of pile.
+pub(crate) fn pile_types(heading: CardId) -> Types {
+    column_pile(heading).and_then(|p| p.types).unwrap_or(info(heading).types)
+}
+
+/// The copies of `c` in its kingdom pile. A kingdom pile holds 10 cards, a Victory one 8 with two
+/// players (Dominion2nd p.3), Rats 20 (Dominion-Rules-DarkAges p.9), Port 12
+/// (Dominion-Adventures-Rules p.14), and one of several kinds what `COLUMN_PILES` says.
 fn kingdom_pile_size(c: CardId) -> u8 {
-    if c == id::RATS {
+    if let Some(p) = column_pile(c) {
+        p.copies
+    } else if c == id::RATS {
         20
     } else if c == id::PORT {
         12
@@ -860,9 +947,15 @@ fn kingdom_pile_size(c: CardId) -> u8 {
     }
 }
 
-/// The cards of a Supply pile, a base card's included.
+/// The copies of `c` in its Supply pile, a base card's included.
 fn pile_size(c: CardId) -> u8 {
     BASE.iter().chain([&POTIONS]).find(|b| b.0 == c).map_or_else(|| kingdom_pile_size(c), |b| b.1)
+}
+
+/// The kinds of the kingdom pile that `pile` names, from the top down.
+fn kinds_in_pile(pile: &CardId) -> &[CardId] {
+    // Setup walks the kinds many times a game, and a pile is named by its first kind.
+    COLUMN_PILES.iter().find(|p| p.kinds[0] == *pile).map_or(core::slice::from_ref(pile), |p| p.kinds)
 }
 
 /// The cards of a pile beside the Supply.
@@ -933,6 +1026,34 @@ fn acts_each_time(c: CardId) -> bool {
 /// plays each card it plays once, or a Treasure (King's Cache).
 const REPEATS: [CardId; 3] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE];
 
+/// The Hexes that trash a card: War and Locusts.
+const TRASHING_HEXES: usize = 2;
+
+/// The cards one can gain through a trigger on a trash.
+type Gains = Option<fn(CardId) -> bool>;
+
+/// Every card with frames over a trash window (`Runs::on_trash`), and what its trigger can gain
+/// there. `Kingdom::sewers_bound` counts a card as a level of a loop when it can gain a card that
+/// trashes as it is gained. The test `every_card_that_hears_a_trash_says_what_it_gains` fails on a
+/// card left out, and on one that gains what its entry does not allow.
+const TRASH_GAINS: [(CardId, Gains); 10] = [
+    // A cheaper card: any one.
+    (id::CATACOMBS, Some(|_| true)),
+    (id::SQUIRE, Some(|c| info(c).types.has(Types::ATTACK))),
+    (id::HUNTING_GROUNDS, Some(|c| c == id::DUCHY || c == id::ESTATE)),
+    (id::MARKET_SQUARE, Some(|c| c == id::GOLD)),
+    (id::CRUMBLING_CASTLE, Some(|c| c == id::SILVER)),
+    (id::RATS, None),
+    (id::TOMB, None),
+    (id::FLAG_BEARER, None),
+    (id::SEWERS, None),
+    (id::NOMADS, None),
+];
+
+/// The least levels an Action copy counts for in a chain of plays where every Action copy can use a
+/// Way whose card plays a card: its own play and the set-aside card's.
+const ACTION_LEVELS: usize = 2;
+
 /// Copies of kinds whose hooks play a card (`Impl::plays_cards`). Each copy can be one level of a
 /// chain of plays resolving inside one another (Throne Room playing Throne Room, Vassal turning
 /// up a Throne Room), and no card is twice in one chain: Throne Room plays from hand and Vassal
@@ -955,6 +1076,7 @@ fn lies_and_plays(c: CardId) -> bool {
 impl Kingdom {
     pub(in crate::kernel) const EMPTY: Kingdom = Kingdom {
         piles: Inline::filled(CardId(0)),
+        kinds: Inline::filled(CardId(0)),
         landscapes: Inline::filled(CardId(0)),
         colony: false,
         shelters: false,
@@ -968,10 +1090,11 @@ impl Kingdom {
         let mut k = Kingdom::EMPTY;
         for &name in piles {
             let c = parse(name)?;
-            if info(c).class != Class::Kingdom {
+            // A pile of several kinds goes by its first card alone.
+            if info(c).class != Class::Kingdom || heading(c) != c {
                 return Err(SetupError::NotAKingdomPile(c));
             }
-            push_once(&mut k.piles, c, "kingdom piles", piles.len())?;
+            k.add_pile(c, piles.len())?;
         }
         for &name in landscapes {
             let c = parse(name)?;
@@ -1031,14 +1154,50 @@ impl Kingdom {
     /// Whether a Trait can go on the pile of `c`: a pile of this kingdom, of Actions or Treasures
     /// (DomPlunder p.3, p.4).
     pub(crate) fn takes_trait(&self, c: CardId) -> bool {
-        let t = info(c).types;
+        let t = pile_types(c);
         self.piles.as_slice().contains(&c) && (t.has(Types::ACTION) || t.has(Types::TREASURE))
     }
 
-    /// The kind whose plays follow its instructions twice (Reckless).
-    fn follows_twice(&self) -> Option<CardId> {
-        let twice = |t: CardId| Impl::of(t).and_then(Impl::trait_rule).is_some_and(|r| r.follow > 1);
-        self.traits.as_slice().iter().find(|&&(t, _)| twice(t)).map(|&(_, pile)| pile)
+    /// The kingdom piles, each by the card that names it.
+    pub(crate) fn piles(&self) -> &[CardId] {
+        self.piles.as_slice()
+    }
+
+    /// Adds the pile that `c` names, one of `named`.
+    pub(crate) fn add_pile(&mut self, c: CardId, named: usize) -> Result<(), SetupError> {
+        push_once(&mut self.piles, c, "kingdom piles", named)?;
+        kinds_in_pile(&c).iter().for_each(|&k| self.kinds.push(k));
+        Ok(())
+    }
+
+    /// Test setup: the pile that `c` names takes the place of pile `i`, past the checks.
+    #[cfg(test)]
+    fn set_pile(&mut self, i: usize, c: CardId) {
+        self.piles.as_mut_slice()[i] = c;
+        self.kinds = Inline::filled(CardId(0));
+        self.piles.as_slice().iter().flat_map(kinds_in_pile).for_each(|&k| self.kinds.push(k));
+    }
+
+    /// The kinds of the kingdom piles, pile by pile and from the top down.
+    fn kingdom_kinds(&self) -> impl Iterator<Item = CardId> + '_ {
+        self.kinds.as_slice().iter().copied()
+    }
+
+    /// Whether a kingdom pile holds copies of `c`.
+    fn has(&self, c: CardId) -> bool {
+        self.kinds.as_slice().contains(&c)
+    }
+
+    /// The kinds of the piles with a Trait whose rule passes `f`.
+    fn kinds_with(&self, f: fn(TraitRule) -> bool) -> impl Iterator<Item = CardId> + '_ {
+        let has = move |t: CardId| Impl::of(t).and_then(Impl::trait_rule).is_some_and(f);
+        let on = self.traits.as_slice().iter().filter(move |&&(t, _)| has(t));
+        on.flat_map(|(_, pile)| kinds_in_pile(pile)).copied()
+    }
+
+    /// The kinds whose plays follow their instructions twice: those of the pile with Reckless.
+    fn follows_twice(&self) -> impl Iterator<Item = CardId> + '_ {
+        self.kinds_with(|r| r.follow > 1)
     }
 
     /// Why `c` cannot be Way of the Mouse's card in this kingdom: it must be a Kingdom Action,
@@ -1049,7 +1208,7 @@ impl Kingdom {
         let coins = i.cost.filter(|cost| !cost.potion && cost.debt == 0).map(|cost| cost.coins);
         if i.class != Class::Kingdom || !i.types.has(Types::ACTION) {
             Some("not a Kingdom Action card")
-        } else if self.piles.as_slice().contains(&c) {
+        } else if self.has(c) {
             Some("in the kingdom")
         } else if !matches!(coins, Some(2 | 3)) {
             Some("does not cost 2 or 3 coins")
@@ -1086,7 +1245,7 @@ impl Kingdom {
     /// or three times by a King's Court, and Reckless follows the instructions twice in each. No
     /// card plays a Duration where it lies, and only an Action is played more than once.
     fn waiting_plays(&self, c: CardId) -> usize {
-        let has = |c: CardId| self.piles.as_slice().contains(&c);
+        let has = |c: CardId| self.has(c);
         if !has(c) {
             return 0;
         }
@@ -1103,7 +1262,7 @@ impl Kingdom {
     }
 
     fn times_followed(&self, c: CardId) -> usize {
-        if self.follows_twice() == Some(c) {
+        if self.follows_twice().any(|k| k == c) {
             2
         } else {
             1
@@ -1113,10 +1272,10 @@ impl Kingdom {
     /// The most cards or entries the replays of Royal Carriage add: one replay a copy, of the
     /// card that adds the most of `per_play`.
     fn replays(&self, per_play: &[(CardId, usize)]) -> usize {
-        if !self.piles.as_slice().contains(&id::ROYAL_CARRIAGE) {
+        if !self.has(id::ROYAL_CARRIAGE) {
             return 0;
         }
-        let in_game = per_play.iter().filter(|&&(c, _)| self.piles.as_slice().contains(&c));
+        let in_game = per_play.iter().filter(|&&(c, _)| self.has(c));
         let most = in_game.map(|&(c, n)| n * self.times_followed(c)).max().unwrap_or(0);
         most * kingdom_pile_size(id::ROYAL_CARRIAGE) as usize
     }
@@ -1129,7 +1288,7 @@ impl Kingdom {
     /// refuses a kingdom that would need more.
     pub(crate) fn waiting_bound(&self) -> usize {
         const PER_PLAY: [(CardId, usize); 3] = [(id::HAVEN, 1), (id::GEAR, 2), (id::ARCHIVE, 2)];
-        let has = |c: CardId| self.piles.as_slice().contains(&c);
+        let has = |c: CardId| self.has(c);
         let played: usize = PER_PLAY.iter().map(|&(c, n)| self.waiting_plays(c) * n).sum();
         let third = has(id::ARCHIVE) as usize;
         let crypt = if has(id::CRYPT) { self.treasures() } else { 0 };
@@ -1142,6 +1301,7 @@ impl Kingdom {
         let beside = self.companions().map(|c| match c {
             Companion::Pile(c) => beside_size(c) as usize,
             Companion::Heirloom(_) => Player::COUNT,
+            Companion::Artifact(_) => 0,
         });
         let piles = self.pile_kinds().into_iter().map(|c| pile_size(c) as usize);
         piles.sum::<usize>() + beside.sum::<usize>() + Player::COUNT * STARTING_ESTATE as usize
@@ -1175,14 +1335,14 @@ impl Kingdom {
     /// non-Command, non-Duration Action (`docs/rules/cards/adventures.md`, Inheritance), of at
     /// most 4 coins with the Trait on its pile (Cheap).
     fn heir_plays(&self, plays: &impl Fn(CardId) -> bool) -> bool {
-        self.piles.as_slice().iter().any(|&c| self.may_inherit(c) && plays(c))
+        self.kingdom_kinds().any(|c| self.may_inherit(c) && plays(c))
     }
 
     fn may_inherit(&self, c: CardId) -> bool {
-        let on_c = self.traits.as_slice().iter().filter(|&&(_, pile)| pile == c);
+        let on_c = self.traits.as_slice().iter().filter(|(_, pile)| kinds_in_pile(pile).contains(&c));
         let cheaper = on_c.filter_map(|&(t, _)| Impl::of(t).and_then(Impl::trait_rule)).map(|t| t.cheaper).sum::<u8>();
         // Highway and Bridge take a coin off each time they are played, so they put no limit on the reach.
-        let highway = [id::HIGHWAY, id::BRIDGE].iter().any(|c| self.piles.as_slice().contains(c));
+        let highway = [id::HIGHWAY, id::BRIDGE].iter().any(|&c| self.has(c));
         lies_and_plays(c)
             && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (highway || cost.coins <= 4 + cheaper))
     }
@@ -1192,9 +1352,9 @@ impl Kingdom {
     /// card can be one of those; each Estate, when this card can lie under the token.
     fn levels_of(&self, c: CardId, table: &[Runs]) -> usize {
         let in_place = |c: CardId| find(table, c).is_some_and(|r| r.in_place);
-        let hosts = self.piles.as_slice().iter().filter(|&&h| lies_and_plays(c) && in_place(h));
+        let hosts = self.kingdom_kinds().filter(|&h| lies_and_plays(c) && in_place(h));
         let estates = if self.has_inheritance() && self.may_inherit(c) { ESTATES } else { 0 };
-        kingdom_pile_size(c) as usize + hosts.map(|&h| kingdom_pile_size(h) as usize).sum::<usize>() + estates
+        kingdom_pile_size(c) as usize + hosts.map(|h| kingdom_pile_size(h) as usize).sum::<usize>() + estates
     }
 
     /// The frames a card that plays cards adds to a chain of plays when its plays follow the
@@ -1203,13 +1363,13 @@ impl Kingdom {
     /// A play that uses the Way keeps no such frame, and one that plays no card is a chain's
     /// innermost play, whose frame `stack_bound_of` counts.
     fn again_levels(&self, table: &[Runs], plays: &impl Fn(CardId) -> bool) -> usize {
-        self.follows_twice().filter(|&c| plays(c)).map_or(0, |c| self.levels_of(c, table))
+        self.follows_twice().filter(|&c| plays(c)).map(|c| self.levels_of(c, table)).sum()
     }
 
     /// The frames that cards keep below the plays they start (`Runs::under`), one set for each
     /// level of a chain that can be a play of theirs.
     fn under_levels(&self, table: &[Runs]) -> usize {
-        let rows = self.piles.as_slice().iter().filter_map(|&c| find(table, c));
+        let rows = self.kingdom_kinds().filter_map(|c| find(table, c));
         rows.filter(|r| r.under > 0).map(|r| r.under * self.levels_of(r.card, table)).sum()
     }
 
@@ -1238,7 +1398,7 @@ impl Kingdom {
     /// card included: its setup is done too (Dominion-Menagerie-Rules p.14).
     /// Each once, however many cards bring it (the Horse pile).
     fn companions(&self) -> impl Iterator<Item = Companion> {
-        let cards = self.piles.as_slice().iter().copied().chain(self.mouse);
+        let cards = self.kingdom_kinds().chain(self.mouse);
         let cards = cards.chain(self.landscapes.as_slice().iter().copied());
         let mut all: Vec<Companion> = Vec::new();
         for c in cards.filter_map(Impl::of).flat_map(|imp| imp.companions().iter().copied()) {
@@ -1252,7 +1412,7 @@ impl Kingdom {
     /// Whether a card of the kingdom, or Way of the Mouse's card, has type `t`
     /// (Dominion-Menagerie-Rules p.14).
     fn has_type(&self, t: Types) -> bool {
-        self.piles.as_slice().iter().chain(&self.mouse).any(|&c| info(c).types.has(t))
+        self.kingdom_kinds().chain(self.mouse).any(|c| info(c).types.has(t))
     }
 
     /// Whether the game has the Boons: a Fate card (Dominion-Nocturne-Rules p.3).
@@ -1267,7 +1427,7 @@ impl Kingdom {
     }
 
     /// The cards of the game that are no kind: with a Fate card the twelve Boons, with a Doom card
-    /// the twelve Hexes and the two States they give.
+    /// the twelve Hexes and the two States they give, and the Artifacts the kingdom's cards give.
     fn not_kinds(&self) -> Vec<CardId> {
         let mut cards = Vec::new();
         if self.has_boons() {
@@ -1277,6 +1437,7 @@ impl Kingdom {
             cards.extend(HEXES);
             cards.extend([StateCard::Deluded, StateCard::Miserable].map(StateCard::card));
         }
+        cards.extend(self.companions().filter(|c| c.kind().is_none()).map(Companion::card));
         if self.piles.as_slice().iter().chain(&self.mouse).any(|&c| c == id::FOOL) {
             cards.push(StateCard::LostInTheWoods.card());
         }
@@ -1296,30 +1457,58 @@ impl Kingdom {
     /// another: a card one of them gains opens a window in which the others act, and none acts on
     /// what itself brought (Haggler and Hoard hear only a card bought). Each window an own trigger
     /// opens keeps marks for the listeners below it (`EngineFrame::Marks`).
+    ///
+    /// With Sewers, an own trigger that trashes (Ducat's) has all of `sewers_bound` over it.
     fn gain_bound(&self, table: &[Runs]) -> usize {
+        self.gain_bound_with(table, self.sewers_bound(table))
+    }
+
+    /// `gain_bound`, with `sewers` frames over an own trigger that trashes.
+    fn gain_bound_with(&self, table: &[Runs], sewers: usize) -> usize {
+        self.gain_bound_over(table, sewers, true)
+    }
+
+    /// The gain triggers as they can start again above a moved card or a Hex: Sewers' loop apart,
+    /// and one Souk, the copies Cheap stacks being counted once already.
+    fn gain_bound_again(&self, table: &[Runs]) -> usize {
+        self.gain_bound_over(table, 0, false)
+    }
+
+    fn gain_bound_over(&self, table: &[Runs], sewers: usize, each_souk: bool) -> usize {
         let kinds = self.kinds();
         let rows = || kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_gain > 0);
+        let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
+        let marks = if each > 0 { 2 } else { 1 };
+        let frames = |r: &Runs| marks * r.on_gain;
         // The own triggers that can open a window inside their own are one inside another, each
         // once (Farmland is not gained by its trigger, and a Border Village gains only cheaper
         // cards), and what one trashes has its trigger over the trash window.
         let singles = || rows().filter(|r| !acts_each_time(r.card));
-        let leaf = singles().filter(|r| !r.chains).map(|r| r.on_gain).max().unwrap_or(0);
+        // Sewers' loop takes another card at each of its levels (`sewers_bound`), so along one stack
+        // its frames are there once, however many own triggers trash.
+        let over = |r: &Runs| if r.trashes > 0 { sewers } else { 0 };
+        let chain_sewers = singles().filter(|r| r.chains).map(over).max().unwrap_or(0);
+        let leaf = singles()
+            .filter(|r| !r.chains)
+            .map(|r| frames(r) + if chain_sewers > 0 { 0 } else { over(r) })
+            .max()
+            .unwrap_or(0);
         let trashed = kinds.iter().filter_map(|&c| find(table, c)).map(|r| r.on_trash).max().unwrap_or(0);
         let chained: usize = singles()
             .filter(|r| r.chains)
             .map(|r| {
                 // With Cheap a Souk costs less than a Catacombs, so each Souk a trashed Catacombs
                 // gains opens its window inside the last one.
-                let again = r.card == id::SOUK
+                let again = each_souk
+                    && r.card == id::SOUK
                     && kinds.contains(&id::CATACOMBS)
                     && self.traits.as_slice().contains(&(id::CHEAP, id::SOUK));
                 let levels = if again { kingdom_pile_size(id::SOUK) as usize } else { 1 };
-                levels * (r.on_gain + if r.trashes > 0 { r.trashes - 1 + trashed } else { 0 })
+                let over_trash = if r.trashes > 0 { r.trashes - 1 + trashed } else { 0 };
+                levels * (frames(r) + marks * over_trash)
             })
             .sum();
-        let own = chained + leaf;
-        let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
-        each + if each > 0 { 2 * own } else { own }
+        each + chained + chain_sewers + leaf
     }
 
     /// The frames that firing triggers adds where `r` trashes: the windows of the cards trashed at
@@ -1327,25 +1516,88 @@ impl Kingdom {
     /// trigger over the first window again. A card one of them gains fires its own trigger over
     /// that (`gain_bound`). 0 when nothing listens to trashes.
     fn trash_bound(&self, table: &[Runs], r: &Runs) -> usize {
+        self.trash_bound_over(table, r, self.trash_windows(self.mouse_plays()))
+    }
+
+    /// `trash_bound`, with at most `windows` windows for one trash.
+    fn trash_bound_over(&self, table: &[Runs], r: &Runs, windows: usize) -> usize {
+        let (fires, window) = self.trash_fires(table);
+        if fires == 0 || r.trashes == 0 {
+            return 0;
+        }
+        let again = self.sewers_bound(table);
+        (r.trashes.min(windows) - 1) * window + fires + self.gain_bound(table).max(again)
+    }
+
+    /// The frames of the deepest trigger over one trash window with those of the listeners that act
+    /// each time, and the frames of the window itself, which keeps the listeners' marks below it.
+    fn trash_fires(&self, table: &[Runs]) -> (usize, usize) {
         let kinds = self.kinds();
         let rows = kinds.iter().chain(self.landscapes.as_slice()).filter_map(|&c| find(table, c));
         let (each, own): (Vec<&Runs>, Vec<&Runs>) =
             rows.filter(|r| r.on_trash > 0).partition(|r| acts_each_time(r.card));
         let fires = own.iter().map(|r| r.on_trash).max().unwrap_or(0) + each.iter().map(|r| r.on_trash).sum::<usize>();
-        if fires == 0 || r.trashes == 0 {
+        (fires, if each.is_empty() { 1 } else { 2 })
+    }
+
+    /// The frames over a trash window once Sewers acts in it, 0 without Sewers. The card it trashes
+    /// has a window of its own, in which every trigger but Sewers acts again. It ends there, unless
+    /// that card gains one that trashes in its turn, on which Sewers acts: a Catacombs gains a
+    /// Ducat, whose owner trashes a Copper and, by Sewers, the next Catacombs. Below that stay the
+    /// window, the own triggers of the two cards, and the marks of a listener on gains.
+    ///
+    /// Sewers trashes from the hand, and a card there is in no chain of plays. So where each Action
+    /// copy counts as levels of a chain (`stack_bound_in`: `ACTION_LEVELS`), a Catacombs counts
+    /// here for what it adds to them.
+    fn sewers_bound(&self, table: &[Runs]) -> usize {
+        if !self.landscapes.as_slice().contains(&id::SEWERS) {
             return 0;
         }
-        // With a listener each window keeps its marks below it.
-        let window = if each.is_empty() { 1 } else { 2 };
-        (r.trashes.min(self.trash_windows()) - 1) * window + fires + self.gain_bound(table)
+        let kinds = self.kinds();
+        let rows = || kinds.iter().filter_map(|&c| find(table, c));
+        let deepest = |of: &dyn Fn(&&Runs) -> bool, frames: fn(&Runs) -> usize| {
+            rows().filter(of).fold((0, 0), |(n, most), r| {
+                let copies = kingdom_pile_size(r.card) as usize;
+                // A Cursed Village trashes only through its Hex. War and Locusts alone trash, and a
+                // Hex is in neither pile while it resolves, so two such gains at most are one inside
+                // the other.
+                let levels = if r.card == id::CURSED_VILLAGE { copies.min(TRASHING_HEXES) } else { copies };
+                (n + levels, most.max(frames(r)))
+            })
+        };
+        let (gained, trashes) = deepest(&|r| r.on_gain > 0 && r.trashes > 0, |r| r.on_gain);
+        // A card is a level of the loop only if it can gain one of those.
+        let trashes_on_gain = |c| find(table, c).is_some_and(|r| r.on_gain > 0 && r.trashes > 0);
+        let loops = |r: &&Runs| {
+            let can = |gains: fn(CardId) -> bool| kinds.iter().any(|&c| gains(c) && trashes_on_gain(c));
+            TRASH_GAINS.iter().any(|&(c, gains)| c == r.card && gains.is_some_and(can))
+        };
+        let (gainers, gains) = deepest(&loops, |r| r.on_trash);
+        let marks = usize::from(rows().any(|r| acts_each_time(r.card) && r.on_gain > 0));
+        let in_chain = if self.mouse_plays() { ACTION_LEVELS } else { 0 };
+        let (fires, window) = self.trash_fires(table);
+        // Without both halves there is no level, and `level` alone may be less than `in_chain`.
+        let level = (2 * window - 1 + gains + marks + trashes).saturating_sub(in_chain);
+        level * gainers.min(gained) + window + fires + self.gain_bound_with(table, 0)
+    }
+
+    /// Whether the set-aside card of Way of the Mouse plays a card (Vassal), so that every Action
+    /// copy can be in a chain of plays.
+    fn mouse_plays(&self) -> bool {
+        self.mouse.and_then(Impl::of).is_some_and(Impl::plays_cards)
     }
 
     /// The most frames the windows of one trash take, whatever it holds: one for each copy of a
     /// card whose own trigger acts on it, one for each other kind (`EngineFrame::WindowEach`), and
     /// the window that is open.
-    fn trash_windows(&self) -> usize {
+    ///
+    /// `beside_chain`: the bound counts every Action copy in a chain of plays too (`ACTION_LEVELS`
+    /// each). A copy is in the chain or in the trashed hand, never both, and its levels are no
+    /// fewer than the frames of one window, so an Action pile takes one window as any kind does.
+    fn trash_windows(&self, beside_chain: bool) -> usize {
         let own = |c: CardId| has_own_trigger(c, When::Trash);
-        let frames = |&c: &CardId| if own(c) { kingdom_pile_size(c) as usize } else { 1 };
+        let in_chain = |c| beside_chain && info(c).types.has(Types::ACTION) && self.piles.as_slice().contains(&c);
+        let frames = |&c: &CardId| if own(c) && !in_chain(c) { kingdom_pile_size(c) as usize } else { 1 };
         self.kinds().iter().map(frames).sum::<usize>() + 1
     }
 
@@ -1362,34 +1614,55 @@ impl Kingdom {
     /// copies spent stay in the discard pile, for no Inn is gained above them. For the same reason the windows of the Tunnels
     /// discarded at once, one a copy, are there once, below the Golds of the one that acts.
     ///
-    /// A Hex starts the kinds again, by a card it trashes from the deck, and of its cards only
-    /// Locusts and War trash. Each Cursed Village gained inside the windows receives one: at most
-    /// those two at the end of the Hexes left and again at the start of the new pile, `HEXED` in all.
-    /// Between two of them there is room for one kind that gains the next Cursed Village when trashed
-    /// (Catacombs: Squire's Attack and Hunting Grounds' Victory cards are none) and for the gain
-    /// triggers that lead to it (Border Village, Souk), and the same before the first.
+    /// Sewers answers the Watchtower's trash, and what it trashes can gain the next card, so a level
+    /// can go through Sewers: its ask and a second trash window more. What it trashes from hand is
+    /// any copy, so then each copy of a card that gains when trashed is a level, and one more for the
+    /// last trash, which gains nothing. It can trash a Rats too, whose draw can bring back a spent
+    /// Market Square: each Rats is then a level.
+    ///
+    /// A Hex starts a Watchtower's kinds again, by a card it trashes from the deck, and of its cards only
+    /// Locusts and War trash. A Hex is in neither pile while it resolves, so `TRASHING_HEXES` at
+    /// most are one inside another. Between two of them there is room for one kind that gains the
+    /// next Cursed Village when trashed (Catacombs: Squire's Attack and Hunting Grounds' Victory
+    /// cards are none) and for the gain triggers that lead to it (Border Village, Souk), and the
+    /// same before the first.
+    ///
+    /// The gain triggers between two Hexes, or above the Tunnels, are `gain_bound_again`'s: the
+    /// copies of a Souk that `gain_bound` stacks, and Sewers' loop, are there once already.
     fn moved_bound(&self, table: &[Runs]) -> usize {
         let kinds = self.kinds();
         let rows = || kinds.iter().filter_map(|&c| find(table, c));
+        let gain = self.gain_bound_again(table);
         let mut add = 0;
         if kinds.contains(&id::WATCHTOWER) {
-            let gaining = || rows().filter(|r| r.on_trash > 0);
-            let copies = |r: &Runs| if r.card == id::MARKET_SQUARE { kingdom_pile_size(r.card) as usize } else { 1 };
-            let levels: usize = gaining().map(copies).sum();
-            let deepest = gaining().map(|r| r.on_trash).max().unwrap_or(0);
+            let sewers = self.landscapes.as_slice().contains(&id::SEWERS);
+            let gains = |c: CardId| TRASH_GAINS.iter().any(|&(of, gains)| of == c && gains.is_some());
+            let gaining = || rows().filter(|r| r.on_trash > 0 && (!sewers || gains(r.card)));
+            let copies = |r: &Runs| {
+                let each = sewers || r.card == id::MARKET_SQUARE;
+                if each {
+                    kingdom_pile_size(r.card) as usize
+                } else {
+                    1
+                }
+            };
+            let drawn = [id::MARKET_SQUARE, id::RATS].iter().all(|c| kinds.contains(c));
+            let drawn = if sewers && drawn { kingdom_pile_size(id::RATS) as usize } else { 0 };
+            let levels = gaining().map(copies).sum::<usize>() + usize::from(sewers) + drawn;
+            let deepest = rows().map(|r| r.on_trash).max().unwrap_or(0);
             let tower = find(table, id::WATCHTOWER).map_or(0, |r| r.on_gain);
-            add += levels * (4 + tower + deepest);
+            let through = find(table, id::SEWERS).filter(|_| sewers).map_or(0, |r| 2 + r.on_trash);
+            add += levels * (4 + tower + deepest + through);
         }
         let trashed = rows().map(|r| r.on_trash).max().unwrap_or(0);
-        if kinds.contains(&id::CURSED_VILLAGE) && trashed > 0 {
-            const HEXED: usize = 4;
-            add += (HEXED + 1) * (4 + self.gain_bound(table) + trashed);
+        if kinds.contains(&id::WATCHTOWER) && kinds.contains(&id::CURSED_VILLAGE) && trashed > 0 {
+            add += (TRASHING_HEXES + 1) * (4 + gain + trashed);
         }
         let waiting = kinds.iter().filter(|&&c| has_own_trigger(c, When::Discard));
         let shown: usize = waiting.map(|&c| kingdom_pile_size(c) as usize).sum();
         if shown > 0 {
             let fired = rows().map(|r| r.fires).max().unwrap_or(0);
-            add += shown + fired + 2 + self.gain_bound(table);
+            add += shown + fired + 2 + gain;
         }
         add
     }
@@ -1401,12 +1674,12 @@ impl Kingdom {
 
     /// Every card has a card file and is one the engine runs; Way of the Mouse has its card.
     fn check(&self) -> Result<(), SetupError> {
-        let named = self.piles.as_slice().iter().chain(self.landscapes.as_slice());
+        let named = self.kingdom_kinds().chain(self.landscapes.as_slice().iter().copied());
         let extras = [(self.colony, id::COLONY), (self.shelters, id::NECROPOLIS)];
         let more = self.mouse.into_iter().chain(self.traits.as_slice().iter().flat_map(|&(t, pile)| [t, pile]));
         let more = more.chain(self.companions().map(Companion::card));
         let more = more.chain(self.not_kinds());
-        for c in named.copied().chain(extras.into_iter().filter(|e| e.0).map(|e| e.1)).chain(more) {
+        for c in named.chain(extras.into_iter().filter(|e| e.0).map(|e| e.1)).chain(more) {
             if Impl::of(c).is_none() {
                 return Err(SetupError::NotImplemented(c));
             }
@@ -1443,8 +1716,8 @@ impl Kingdom {
         // that played one again loses what it added (Menagerie rulebook 2025 p.2). The pending
         // table merges plays into one entry: it would need its registrations per Duration card
         // and per card that repeated it. So only a card that plays one again is refused.
-        let has = |c: &CardId| self.piles.as_slice().contains(c);
-        let lasting = self.piles.as_slice().iter().any(|&c| {
+        let has = |c: &CardId| self.has(*c);
+        let lasting = self.kingdom_kinds().any(|c| {
             let t = info(c).types;
             t.has(Types::ACTION) && t.has(Types::DURATION)
         });
@@ -1465,22 +1738,22 @@ impl Kingdom {
     }
 
     /// The kinds of this game in slot order: the base cards, the Potion pile when a kingdom pile
-    /// costs a Potion, the kingdom piles as given, then the kinds that are no pile of the Supply:
+    /// costs a Potion, the kingdom piles as given, one of several kinds from the top down, then the
+    /// kinds that are no pile of the Supply:
     /// Way of the Mouse's card, the Heirlooms and Will-o'-Wisp. A kingdom without one of these
     /// has the slots it had before that kind ran.
     fn kinds(&self) -> Vec<CardId> {
         let mut kinds = self.pile_kinds();
         kinds.extend(self.mouse);
-        kinds.extend(self.companions().map(Companion::card));
+        kinds.extend(self.companions().filter_map(Companion::kind));
         kinds
     }
 
-    /// The kinds that have piles in the Supply.
+    /// The kinds that Supply piles hold.
     fn pile_kinds(&self) -> Vec<CardId> {
-        let piles = self.piles.as_slice();
-        let potion = piles.iter().any(|&c| info(c).cost.is_some_and(|cost| cost.potion));
+        let potion = self.kingdom_kinds().any(|c| info(c).cost.is_some_and(|cost| cost.potion));
         let base = BASE.iter().chain(potion.then_some(&POTIONS)).map(|&(c, _)| c);
-        base.chain(piles.iter().copied()).collect()
+        base.chain(self.kingdom_kinds()).collect()
     }
 
     /// The first state. Nothing is shuffled: a starting deck is an unknown multiset, and the
@@ -1525,6 +1798,7 @@ impl Kingdom {
                     coppers -= 1;
                 }
                 Companion::Pile(c) => supply = supply.with(slot_of(c), beside_size(c)),
+                Companion::Artifact(_) => {}
             }
         }
         deck = deck.with(slot_of(id::COPPER), coppers);
@@ -1538,7 +1812,7 @@ impl Kingdom {
             #[cfg(test)]
             let size = {
                 // Room for the copies in the starting decks: a kind counts to 255.
-                let more = extra.min(240 - u16::from(size));
+                let more = if column_pile(c).is_some() { 0 } else { extra.min(240 - u16::from(size)) };
                 extra -= more;
                 size + more as u8
             };
@@ -1553,7 +1827,13 @@ impl Kingdom {
             max: DECK_CAP,
         })?;
         for &c in &piles {
-            zones.add_pile(slot_of(c), true);
+            match column_pile(c) {
+                None => zones.add_pile(slot_of(c), true),
+                Some(p) if heading(c) == c => {
+                    zones.add_column(&p.kinds.iter().map(|&k| (slot_of(k), p.copies)).collect::<Vec<_>>())
+                }
+                Some(_) => {}
+            }
         }
         for c in self.companions() {
             if let Companion::Pile(c) = c {
@@ -1568,8 +1848,10 @@ impl Kingdom {
             zones.set_aside_for_game(m);
         }
         let mut landscapes = Landscapes::NONE;
-        for &l in self.landscapes.as_slice() {
+        for (i, &l) in self.landscapes.as_slice().iter().enumerate() {
             landscapes.ids.push(l);
+            let heard = Impl::of(l).is_some_and(|imp| imp.trigger(0).is_some());
+            landscapes.triggers |= u8::from(heard) << i;
         }
         landscapes.mouse = mouse;
         landscapes.obelisk = obelisk.and_then(slot);
@@ -1577,6 +1859,9 @@ impl Kingdom {
             let index = self.landscapes.as_slice().iter().position(|&l| l == t);
             let (pile, index) = slot(pile).zip(index).expect("`check` found the pile and `with_trait` added the Trait");
             landscapes.traits.push((pile, index as u8));
+            if Impl::of(t).and_then(Impl::trait_rule).is_some_and(|r| r.return_from_play) {
+                zones.returns_from_play(pile);
+            }
         }
         for p in [Player::P0, Player::P1] {
             for _ in 0..FIRST_HAND {
@@ -1585,7 +1870,7 @@ impl Kingdom {
         }
         // With Baker in the game each player starts with one Coffers, once whatever the number of
         // Bakers (CornucopiaGuilds-2024 p.4).
-        let coffers = u16::from(self.piles.as_slice().contains(&id::BAKER));
+        let coffers = u16::from(self.has(id::BAKER));
         let mut s = State {
             kinds,
             zones,
@@ -1612,7 +1897,7 @@ impl Kingdom {
             return None;
         }
         let piles = self.piles.as_slice();
-        let action = |(_, &c): &(usize, &CardId)| info(c).types.has(Types::ACTION);
+        let action = |(_, &c): &(usize, &CardId)| pile_types(c).has(Types::ACTION);
         let eligible = piles.iter().enumerate().filter(action).fold(0u16, |set, (i, _)| set | 1 << i);
         (eligible != 0).then(|| piles[usize::from(chance.fate(FateDeck::ObeliskPiles, eligible))])
     }
@@ -1622,7 +1907,7 @@ impl Kingdom {
     /// the order `ChooseBoon` offers them in: which was dealt first means nothing.
     fn fate(&self, chance: &mut dyn Chance) -> FateDecks {
         let mut boons = if self.has_boons() { Boon::ALL } else { 0 };
-        let druid = self.piles.as_slice().iter().chain(&self.mouse).any(|&c| c == id::DRUID).then(|| {
+        let druid = (self.has(id::DRUID) || self.mouse == Some(id::DRUID)).then(|| {
             let mut three = [(); DRUID_BOONS].map(|()| Boon::take(&mut boons, chance));
             three.sort_by_key(|b| b.bit());
             three
@@ -1657,13 +1942,14 @@ impl Kingdom {
         let fires = rows().map(|r| r.fires).max().unwrap_or(0);
         let trash = |r: &Runs| self.trash_bound(table, r);
         let gain = self.gain_bound(table);
-        let starts = rows().filter(|r| r.starts > 0).map(|r| r.starts + trash(r)).max().unwrap_or(0);
+        let landscapes = self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
+        let starts = rows().chain(landscapes).filter(|r| r.starts > 0).map(|r| r.starts + trash(r)).max().unwrap_or(0);
         // A Boon is received under the play of a Fate card, a Hex under that of a Doom card, which
         // may be the one followed twice.
         let twice = |r: &Runs| {
             let from = [(Types::BOON, Types::FATE), (Types::HEX, Types::DOOM)];
             let gives = |c: CardId| from.iter().any(|&(f, by)| info(r.card).types.has(f) && info(c).types.has(by));
-            self.follows_twice().is_some_and(|c| c == r.card || gives(c))
+            self.follows_twice().any(|c| c == r.card || gives(c))
         };
         let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), gain, twice(r)));
         let events = self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
@@ -1671,7 +1957,7 @@ impl Kingdom {
         let deepest = deepest.chain(bought).max().unwrap_or(0);
         // The kingdom piles: no basic card plays a card, and an Estate's play under Inheritance
         // counts in `heir_levels`.
-        let piles = self.piles.as_slice();
+        let piles = &self.kingdom_kinds().collect::<Vec<_>>()[..];
         let levels = match self.mouse {
             None => card_players(piles, table, &plays),
             Some(m) if plays(m) => {
@@ -1695,14 +1981,16 @@ impl Kingdom {
             return 0;
         }
         let is_action = |c: CardId| info(c).types.has(Types::ACTION);
-        let piles = self.piles.as_slice().iter().filter(|&&c| is_action(c));
+        let piles = self.kingdom_kinds().filter(|&c| is_action(c));
         let beside = self.companions().filter_map(|c| match c {
             Companion::Pile(c) if is_action(c) => Some(beside_size(c)),
             _ => None,
         });
-        let actions = piles.map(|&c| kingdom_pile_size(c)).chain(beside).map(usize::from).sum::<usize>();
+        let actions = piles.map(kingdom_pile_size).chain(beside).map(usize::from).sum::<usize>();
         let trashes = actions + if self.has_inheritance() { ESTATES } else { 0 };
-        1 + self.trash_bound(table, &row(id::SEA_TRADE, 0, 0, 0).trashes(trashes))
+        // No chain is counted here, so every copy has its window.
+        let sea_trade = row(id::SEA_TRADE, 0, 0, 0).trashes(trashes);
+        1 + self.trash_bound_over(table, &sea_trade, self.trash_windows(false))
     }
 
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
@@ -1767,12 +2055,15 @@ impl Kingdom {
     ///
     /// A play that follows its instructions twice (Reckless) pins the record it pins once: what
     /// the first time played is done when the second starts. A copy returned to its pile has no
-    /// record, so no more copies than the pile's are in play.
+    /// record, so no more copies than the pile's are in play. Of a pile of several kinds that takes
+    /// its cards back from play, each card in play keeps its record for its place in the order.
     fn pinned_bound_in(&self, table: &[Runs]) -> usize {
         let plays = |c: CardId| Impl::of(c).is_some_and(Impl::plays_cards);
         let chain = self.mouse.is_some_and(plays);
         let estates = if self.has_inheritance() && (chain || self.heir_plays(&plays)) { ESTATES } else { 0 };
-        let pins = |c: CardId, r: &Runs| r.pins.max((chain && info(c).types.has(Types::ACTION)) as usize);
+        let placed = |c: CardId| column_pile(c).is_some() && self.kinds_with(|r| r.return_from_play).any(|k| k == c);
+        let pins =
+            |c: CardId, r: &Runs| r.pins.max(((chain && info(c).types.has(Types::ACTION)) || placed(c)) as usize);
         let pins: usize = self
             .pile_kinds()
             .iter()
@@ -1874,8 +2165,20 @@ mod tests {
     const P0: Player = Player::P0;
     const P1: Player = Player::P1;
 
-    fn start(piles: &[&str], seed: u64) -> State {
-        Kingdom::from_names(piles, &[])
+    /// The names of the piles that hold `cards`, each once.
+    fn piles_of(cards: &[&str]) -> Vec<&'static str> {
+        let mut piles: Vec<&str> = Vec::new();
+        for pile in cards.iter().map(|n| heading(CardId::by_name(n).expect("a card")).name()) {
+            if !piles.contains(&pile) {
+                piles.push(pile);
+            }
+        }
+        piles
+    }
+
+    /// A game with the piles that hold `cards`.
+    fn start(cards: &[&str], seed: u64) -> State {
+        Kingdom::from_names(&piles_of(cards), &[])
             .expect("cards the loop runs")
             .start(Rules::default(), &mut crate::selfcheck::Capped::test(seed))
             .expect("setup")
@@ -1996,6 +2299,11 @@ mod tests {
                     continue;
                 }
             };
+            if heading(c) != c {
+                assert_eq!(got, Err(SetupError::NotAKingdomPile(c)), "{} goes by its pile's first card", c.name());
+                assert!(runs(c).is_some() && runs(heading(c)).is_some(), "{} runs with its pile", c.name());
+                continue;
+            }
             if runs(c).is_some() {
                 assert_eq!(got, Ok(()), "{}", c.name());
                 accepted.push(c.name());
@@ -2004,7 +2312,7 @@ mod tests {
             assert_eq!(got, Err(SetupError::NotRunYet(c)), "{}", c.name());
             refused += 1;
             let mut k = Kingdom::EMPTY;
-            k.piles.push(c);
+            k.add_pile(c, 1).expect("room");
             assert!(k.start(Rules::default(), &mut Rng::new(0)).is_err(), "start checks too: {}", c.name());
         }
         println!("accepted at setup: {} kingdom cards; refused: {refused} cards", accepted.len());
@@ -2012,7 +2320,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 266, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 273, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2115,9 +2423,11 @@ mod tests {
             let states = [StateCard::Deluded, StateCard::Miserable, StateCard::LostInTheWoods].map(StateCard::card);
             let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS];
             let landmark = info(r.card).types.has(Types::LANDMARK);
-            if landmark || others.iter().chain(&states).chain(&events).any(|&c| c == r.card) {
+            let owned = [Types::PROJECT, Types::ARTIFACT].into_iter().any(|t| info(r.card).types.has(t));
+            if landmark || owned || others.iter().chain(&states).chain(&events).any(|&c| c == r.card) {
                 // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames). A
-                // Trait: no hook at all. A Landmark or a State: triggers or a score only.
+                // Trait: no hook at all. A Landmark, a Project, a State or an Artifact: triggers, a score
+                // or a fact the engine reads.
                 continue;
             }
             let pile = match info(r.card).class {
@@ -2147,6 +2457,7 @@ mod tests {
             if s.count(Loc::Supply, k) == 0 {
                 s.zones.set_supply(k, 1);
             }
+            s.zones.bring_up(k);
             s.zones.apply(&s.kinds, P0, P0, Move::Gain(k, crate::turn::GainTo::Hand), &mut rng);
             let host = s.zones.enter_play(&s.kinds, P0, k, Loc::Hand(P0), s.pending.hosts(), &mut rng).expect("room");
             if r.card == id::FOOL {
@@ -2199,15 +2510,17 @@ mod tests {
                 _ if r.card == id::WILL_O_WISP || BOONS.contains(&r.card) => vec!["Druid"],
                 _ if HEXES.contains(&r.card) => vec!["Werewolf"],
                 _ if r.card == id::HORSE => vec![bringer(id::HORSE)],
-                _ if r.card == id::TOMB => vec!["Chapel"],
+                _ if [id::TOMB, id::SEWERS].contains(&r.card) => vec!["Chapel"],
+                _ if r.card == id::FLAG => vec!["Flag Bearer"],
                 _ => vec![],
             };
             // Tomb's windows count only over a card that trashes.
             let tomb: &[&str] = if r.trashes > 0 || r.card == id::TOMB { &["Tomb"] } else { &[] };
-            // An Event whose row counts its purchase is bought in its kingdom.
-            let event = (info(r.card).types.has(Types::EVENT) && r.plan > 0).then(|| r.card.name());
+            // An Event whose row counts its purchase is bought in its kingdom, and so is a Project.
+            let types = info(r.card).types;
+            let event = (types.has(Types::EVENT) && r.plan > 0 || types.has(Types::PROJECT)).then(|| r.card.name());
             let on: Vec<&str> = tomb.iter().copied().chain(event).collect();
-            let k = Kingdom::from_names(&piles, &on).expect("runs");
+            let k = Kingdom::from_names(&piles_of(&piles), &on).expect("runs");
             let columns: [(&str, usize, fn(&mut Runs)); 10] = [
                 ("on_trash", r.on_trash, |r| r.on_trash -= 1),
                 ("on_gain", r.on_gain, |r| r.on_gain -= 1),
@@ -2556,6 +2869,20 @@ mod tests {
             "Coin of the Realm plan",
             "Coin of the Realm fires",
             "Royal Blacksmith cont",
+            // Beside a card of the same pile that needs as many frames or more, and the base cards.
+            "Settlers plan",
+            "Settlers cont",
+            "Bustling Village plan",
+            "Bustling Village cont",
+            "Patrician cont",
+            "Emporium plan",
+            "Humble Castle plan",
+            "Crumbling Castle on_gain",
+            "Small Castle plan",
+            "Haunted Castle on_gain",
+            "Opulent Castle plan",
+            "Opulent Castle cont",
+            "Grand Castle on_gain",
             "Ritual trashes",
             "Salt the Earth trashes",
             "Advance trashes",
@@ -2638,6 +2965,12 @@ mod tests {
             "Relic plan",
             "Relic cont",
             "Ducat trashes",
+            "Flag Bearer plan",
+            "Key starts",
+            "Barracks starts",
+            "Fair starts",
+            "Sewers on_trash",
+            "Sewers trashes",
             "Acting Troupe trashes",
             "Acting Troupe plan",
         ];
@@ -2760,7 +3093,7 @@ mod tests {
     /// A kingdom of `piles`, unchecked: its cards need not run.
     fn kingdom_of(piles: &[CardId]) -> Kingdom {
         let mut k = Kingdom::EMPTY;
-        piles.iter().for_each(|&c| k.piles.push(c));
+        piles.iter().for_each(|&c| k.add_pile(c, piles.len()).expect("room"));
         k
     }
 
@@ -2798,7 +3131,7 @@ mod tests {
     /// a card unit adds one that puts a legal kingdom over a cap, this fails in CI. The remedy is
     /// two constants, at a measured cost (design document, the capacity of in-play records).
     ///
-    /// It is the worst case, not a sample, because of the shape of the bounds:
+    /// The records' bound is the worst case, not a sample, because of its shape:
     /// - `pinned_bound` is 1 plus a sum, over the distinct kinds of the kingdom, of the kind's
     ///   `pins` times its copies. A sum over distinct piles is largest on the `PILES` largest
     ///   terms, so the worst kingdom takes the largest terms of the kingdom cards with a row.
@@ -2811,7 +3144,8 @@ mod tests {
     ///   and `starts` of the kinds present, plus a sum over the card players like the one above.
     ///   With the greatest `fires` and `starts` of the whole table, Tomb's windows over every kind
     ///   that trashes (with the deepest own triggers of a trashed and of a gained card), and the
-    ///   largest terms of the players, no kingdom exceeds it. The test also
+    ///   largest terms of the players. Its trash and gain terms are those of kingdoms it picks, so
+    ///   it is not above every kingdom: the kingdoms at the end of the test need more. The test also
     ///   builds the kingdom of every card player, the greatest `fires`, the greatest `starts` and the deepest kind, asks setup for its
     ///   bound and prints it, so the slack is a need some kingdom reaches or a bound just above
     ///   one.
@@ -2826,7 +3160,9 @@ mod tests {
         let plays = |c: CardId| Impl::of(c).is_some_and(Impl::plays_cards);
         let is_pile = |c: CardId| info(c).class == Class::Kingdom;
         let names = |cards: &[CardId]| cards.iter().map(|c| c.name()).collect::<Vec<_>>();
-        let accepted = |cards: &[CardId]| Kingdom::from_names(&names(cards), &["Tomb"]).expect("the rows of RUNS run");
+        let accepted = |cards: &[CardId]| {
+            Kingdom::from_names(&piles_of(&names(cards)), &["Tomb", "Sewers"]).expect("the rows of RUNS run")
+        };
         // The deepest own triggers, and every card that acts on each gain: their frames add up.
         let deepest_own = |f: fn(&Runs) -> usize| {
             RUNS.iter().filter(|r| is_pile(r.card) && !acts_each_time(r.card)).max_by_key(|r| f(r)).expect("rows").card
@@ -2836,8 +3172,9 @@ mod tests {
         // The widest trash of a hand: the listeners and the piles whose copies have own triggers,
         // then any others; outside the piles, the Way's card, Cursed Gold and Will-o'-Wisp.
         let mut widest: Vec<CardId> = RUNS.iter().filter(|r| is_pile(r.card)).map(|r| r.card).collect();
-        widest.sort_by_key(|&c| (!listeners.contains(&c), std::cmp::Reverse(accepted(&[c]).trash_windows())));
-        let widest = accepted(&widest[..PILES]);
+        widest.sort_by_key(|&c| (!listeners.contains(&c), std::cmp::Reverse(accepted(&[c]).trash_windows(false))));
+        let by_width = widest;
+        let widest = accepted(&by_width[..PILES]);
         let outside_piles = 10 + 2;
         let trash = |r: &Runs| {
             let in_piles = widest.trash_bound(&RUNS, r);
@@ -2907,7 +3244,6 @@ mod tests {
         assert!(reached <= bound, "the bound holds the kingdom built from it");
         assert!(bound <= STACK_CAP, "{bound} frames pass STACK_CAP {STACK_CAP}");
 
-        let deepest = RUNS.iter().map(|r| stack_bound_of(r, fires, most, trash(r), gain, true)).max().unwrap_or(0);
         let mut actions: Vec<usize> = RUNS
             .iter()
             .filter(|r| is_pile(r.card) && info(r.card).types.has(Types::ACTION))
@@ -2917,13 +3253,116 @@ mod tests {
         let in_place: usize =
             RUNS.iter().filter(|r| r.in_place).map(|r| kingdom_pile_size(r.card) as usize).sum::<usize>();
         let twice = players.iter().map(|&(_, c)| kingdom_pile_size(c) as usize).max().unwrap_or(0) + in_place + ESTATES;
-        let chain = actions.iter().take(PILES).sum::<usize>() + 3 * ESTATES + twice;
+        let chain = |piles: usize| actions.iter().take(piles).sum::<usize>() + 3 * ESTATES + twice;
         // What a card keeps below each play of its own (`Runs::under`), one level more under the Way.
         let kept: usize =
             RUNS.iter().map(|r| r.under * (levels(r.card) + 1) * kingdom_pile_size(r.card) as usize).sum();
-        let with = deepest + chain + kept;
+        // With Ducat, which is no Action pile, Sewers acts over and over (`Kingdom::sewers_bound`);
+        // without it, once.
+        // A pile of several kinds takes one of the piles for few frames of one card, so the ceiling
+        // is taken both with those piles and without them.
+        let shared = |c: CardId| RUNS.iter().any(|r| r.card != c && heading(r.card) == heading(c));
+        let with = |ducat: bool, columns: bool| {
+            // Ten piles: of a pile of several kinds the widest kind stands for them all.
+            let mut piles: Vec<&str> = Vec::new();
+            for &c in by_width.iter().filter(|&&c| (ducat || c != id::DUCAT) && (columns || !shared(c))) {
+                let pile = heading(c).name();
+                if piles.len() < PILES && !piles.contains(&pile) {
+                    piles.push(pile);
+                }
+            }
+            let k = Kingdom::from_names(&piles, &["Tomb", "Sewers", "Way of the Mouse"]).expect("runs");
+            let k = k.with_mouse("Vassal").expect("a card the Way takes");
+            let trash = |r: &Runs| k.trash_bound(&RUNS, r) + if r.trashes == HAND { outside_piles } else { 0 };
+            let starts = |r: &Runs| if r.starts > 0 { r.starts + trash(r) } else { 0 };
+            let most = RUNS.iter().map(starts).max().unwrap_or(0);
+            let gain = k.gain_bound(&RUNS);
+            let deepest = RUNS.iter().map(|r| stack_bound_of(r, fires, most, trash(r), gain, true)).max().unwrap_or(0);
+            deepest + chain(PILES - usize::from(ducat)) + kept
+        };
+        let four = [(false, false), (false, true), (true, false), (true, true)].map(|(d, c)| with(d, c));
+        println!("ceilings without Ducat and with it, each without and with the piles of several kinds: {four:?}");
+        let with = four.into_iter().max().expect("four");
         println!("worst for frames with Vassal under the Way, Inheritance and Reckless: {with} of {STACK_CAP}");
         assert!(with <= STACK_CAP, "{with} frames pass STACK_CAP {STACK_CAP}");
+
+        // The kingdom with the largest bound that a local search over the piles found
+        // (docs/design/kernel-extensions.md gives the number).
+        let found = [
+            "Haggler",
+            "Rats",
+            "Count",
+            "Catacombs",
+            "Band of Misfits",
+            "Overlord",
+            "First Mate",
+            "Highway",
+            "Ducat",
+            "Port",
+            "Hunting Grounds",
+        ];
+        let k = Kingdom::from_names(&found, &["Tomb", "Sewers", "Way of the Mouse", "Inheritance"]).expect("runs");
+        let k = k.with_mouse("Vassal").expect("a card the Way takes");
+        let reckless = found.iter().filter_map(|p| k.with_trait("Reckless", p).ok().map(|k| (k.stack_bound(), *p)));
+        let (need, pile) = reckless.max().expect("an Action pile");
+        println!("the largest kingdom found, Reckless on {pile}: {need} of {STACK_CAP}");
+        assert!(need <= with, "the ceiling holds it");
+
+        // Kingdoms the ceiling above leaves below itself, so it is no upper bound: it takes its
+        // trash and gain terms from kingdoms it picks. Each is the largest a search over the piles
+        // found, with `Tomb`, `Sewers`, the Way of the Mouse, `Inheritance` and `Reckless`
+        // (docs/design/kernel-extensions.md): Cursed Village beside Catacombs, then Souk beside
+        // Bridge, then the same with Cheap Souks.
+        let base = ["Tomb", "Sewers", "Way of the Mouse", "Inheritance"];
+        let of = |found: [&str; 11], reckless: &str, cheap: bool| {
+            let k = Kingdom::from_names(&found, &base).expect("runs");
+            let k = k.with_mouse("Vassal").expect("a card the Way takes");
+            let k = k.with_trait("Reckless", reckless).expect("an Action pile");
+            let k = if cheap { k.with_trait("Cheap", "Souk").expect("a pile that takes the Trait") } else { k };
+            k.stack_bound()
+        };
+        let cursed = [
+            "Conclave",
+            "Cursed Village",
+            "Haggler",
+            "Catacombs",
+            "Band of Misfits",
+            "Overlord",
+            "First Mate",
+            "Rats",
+            "Count",
+            "Highway",
+            "Port",
+        ];
+        let souk = [
+            "Souk",
+            "Cursed Village",
+            "Conclave",
+            "Catacombs",
+            "Band of Misfits",
+            "Overlord",
+            "First Mate",
+            "Haggler",
+            "Rats",
+            "Count",
+            "Bridge",
+        ];
+        let cheap = [
+            "Souk",
+            "Cursed Village",
+            "Haggler",
+            "Catacombs",
+            "Hunting Grounds",
+            "Overlord",
+            "First Mate",
+            "Conclave",
+            "Band of Misfits",
+            "Rats",
+            "Count",
+        ];
+        let needs = [of(cursed, "First Mate", false), of(souk, "Conclave", false), of(cheap, "Conclave", true)];
+        println!("kingdoms found with Sewers: Cursed Village, Souk, Cheap Souk need {needs:?} of {STACK_CAP}");
+        assert!(needs.iter().all(|&n| n <= STACK_CAP), "setup refuses a legal kingdom: {needs:?} of {STACK_CAP}");
     }
 
     /// The listeners that act on each gain: their frames over a gain window add up, an own trigger's
@@ -3158,7 +3597,7 @@ mod tests {
             for (tomb, pooka) in [(true, false), (false, true), (true, true)] {
                 let mut k = base;
                 if pooka {
-                    k.piles.as_mut_slice()[free] = id::POOKA;
+                    k.set_pile(free, id::POOKA);
                 }
                 if tomb {
                     k.landscapes.push(id::TOMB);
@@ -3201,7 +3640,7 @@ mod tests {
             assert_eq!(k.capacity(), Ok(()));
             let free =
                 (0..k.piles.len()).find(|&i| k.traits.as_slice().iter().all(|&(p, _)| p != k.piles.as_slice()[i]));
-            k.piles.as_mut_slice()[free.expect("two Traits, ten piles")] = id::DRUID;
+            k.set_pile(free.expect("two Traits, ten piles"), id::DRUID);
             assert_eq!(k.capacity(), Ok(()), "{k:?}");
             worst = worst.max(k.stack_bound());
         }
@@ -3232,7 +3671,7 @@ mod tests {
                 let pile = k.piles.as_slice()[i];
                 pile != id::DRUID && k.traits.as_slice().iter().all(|&(p, _)| p != pile)
             });
-            k.piles.as_mut_slice()[free.expect("two Traits, ten piles")] = id::WEREWOLF;
+            k.set_pile(free.expect("two Traits, ten piles"), id::WEREWOLF);
             match k.capacity() {
                 Ok(()) => worst = worst.max(k.stack_bound()),
                 Err(e) => {
@@ -3358,6 +3797,65 @@ mod tests {
         println!("{drawn} kingdoms of pool 58 with no Way: refused {refused:?} of {WAYS_B:?}; worst {worst:?}");
     }
 
+    /// `TRASH_GAINS` holds every card that hears a trash, and each one is trashed here, or hears a
+    /// Copper trashed, and gains only what its entry allows: a Ducat where it is on offer.
+    #[test]
+    fn every_card_that_hears_a_trash_says_what_it_gains() {
+        use crate::decision::Choice;
+        use crate::selfcheck::kit::{card, Game};
+        let hears = |c: CardId| {
+            let imp = Impl::of(c);
+            let mut all = (0..).map_while(|i| imp.and_then(|imp| imp.trigger(i)));
+            all.any(|t| t.when == When::Trash)
+        };
+        for r in RUNS.iter().filter(|r| r.on_trash > 0 || hears(r.card)) {
+            let c = r.card;
+            let entry = TRASH_GAINS.iter().find(|e| e.0 == c);
+            let &(_, gains) = entry.unwrap_or_else(|| panic!("{} hears a trash: add it to TRASH_GAINS", c.name()));
+            let landscape = info(c).class == Class::Landscape;
+            let mut piles = vec!["Chapel", "Ducat", "Witch"];
+            piles.extend((!landscape).then(|| c.name()));
+            let on: Vec<&str> = landscape.then(|| c.name()).into_iter().collect();
+            let mut gained = Vec::new();
+            // The card itself is trashed, then a Copper with the card in hand.
+            for target in [Some(c).filter(|_| !landscape), Some(id::COPPER)].into_iter().flatten() {
+                let mut g = Game::traits(&piles_of(&piles), &on, &[]);
+                let held = (!landscape).then_some(c);
+                let hand: Vec<CardId> = [id::CHAPEL, id::COPPER, id::COPPER].into_iter().chain(held).collect();
+                g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+                if c == id::SEWERS {
+                    g.own(P0, c);
+                }
+                let left = |g: &Game| g.s.kinds.slots().map(|k| g.s.count(Loc::Supply, k)).collect::<Vec<_>>();
+                g.action_phase();
+                let before = left(&g);
+                g.play(id::CHAPEL);
+                g.step(card(target));
+                // A window asks under the Action phase too: with no Action left, the Buy phase
+                // is the end of the play.
+                while let Some((_, by, _)) = g.asks() {
+                    if matches!(by, Asker::Turn(p) if p != Phase::Action) {
+                        break;
+                    }
+                    let legal = g.legal();
+                    let picks = legal.iter().copied().filter(|&c| c != Choice::Stop);
+                    let pick = match by {
+                        Asker::Card(id::CHAPEL) => Choice::Stop,
+                        _ if legal.contains(&card(id::DUCAT)) => card(id::DUCAT),
+                        _ => picks.chain([Choice::Stop]).next().expect("a choice"),
+                    };
+                    g.step(pick);
+                }
+                let slots = g.s.kinds.slots().zip(before).zip(left(&g));
+                gained.extend(slots.filter(|((_, had), has)| has < had).map(|((k, _), _)| g.s.id(k)));
+            }
+            for &d in &gained {
+                assert!(gains.is_some_and(|may| may(d)), "{} gains {}: say so in TRASH_GAINS", c.name(), d.name());
+            }
+            assert_eq!(gains.is_some(), !gained.is_empty(), "{}: its entry and what it did", c.name());
+        }
+    }
+
     /// Each play with a group of its own is an effect of its own, as many as the copies can be
     /// played at once, and its cards wait: Gear two a play, an Archive two after its first, Crypt
     /// every Treasure. The worst kingdom fits, so setup refuses none for its groups.
@@ -3396,14 +3894,16 @@ mod tests {
     }
 
     /// What `moved_bound` rests on: of the cards that hear a card of another kind gained, trashed or
-    /// discarded, none draws or discards for a Gold but the Market Square, which discards itself. A
+    /// discarded, none draws or discards for a Gold but the Market Square, which discards itself, and
+    /// Sewers by way of the Rats it trashes. A
     /// card that comes later and does lets a Market Square return to the hand inside the windows
     /// its first copies opened, and has to be counted there before it is added here.
     #[test]
     fn nothing_that_hears_a_gold_draws_or_discards() {
         // Watchtower moves the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
-        // card, Collection an Action.
-        let known = [id::MARKET_SQUARE, id::WATCHTOWER, id::TOMB, id::HAGGLER, id::HOARD, id::COLLECTION];
+        // card, Collection an Action. Sewers draws nothing itself, but the Rats it trashes from the
+        // hand does, which `moved_bound` counts a level each.
+        let known = [id::MARKET_SQUARE, id::WATCHTOWER, id::TOMB, id::HAGGLER, id::HOARD, id::COLLECTION, id::SEWERS];
         let moves = [When::Gain, When::Trash, When::Discard];
         let hears = |c: CardId| {
             let others = |imp: Impl| {
@@ -3495,7 +3995,7 @@ mod tests {
             let free = (0..base.piles.len()).find(|i| !taken(i)).expect("two Traits, ten piles");
             for (n, name) in crate::selfcheck::TRIGGERS.iter().enumerate() {
                 let mut k = base;
-                k.piles.as_mut_slice()[free] = CardId::by_name(name).expect("a card");
+                k.set_pile(free, CardId::by_name(name).expect("a card"));
                 match k.capacity() {
                     Ok(()) => worst = worst.max(k.stack_bound()),
                     Err(_) => refused[n] += 1,
@@ -3524,6 +4024,43 @@ mod tests {
         assert_eq!(refused, 0);
     }
 
+    /// The kingdoms of pool 65, as drawn and with the three piles of several kinds put into each:
+    /// setup refuses none, and the eight Castles leave the kinds well under `MAX_KINDS`.
+    #[test]
+    fn column_bounds_and_the_kingdoms_setup_refuses() {
+        let three = [id::SETTLERS, id::PATRICIAN, id::HUMBLE_CASTLE];
+        for forced in [false, true] {
+            let mut rng = Rng::new(65);
+            let (mut refused, mut kinds, mut worst) = (0u32, 0, [0usize; 3]);
+            for _ in 0..20_000 {
+                let mut k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::COLUMN_POOL);
+                if forced {
+                    let plain: Vec<usize> = (0..k.piles.len())
+                        .filter(|&i| !three.contains(&k.piles.as_slice()[i]))
+                        .filter(|&i| k.traits.as_slice().iter().all(|&(_, p)| p != k.piles.as_slice()[i]))
+                        .collect();
+                    let missing = three.into_iter().filter(|c| !k.piles.as_slice().contains(c)).collect::<Vec<_>>();
+                    for (i, c) in plain.into_iter().zip(missing) {
+                        k.set_pile(i, c);
+                    }
+                }
+                match k.capacity() {
+                    Ok(()) => {
+                        kinds = kinds.max(k.kinds().len());
+                        let bounds = [k.stack_bound(), k.pending_bound(), k.waiting_bound()];
+                        worst = [0, 1, 2].map(|i| worst[i].max(bounds[i]));
+                    }
+                    Err(_) => refused += 1,
+                }
+            }
+            println!(
+                "20,000 kingdoms of pool 65, three such piles forced {forced}: refused {refused}; most kinds {kinds}; worst stack, pending, waiting {worst:?}"
+            );
+            assert_eq!(refused, 0);
+            assert!(kinds <= MAX_KINDS);
+        }
+    }
+
     /// King's Court is ten more cards that play a card; the count of the kingdoms it makes setup
     /// refuse is printed. Forge, whose set is of any size, is not refused with Tomb.
     #[test]
@@ -3544,7 +4081,7 @@ mod tests {
             } else {
                 let free =
                     (0..k.piles.len()).find(|&i| k.traits.as_slice().iter().all(|&(_, p)| p != k.piles.as_slice()[i]));
-                k.piles.as_mut_slice()[free.expect("two Traits, ten piles")] = id::KINGS_COURT;
+                k.set_pile(free.expect("two Traits, ten piles"), id::KINGS_COURT);
             }
             match k.capacity() {
                 Ok(()) => worst = worst.max(k.stack_bound()),
@@ -3601,6 +4138,19 @@ mod tests {
         let barbarian = reached(twice(&["Barbarian", "Squire"]), &[id::BARBARIAN], id::SQUIRE, &[id::BARBARIAN]);
         println!("Swindler {swindler:?}, Replace {replace:?}, Locusts {locusts:?}, Horn of Plenty {horn:?}, Soothsayer {soothsayer:?}, Barbarian {barbarian:?}, Pixie {pixie:?}");
         assert!(pixie.0 <= pixie.1, "{pixie:?}");
+        // Small Castle, whose pile takes no Trait, trashes a Castle of the hand that gains a Silver. The
+        // bound allows the deepest trigger of the kingdom in that window: Sprawling Castle's, which
+        // comes with a gain only, so the trash stays below it.
+        let k = Kingdom::from_names(&["Humble Castle"], &[]).expect("runs");
+        let bound = k.stack_bound();
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::SMALL_CASTLE, id::CRUMBLING_CASTLE], &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        g.step(card(id::SMALL_CASTLE));
+        g.step(crate::decision::Choice::Mode(1));
+        let small = (g.max.stack, bound);
+        println!("Small Castle {small:?}");
+        assert!(small.0 < small.1);
         // The bound of a Treasure holds the `PlayAll` below it, and "play all" never plays a Horn of
         // Plenty, which asks a question.
         let horn = (horn.0 + 1, horn.1);

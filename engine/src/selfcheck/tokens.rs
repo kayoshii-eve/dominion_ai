@@ -13,7 +13,7 @@
 //! `next_hand`, which take the two tokens off.
 
 use crate::decision::{Asker, Choice, Decision};
-use crate::ids::{id, CardId, Player};
+use crate::ids::{id, Artifact, CardId, Player};
 use crate::state::{Heir, State};
 use crate::turn::{Phase, TurnKind};
 use crate::view::{Entry, Play, Verb};
@@ -22,7 +22,11 @@ use crate::zones::Loc;
 use super::{has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 43] = [
+const DRAWS_ONE: [CardId; 47] = [
+    id::SETTLERS,
+    id::BUSTLING_VILLAGE,
+    id::PATRICIAN,
+    id::EMPORIUM,
     id::PIXIE,
     id::ARTIFICER,
     id::BAKER,
@@ -93,7 +97,10 @@ const MAY_DRAW_ONE: [CardId; 17] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 75] = [
+const GIVES_COINS: [CardId; 79] = [
+    id::EMPORIUM,
+    id::HUMBLE_CASTLE,
+    id::OPULENT_CASTLE,
     id::BARD,
     id::CONCLAVE,
     id::GOAT,
@@ -124,6 +131,7 @@ const GIVES_COINS: [CardId; 75] = [
     id::FESTIVAL,
     id::FIGURINE,
     id::FISHING_VILLAGE,
+    id::FLAG_BEARER,
     id::FORAGER,
     id::HAGGLER,
     id::HAREM,
@@ -235,7 +243,14 @@ pub(super) fn cards_due(before: &State, p: Player, earlier: &[Entry], n: u16) ->
 /// The sizes the next hand of the turn's player can have, with cards enough: what Clean-up draws,
 /// less the -1 Card token as it lay then, and `gifts` cards that other effects draw after it.
 /// Outpost may have been played in the step from `before` itself.
+/// A game with a Flag Bearer allows for the Flag held or not: `OwnedRecord` knows which.
 pub(super) fn next_hand(before: &State, token: Lies, gifts: u16) -> Vec<u16> {
+    let flags = 0..=u16::from(before.slot_of(id::FLAG_BEARER).is_some());
+    flags.flat_map(|flag| hand_sizes(before, token, gifts + flag)).collect()
+}
+
+/// `next_hand` with nothing said of the Flag.
+pub(super) fn hand_sizes(before: &State, token: Lies, gifts: u16) -> Vec<u16> {
     let usual = u16::from(before.turn.cleanup_draw);
     let outpost = before.slot_of(id::OUTPOST).map_or(usual, |_| 3);
     [usual, outpost].iter().flat_map(|n| token.takes().iter().map(move |less| n - less + gifts)).collect()
@@ -430,8 +445,8 @@ impl TokenRecord {
     }
 
     /// After `read`: what the Durations gave at a start of turn in the step, by what `owed` holds of
-    /// them or by a play in the step itself. A turn that asked nothing began and ended in the step,
-    /// and the turn now open need not be its player's.
+    /// them or by a play in the step itself; and the Key its holder has a coin of. A turn that asked
+    /// nothing began and ended in the step, and the turn now open need not be its player's.
     pub(super) fn starts(&mut self, before: &State, s: &State, log: &[Entry], owed: &OwedRecord) {
         if s.turn.number == before.turn.number && before.turn.phase != Phase::Start {
             return;
@@ -444,7 +459,7 @@ impl TokenRecord {
             if DRAWS_ONE_LATER.iter().any(gives) {
                 self.card[p.index()].may_go();
             }
-            if GIVES_COINS_LATER.iter().any(gives) {
+            if GIVES_COINS_LATER.iter().any(gives) || s.holder(Artifact::Key) == Some(p) {
                 self.coin[p.index()].may_go();
             }
         }
@@ -717,13 +732,13 @@ mod tests {
     #[test]
     fn every_card_that_gives_coins_or_draws_one_is_listed() {
         // The basic Treasures, Merchant with its Silver, the Ways at their choice, the Boons when
-        // received, Desperation when bought.
+        // received, Desperation when bought, the Key at its holder's start of turn (`starts`).
         let coins = [
             &GIVES_COINS[..],
             &GIVES_COINS_LATER,
             &[id::COPPER, id::SILVER, id::GOLD, id::MERCHANT],
             &[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE],
-            &[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::DESPERATION],
+            &[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::DESPERATION, id::KEY],
         ]
         .concat();
         // Lost City when gained, Sea Trade when bought, the Way at its choice, The Sea's Gift when

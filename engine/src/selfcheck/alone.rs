@@ -42,7 +42,7 @@ pub fn game_alone(cfg: &Config, g: u64) -> bool {
         return false;
     }
     let kingdom = random_kingdom_of(&mut Rng::new(seeds(cfg.seed, g).1), cfg.pool);
-    let (piles, landscapes) = (kingdom.piles.as_slice(), kingdom.landscapes.as_slice());
+    let (piles, landscapes) = (kingdom.piles(), kingdom.landscapes.as_slice());
     println!("game {g} agent={:?} kingdom {} with {}", cfg.agent, named(&piles), named(&landscapes));
     let game = play_one(cfg, g, CHECKS, &mut print_step);
     if let Some((_, e)) = game.failure {

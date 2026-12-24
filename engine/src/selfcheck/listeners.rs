@@ -11,7 +11,7 @@ use crate::turn::Phase;
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
-use super::reckless_pile;
+use super::{is_landscape, reckless_pile};
 
 /// The cards that listen, and the gains each hears, written out here apart from the cards: by the
 /// types of the card gained and whether its player bought it (`docs/rules/cards/prosperity.md`,
@@ -63,6 +63,8 @@ pub(super) struct ListenerRecord {
     bought: Option<CardId>,
     /// Cards Haggler's effects let their player pick.
     picked: Vec<CardId>,
+    /// Cards the Castle bought brings when gained (Dominion-Empires-Rules p.5, p.7).
+    castle: Vec<CardId>,
     /// Cards picked by the gain triggers of Border Village and Farmland.
     brought: Vec<CardId>,
     /// The turn's player's gains since the last settling, each with whether the card went onto
@@ -92,9 +94,14 @@ impl ListenerRecord {
     /// A choice, the run loop's own too, with the types and the cost of the card it names as they
     /// were when it was asked, and those of the card bought. `s`: the state before the step.
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
+        match (d.kind.asker, c) {
+            (Asker::Card(id::SPRAWLING_CASTLE), Choice::Mode(0)) => self.castle.push(id::DUCHY),
+            (Asker::Card(id::SPRAWLING_CASTLE), Choice::Mode(_)) => self.castle.extend([id::ESTATE; 3]),
+            _ => {}
+        }
         let Choice::Card(card) = c else { return };
         match (d.kind.asker, d.kind.step) {
-            (Asker::Turn(Phase::Buy), 0) if !info(card).types.has(Types::EVENT) => self.paid = Some(card),
+            (Asker::Turn(Phase::Buy), 0) if !is_landscape(card) => self.paid = Some(card),
             (Asker::Turn(_), 1) => {
                 if let Some(i) = HEARD.iter().position(|h| h.0 == card) {
                     self.acted[i] += 1;
@@ -174,9 +181,16 @@ impl ListenerRecord {
                         || plain.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::DiscardToDeckShown, .. }));
                     self.gains.extend(cards.iter().map(|&card| (card, onto)));
                 }
-                Entry::Moved { verb: Verb::Trash | Verb::TrashTogether, cards, .. } => {
+                Entry::Moved { player: p, verb, cards, .. }
+                    if matches!(verb, Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck) =>
+                {
                     let gains = [id::SQUIRE, id::HUNTING_GROUNDS, id::CATACOMBS];
-                    self.trashed |= cards.iter().any(|c| gains.contains(c));
+                    self.trashed |= *verb != Verb::TrashFromDeck && cards.iter().any(|c| gains.contains(c));
+                    // A Crumbling Castle trashed in the turn brings its Silver too.
+                    if *p == player {
+                        let castles = cards.iter().filter(|&&c| c == id::CRUMBLING_CASTLE);
+                        self.castle.extend(castles.map(|_| id::SILVER));
+                    }
                 }
                 _ => {}
             }
@@ -192,7 +206,15 @@ impl ListenerRecord {
         let (owed, acted) = (std::mem::take(&mut self.owed), std::mem::take(&mut self.acted));
         let (picked, bought) = (std::mem::take(&mut self.picked), self.bought.take());
         let (gains, returned) = (std::mem::take(&mut self.gains), std::mem::take(&mut self.returned));
-        let (brought, trashed) = (std::mem::take(&mut self.brought), std::mem::take(&mut self.trashed));
+        let (of_gains, trashed) = (std::mem::take(&mut self.brought), std::mem::take(&mut self.trashed));
+        // A Castle picked by one of those brings its own card too.
+        let castles = of_gains.iter().filter_map(|&c| match c {
+            id::CRUMBLING_CASTLE => Some(id::SILVER),
+            id::HAUNTED_CASTLE => Some(id::GOLD),
+            _ => None,
+        });
+        let castles: Vec<CardId> = std::mem::take(&mut self.castle).into_iter().chain(castles).collect();
+        let brought = [&picked[..], &castles, &of_gains].concat();
         self.counts.acts.iter_mut().zip(acted).for_each(|(n, x)| *n += x);
         if over {
             (self.made, self.latest) = ([0; 3], None);
@@ -211,8 +233,7 @@ impl ListenerRecord {
         if !over && picks != n && bought.is_some_and(cheaper) {
             return Some(format!("{n} effects of Haggler for {bought:?} gave {picks} cards"));
         }
-        let picked = [picked, brought].concat();
-        bought.and_then(|b| gains_differ(s, b, &picked, acted[HOARD], &gains, &returned, trashed))
+        bought.and_then(|b| gains_differ(s, b, &brought, acted[HOARD], &gains, &returned, trashed))
     }
 
     /// The turn's player gained `card`: each effect made so far that hears it owes one act.
@@ -220,6 +241,11 @@ impl ListenerRecord {
         let types = s.slot_of(card).map_or(info(card).types, |k| s.types_of(k));
         if bought {
             self.bought = Some(card);
+            match card {
+                id::CRUMBLING_CASTLE => self.castle.push(id::SILVER),
+                id::HAUNTED_CASTLE => self.castle.push(id::GOLD),
+                _ => {}
+            }
         }
         let mut acts = 0;
         for (i, (listener, hears)) in HEARD.into_iter().enumerate() {
@@ -237,21 +263,22 @@ impl ListenerRecord {
 }
 
 /// What is wrong with the gains of the purchase of `bought`: that card, the card of each pick of
-/// Haggler's and of Border Village and Farmland, a Gold for each effect of Hoard's (`golds`), and a
-/// second Port with each Port, each as far as its pile has them, all onto the discard pile. Where a
-/// card that gains when trashed was trashed (by Farmland, Souk), what its trigger gained may come on
-/// top (`TriggerRecord`). No other card run here moves a gain elsewhere or makes another on a purchase
-/// (Tomb acts on a trash, Lost City draws): a unit that adds one adds it here.
+/// Haggler's, of Border Village and Farmland and those a Castle brings (`picks`), a Gold for each
+/// effect of Hoard's (`golds`), and a second Port with each Port, each as far as its pile has them,
+/// all onto the discard pile. Where a card that gains when trashed was trashed (by Farmland, Souk),
+/// what its trigger gained may come on top (`TriggerRecord`). No other card run here moves a gain
+/// elsewhere or makes another on a purchase (Tomb acts on a trash, Lost City draws): a unit that
+/// adds one adds it here.
 fn gains_differ(
     s: &State,
     bought: CardId,
-    picks: &[CardId],
+    brought: &[CardId],
     golds: u64,
     gains: &[(CardId, bool)],
     returned: &[CardId],
     trashed: bool,
 ) -> Option<String> {
-    let mut due: Vec<CardId> = picks.to_vec();
+    let mut due: Vec<CardId> = brought.to_vec();
     due.push(bought);
     due.extend((0..golds).map(|_| id::GOLD));
     let ports = due.iter().filter(|&&c| c == id::PORT).count();

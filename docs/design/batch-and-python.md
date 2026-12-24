@@ -76,10 +76,10 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 `GameLog` も、その一部も、Python に渡らない。完全な記録を開発者が読む関数は作っていない。本当の状態を Python から読む道は、名前が `debug_` で始まる `VecEnv.debug_true_state(i)` と `Game.debug_true_state()`（Rust の `Debug` の文字列）、`VecEnv.debug_true_game(i, seed)`（本当の状態を持つ取っ手）と、王国と種から作る `Game(kingdom, seed)` である。後の2つは審判の持ち物で、持つ人は各エージェントにそのエージェント自身の席の `observe` だけを渡す（下の 9）。`debug_true_game` の古い名前 `VecEnv.game` はない（テスト `test_the_true_state_handle_has_a_debug_name_only`）。README、docstring、型の stub にも同じことを書いている。
 
-### 3. 符号化（版 5）
+### 3. 符号化（版 6）
 
-- 版は定数 `encode::VERSION`（Python では `dominion.ENCODING_VERSION`）で、どの行も先頭に持つ。欄を動かすか、意味か大きさを変える時に上げる。版 3 の行（2,090 個）を版 5 の読み手に渡すと、`encode::Decoded::new` は先頭の版を読む前に、行の長さの検査（「an encoded row holds encode::LEN entries」）で止まる（テスト `a_row_of_another_length_is_refused`）。版 5 と同じ長さで版の数だけが違う行は、次の版の検査（「a row of another encoding version」）で止まる（テスト `a_row_of_another_version_is_refused`）。
-- 1行は `int16` の 3,124 個（6,248 バイト）である。数はどれも整数のまま持つ。正規化、埋め込み、欄を落とすことは学習側の仕事である。
+- 版は定数 `encode::VERSION`（Python では `dominion.ENCODING_VERSION`）で、どの行も先頭に持つ。欄を動かすか、意味か大きさを変える時に上げる。版 3 の行（2,090 個）を版 6 の読み手に渡すと、`encode::Decoded::new` は先頭の版を読む前に、行の長さの検査（「an encoded row holds encode::LEN entries」）で止まる（テスト `a_row_of_another_length_is_refused`）。版 6 と同じ長さで版の数だけが違う行は、次の版の検査（「a row of another encoding version」）で止まる（テスト `a_row_of_another_version_is_refused`）。
+- 1行は `int16` の 3,133 個（6,266 バイト）である。数はどれも整数のまま持つ。正規化、埋め込み、欄を落とすことは学習側の仕事である。
 - カードは、全カードの表（783 種）ではなく、その対局の種類ごとの欄（最大 63）で持つ。欄 `j` は対局の種類をカード番号の小さい順に並べた `j` 番目で、`card` の欄がそのカード番号を持つ。同じカードの組の王国は、どの順で王国を作っても同じ並びになる。Way of the Mouse が脇に置くカードは王国の山を持たないので、種類の欄に入らない。そのカード番号は `mouse` の欄が直接持つ。
 - 欠けのなさは、公開の読み手が返す値についてである。`encode::difference` は、行だけから全部の読み手の値を作り直し（`encode::Decoded`）、観測と比べて最初に違う読み手の名前を返す。比べるのは、どの区画、どのカード番号（0 から 782 の全部）、どの山札の位置（0 から 832）についても全部である。合法手は順まで比べる。
 
@@ -228,6 +228,8 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 | `minus_card` | 3118 | (2,) | -1 Card のトークンを持っていれば 1 | `minus_card` |
 | `minus_coin` | 3120 | (2,) | -1 コインのトークンを持っていれば 1 | `minus_coin` |
 | `journey_face_down` | 3122 | (2,) | 旅トークンが裏なら 1 | `journey_face_down` |
+| `projects` | 3124 | (2,2) | 各プレイヤーがキューブを置いた Project のカード番号（昇順）。余りは -1 | `projects` |
+| `artifacts` | 3128 | (5,) | Flag、Horn、Key、Lantern、Treasure Chest の持ち主。いなければ -1 | `holder` |
 
 区画の順（`size` と `known` の1つ目の軸）: 手札 P0、手札 P1、山札 P0、山札 P1、捨て札 P0、捨て札 P1、場 P0、場 P1、酒場マット P0、酒場マット P1、脇 P0、脇 P1、Supply、廃棄置き場、Possession廃棄置き場 P0、Possession廃棄置き場 P1（`dominion.layout.ZONES`）。フェイズの番号: 0 Start、1 Action、2 Treasure、3 Buy、4 Night、5 Cleanup（`dominion.layout.PHASES`）。行動の番号: モード `m` は `m`、Stop は 8、カード番号 `c` は `9 + c`（`dominion.FIRST_CARD`）。財宝の決定のモード 0 は、自動で出してよい財宝をまとめて出す（Q-0006、テスト `test_play_all_is_mode_zero_of_the_treasure_decision`）。
 
@@ -251,9 +253,9 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 `Batch.agent_outcome` と `Batch.agent_score`（どちらも (n, 2)）は、`outcome` と `score` をエージェントの順（列 0 が A）に並べ直したものである。
 
-## 版 5
+## 版 6
 
-版 5 の行は、`encode::check_setup` が通す王国（Debt の Overlord、脇に札を置く Way of the Mouse、買った人ごとにトークンを持つ Event の Inheritance、山に付く Trait）を学習側が遊べる形で持ち、進行中のターンの残りと種類、各プレイヤーのトークンを持つ。
+版 6 の行は、`encode::check_setup` が通す王国（Debt の Overlord、脇に札を置く Way of the Mouse、買った人ごとにトークンを持つ Event の Inheritance、山に付く Trait、持ち主のある Project と Artifact）を学習側が遊べる形で持ち、進行中のターンの残りと種類、各プレイヤーのトークンを持つ。
 
 ### 観測が読めるものと、行の欄
 
@@ -262,6 +264,8 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 | `mouse()`: Way of the Mouse が脇に置いたカード | `mouse` |
 | `inherited(p)`: プレイヤー `p` が Inheritance を買ったか、トークンの下のカード | `inherited_bought`、`inherited_card` |
 | ランドスケープの一覧（`landscapes()`） | `landscapes` |
+| `projects(p)`: `p` がキューブを置いた Project | `projects` |
+| `holder(a)`: Artifact の持ち主 | `artifacts` |
 | 各プレイヤーの Debt（`debt(p)`） | `debt` |
 | 各プレイヤーのトークン（`coffers(p)`、`villagers(p)`、`minus_card(p)`、`minus_coin(p)`、`journey_face_down(p)`） | 同じ名前の欄 |
 | `size(Zone::PossessedTrash(p))`、`known(Zone::PossessedTrash(p), c)` | `size`、`known` の区画の15、16番目 |
@@ -273,7 +277,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 | Way の選択（`decision`、`legal`） | 欄を足さない。尋ねるのはターンの構造（フェイズ）、`step` は 2、合法手は Stop（札自身の手順）と Way のカード番号。テスト `a_game_with_a_way_is_accepted_at_setup_and_its_row_carries_the_way` が合法手の2つを確かめる |
 | Event を買う答え（`legal`） | 欄を足さない。Buy の決定の合法手に Event のカード番号。テスト `the_event_is_a_buy_answer_in_the_legal_list` |
 
-### 版 5 の欄の決め方
+### 版 6 の欄の決め方
 
 - 数は整数のまま持つ。プレイヤーごとの欄は、見る人を先にせず席の順（P0、P1）に並べる（`vp`、`discard_top`、`deck_position`、`size` と同じ）。「ない」は -1 である。
 - Debt、ランドスケープの欄も公開である。Debt、ランドスケープ、脇に置いたカード、トークンの下のカードは、どちらのプレイヤーにも見えるので（`observe.rs` の読み手の説明）、行の持つ情報は見る人の観測が持つものを超えない。読み手 `debt` と `landscapes` は、観測の持つ公開の状態をそのまま返す。`State` は触らない。
@@ -286,7 +290,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 - `landscapes` は、対局のランドスケープのカード番号を小さい順に並べ、残りは -1 である（種類の欄と同じ規則。王国を作った順に依らない）。長さは 6 で、エンジンの一覧の容量と同じである。準備が受け入れるランドスケープは、`setup.rs` の `RUNS` に行があるものである。符号化は、そのうち勝利点トークンを与えるものを拒み、ほかは持てる。
 - `inherited_bought` は 1 か 0、`inherited_card` はトークンの下のカード番号で、買っていない時と、置ける札がなかった時は -1 である。2 つに分けたのは、「買った、札はまだない」と「買っていない」を 1 つの欄の符号で分けると、`deck_position` の -1 と -2 の意味（「位置が知られていない」「山札の先」）に、3 つ目の意味を重ねることになるからである。買った人が札を選ぶのは、買ったあとの次の決定で、その間の行は `inherited_bought` が 1、`inherited_card` が -1 である（テスト `a_game_with_inheritance_is_accepted_at_setup_and_its_row_carries_the_purchase`）。
 - Estate がどのターンに Action の札になるかは、行から読める。`inherited_bought[turn_player]` が 1 のターンだけである。
-- `check_setup` はランドスケープ（Way、Event、Trait、Landmark）を拒まない。ただし、選んだ山の列がない Obelisk と、勝利点トークンを与える札のある対局（Tomb、Chariot Race、Sacrifice、Dominate、Ritual、Wedding、Salt the Earth、Monument、Bishop、Collection。Chariot Race は Way of the Mouse の脇の札でも）は、トークンの列がないので拒む（`SetupError::NotEncoded`）。Event の Desperation のある対局は、そのターンに買ったかを示す列がないので拒む。Druid のある対局は3つの Boon の列、Werewolf、Skulk、Cursed Village、Fool のある対局は State の列がないので、同じく拒む。王国のカードも、行に場所がないものは拒む。Watchtower、Tunnel、Den of Sin は、窓が扱う札と、その札がまだ置かれた所にあるかを示す列がないので拒む。Island、Haven、Archive、Gear、Crypt、Native Village（Way の脇の札を含む）と、コストの下げ幅の列がない Highway と Bridge と、ターンの間の獲得のたびに働く効果の列がない Haggler と Hoard である。足りないのは、効果ごとのカード番号と残りの数の列である（欄の一覧は [engine-architecture.md](engine-architecture.md) の「マット、待つ効果の脇の札、「この札」」）。ほかの拒否は、1局の札が 832 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
+- `check_setup` はランドスケープ（Way、Event、Trait、Landmark）を拒まない。ただし、選んだ山の列がない Obelisk と、勝利点トークンを与える札のある対局（Tomb、Chariot Race、Sacrifice、Dominate、Ritual、Wedding、Salt the Earth、Monument、Bishop、Collection。Chariot Race は Way of the Mouse の脇の札でも）は、トークンの列がないので拒む（`SetupError::NotEncoded`）。Event の Desperation のある対局は、そのターンに買ったかを示す列がないので拒む。何種類かの札でできた山（Settlers と Bustling Village、Patrician と Emporium、Castle）のある対局は、山の札の順の列がないので拒む。Druid のある対局は3つの Boon の列、Werewolf、Skulk、Cursed Village、Fool のある対局は State の列がないので、同じく拒む。王国のカードも、行に場所がないものは拒む。Watchtower、Tunnel、Den of Sin は、窓が扱う札と、その札がまだ置かれた所にあるかを示す列がないので拒む。Island、Haven、Archive、Gear、Crypt、Native Village（Way の脇の札を含む）と、コストの下げ幅の列がない Highway と Bridge と、ターンの間の獲得のたびに働く効果の列がない Haggler と Hoard である。足りないのは、効果ごとのカード番号と残りの数の列である（欄の一覧は [engine-architecture.md](engine-architecture.md) の「マット、待つ効果の脇の札、「この札」」）。ほかの拒否は、1局の札が 832 枚を超える対局と、種類が 63 を超える王国（準備が拒む）である。Python の準備の失敗のメッセージは、足りない数と収まる数に、呼び出し側ができること（もっと少ない王国を名指す）を足している。
 
 ### 比べ方（往復の確かめ）
 
@@ -294,11 +298,11 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 `lossless` は、環境と同じターンの上限（`DEFAULT_TURN_LIMIT`）で対局を止めて `limited` に数え、`limited` が対局の `MAX_LIMITED_PERCENT` を超える時に失敗にする。上限の中で `DECISION_CAP` に届く対局（終わらないターン）と符号化の誤りは `capped` に数え、1 局でも失敗にする（テスト `a_game_past_the_turn_limit_is_limited_in_the_lossless_tally`、`a_game_at_the_decision_cap_within_the_turn_limit_is_capped_and_fails`）。上限に届く対局がなぜ起きるかは [capped-games.md](../research/capped-games.md) にある。
 
-### 行に入れないもの（版 5）
+### 行に入れないもの（版 6）
 
 - 見る人のログ（`engine/src/view.rs`）は、行に入れない。形が学習側の作りに依り、まだ決まっていない。
 - 行動空間は 792 である。山札の位置（`DECK`）は 832 で、全部の拡張の1局の上限 771 枚（[engine-architecture.md](engine-architecture.md) の「1局の札の総数」）を 64 の倍数に切り上げた値なので、拡張が増えても広げない。512 では足りない。832 枚を超える対局は準備が拒む。
-- 観測が読み手を持たないものは、行にもない。次の節「版 5 が持たないもの」が一覧で、必要なら観測の単位が読み手を足し、後の版で欄を足す。
+- 観測が読み手を持たないものは、行にもない。次の節「版 6 が持たないもの」が一覧で、必要なら観測の単位が読み手を足し、後の版で欄を足す。
 
 ### 後の版の足し方
 
@@ -327,7 +331,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 どちらの層も CI の `ci/checks/40-python.sh` が動かす。数は王国の候補とコードで変わるので、ここには書かず、検査の言うことと動かすコマンドを書く。
 
-Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は `selfcheck::KINGDOM_CARDS`（Pooka より前に動いた王国カード 33 枚）。`full` は番号のある候補ではなく、準備が受け入れる全部の札（`selfcheck::EVERY_CARD`）から、その札を入れた対局を `encode::check_setup` が断るものを除いた候補で、実行のたびに計算する（`batchcheck::full_pool`）ので、足した札は一覧を直さずに入る。CI（`ci/checks/40-python.sh`）はこれを使う。除いた札は理由とともに出す。今の除外は Archive、Bishop、Bridge、Chariot Race、Collection、Crypt、Cursed Village、Desperation、Dominate、Druid、Fool、Gear、Haggler、Haven、Highway、Hoard、Island、Monument、Native Village、Obelisk、Ritual、Sacrifice、Salt the Earth、Skulk、Tomb、Wedding、Werewolf である）:
+Rust の検査（`cd engine && cargo run --release --locked --example batch -- check <lossless の局数> <sampled と opening の組> ... <seed> [候補の数]`、1つでも失敗すれば終了コード 1。候補の既定は `selfcheck::KINGDOM_CARDS`（Pooka より前に動いた王国カード 33 枚）。`full` は番号のある候補ではなく、準備が受け入れる全部の札（`selfcheck::EVERY_CARD`）から、その札を入れた対局を `encode::check_setup` が断るものを除いた候補で、実行のたびに計算する（`batchcheck::full_pool`）ので、足した札は一覧を直さずに入る。CI（`ci/checks/40-python.sh`）はこれを使う。除いた札は理由とともに出す。今の除外は Archive、Bishop、Bridge、Chariot Race、Collection、Crypt、Cursed Village、Desperation、Dominate、Druid、Fool、Gear、Haggler、Haven、Highway、Hoard、Island、Monument、Native Village、Obelisk、Ritual、Sacrifice、Salt the Earth、Skulk、Tomb、Wedding、Werewolf と、何種類かの札でできた山の名前の札 Settlers、Patrician、Humble Castle である）:
 
 - `lossless`: 乱数の対局の毎回の決定で、決める人の観測、同じ決定での相手の観測、終わった後の観測を符号化し、全部の読み手が行から作り直した値が観測と等しいこと。`auto_single` は偶数番の対局で真、奇数番で偽である。終わりの条件が場札の上で成り立った後に次のターンへ進んだ対局は `past_end` に数える。`differences`、`capped`、`unreached`、`past_end` のどれかが 0 でないか、`limited` が割合の線を超えれば失敗する。
 - `two_worlds`: 隠れた情報が行に入らないこと。本物の状態と、決める人の観測から `determinize` した状態の組（`sampled`）、先手の引く札を共通の乱数、後手の引く札を世界ごとの乱数から取った2つの対局の最初の決定の組（`opening`）で、`actor_row` が書いた行と印がバイト単位で等しい。
@@ -346,7 +350,7 @@ Python のテスト（`cd python && uv run --locked pytest -q`）:
 - 誤った使い方: `test_misuse.py` が、合法でない行動（`IllegalActionError`、行と対局の番号）、長さと形の違う行動（`ValueError`）、整数でない行動と型の違う出力の配列（`TypeError`）、`reset` の前の `step`（`RuntimeError`）、終わった取っ手の `step`（`GameOverError`）を確かめ、どの時も後で正しい呼び出しが通ることを確かめる。
 - 例: `examples/match.py` は BigMoney と Uniform を戦わせる（CI は `--games 2000 --rows 256 --seed 1`）。結果はテスト `test_big_money_beats_uniform_and_seats_alternate` が確かめる。
 - 王国の一覧と局面を置くこと: `test_place.py` が、一覧にない王国が 3,000 局で1度も出ないこと、置いた局面の行が元の `Game` の `observe` とバイト単位で等しく、置いた対局が同じ種の `determinize` と同じに進むこと、ほかの行が動かないこと、断られた `place` が何も変えないことを確かめる。Rust の `a_placed_position_shows_its_source_s_row_and_deals_only_what_its_player_cannot_know` は、両方が見た山札の上の2枚と、公開で手札に入った札が、200 の種のどの配り直しでもそこにあることを確かめる。
-- README: 例の実行、`rust-version` の行、`actions` の写しの数、版 5 が持たないものの一覧（`test_readme.py`）。この文書の表と一覧は `test_design_document.py` が比べる。
+- README: 例の実行、`rust-version` の行、`actions` の写しの数、版 6 が持たないものの一覧（`test_readme.py`）。この文書の表と一覧は `test_design_document.py` が比べる。
 - 操られるターンと Outpost のターン: 行はターンの種類を `turn_kind` に持つが、テストは符号化に依らない確かめにするために、`python/tests/possession.py` の `TurnKinds` が `VecEnv.debug_true_state` の文字列から、対局とターンの番号ごとに1回読む。`test_every_row_of_a_possessed_or_outpost_turn_is_what_its_decider_observes` は、操られるターンと Outpost のターンの全部の行と mask を、`sample_game(i, seed).observe(seat)` と `debug_true_game(i, 0).observe(seat)` とバイトで比べる。`test_act_split_and_join_give_every_row_to_the_agent_that_decides_it` は、`act(..., with_ids=True)` の方策に渡る行が `actor` の席のエージェントのものだけであることと、`split` と `join` が同じ行に戻すことを確かめる。`test_play_tallies_games_with_possessed_turns_as_an_independent_count_of_the_arrays` は、`play` の `Tally` を結果の配列と `game_seeds` の席だけから数えた `Tally` と比べる。王国 `attacks` は操る人が自分への攻撃に答える行を作り、`possessed` が見つけられないその行に届くのはここだけである。
 - テストが行にどれだけ届くかは、`python/tests/reach_report.py`（pytest のプラグイン）が、各テストが見せられた行と `observe` の呼び出しをターンの種類ごとに数える（`cd python && PYTHONPATH=tests REACH_OUT=<file> uv run --locked pytest -q -p reach_report -p no:cacheprovider --deselect tests/test_agents.py::test_step_releases_the_gil`）。数えるのは見せられた行で、テストが調べる行の上限である。0 は正確である。
 
@@ -389,15 +393,15 @@ Rust の駆動（`cd engine && ./target/release/examples/batch speed <行の数>
 
 ## エンジンに足りない読み手
 
-観測の公開の読み手がないので、次のものは符号化に入っていない。学習側が要るなら、観測の単位が公開の読み手を足し、符号化の版を上げて欄を足す。行に入らないものの全部の一覧は、次の節「版 5 が持たないもの」にある。以下は、その一覧にない、読み手が足りないことで、速さと探索のためのものも含む。
+観測の公開の読み手がないので、次のものは符号化に入っていない。学習側が要るなら、観測の単位が公開の読み手を足し、符号化の版を上げて欄を足す。行に入らないものの全部の一覧は、次の節「版 6 が持たないもの」にある。以下は、その一覧にない、読み手が足りないことで、速さと探索のためのものも含む。
 
 - 対局の種類の一覧。今は全部のカード番号を調べる（上の「種類の欄」）。
 - 区画ごとの全種類の枚数をまとめて返す読み手。今は種類ごと、区画ごとに `known` を呼ぶ。符号化は行を書く時間で最も大きい部分である（[speed.md](speed.md)）。そのうち `known` の呼び出しの分は、呼び出しが inline されて `sample` のプロファイルでも分けられず、測っていない。
 - 財宝の決定のまとめて出すモードの番号（`TreasureAnswer::PLAY_ALL_MODE`、今は `pub(crate)`）。Python の `dominion.policies.PLAY_ALL` は 0 を書き、テストが意味を確かめる。
 
-## 版 5 が持たないもの
+## 版 6 が持たないもの
 
-README の「What encoding version 5 does not carry」と同じ一覧である。観測の公開の読み手が返さないので、行にない。各群の括弧は、エンジンの型の名前である。README の一覧と、この一覧の括弧の名前は、テスト `test_design_document.py::test_the_list_of_what_version_5_does_not_carry_is_the_readmes` が等しいことを確かめる（群の数は7）。
+README の「What encoding version 6 does not carry」と同じ一覧である。観測の公開の読み手が返さないので、行にない。各群の括弧は、エンジンの型の名前である。README の一覧と、この一覧の括弧の名前は、テスト `test_design_document.py::test_the_list_of_what_version_6_does_not_carry_is_the_readmes` が等しいことを確かめる（群の数は7）。
 
 - ターン（`Turn`、`returned`、`return_first`）: 前のターンが決定を返さなかったかを示す A1 の印と、Highway と Bridge がこのターンにコストを下げた幅（`cheaper`）。残る Action、Buy、コイン、Potion と、ターンの種類は行にある。
 - トークンと待っている効果（`Tokens`、`Pending`）: 勝利点トークン、State、ターンの終わりまで持つ Boon、使った Event、同点の時に比べる各プレイヤーのふつうのターンの数、あとで動く効果。場の札は行にあるが、どれが Clean-up の後も場に残るか（Caravan、Outpost、それを使った Throne Room、King's Court、King's Cache）と、Caravan が持ち主の次のターンの始めに1枚引くことは行にない。方策は、次のターンの始めに効果が動くことを行から知れない。`check_setup` が通す王国カードでは、Cobbler、Raider、Merchant、Caravan、Outpost、Fishing Village、Merchant Ship、Wharf、Sea Witch、Tactician、Tide Pools、Astrolabe、Barge、Rope、Longship、Enlarge、Dungeon、Amulet が待っている項目を作る。Bard、Idol、Pixie が持ち込む The River's Gift も、ターンの終わりの引きを待つ項目を作る。Way of the Squirrel も、ターンの終わりの引きを待つ項目を作る。
@@ -405,14 +409,14 @@ README の「What encoding version 5 does not carry」と同じ一覧である�
 - 山札と自分の札について知られていること（`Seen`、`own_unseen`）: 山札のどの位置を誰が見たか、見る人自身の手札と捨て札のうち相手が知っているもの（印）、見る人自身の山札が、順の決まっていない札と、シャッフルで順が決まったが誰も見ていない位置にどう分かれるか。方策は、相手が自分の手札について何を推せるかを知れない。
 - フレーム（`Stack`、`unreached`）: 止まっているカードの効果の公開の欄と、観測が隠せなかったフレームの欄の数（`Observation::unreached`。準備が受け入れるカードのどの決定でも 0 で、バッチの検査は 0 でなければ落ちる）。方策は尋ねられている決定（`asker`、`step`）は見えるが、尋ねた効果が持っているものは見えない。
 - 待っている追加ターン（`ExtraTurns`）: 追加ターンの列と、このターンに Possession を使って次に操るターンが来るという印。Outpost と Possession がこれらを作る。今のターンの種類は `turn_kind` に、このターンに Outpost 自身の指示を実行したことは `outpost_played` にある。行から分からないのは、この後にどの追加ターンが待っているかである。
-- ほかの種類の山（`FateDecks`）: Boon と Hex の山と、その捨て札の山。方策は、どの Boon と Hex が残っているかを数えられない。使うカードは、Boon が Bard、Druid、Idol、Pixie、Fool、Hex が Werewolf、Skulk、Cursed Village で、`check_setup` は Druid、Fool と Hex の 3 枚のある対局を拒む。Bard、Idol、Pixie の対局の行は、残りの Boon を持たない。Obelisk が準備で引いた山（`Observation::obelisk`）も持たない。Obelisk のある対局も `check_setup` が拒む。
+- ほかの種類の山（`FateDecks`）: Boon と Hex の山と、その捨て札の山。方策は、どの Boon と Hex が残っているかを数えられない。使うカードは、Boon が Bard、Druid、Idol、Pixie、Fool、Hex が Werewolf、Skulk、Cursed Village で、`check_setup` は Druid、Fool と Hex の 3 枚のある対局を拒む。Bard、Idol、Pixie の対局の行は、残りの Boon を持たない。Obelisk が準備で引いた山（`Observation::obelisk`）も持たない。Obelisk のある対局も `check_setup` が拒む。何種類かの札でできた山の札の順（`Observation::pile`）も持たない。Settlers、Patrician、Humble Castle の山のある対局は `check_setup` が拒む。
 
 方策にとっての意味は、集合を選ぶ途中で何を選んだかを覚えておく必要があること、待っている効果と追加ターンは場の札（場に残る Caravan と Outpost）と `turn_played` から推すしかないこと、同点の時にどちらが勝つかをふつうのターンの数から確かめられないことである。後の版でこれらを足す時は、欄を末尾に足す。行は `dominion.layout` で名前から読み、決まった位置で読まない。
 
 ## 限界と次の単位へ
 
 - 呼び出しの間隔は、上の節のとおり方策が使ってはいけない情報である。守るのは方策を書く人で、型も検査も守らない。
-- 行は、観測の公開の読み手が返すものだけを持つ。持たないものの全部の一覧と、方策にとっての意味は「版 5 が持たないもの」にある。
+- 行は、観測の公開の読み手が返すものだけを持つ。持たないものの全部の一覧と、方策にとっての意味は「版 6 が持たないもの」にある。
 - 2人戦を前提にした形: `vp`、`discard_top`、`deck_position` の 2、区画の 16（プレイヤーごとの7区画の2人分と、Supply と廃棄置き場）、`seat`、`seat_a`、`score` と `outcome` の 2。エンジンも `Player::COUNT` が 2 である（ADR 0001）。3人以上を扱う時は、版を上げて形を変える。
 - `random_kingdoms` の候補（`accepted_kingdom_cards`）は、準備が受け入れ、`check_setup` も通すカードである。そのようなカードが増えると何もしなくても増え、Potion や Heirloom のような種類も `Kinds::of` が見つける。準備は種類が 63 を超える王国を拒む（ADR 0010）ので、行の欄は足りる。Boon、Hex、State は種類でないので、今の行に出ない（State を持ちうる対局と Druid のある対局は `check_setup` が拒む）。ランドスケープは `landscapes` が持つ。
 - 終わらない対局: `VecEnv` と `Game` はターンの上限（`turn_limit`、既定 1,000）でその対局を終える（上の 11）。上限で終わった対局の点は、打ち切った時の点である。

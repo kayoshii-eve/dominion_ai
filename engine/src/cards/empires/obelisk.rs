@@ -1,6 +1,6 @@
 //! A Landmark. At game end, 2 points for each card a player has from the pile chosen at setup,
-//! one of the Action Supply piles (Dominion-Empires-Rules p.13). The pile is a kind: no split
-//! pile runs yet.
+//! one of the Action Supply piles (Dominion-Empires-Rules p.13): of a split pile, for the cards of
+//! both kinds.
 
 use crate::card::prelude::*;
 
@@ -12,7 +12,7 @@ impl Behavior for Obelisk {
 }
 
 fn score(s: &State, p: Player) -> i16 {
-    s.obelisk_pile().map_or(0, |k| 2 * s.owned_of(p, k) as i16)
+    s.obelisk_pile().map_or(0, |pile| 2 * s.owned_of_pile(p, pile) as i16)
 }
 
 frames!(Obelisk => enum Frame {});
@@ -56,12 +56,22 @@ mod tests {
         assert_eq!(g.landmark_vp(), [6, 0]);
     }
 
-    /// A row of encoding version 5 has no field for the pile.
+    /// Of a pile of two kinds the cards of both count, though the pile goes by the first alone.
+    #[test]
+    fn both_kinds_of_a_split_pile_count() {
+        let mut g = Game::of(kingdom(&["Settlers", "Gardens"]), Rules::default(), 17);
+        assert_eq!(chosen(&g), Some(id::SETTLERS));
+        g.arrange(P0, &[id::SETTLERS], &[id::BUSTLING_VILLAGE], &[], &[id::BUSTLING_VILLAGE]);
+        g.arrange(P1, &[id::BUSTLING_VILLAGE], &[id::COPPER], &[], &[]);
+        assert_eq!(g.landmark_vp(), [6, 2]);
+    }
+
+    /// A row of encoding version 6 has no field for the pile.
     #[test]
     fn the_encoding_refuses_obelisk_for_its_pile() {
         let g = Game::of(kingdom(&["Village"]), Rules::default(), 17);
         let refused = crate::encode::check_setup(&g.s.observe(P0));
-        let why = "encoding version 5 has no field for Obelisk's pile";
+        let why = "encoding version 6 has no field for Obelisk's pile";
         assert_eq!(refused, Err(SetupError::NotEncoded { card: id::OBELISK, why }));
     }
 

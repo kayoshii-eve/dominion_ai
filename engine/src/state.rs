@@ -4,7 +4,7 @@ use crate::card::{Me, This, TraitRule};
 use crate::cards::Impl;
 use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
-use crate::ids::{id, info, CardId, Cost, Player, Slot, StateCard, Types};
+use crate::ids::{id, info, Artifact, CardId, Cost, Held, Player, Slot, StateCard, Types};
 use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When, Window};
 use crate::zones::{Group, Loc, PlayRef, Zones, IN_PLAY_CAP};
 
@@ -14,11 +14,11 @@ use crate::zones::{Group, Loc, PlayRef, Zones, IN_PLAY_CAP};
 /// unknown marker (`zones::Cell`).
 pub(crate) const MAX_KINDS: usize = 63;
 /// Deepest stack of paused computations. `Steps::flush` checks it at run time, and setup refuses
-/// a kingdom whose `Kingdom::stack_bound` passes it. 512 holds the 477 frames of the full game's
-/// worst kingdom under the conservative rule (design document, the capacity of the frame stack);
+/// a kingdom whose `Kingdom::stack_bound` passes it. 800 holds the largest kingdom a search
+/// found, 776 frames (docs/design/kernel-extensions.md); no kingdom comes near it in play;
 /// the test `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` (`setup.rs`) fails when a
 /// card unit's row puts a legal kingdom over it.
-pub(crate) const STACK_CAP: usize = 512;
+pub(crate) const STACK_CAP: usize = 800;
 /// Distinct pending effects alive at once. Identical ones merge into one entry with a count,
 /// so the bound is the number of distinct (player, timing, frame) values. The setup bound
 /// (`Kingdom::pending_bound`) is the kernel unit's work.
@@ -153,10 +153,10 @@ impl State {
         self.landscapes.traits.items[i].0 = to;
     }
 
-    /// The rules of the Traits on pile `s`, for a card of kind `s` wherever it is and whoever has
+    /// The rules of the Traits on the pile of `s`, for a card of kind `s` wherever it is and whoever has
     /// it, also when the pile is empty (DomPlunder p.4).
     pub(crate) fn traits_of(&self, s: Slot) -> impl Iterator<Item = TraitRule> + '_ {
-        let on = self.landscapes.traits.as_slice().iter().filter(move |&&(pile, _)| pile == s);
+        let on = self.landscapes.traits.as_slice().iter().filter(move |&&(pile, _)| pile == self.pile_of(s));
         on.filter_map(|&(_, i)| Impl::of(self.landscape_id(i)).and_then(Impl::trait_rule))
     }
 
@@ -271,6 +271,11 @@ impl State {
         u16::from(self.zones.owned(p).get(k))
     }
 
+    /// `owned`'s cards from the pile that `pile` names, of every kind it holds (Obelisk).
+    pub(crate) fn owned_of_pile(&self, p: Player, pile: Slot) -> u16 {
+        self.zones.kinds_of_pile(pile).map(|k| self.owned_of(p, k)).sum()
+    }
+
     /// `owned`'s cards with type `t` as printed, whatever the turn in progress makes of them
     /// (Vineyard: an Estate under Inheritance is no Action at the end of the game).
     pub(crate) fn owned_printed(&self, p: Player, t: Types) -> u16 {
@@ -304,10 +309,6 @@ impl State {
     /// Supply (Cursed Gold, the Mouse's card) are not piles (Poacher, Dominion2nd p.13).
     pub(crate) fn empty_supply_piles(&self) -> u8 {
         self.zones.empty_supply_piles()
-    }
-
-    pub(crate) fn turn_player(&self) -> Player {
-        self.turn.player
     }
 
     /// The card `me`'s instructions call "this" is still in play, where the play put it.
@@ -347,9 +348,34 @@ impl State {
         self.tokens[p.index()].inherited
     }
 
-    /// Whether `k` is the kind of a Supply pile, not one beside it.
+    /// Whether `k` can be had from the Supply, while a copy is left: the kind of a Supply pile, not
+    /// one beside it, and of a pile of several kinds only the card on top now. Every choice of a
+    /// card or a pile of the Supply asks this.
     pub(crate) fn in_supply(&self, k: Slot) -> bool {
         self.zones.in_supply(k)
+    }
+
+    /// The kind that names the pile of `k`, for what belongs to the whole pile (a Trait, Obelisk's
+    /// choice, a pile gained from already): of a split pile the card on top as the game starts.
+    pub(crate) fn pile_of(&self, k: Slot) -> Slot {
+        self.zones.pile_of(k)
+    }
+
+    /// The printed types of the pile of `k` itself, not of its card on top now: those of the
+    /// pile's heading card (Dominion-Empires-Rules p.5).
+    pub(crate) fn pile_types(&self, k: Slot) -> Types {
+        crate::setup::pile_types(self.id(self.pile_of(k)))
+    }
+
+    /// The player whose turn it is; of a possessed turn, the possessed player.
+    pub(crate) fn turn_player(&self) -> Player {
+        self.turn.player
+    }
+
+    /// Whether "this" is still in play as this play left it (Small Castle). Never for a card
+    /// played where it lies.
+    pub(crate) fn this_in_play(&self, me: Me) -> bool {
+        matches!(me.this, This::InPlay(r) if self.zones.find(r).is_some())
     }
 
     /// Whether "this" can go back to its pile: still in play as this play left it, and of a kind
@@ -372,7 +398,7 @@ impl State {
             Source::Pending(i) => self.pending.card_id(i),
             Source::Group(g) => self.id(self.pending.group(g).expect("a group whose effect waits").card),
             Source::Landscape(i) => self.landscape_id(i),
-            Source::State(st) => st.card(),
+            Source::Held(h) => h.card(),
             Source::PossessedTrash => id::POSSESSION,
         }
     }
@@ -404,6 +430,39 @@ impl State {
 
     pub(crate) fn holds_state(&self, p: Player, st: StateCard) -> bool {
         self.tokens[p.index()].states & st.bit() != 0
+    }
+
+    /// Who holds an Artifact, public to both players.
+    pub(crate) fn holder(&self, a: Artifact) -> Option<Player> {
+        self.landscapes.artifacts[a as usize]
+    }
+
+    /// The States and Artifacts `p` holds.
+    pub(crate) fn held(&self, p: Player) -> impl Iterator<Item = Held> + '_ {
+        let states = StateCard::ALL.into_iter().filter(move |&st| self.holds_state(p, st)).map(Held::State);
+        states.chain(Artifact::ALL.into_iter().filter(move |&a| self.holder(a) == Some(p)).map(Held::Artifact))
+    }
+
+    /// False only when `held(p)` is empty, at less cost than running it.
+    pub(crate) fn holds_any(&self, p: Player) -> bool {
+        self.tokens[p.index()].states != 0 || self.landscapes.artifacts != [None; Artifact::COUNT]
+    }
+
+    /// The index of a landscape of this game (`Plan::trash_unheard`).
+    pub(crate) fn landscape_index(&self, c: CardId) -> Option<u8> {
+        self.landscapes.ids.as_slice().iter().position(|&l| l == c).map(|i| i as u8)
+    }
+
+    /// Whether `p` has a cube on the landscape at index `l`.
+    pub(crate) fn owns(&self, p: Player, l: u8) -> bool {
+        self.tokens[p.index()].projects >> l & 1 != 0
+    }
+
+    /// Whether `p` owns the Project `c`: for a Project whose rule no window offers (Canal lowers
+    /// costs in `cost_of`). A Project with a trigger needs no question: `Live::Owned` asks it.
+    #[allow(dead_code, reason = "a read for the card units that wait for the Projects")]
+    pub(crate) fn owns_project(&self, p: Player, c: CardId) -> bool {
+        self.landscape_index(c).is_some_and(|l| self.owns(p, l))
     }
 
     /// Cards picked so far by `p`'s set pick in progress.
@@ -875,6 +934,8 @@ impl Pending {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Landscapes {
     pub(crate) ids: Inline<CardId, 6>,
+    /// A bit per landscape index, set at setup for one with a trigger.
+    pub(crate) triggers: u8,
     /// Way of the Mouse's set-aside card. The card itself is an identity record in the
     /// set-aside zone, seen by both players.
     pub(crate) mouse: Option<Slot>,
@@ -883,14 +944,19 @@ pub(crate) struct Landscapes {
     pub(crate) traits: Inline<(Slot, u8), 2>,
     /// Obelisk's pile, by its kind, chosen at setup.
     pub(crate) obelisk: Option<Slot>,
+    /// Who holds each Artifact, by `Artifact`: one player or nobody. One that is not in the game
+    /// is held by nobody.
+    pub(crate) artifacts: [Option<Player>; Artifact::COUNT],
 }
 
 impl Landscapes {
     pub(in crate::kernel) const NONE: Landscapes = Landscapes {
         ids: Inline::filled(CardId(0)),
+        triggers: 0,
         mouse: None,
         traits: Inline::filled((Slot::FIRST, 0)),
         obelisk: None,
+        artifacts: [None; Artifact::COUNT],
     };
 }
 
@@ -932,6 +998,8 @@ pub(crate) struct Tokens {
     /// Events used up, a bit per landscape index: once-per-game ones for good, once-per-turn
     /// ones until the turn ends.
     pub(crate) events_used: u8,
+    /// Projects with this player's cube, a bit per landscape index: for good.
+    pub(crate) projects: u8,
     /// Turns taken that count for the tie-breaker: extra turns do not
     /// (Dominion2nd p.6, Dominion-Alchemy-Rules p.6).
     pub(crate) normal_turns: u16,
@@ -944,6 +1012,14 @@ impl Tokens {
     pub(crate) const MINUS_COIN: u8 = 2;
     /// The Journey token lies face down. It starts face up.
     pub(crate) const JOURNEY_DOWN: u8 = 4;
+    /// Cubes a player has for the whole game, however many Projects are in it
+    /// (Dominion-Renaissance-Rules p.3).
+    pub(crate) const CUBES: u32 = 2;
+
+    /// Whether the player can put a cube on the Project at landscape index `l`.
+    pub(crate) fn takes_project(&self, l: usize) -> bool {
+        self.projects >> l & 1 == 0 && self.projects.count_ones() < Tokens::CUBES
+    }
 }
 
 /// A player's Inheritance. Bought with no card when none qualified: the player's turns still
@@ -1006,6 +1082,15 @@ impl<T: Copy, const N: usize> Inline<T, N> {
 
     pub(crate) fn last(&self) -> Option<&T> {
         self.as_slice().last()
+    }
+
+    /// `pop` for item types without a `Default`: the freed item becomes `fill` again, the value
+    /// the list was `filled` with.
+    pub(crate) fn pop_filled(&mut self, fill: T) -> Option<T> {
+        let x = *self.last()?;
+        self.len -= 1;
+        self.items[self.len()] = fill;
+        Some(x)
     }
 }
 

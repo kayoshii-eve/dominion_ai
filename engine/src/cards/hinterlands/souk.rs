@@ -138,6 +138,38 @@ mod tests {
         assert!(g.max.stack > 16 && g.max.stack <= bound, "{} frames, bound {bound}", g.max.stack);
     }
 
+    /// The same with Sewers, which trashes one more over each of those windows. Which source of a
+    /// window goes first and what each pick takes change the depth, so the choices are drawn.
+    #[test]
+    fn a_cheap_souk_with_sewers_stays_within_the_stack_bound() {
+        let k = Kingdom::from_names(&["Souk", "Catacombs"], &["Sewers"]).expect("cards the loop runs");
+        let bound = k.with_trait("Cheap", "Souk").expect("a pile that takes the Trait").stack_bound();
+        let hand = [[id::CATACOMBS; 8], [id::COPPER; 8]].concat();
+        let (mut deepest, mut seed) = (0, 0x2545f4914f6cdd1du64);
+        for _ in 0..300 {
+            let mut g = Game::traits(&["Souk", "Catacombs"], &["Sewers"], &[("Cheap", "Souk")]);
+            g.own(P0, id::SEWERS);
+            g.arrange(P0, &hand, &[id::COPPER; 5], &[], &[]);
+            g.action_phase();
+            g.until(P0, Phase::Buy);
+            g.add_coins(6);
+            g.step(card(id::SOUK));
+            // A window of the Buy phase asks under the phase's name too, one step on.
+            while g.asks().is_some_and(|a| (a.1, a.2) != (Asker::Turn(Phase::Buy), 0)) {
+                let legal = g.legal();
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                let next = [id::SEWERS, id::SOUK, id::CATACOMBS].map(card).into_iter().find(|c| legal.contains(c));
+                let drawn = legal[(seed >> 8) as usize % legal.len()];
+                g.step(next.filter(|_| seed % 4 != 0).unwrap_or(drawn));
+            }
+            deepest = deepest.max(g.max.stack);
+        }
+        println!("Sewers and Cheap Souks: {deepest} frames, bound {bound}");
+        assert!(deepest > 16 && deepest <= bound, "{deepest} frames, bound {bound}");
+    }
+
     /// Debt is paid with the seven coins before the hand takes its part (Q-0021).
     #[test]
     fn debt_is_paid_between_the_coins_given_and_the_coins_lost() {

@@ -37,7 +37,7 @@ use core::marker::PhantomData;
 use crate::cards::CardFrame;
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
-use crate::ids::{Boon, CardId, Player, Slot, StateCard, Types};
+use crate::ids::{Artifact, Boon, CardId, Held, Player, Slot, StateCard, Types};
 use crate::state::{GroupEffect, Policy, State};
 use crate::turn::{Act, Counter, Drawing, EngineFrame, Flag, GainTo, MayAct, Source, Step, TakeTo, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
@@ -66,7 +66,8 @@ pub(crate) trait Behavior: Sized + 'static {
     /// A card whose play keeps a group of set-aside cards (`Plan::keep_group`): what it does at
     /// the start of each of the owner's next turns, while the group holds a card.
     const GROUP: Option<GroupFn<Self>> = None;
-    /// Event, Project: what buying it does.
+    /// Event: what buying it does. A Project does nothing at once: buying it puts the player's cube
+    /// on it (`turn::buy_landscape`), and `TRIGGERS` that are `Live::Owned` do the rest.
     const BUY: Option<BuyFn<Self>> = None;
     /// Event: can be bought once per game by each player (Inheritance).
     const ONCE_PER_GAME: bool = false;
@@ -94,8 +95,8 @@ pub(crate) trait Behavior: Sized + 'static {
     /// Reactions, Reserve calls, Landmark triggers, the start-of-Buy-phase rule of a State.
     const TRIGGERS: &'static [Trigger<Self>] = &[];
     /// Whether an event concerns the card's triggers in a zone; none: every event at their timing
-    /// does (Royal Carriage: only an Action still in play). Not read for `Live::Moved`, `Table`
-    /// and `Held`.
+    /// does (Royal Carriage: only an Action still in play). Read for a landscape too (Sewers: only
+    /// while its owner has a card in hand); not for `Live::Moved` and `Held`.
     const WANTS: Option<WantsFn> = None;
     /// Kinds this card brings into the game beside its own pile, in the one place setup reads
     /// (B9): an Heirloom that replaces a starting Copper, or a non-Supply pile it gains from.
@@ -169,12 +170,23 @@ pub(crate) enum Companion {
     Heirloom(CardId),
     /// A non-Supply pile set out beside the Supply.
     Pile(CardId),
+    /// An Artifact the card gives; nobody holds it at first. It is no kind.
+    Artifact(Artifact),
 }
 
 impl Companion {
     pub(crate) fn card(self) -> CardId {
         match self {
             Companion::Heirloom(c) | Companion::Pile(c) => c,
+            Companion::Artifact(a) => a.card(),
+        }
+    }
+
+    /// The kind it adds to the game, if it is a card.
+    pub(crate) fn kind(self) -> Option<CardId> {
+        match self {
+            Companion::Heirloom(c) | Companion::Pile(c) => Some(c),
+            Companion::Artifact(_) => None,
         }
     }
 }
@@ -219,10 +231,14 @@ pub(crate) enum Live {
     InPlay,
     /// On the Tavern mat. Choosing it calls the card into play first (`turn::fire`).
     Tavern,
-    /// Landscapes in the game (Tomb).
+    /// Landscapes in the game, for both players (Tomb; an Ally, whose `WANTS` asks for a Favor to
+    /// spend, and a Prophecy, whose `WANTS` asks whether it has come true, when those run).
     Table,
-    /// A State, for a player who holds this side of it (Deluded, Envious).
-    Held(StateCard),
+    /// A Project, for a player who has a cube on it (Barracks, Sewers). A start-of-turn trigger
+    /// of one bought this turn first acts at its owner's next turn: this turn's window is over.
+    Owned,
+    /// A State or an Artifact, for the player who holds it (Deluded, Envious, Key).
+    Held(Held),
 }
 
 impl Live {
@@ -745,7 +761,13 @@ impl<'a, C> Plan<'a, C> {
     }
 
     pub(crate) fn trash(&mut self, p: Player, card: Slot, from: Loc) -> Did<'_, 'a, C> {
-        self.step(Step::Trash { player: p, card, from })
+        self.step(Step::Trash { player: p, card, from, unheard: None })
+    }
+
+    /// A trash that the landscape at index `by`, whose text it is, does not act on
+    /// (`State::landscape_index`; Sewers). Everything else that acts on a trash does.
+    pub(crate) fn trash_unheard(&mut self, p: Player, card: Slot, from: Loc, by: Option<u8>) -> Did<'_, 'a, C> {
+        self.step(Step::Trash { player: p, card, from, unheard: by })
     }
 
     pub(crate) fn discard(&mut self, p: Player, card: Slot, from: Loc) -> Did<'_, 'a, C> {
@@ -772,6 +794,12 @@ impl<'a, C> Plan<'a, C> {
     /// so both players know them (Bad Omens' Coppers).
     pub(crate) fn discard_to_deck_shown(&mut self, p: Player, card: Slot, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::DiscardToDeckShown { player: p, card, n })
+    }
+
+    /// A card of `p`'s discard pile, chosen after `look_discard`, to `p`'s hand, revealed
+    /// (Settlers, Bustling Village). Both players know it there.
+    pub(crate) fn discard_to_hand(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::DiscardToHand { player: p, card })
     }
 
     /// Hand to the open set-aside group, face up.
@@ -863,15 +891,16 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::DeckToDiscard { player: p })
     }
 
-    /// `discard_selected` with every card shown to both players (Shepherd).
-    pub(crate) fn discard_shown(&mut self, sel: Selection) -> Spent {
-        self.step(Step::DiscardShown { from: sel.from });
-        Spent(())
-    }
-
     pub(crate) fn discard_selected(&mut self, sel: Selection) -> Spent {
         let from = sel.from;
         self.step(Step::DiscardSelected { from });
+        Spent::of(sel)
+    }
+
+    /// `discard_selected` with every card shown to both players (Shepherd, Opulent Castle).
+    pub(crate) fn discard_selected_shown(&mut self, sel: Selection) -> Spent {
+        let from = sel.from;
+        self.step(Step::DiscardShown { from });
         Spent::of(sel)
     }
 
@@ -1033,6 +1062,14 @@ impl<'a, C> Plan<'a, C> {
     /// `p` returns a State it holds (Deluded and Envious at the start of the Buy phase).
     pub(crate) fn return_state(&mut self, p: Player, state: StateCard) -> Did<'_, 'a, C> {
         self.step(Step::ReturnState { player: p, state })
+    }
+
+    /// `p` takes an Artifact, from the other player when they hold it (Flag Bearer). Nothing
+    /// happens when `p` holds it already. The card that gives one lists it in `COMPANIONS`; what
+    /// it does is in the Artifact's own card file, as a trigger that is `Live::Held`, or where the
+    /// engine or a card reads `State::holder` (Flag, Lantern).
+    pub(crate) fn take_artifact(&mut self, p: Player, artifact: Artifact) -> Did<'_, 'a, C> {
+        self.step(Step::TakeArtifact { player: p, artifact })
     }
 
     /// Inheritance: `p` bought it; `card`, when one qualified, leaves the Supply to be set aside
@@ -1660,7 +1697,7 @@ pub(crate) mod prelude {
         PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then, Turned};
-    pub(crate) use crate::ids::{id, Boon, CardId, Cost, Player, Slot, StateCard, Types};
+    pub(crate) use crate::ids::{id, Artifact, Boon, CardId, Cost, Held, Player, Slot, StateCard, Types};
     pub(crate) use crate::state::State;
     pub(crate) use crate::turn::{Flag, GainTo, Outcome, Phase, TakeTo, TurnKind, When};
     pub(crate) use crate::zones::{Group, Loc};
