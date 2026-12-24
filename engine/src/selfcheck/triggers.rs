@@ -91,6 +91,9 @@ pub(super) struct TriggerRecord {
     second_port: [bool; Player::COUNT],
     /// The Ports in the pile, by the moves of the step in progress.
     ports_left: u8,
+    /// The same two for Experiment.
+    second_experiment: [bool; Player::COUNT],
+    experiments_left: u8,
     /// Lost Cities gained whose draw has not come, by the player who draws. It is the next move, but
     /// for the effects the gainer may put before it: in a turn in which one was made, it comes in
     /// the same windows.
@@ -150,6 +153,7 @@ impl TriggerRecord {
     ) -> Option<String> {
         // A Reckless Port goes back to its pile, so the count starts anew at each step.
         self.ports_left = before.slot_of(id::PORT).map_or(0, |k| before.count(Loc::Supply, k));
+        self.experiments_left = before.slot_of(id::EXPERIMENT).map_or(0, |k| before.count(Loc::Supply, k));
         self.last = self.reaction.take();
         if let Some(e) =
             self.last.and_then(|(i, p)| reacted(before, log, i, p).or_else(|| offered_again(before, s, i, p)))
@@ -241,6 +245,15 @@ impl TriggerRecord {
 
     /// `city`: the cards a gained Lost City has the other player draw.
     fn gained(&mut self, p: Player, c: CardId, city: u64) {
+        // A gained Experiment brings a second one, which brings none and so fires nothing.
+        if c == id::EXPERIMENT {
+            self.experiments_left -= 1;
+            if !std::mem::take(&mut self.second_experiment[p.index()]) {
+                self.second_experiment[p.index()] = self.experiments_left > 0;
+                self.due[1][p.index()] += 1;
+            }
+            return;
+        }
         // The report counts the nine cards only. What a card of `GAINED_APART` does at a gain is
         // judged elsewhere: Skulk's Gold by `OwedRecord`, Cursed Village's Hex by `HexRecord`.
         if GAINED_APART.contains(&c) {

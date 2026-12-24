@@ -198,8 +198,8 @@ impl EventRecord {
             }
         }
         if let (Asker::Card(id::DEMAND), 0, Choice::Card(card), true) = (d.kind.asker, d.kind.step, c, same_turn) {
-            // A gained Port brings a second one.
-            let most = left(card).min(if card == id::PORT { 2 } else { 1 });
+            // A gained Port or Experiment brings a second one.
+            let most = left(card).min(if [id::PORT, id::EXPERIMENT].contains(&card) { 2 } else { 1 });
             // The card's own trigger can gain other cards in the same step: Border Village and
             // Farmland do, and Souk trashes cards whose triggers may. A gained Crumbling Castle
             // brings a Silver. The gains of a gained Cursed Village's Hex are not in `log`.

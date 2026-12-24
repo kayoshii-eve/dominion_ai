@@ -296,7 +296,6 @@ impl Beside {
             Some((i, at))
         });
         let by = found.map(|(i, _)| self.open[i].by);
-        let second_port = by == Some(id::PORT);
         let place = found.and_then(|(i, at)| {
             let o = &mut self.open[i];
             o.to_come.drain(..at);
@@ -338,9 +337,10 @@ impl Beside {
                     id::CRUMBLING_CASTLE if by.is_some() => {
                         self.open.push(Open { by: c, player, to_come: vec![gain(id::SILVER)], place });
                     }
-                    // The other records count the second Port of one gained in any other way.
-                    id::PORT if by.is_some() && !second_port => {
-                        self.open.push(Open { by: c, player, to_come: vec![gain(id::PORT)], place });
+                    // The other records count the second Port or Experiment of one gained in any
+                    // other way.
+                    id::PORT | id::EXPERIMENT if by.is_some() && by != Some(c) => {
+                        self.open.push(Open { by: c, player, to_come: vec![gain(c)], place });
                     }
                     _ => {}
                 }

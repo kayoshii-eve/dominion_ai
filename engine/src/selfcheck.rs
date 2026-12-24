@@ -2198,9 +2198,9 @@ impl OwedRecord {
             self.acts.extend([(number, Act::Coin); 2]);
         }
         let in_pile = |card: CardId| s.slot_of(card).map_or(0, |k| i64::from(s.count(Loc::Supply, k)));
-        // A gained Port brings another one, a Skulk a Gold.
+        // A gained Port or Experiment brings another one, a Skulk a Gold.
         let gained = |card: CardId| match card {
-            id::PORT => in_pile(card).min(2),
+            id::PORT | id::EXPERIMENT => in_pile(card).min(2),
             id::SKULK => 1 + in_pile(id::GOLD).min(1),
             _ => 1,
         };
@@ -2900,6 +2900,7 @@ fn acts_by_itself(e: &Entry) -> bool {
         Verb::Gain => &[
             id::LOST_CITY,
             id::PORT,
+            id::EXPERIMENT,
             id::CRUMBLING_CASTLE,
             id::HAUNTED_CASTLE,
             id::SPRAWLING_CASTLE,
@@ -3608,7 +3609,7 @@ impl WayRecord {
                 // one; a Lost City draws for the player who did not gain it, here a possessed one.
                 let copy = self.copy.filter(|&k| s.in_supply(k)).map(|k| s.id(k));
                 let gained = match copy {
-                    Some(id::PORT) => (2 * taken).min(pile),
+                    Some(id::PORT | id::EXPERIMENT) => (2 * taken).min(pile),
                     Some(_) => taken.min(pile),
                     None => 0,
                 };
@@ -3796,7 +3797,7 @@ fn may_end_unasked(c: CardId) -> bool {
 /// window, unless it used the Way and the card stayed. Mining Village moves itself only when its
 /// player says so (`Resolving::see`). Another copy may stay in play that way,
 /// so the public zones alone do not say which play's card left.
-const MOVES_ITSELF: [CardId; 11] = [
+const MOVES_ITSELF: [CardId; 10] = [
     id::ACTING_TROUPE,
     id::ROYAL_CARRIAGE,
     id::RATCATCHER,
@@ -3807,7 +3808,6 @@ const MOVES_ITSELF: [CardId; 11] = [
     id::TREASURE_MAP,
     id::HORSE,
     id::EXPERIMENT,
-    id::RAZE,
 ];
 
 /// The kinds of card whose replay by a Royal Carriage the self-check counts apart.
@@ -4037,9 +4037,9 @@ impl Resolving {
             (b, 0 | 1) if b == id::FIRST_MATE => 1,
             (b, 0) if b == id::SHOP || b == id::CONCLAVE => 1,
             (b, 0) if b == id::COURIER => 1,
-            // Raze trashing itself, by the play of a card that is Raze: a Way of the Mouse's Raze
-            // stays where it lies.
-            (b, 0) if b == id::RAZE && c == Choice::Mode(0) && Some(b) != self.mouse => {
+            // Raze trashing itself, in its own play: an Estate's, a Command card's or a Way of the
+            // Mouse's Raze is not in play and stays where it lies.
+            (b, 0) if b == id::RAZE && c == Choice::Mode(0) && self.answering() == Some(b) => {
                 self.left();
                 return None;
             }
@@ -4167,6 +4167,15 @@ impl Resolving {
                 self.mat += carriage;
             }
         }
+    }
+
+    /// The card of the play that `left` speaks of.
+    fn answering(&self) -> Option<CardId> {
+        let mut i = self.open.len().checked_sub(1)?;
+        if self.open[i].replay && i > 0 {
+            i -= 1;
+        }
+        Some(self.open[i].open.card)
     }
 
     /// The card of the play that just answered left play: no window of it shows.
@@ -6303,7 +6312,8 @@ fn play_one(cfg: &Config, g: u64, checks: Checks, watch: &mut dyn FnMut(&State, 
             + game.groups.as_ref().map_or(0, |r| r.reckless_gone)
             + game.trashes.reckless_gone(&s)
             + game.nocturne.as_ref().map_or(0, |r| r.reckless_gone)
-            + game.tokens.reckless_gone;
+            + game.tokens.reckless_gone
+            + game.looks.reckless_gone;
         let e = game.traits.differs(&s, &game.measure, &game.plays, gone);
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
@@ -8825,7 +8835,8 @@ mod tests {
             let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone)
                 + game.groups.as_ref().map_or(0, |r| r.reckless_gone)
                 + game.trashes.reckless_gone(&g.s)
-                + game.tokens.reckless_gone;
+                + game.tokens.reckless_gone
+                + game.looks.reckless_gone;
             let e = game.traits.differs(&g.s, &game.measure, &game.plays, gone);
             game.failure = e.map(|e| (Failure::Invariant, e));
         }

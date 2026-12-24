@@ -1292,7 +1292,7 @@ expect village_record_reads_the_costs_after_the_turn "test result: FAILED" \
   "edit src/selfcheck/villages.rs 's/\{ s \} else \{ before \};/{ s } else { s };/'" \
   "a_highway_of_the_ended_turn_still_lowers_what_the_village_record_reads"
 expect a_kept_mining_village_ends_in_no_window "test result: FAILED" \
-  "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 11\] = \[/const MOVES_ITSELF: [CardId; 12] = [\n    id::MINING_VILLAGE,/'" \
+  "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 10\] = \[/const MOVES_ITSELF: [CardId; 11] = [\n    id::MINING_VILLAGE,/'" \
   "a_carriage_called_on_a_kept_mining_village_is_counted"
 expect apprentice_ignores_the_potion "test result: FAILED" \
   "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
@@ -1669,7 +1669,7 @@ expect the_log_hides_the_top_that_went "test result: FAILED" \
   "edit src/view.rs 's/before\.discard_top != after\.discard_top \{/before.discard_top != after.discard_top \&\& false {/'" \
   "the_log_names_a_card_put_on_the_deck_when_the_top_of_the_pile_went"
 expect the_reading_misses_the_top_that_went "test result: FAILED" \
-  "edit src/obscheck.rs 's/shown\.extend\(top_gone\);/let _ = top_gone;/'" \
+  "edit src/obscheck.rs 's/shown\.extend\(top\);/let _ = top;/'" \
   "the_top_that_went_onto_the_deck_is_read_where_it_lies"
 expect the_only_card_taken_reads_as_a_shuffle "test result: FAILED" \
   "edit src/obscheck.rs 's/ && left > deck && !put_back \{/ \&\& left > deck {/; s/let put_back = matches!\(top, /let _ = matches!(top, /'" \
@@ -2813,7 +2813,7 @@ expect beside_without_the_market_square "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/if window && self\.fate_trashed/if false \&\& window \&\& self.fate_trashed/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect beside_asks_for_a_third_port "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/ if by\.is_some\(\) && !second_port / if by.is_some() \&\& (true || second_port) /'" \
+  "edit src/selfcheck/beside.rs 's/ if by\.is_some\(\) && by != Some\(c\) / if by.is_some() /'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect war_counted_over_a_swindler "test result: FAILED" \
   "edit src/selfcheck.rs 's/let n = trashed\[p\.index\(\)\];/let _ = trashed;\n        let n = log.iter().filter(|e| matches!(e, Entry::Moved { player, verb: Verb::Trash | Verb::TrashFromDeck, .. } if *player == p)).count() as u64;/'" \

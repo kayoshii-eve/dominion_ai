@@ -1,7 +1,9 @@
 //! What a Quest, a Scouting Party and a Raze do by their numbers, read from the choices and the
 //! public log, never from their own frames: the cards a Quest discards and the Gold it gains, the
 //! Buy a Scouting Party leaves and the cards it discards, and how many cards a Raze looks at, by
-//! the cost its trashed card had (`docs/rules/cards/adventures.md`).
+//! the cost its trashed card had (`docs/rules/cards/adventures.md`). Also the Experiments of the
+//! Reckless pile that left play for it by their own instructions, which `TraitRecord` needs
+//! (`renaissance.md`).
 
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::{Auto, Frame};
@@ -13,7 +15,8 @@ use crate::zones::Loc;
 
 /// Whether the game has a card or an Event whose acts this record reads in the log.
 pub(super) fn reads_moves(s: &State) -> bool {
-    s.slot_of(id::RAZE).is_some() || [id::QUEST, id::SCOUTING_PARTY].iter().any(|&e| super::has_landscape(s, e))
+    let landscape = [id::QUEST, id::SCOUTING_PARTY].iter().any(|&e| super::has_landscape(s, e));
+    landscape || s.slot_of(id::RAZE).is_some() || super::reckless_pile(s) == Some(id::EXPERIMENT)
 }
 
 /// A purchase whose text is not yet done.
@@ -35,6 +38,9 @@ pub(super) struct LooksRecord {
     bought: Option<Bought>,
     /// The coins of the card a Raze trashed, or 0 for none, while its look has not come.
     raze: Option<u8>,
+    /// Experiments of the Reckless pile that went back to it from play by their own play. Those a
+    /// Way sent are `TraitRecord::sent`.
+    pub(super) reckless_gone: u64,
 }
 
 /// The cards `p` can look at or draw.
@@ -67,6 +73,20 @@ impl LooksRecord {
                 (matches!(verb, Verb::Trash | Verb::TrashThis) && only.is_none_or(|o| o == card)).then_some(card)
             })
         };
+        // The Way choice answered with a Way, or the Butterfly's own question: the Way sends it.
+        let way = |d: Decision, c: Choice| {
+            let chosen = d.kind.step == 2 && matches!((d.kind.asker, c), (Asker::Turn(_), Choice::Card(_)));
+            chosen || d.kind.asker == Asker::Card(id::WAY_OF_THE_BUTTERFLY)
+        };
+        if super::reckless_pile(s) == Some(id::EXPERIMENT)
+            && !way(d, c)
+            && !autos.iter().any(|a| way(a.decision, a.choice))
+        {
+            let back = log.iter().filter(
+                |e| matches!(e, Entry::Moved { verb: Verb::LeavePlay, cards, .. } if cards.contains(&id::EXPERIMENT)),
+            );
+            self.reckless_gone += back.count() as u64;
+        }
         let cost = |card: Option<CardId>| card.and_then(|c| before.slot_of(c)).map_or(0, |k| before.cost_of(k).coins);
 
         // Quest's price, chosen with the hand it is paid from.
