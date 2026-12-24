@@ -5,7 +5,9 @@ import pytest
 
 torch = pytest.importorskip("torch", reason="PyTorch is in the dependency group learn: uv sync --group learn")
 
-from dominion import card_name, layout  # noqa: E402
+from dominion import STOP, card_name, layout  # noqa: E402
+from dominion.policies import choice_of  # noqa: E402
+from dominion.selfplay.collect import Answer  # noqa: E402
 from dominion.selfplay.ending import endings  # noqa: E402
 from dominion.selfplay.loop import Collector  # noqa: E402
 from dominion.selfplay.net import EntityTransformer, NetConfig, to_torch  # noqa: E402
@@ -31,10 +33,24 @@ def network():
     return net
 
 
-@pytest.fixture(scope="module", params=[200, 30], ids=["to the end", "cut"])
+class Money:
+    """Buys Province, Gold or Silver: its games end with the Province pile."""
+
+    WANTED = [*(choice_of(card) for card in ("Province", "Gold", "Silver")), 0, STOP]  # 0: every Treasure
+
+    def answer(self, tokens, rows, roots):
+        rank = np.select([tokens.action == a for a in self.WANTED], range(len(self.WANTED)), len(self.WANTED))
+        column = np.where(tokens.action >= 0, rank, 99).argmin(1)
+        return Answer(column, (tokens.action >= 0).astype(np.float32), np.zeros(len(rows), np.float32))
+
+
+@pytest.fixture(scope="module", params=["three piles", "Provinces", "cut"])
 def played(request):
-    collector = Collector(6, SEED, turn_cap=request.param)
-    return collector.collect(Sampler(network(), np.random.default_rng(1)), 2000), collector.played
+    collector = Collector(6, SEED, turn_cap=30 if request.param == "cut" else 200)
+    player = Money() if request.param == "Provinces" else Sampler(network(), np.random.default_rng(1))
+    record = collector.collect(player, 2000)
+    assert endings(record, collector.played).provinces.all() == (request.param == "Provinces")
+    return record, collector.played
 
 
 def test_what_came_is_what_the_games_replayed_one_by_one_show(played):
@@ -89,6 +105,8 @@ def test_an_untrained_network_says_that_everybody_ends_with_what_is_owned_now(pl
 def test_the_prediction_adds_its_part_to_the_losses(played):
     """One plain gradient step over everything, in parts, against the losses written out."""
     record, games = played
+    with torch.no_grad():
+        record = record._replace(policy=network()(to_torch(record.tokens)).policy.exp().numpy())
     n, learned = len(record.column), estimate(record, 0.99)._replace(ending=endings(record, games))
     net, other = network(), network()
     learner = Learner(net, Settings(epochs=1, minibatch=n, part=300, norm=1e9, foresee=0.5), np.random.default_rng(1))
