@@ -45,7 +45,7 @@
 
 仕組みごとの枚数（実測）: - 92、L 34、T 31、C 17、P 27、K 23、Z 31、M 62、B 19、X 43、R 61、O 20、H 20、A 22、D 24、E 14、合計 540。
 
-「-」の 92 枚は、カーネルの単位を待たない。今のカードの単位と同じ形で、いつでも並べて作れる。小さい動詞が要るのは、ランドスケープの得点（Landmark 11 枚）、ターンに1回の Event の印（Alms、Desperation）、場の札の廃棄（Bonfire、Mint）、捨て札からの使用（March）、札を持たない登録で始めの窓より前に働くもの（Donate）である。Promo の4枚（Dismantle、Envoy、Governor、Marchland）は、規則の文書を先に書く。
+「-」の 92 枚は、カーネルの単位を待たない。今のカードの単位と同じ形で、いつでも並べて作れる。小さい動詞が要るのは、ランドスケープの得点（Landmark 11 枚）、ターンに1回の Event の印（Alms、Desperation）、場の札の廃棄（Bonfire、Mint）、捨て札からの使用（March）、札を持たない登録で始めの窓より前に働くもの（Donate）である。Promo の13枚の規則は [cards/promo.md](../rules/cards/promo.md) にあり、仕組みはこの表のとおりである。
 
 ## 仕組み
 
@@ -356,7 +356,6 @@ struct Listener {
 | Capitalism、Enlightenment | 種別がターンで変わるので、種別を読む全部の札と検査の記録に触る |
 | Shadow の 5 枚 | 裏面の情報が、観測、サンプリング、検査の3つに欄を足す。5 枚のために払う費用が最も大きい |
 | Fleet、Voyage、Island Folk、Seize the Day | ターンの順の検査を作り直す単位にまとめる |
-| Promo の 13 枚 | 規則の文書がまだない（`docs/rules/cards/` に promo がない）。文書があれば、4 枚は回 0 で作れる |
 
 ## 外れるとしたら
 

@@ -836,6 +836,26 @@ mod tests {
         }
     }
 
+    /// Relic's Attack reaches a player unless a Lighthouse lies before them.
+    #[test]
+    fn a_lighthouse_keeps_relics_token_off() {
+        let cases: [(CardId, fn(&mut Game)); 2] =
+            [(id::LIGHTHOUSE, |g| marks(g, P0, CARD)), (id::FESTIVAL, |g| marks(g, P0, 0))];
+        for (theirs, spoil) in cases {
+            let start = || {
+                let mut g = Game::new(&["Relic", "Lighthouse", "Festival"]);
+                g.arrange(P0, &[theirs], &[id::COPPER; 12], &[], &[]);
+                g.arrange(P1, &[id::RELIC, id::COPPER], &[id::COPPER; 5], &[], &[]);
+                g.action_phase();
+                g.play(theirs);
+                g.until(P1, Phase::Treasure);
+                g
+            };
+            assert_eq!(says(start(), &[Choice::Card(id::RELIC)], |_| {}), "", "{}", theirs.name());
+            assert_ne!(says(start(), &[Choice::Card(id::RELIC)], spoil), "", "{}", theirs.name());
+        }
+    }
+
     /// The next hand is one card short under the token, and the token is gone after it.
     #[test]
     fn the_token_record_counts_the_next_hand() {
