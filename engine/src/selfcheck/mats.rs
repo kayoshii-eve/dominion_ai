@@ -63,7 +63,8 @@ const RETURN: u8 = 2;
 
 /// The decisions whose answer trashes a card of any kind from a hand by itself (`Verb::Trash`), as
 /// Treasure Map's copy is trashed: the card and its pause's position in the card's frame list.
-const TRASH_ONE: [(CardId, u8); 43] = [
+const TRASH_ONE: [(CardId, u8); 44] = [
+    (id::CHANGE, 1),
     (id::FARMLAND, 0),
     (id::SMALL_CASTLE, 1),
     (id::GOAT, 0),
@@ -473,7 +474,7 @@ mod tests {
     /// Mine's Treasure, Moneylender's Copper, Pooka's Treasure, and Salt the Earth's card of the Supply.
     #[test]
     fn the_two_lists_of_trashing_decisions_agree() {
-        let sets = [id::CHAPEL, id::STEWARD, id::TRADING_POST, id::SEA_TRADE, id::SOUK];
+        let sets = [id::CHAPEL, id::STEWARD, id::TRADING_POST, id::SEA_TRADE, id::SOUK, id::ASCETICISM];
         let apart = [
             &sets[..],
             &[

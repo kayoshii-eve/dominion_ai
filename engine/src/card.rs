@@ -469,6 +469,23 @@ impl<'a, C> Hook<'a, C> {
     }
 }
 
+/// Reads of the turn that card code needs and that `State`'s fields hide from it.
+impl State {
+    /// The coins the turn's player has to spend.
+    pub(crate) fn turn_coins(&self) -> u16 {
+        self.turn.coins
+    }
+
+    pub(crate) fn debt(&self, p: Player) -> u32 {
+        self.tokens[p.index()].debt
+    }
+
+    /// Whether a reaction made `p` unaffected by the play `me`, which is still in play.
+    pub(crate) fn unaffected(&self, me: Me, p: Player) -> bool {
+        self.zones.find(me.host).is_some_and(|r| r.unaffected(p))
+    }
+}
+
 /// The steps of one hook of card `C`, run in the order written. Each step method appends one
 /// step and returns a `Did`. A plan that is created and dropped as a statement (`h.plan();`)
 /// fails to compile.
@@ -560,6 +577,12 @@ impl<'a, C> Plan<'a, C> {
         if n > 0 {
             self.may_act(Act::PayDebt);
         }
+        self.step(Step::Counter(Counter::LoseCoins(n)))
+    }
+
+    /// Coins the player has just chosen to pay (Capital City, Asceticism): the choice was a
+    /// decision, where Debt may be paid, and nothing may come between it and the payment.
+    pub(crate) fn pay_coins(&mut self, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::LoseCoins(n)))
     }
 

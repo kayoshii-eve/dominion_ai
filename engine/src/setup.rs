@@ -206,7 +206,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 331] = [
+const RUNS: [Runs; 340] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -849,6 +849,24 @@ const RUNS: [Runs; 331] = [
     row(id::ACTING_TROUPE, 2, 0, 0).trashes(1),
     // An Event: the gain over the second ask.
     row(id::BALL, 0, 0, 0),
+    // Debt and the rest of the turn. A draw, a counter and the Debt.
+    row(id::LITTER, 3, 0, 0),
+    // The ask; the answer's gain over its Debt.
+    row(id::CREDIT, 1, 2, 0),
+    // The asks, one coin each; then the payment and the pick, whose trash is a set from the hand.
+    row(id::ASCETICISM, 1, 2, 0).trashes(HAND),
+    // The place to pay Debt and `Resolve`; the trash and the gain ask; its window over the Debt.
+    row(id::CHANGE, 2, 2, 0).trashes(1),
+    // The draw, the Action, `Look`; then the reveal, the move and the Curse's gain.
+    row(id::SNAKE_WITCH, 3, 3, 0),
+    // The ask; the answer is the play, the nested play's own level.
+    row(id::PRACTICE, 1, 1, 0),
+    // The draw, the Actions, the ask; the pick's discard over the coins and the second ask.
+    row(id::CAPITAL_CITY, 3, 3, 0),
+    // The coins; over a gain window: its marks and the Buy.
+    row(id::GALLERIA, 1, 0, 0).on_gain(2),
+    // The draw, the Action; over a gain window: its marks and the token.
+    row(id::GROUNDSKEEPER, 2, 0, 0).on_gain(2),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
