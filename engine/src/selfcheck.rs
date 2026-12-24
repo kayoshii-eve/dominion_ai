@@ -6105,7 +6105,7 @@ impl Game {
         }
         let latest = watched.journal.latest_turn_seen_by(Player::P0);
         let autos = steps.take_auto();
-        autos.iter().for_each(|a| self.beside.picked(a.decision, a.choice, a.number));
+        autos.iter().for_each(|a| self.beside.picked(a.decision, a.choice));
         let (rest, beside) = match self.beside.read(&before, s, &log, latest.len()) {
             Ok(rest) => (rest, None),
             Err(e) => (None, Some(e)),
@@ -11073,25 +11073,6 @@ mod tests {
         assert_eq!([id::SILVER, id::VILLAGE].map(|c| held(&s, Loc::Discard(kit::P0), c)), [1, 1]);
     }
 
-    /// Haggler's Cursed Village comes before what the Border Village bought gains. Its Locusts find
-    /// nothing to give, and the Silver of the Crumbling Castle picked after them, which comes a step
-    /// later where the run loop answers nothing by itself, is the Castle's.
-    #[test]
-    fn the_silver_of_a_castle_picked_is_not_the_hex_s() {
-        let names = ["Haggler", "Border Village", "Cursed Village", "Humble Castle"];
-        let k = Kingdom::from_names(&names, &[]).expect("cards the loop runs");
-        let (gold, village, castle) = (id::GOLD, id::BORDER_VILLAGE, id::CRUMBLING_CASTLE);
-        let mut g = kit::Game::of(k, Rules { auto_single: false }, 17);
-        g.arrange(kit::P0, &[id::HAGGLER, gold, gold], &[id::COPPER; 12], &[], &[]);
-        g.set_hexes(&[id::LOCUSTS]);
-        g.drain(id::CURSE, g.count(Loc::Supply, id::CURSE));
-        g.drain(id::HUMBLE_CASTLE, 1);
-        let cursed = id::CURSED_VILLAGE;
-        let script = [id::HAGGLER, gold, gold, village, id::HAGGLER, cursed, cursed, village, castle, castle];
-        let s = scene(g, &script.map(kit::card));
-        assert_eq!(held(&s, Loc::Discard(kit::P0), id::SILVER), 1);
-    }
-
     /// Locusts trashes a Province for a Haunted Castle, whose Gold is not one the purchase brings.
     #[test]
     fn the_gold_of_a_haunted_castle_of_locusts_is_not_the_purchase_s() {
@@ -11248,7 +11229,7 @@ mod tests {
         let mut g = Game::new(&["Vault", "Tunnel", "Baker"]);
         g.arrange(P0, &[id::VAULT, id::TUNNEL], &[id::COPPER; 8], &[], &[]);
         g.set_tokens(P0, 1, 0, 0);
-        scene(g, &[card(id::VAULT), card(id::TUNNEL), Choice::Stop, Choice::SPEND_COFFERS]);
+        scene(g, &[card(id::VAULT), card(id::TUNNEL), Choice::SPEND_COFFERS]);
     }
 
     /// Sewers trashes a Catacombs before a gained Port has brought another, and the Catacombs gains

@@ -43,21 +43,6 @@ const fn draw(n: u16) -> Moves {
     Moves { required: true, ..moves(Verb::Draw, n, 1, -1) }
 }
 
-/// The moves of a card named by a question, to a place that is neither the trash nor a gain's.
-const PUT_AWAY: [Verb; 11] = [
-    Verb::Discard,
-    Verb::DiscardTogether,
-    Verb::DiscardAside,
-    Verb::DiscardFromDeck,
-    Verb::DiscardToDeck,
-    Verb::DiscardToHand,
-    Verb::Topdeck,
-    Verb::PlaceKnown,
-    Verb::SetAside,
-    Verb::SetAsideDown,
-    Verb::ToMat,
-];
-
 const ANY_NUMBER: u16 = u16::MAX;
 
 /// The moves of each Boon and Hex that takes a card out of or into a hand, a deck, a discard pile
@@ -132,7 +117,6 @@ struct Pick {
     by: CardId,
     card: CardId,
     trash: bool,
-    turn: u16,
 }
 
 /// Whether `by` gains or trashes `cards` without a question that names them. Every other gain and
@@ -201,7 +185,7 @@ impl Beside {
             return;
         }
         self.picks.clear();
-        self.picked(d, c, s.turn.number);
+        self.picked(d, c);
         let about = |verb, hand| {
             let card = super::moved::about(s);
             card.map(|_| (id::WATCHTOWER, vec![Moves { card, ..moves(verb, 1, hand, 0) }]))
@@ -227,11 +211,11 @@ impl Beside {
         }
     }
 
-    /// A choice of the step, the run loop's own too, made in turn `turn`.
-    pub(super) fn picked(&mut self, d: Decision, c: Choice, turn: u16) {
+    /// A choice of the step, the run loop's own too.
+    pub(super) fn picked(&mut self, d: Decision, c: Choice) {
         if let (Asker::Card(by), Choice::Card(card)) = (d.kind.asker, c) {
             let trash = super::TRASHING.contains(&(by, d.kind.step));
-            self.picks.push(Pick { by, card, trash, turn });
+            self.picks.push(Pick { by, card, trash });
         }
     }
 
@@ -289,9 +273,7 @@ impl Beside {
                 }
                 Entry::Moved { player, verb, count, cards, .. } => {
                     let token = |p| 1 - super::cards_due(before, p, &log[..i], 1);
-                    let turn = if i < begins { before.turn.number } else { s.turn.number };
-                    self.put_away(*verb, *count, cards);
-                    let (cause, takes, under) = self.takes(before, (*player, turn), *verb, *count, cards, token);
+                    let (cause, takes, under) = self.takes(before, *player, *verb, *count, cards, token);
                     (self.causes[i], self.under[i]) = (cause, under);
                     if takes {
                         taken.push(i);
@@ -369,26 +351,13 @@ impl Beside {
         }
     }
 
-    /// Answers whose cards are discarded or put away name no gain that comes later. Cards moved out
-    /// of sight are those of the first answers left.
-    fn put_away(&mut self, verb: Verb, count: u16, cards: &[CardId]) {
-        if PUT_AWAY.contains(&verb) {
-            for at in 0..usize::from(count) {
-                let its = |p: &Pick| !p.trash && cards.get(at).is_none_or(|&c| c == p.card);
-                if let Some(i) = self.picks.iter().position(its) {
-                    self.picks.remove(i);
-                }
-            }
-        }
-    }
-
     /// The cause of the move, whether it is taken out of the log, and the Hexes it came under: the card that asked for the card
     /// moved, or else the latest that is open and makes such a move by itself. `token`: 1 when the
     /// -1 Card token takes the next card a player would draw.
     fn takes(
         &mut self,
         before: &State,
-        (player, turn): (Player, u16),
+        player: Player,
         verb: Verb,
         count: u16,
         cards: &[CardId],
@@ -414,7 +383,7 @@ impl Beside {
         let asked = (verb == Verb::Gain || trashes) && !self.open.last().is_some_and(at_once);
         // A Boon or a Hex asks once it is received.
         let received = |by| !MOVES.iter().any(|m| m.0 == by) || self.open.iter().any(|o| o.by == by);
-        let its = |p: &Pick| cards.contains(&p.card) && p.trash == trashes && p.turn <= turn && received(p.by);
+        let its = |p: &Pick| cards.contains(&p.card) && p.trash == trashes && received(p.by);
         let named = asked.then(|| self.picks.iter().position(its)).flatten();
         let pick = named.map(|i| self.picks.remove(i).by);
         let found = self.open.iter().enumerate().rev().find_map(|(i, o)| {

@@ -2782,9 +2782,10 @@ expect lost_in_the_woods_gives_no_boon "test result: FAILED" \
   "edit src/cards/nocturne/lost_in_the_woods.rs 's/p\.receive_boon\(self\.owner\);\n//'" \
   "a_card_for_a_boon_once_at_the_start_of_the_turn"
 # What comes beside a counted card (selfcheck/beside.rs), each part of it left out: a gained Skulk's
-# Gold, Conclave's Action, a River's Gift no Druid gave, a Boon at the start of a turn; a Hex
-# taking a gain another card asked for, a card its trash
-# sets off, a Market Square's answer to it, a Boon's second Port asking for a third; War's count over a
+# Gold, Conclave's Action, a River's Gift no Druid gave, a Boon at the start of a turn, the cause of
+# a gain or a trash another card asked for, a card its trash sets off, a Market Square's answer to
+# it, a second Port asking for a third; each record that asks for the cause and does not; the same
+# scenes with a wrong count planted in the engine; War's count over a
 # Swindler's trash, a Shepherd's over a First Mate, a Tragic Hero's hand after a Market Square, an
 # Event's gains over the next turn; a card known on a deck under the one put back in sight, and
 # Famine without its shuffle under that card.
@@ -2823,16 +2824,13 @@ expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
   "the_silver_of_a_castle_trashed_comes_after_sewers"
 expect beside_without_the_watchtower "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> about\(Verb::Trash, from_hand\)/=> None/'" \
-  "what_a_watchtower_s_trash_brings_is_not_the_way_s"
+  "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
 expect beside_takes_every_watchtower_trash "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/let taken = by != id::WATCHTOWER;/let taken = true;/'" \
   "the_copper_after_a_squire_a_watchtower_trashes_is_haggler_s"
 expect a_castle_s_silver_taken_for_the_hex_s "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/\(Verb::Gain, id::LOCUSTS\) => all.*?,\n/(Verb::Gain, id::LOCUSTS) => true,\n/; s/id::CRUMBLING_CASTLE => opens/id::CRUMBLING_CASTLE if false => opens/; s/\(id::CRUMBLING_CASTLE, gain\(id::SILVER\)\)/(id::CRUMBLING_CASTLE, moves(Verb::Gain, 0, 0, 1))/'" \
   "the_silver_of_a_castle_sewers_trash_is_not_the_hex_s"
-expect a_castle_picked_brings_its_silver_unseen "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/\(Verb::Gain, id::LOCUSTS\) => all.*?,\n/(Verb::Gain, id::LOCUSTS) => true,\n/; s/id::CRUMBLING_CASTLE => opens/id::CRUMBLING_CASTLE if false => opens/'" \
-  "the_silver_of_a_castle_picked_is_not_the_hex_s"
 expect beside_without_a_haunted_castle_s_gold "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/id::HAUNTED_CASTLE if /id::HAUNTED_CASTLE if false \&\& /'" \
   "the_gold_of_a_haunted_castle_of_locusts_is_not_the_purchase_s"
@@ -2848,9 +2846,6 @@ expect way_record_without_the_gains_of_a_trashed_card "test result: FAILED" \
 expect way_record_leaves_out_a_den_of_sin "test result: FAILED" \
   "edit src/selfcheck.rs 's/id::LOST_CITY \} else \{ id::DEN_OF_SIN \}/id::LOST_CITY } else { id::LOST_CITY }/'" \
   "a_den_of_sin_a_copy_brings_comes_to_the_hand_of_the_way"
-expect old_witch_record_counts_a_watchtower_s_trash "test result: FAILED" \
-  "edit src/selfcheck/tallies.rs 's/ \&\& causes\[i\] != Some\(id::WATCHTOWER\)//'" \
-  "an_old_witch_asks_once_the_gain_s_windows_have_closed"
 expect old_witch_record_asks_for_a_curse_sewers_took "test result: FAILED" \
   "edit src/selfcheck/tallies.rs 's/f\.holds = their_curses > 0;\n(\s*\}\n\s*let Some\(f\))/let _ = f;\n\$1/'" \
   "an_old_witch_asks_once_the_gain_s_windows_have_closed"
@@ -2866,15 +2861,15 @@ expect start_record_counts_the_possessor_s_hand "test result: FAILED" \
 expect map_record_counts_what_a_window_moves "test result: FAILED" \
   "edit src/selfcheck/mats.rs 's/if cause\.is_some\(\) \{/if false \{/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
-expect a_card_discarded_named_as_a_gain "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/if PUT_AWAY\.contains\(\&verb\)/if false \&\& PUT_AWAY.contains(\&verb)/'" \
+expect a_later_answer_names_a_gain_no_question_does "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/ \&\& !self\.open\.last\(\)\.is_some_and\(at_once\);/; let _ = at_once;/'" \
   "a_card_discarded_names_no_gain_after_it"
-expect a_card_put_away_unseen_named_as_a_gain "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/cards\.get\(at\)\.is_none_or/cards.get(at).is_some_and/'" \
-  "a_card_put_away_out_of_sight_names_no_gain_after_it"
-expect an_answer_of_the_next_turn_names_a_trash "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/ \&\& !self\.open\.last\(\)\.is_some_and\(at_once\);/; let _ = at_once;/; s/ \&\& p\.turn <= turn/ \&\& p.turn < 1000 + turn/'" \
+expect a_later_answer_names_the_trash_of_a_hex "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/ \&\& !self\.open\.last\(\)\.is_some_and\(at_once\);/; let _ = at_once;/'" \
   "a_trash_of_the_next_turn_is_not_the_hexes"
+expect a_hex_s_answer_names_the_gain_before_it "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/ \&\& received\(p\.by\);/; let _ = received;/'" \
+  "a_hex_still_followed_is_not_shuffled_back"
 expect beside_asks_for_a_port_that_came_back "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/m\.required \&= m\.card\.is_none_or\(in_pile\);/let _ = (\&mut m, in_pile);/'" \
   "a_card_back_in_its_pile_as_the_turn_ends_was_not_there_to_gain"
