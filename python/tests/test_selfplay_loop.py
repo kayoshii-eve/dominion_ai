@@ -11,14 +11,15 @@ from dominion._core import ACTIONS, OBS_LEN, card_number
 from dominion.selfplay.collect import Answer, Opponents, Start
 from dominion.selfplay.kingdoms import HELD_OUT_CARDS, Split, split
 from dominion.selfplay.loop import Collector
-from dominion.selfplay.tokens import NO_CARD, SCENE_NUMBERS, tokenize
+from dominion.selfplay.tokens import CARD_NUMBERS, FACTS, NO_CARD, SCENE_NUMBERS, tokenize
 
 SEED = 20261224
 
 
 class Hashed:
     """A trivial player whose answer to a row is a fixed function of that row's tokens: the same at
-    any place in any batch, and as good as uniform over the legal actions."""
+    any place in any batch, and as good as uniform over the legal actions. It reads what a network
+    without ``NetConfig.facts`` reads, so a column of ``FACTS`` does not change the games played here."""
 
     def __init__(self, salt=0, value=0.0):
         self.salt, self.value = salt, value
@@ -26,9 +27,11 @@ class Hashed:
     def columns(self, tokens):
         legal = (tokens.action >= 0).sum(1)
         rng = np.random.default_rng(1)
-        numbers = tokens.card_numbers @ rng.integers(1, 1000, tokens.card_numbers.shape[2]).astype(np.float64)
+        cards, scene = CARD_NUMBERS.index("owed"), SCENE_NUMBERS.index("answered_0")
+        read = tokens.card_numbers[..., :cards] * np.array([name not in FACTS for name in CARD_NUMBERS[:cards]])
+        numbers = read @ rng.integers(1, 1000, cards).astype(np.float64)
         key = np.rint(10 * (numbers * (1 + tokens.card) * (tokens.card != NO_CARD)).sum(1)).astype(np.uint64)
-        key += np.rint(100 * tokens.scene_numbers @ rng.integers(1, 1000, tokens.scene_numbers.shape[1])).astype(np.uint64)
+        key += np.rint(100 * tokens.scene_numbers[:, :scene] @ rng.integers(1, 1000, scene)).astype(np.uint64)
         key += (1000 * tokens.phase + 37 * tokens.step + self.salt).astype(np.uint64)
         key *= np.uint64(0x9E3779B97F4A7C15)
         return ((key >> np.uint64(33)) % legal.astype(np.uint64)).astype(np.int64)

@@ -40,7 +40,9 @@ CARD_NUMBERS: tuple[str, ...] = (
     "owed",
     "owed_at",
 )
-"""The columns of ``Tokens.card_numbers``. Cards are counted in tens. ``other_unknown`` is the other
+"""The columns of ``Tokens.card_numbers``. Cards are counted in tens, but the facts below, which are
+one or two cards as a rule, as they are: in tens a network learnt the games it was shown by heart and
+not the fact (bench/facts.py). ``other_unknown`` is the other
 player's cards whose place the deciding player cannot tell. ``deck_i`` is 1 when the player knows
 this card is ``i`` from the top of that deck; ``deck_below`` adds ``2 ** -(d - LOOK)`` for each known
 one at position ``d > LOOK`` from the top, so it also says where they are. ``picked`` is the cards
@@ -131,10 +133,10 @@ def tokenize(obs: np.ndarray, mask: np.ndarray) -> Tokens:
     counts[:, :, _COLUMN["trash"]] = known[:, layout.ZONES.index("trash")]
     counts[:, :, _COLUMN["other_unknown"]] = unknown
     counts[:, :, _COLUMN["played_this_turn"]] = layout.get(obs, "turn_played")[:, :at]
+    numbers /= _SCALE
     for column, field in (("picked",) * 2, ("hand_shown",) * 2, ("discard_shown",) * 2, ("owed", "plays_owed")):
         counts[:, :, _COLUMN[column]] = layout.get(obs, field)[:, :at]
-    numbers /= _SCALE
-    numbers[:, :at, _COLUMN["owed_at"]] = _PLACED[layout.get(obs, "owed_at")[:, :at]]
+    counts[:, :, _COLUMN["owed_at"]] = _PLACED[layout.get(obs, "owed_at")[:, :at]]
 
     size = layout.get(obs, "size")[rows[:, None, None], _ZONES[seats]].astype(np.float32)
     deepest = int(size[:, :, _PLACES.index("deck")].max(initial=0))

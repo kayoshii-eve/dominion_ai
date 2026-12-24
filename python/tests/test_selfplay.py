@@ -223,7 +223,8 @@ def read_back(t, obs):
 
     def cards(name):
         out = np.zeros((len(obs), layout.FIELDS["picked"].length), np.int64)
-        out[:, :kinds] = np.rint(t.card_numbers[:, :kinds, CARD(name)] * 10)
+        out[:, :kinds] = t.card_numbers[:, :kinds, CARD(name)]
+        assert (out[:, :kinds] == t.card_numbers[:, :kinds, CARD(name)]).all(), "a count that is no whole number"
         return out
 
     def bits(sums):  # of 2 ** -i over the bits i
