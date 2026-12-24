@@ -409,7 +409,8 @@ impl AgainRecord {
                     self.chosen(state, after, d, c)
                 }
                 Entry::Moved {
-                    verb: Verb::LeavePlay | Verb::ReturnFromPlay | Verb::SetAsidePlayed | Verb::ToTavern | Verb::ToMat,
+                    // A card put on a mat from the hand (`ToMat`, `ToTavern`) is not the one played.
+                    verb: Verb::LeavePlay | Verb::ReturnFromPlay | Verb::SetAsidePlayed,
                     cards,
                     ..
                 } => {
