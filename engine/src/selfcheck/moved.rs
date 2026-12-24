@@ -94,6 +94,17 @@ impl MovedRecord {
             .then(|| MovedRecord { counts: MovedOn { games: 1, ..Default::default() }, ..Default::default() })
     }
 
+    /// A token moved, which can be in a window of the discard and moves a coin too.
+    pub(super) fn token(&mut self, s: &State, c: Choice) {
+        if let Some((_, want, _)) = &mut self.coins {
+            match c {
+                Choice::SPEND_COFFERS => *want += super::coins_due(s, 1),
+                Choice::PAY_DEBT => *want -= 1,
+                _ => {}
+            }
+        }
+    }
+
     /// A choice returned to the caller, which every one of these is: each may be declined, or names
     /// one of two places. `s`: the state it was asked in.
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice) {

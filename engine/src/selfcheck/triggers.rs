@@ -90,10 +90,6 @@ pub(super) struct TriggerRecord {
     due: [[u64; Player::COUNT]; 3],
     /// For each card of `TRASHED`, the copies each player trashed less the answers to its pause.
     unasked: [[i64; Player::COUNT]; 5],
-    /// The next Port the player gains is a second one.
-    second_port: [bool; Player::COUNT],
-    /// The Ports in the pile, by the moves of the step in progress.
-    ports_left: u8,
     /// Lost Cities gained whose draw has not come, by the player who draws. It is the next move, but
     /// for the effects the gainer may put before it: in a turn in which one was made, it comes in
     /// the same windows.
@@ -140,19 +136,17 @@ impl TriggerRecord {
         }
     }
 
-    /// The first difference after the step from `before` to `s`, whose acts are `log`. `fired`:
-    /// the engine's measurements of the game so far. `listened`: an effect that acts in gain
+    /// The first difference after the step from `before` to `s`, whose acts are `log`, with their
+    /// `causes` (`Beside`). `fired`: the engine's measurements of the game so far. `listened`: an effect that acts in gain
     /// windows has been made this turn (`ListenerRecord::made_in`).
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
-        log: &[Entry],
+        (log, causes): (&[Entry], &[Option<CardId>]),
         fired: &Measure,
         listened: bool,
     ) -> Option<String> {
-        // A Reckless Port goes back to its pile, so the count starts anew at each step.
-        self.ports_left = before.slot_of(id::PORT).map_or(0, |k| before.count(Loc::Supply, k));
         self.last = self.reaction.take();
         if let Some(e) = self.last.and_then(|(i, p)| reacted(before, s, log, i, p)) {
             return Some(e);
@@ -207,7 +201,7 @@ impl TriggerRecord {
                 Verb::RevealDiscarded => self.due[2][player.index()] += 1,
                 Verb::Gain => cards.iter().for_each(|&c| {
                     let city = super::cards_due(before, player.other(), &log[..i], 1);
-                    self.gained(*player, c, city.into());
+                    self.gained(*player, c, causes[i], city.into());
                 }),
                 _ => {}
             }
@@ -270,8 +264,8 @@ impl TriggerRecord {
         self.counts.together += if acting > 1 { acting } else { 0 };
     }
 
-    /// `city`: the cards a gained Lost City has the other player draw.
-    fn gained(&mut self, p: Player, c: CardId, city: u64) {
+    /// `by`: what brought the card. `city`: the cards a gained Lost City has the other player draw.
+    fn gained(&mut self, p: Player, c: CardId, by: Option<CardId>, city: u64) {
         // The report counts the nine cards only. What a card of `GAINED_APART` does at a gain is
         // judged elsewhere: Skulk's Gold by `OwedRecord`, Cursed Village's Hex by `HexRecord`.
         if GAINED_APART.contains(&c) {
@@ -279,14 +273,11 @@ impl TriggerRecord {
             return;
         }
         let Some(i) = GAINED.iter().position(|&g| g == c) else { return };
-        if c == id::PORT {
-            self.ports_left -= 1;
-            if std::mem::take(&mut self.second_port[p.index()]) {
-                self.counts.plain_ports += 1;
-                return;
-            }
-            self.second_port[p.index()] = self.ports_left > 0;
-        } else if c == id::LOST_CITY {
+        if c == id::PORT && by == Some(id::PORT) {
+            self.counts.plain_ports += 1;
+            return;
+        }
+        if c == id::LOST_CITY {
             self.city[p.other().index()] += city;
         }
         self.counts.gained[i] += 1;
