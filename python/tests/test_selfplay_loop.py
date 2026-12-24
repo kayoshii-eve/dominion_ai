@@ -230,18 +230,20 @@ def test_a_collector_goes_on_from_its_state_as_if_it_had_never_stopped():
         return Collector(9, SEED, past=Hashed(9), turn_cap=60, turn_decisions=5)
 
     whole, parts = made(), made()
+    stops = 0  # of ``whole``, up to the last state
     for calls in (0, 2, *[1] * 6, 2):
         for _ in range(calls):
             a, b = whole.collect(Hashed(value=0.25), 100), parts.collect(Hashed(value=0.25), 100)
             assert [x.tobytes() for x in (*a.tokens, *a[1:])] == [x.tobytes() for x in (*b.tokens, *b[1:])]
             assert [(p.game, p.seats, p.acts.tolist()) for p in whole.played] == [(p.game, p.seats, p.acts.tolist()) for p in parts.played]
+        for p, q in zip(whole.stopped[stops:], parts.stopped, strict=True):
+            assert p.game == q.game and (p.replay().observe(0)[0] == q.replay().observe(0)[0]).all()
+        stops = len(whole.stopped)
         state = pickle.loads(pickle.dumps(parts.state()))
         parts = made()
         parts.restore(state)
     assert whole.stopped and any(p.capped for p in whole.played)
     assert whole.longest_turn == parts.longest_turn
-    for p, q in zip(whole.stopped, parts.stopped, strict=True):
-        assert (p.replay().observe(0)[0] == q.replay().observe(0)[0]).all()
 
 
 def test_the_state_of_another_collector_is_refused():
