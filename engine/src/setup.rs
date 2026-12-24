@@ -3990,9 +3990,9 @@ mod tests {
         };
         assert_eq!(["Gear", "Archive"].map(|r| worst(r).groups_bound()), [GROUPS_CAP; 2]);
         // The most cards a search found: the largest piles, Potion costs, the Horses, the Wisps,
-        // the Goats and the Cursed Gold beside them.
+        // the Goats, the Cursed Gold and the Ruins beside them.
         let piles =
-            ["King's Court", "Supplies", "Archive", "Crypt", "Gear", "Pixie", "Rats", "Pooka", "Port", "Possession"];
+            ["King's Court", "Supplies", "Archive", "Crypt", "Gear", "Pixie", "Rats", "Pooka", "Cultist", "Possession"];
         let most =
             Kingdom::from_names(&piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", "Gear")).expect("runs");
         println!("the most cards that wait set aside: {} in {:?}", most.waiting_bound(), piles);

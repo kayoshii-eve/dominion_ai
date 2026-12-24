@@ -7,6 +7,7 @@ use crate::decision::Asker;
 use crate::ids::{id, info, CardId, Cost, Player, Types};
 use crate::state::State;
 use crate::view::{Entry, Play, Verb};
+use crate::zones::Loc;
 
 pub(super) const KNIGHTS: [CardId; 10] = [
     id::DAME_ANNA,
@@ -29,14 +30,12 @@ struct Shown {
     fit: Vec<CardId>,
     trashed: Vec<CardId>,
     discarded: Vec<CardId>,
-    /// The discard pile was shuffled after them: the deck held too few, and more come.
-    more: bool,
 }
 
 impl Shown {
     /// The card that went to the trash, or what is wrong.
     fn settle(self) -> Result<Option<CardId>, String> {
-        let Shown { cards, fit, trashed, discarded, .. } = &self;
+        let Shown { cards, fit, trashed, discarded } = &self;
         let mut rest = cards.clone();
         for c in discarded {
             match rest.iter().position(|r| r == c) {
@@ -76,6 +75,8 @@ pub(super) struct KnightRecord {
     sure: u32,
     hits: u32,
     shows: u32,
+    /// One of them showed a single card and trashed none: the victim had no other.
+    short: bool,
 }
 
 impl KnightRecord {
@@ -87,6 +88,7 @@ impl KnightRecord {
     fn settle(&mut self) -> Option<String> {
         let fight = self.fight.as_mut()?;
         if let Some(shown) = fight.shown.take() {
+            self.short |= shown.cards.len() < 2 && shown.trashed.is_empty();
             match shown.settle() {
                 Ok(card) => {
                     fight.due |= fight.here && card.is_some_and(|c| info(c).types.has(Types::KNIGHT));
@@ -128,7 +130,11 @@ impl KnightRecord {
             return wrong;
         }
         let wrong = self.close();
-        let KnightRecord { sure, hits, shows, .. } = std::mem::take(self);
+        let KnightRecord { sure, hits, shows, short, .. } = std::mem::take(self);
+        let more = |p: Player| before.turn_player() == p.other() && s.size(Loc::Deck(p)) > 0;
+        if short && super::turn_goes_on(before, s) && [Player::P0, Player::P1].into_iter().any(more) {
+            return wrong.or(Some("a Knight shows one card of a deck that has more".to_string()));
+        }
         let right = (sure..=hits).contains(&shows);
         wrong.or_else(|| {
             (!right).then(|| format!("{hits} attacks of Knights, {sure} on a deck, showed cards {shows} times"))
@@ -154,19 +160,14 @@ impl KnightRecord {
             Entry::Moved { player, verb, cards, .. } => {
                 let fight = self.fight.as_mut()?;
                 match verb {
-                    Verb::Shuffle if *player != fight.attacker => {
-                        if let Some(shown) = &mut fight.shown {
-                            shown.more =
-                                shown.cards.len() < 2 && shown.trashed.is_empty() && shown.discarded.is_empty();
-                        }
-                    }
                     Verb::RevealTop if *player != fight.attacker => {
                         let cost = |c: CardId| before.slot_of(c).map_or(Cost::default(), |k| before.cost_of(k));
                         let fits =
                             |c: &CardId| (3..=6).contains(&cost(*c).coins) && cost(*c) == Cost::coins(cost(*c).coins);
                         let fit: Vec<_> = cards.iter().copied().filter(fits).collect();
-                        if let Some(shown) = fight.shown.as_mut().filter(|shown| shown.more) {
-                            shown.more = false;
+                        // The log has an entry for each card shown.
+                        let open = |s: &&mut Shown| s.cards.len() < 2 && s.trashed.is_empty() && s.discarded.is_empty();
+                        if let Some(shown) = fight.shown.as_mut().filter(open) {
                             shown.cards.extend_from_slice(cards);
                             shown.fit.extend(fit);
                             return None;
@@ -222,7 +223,8 @@ mod tests {
 
     /// What the record says of a play of a Knight by P0 whose acts are `acts`, `hits` attacks made.
     fn said(how: Play, hits: usize, acts: &[Entry]) -> Option<String> {
-        let g = Game::new(&["Dame Anna"]);
+        let mut g = Game::new(&["Dame Anna"]);
+        g.action_phase();
         let mut r = KnightRecord::of(&g.s).expect("a game with Knights");
         let log = [&[Entry::Played { player: P0, card: M, how }], acts].concat();
         r.differs(&g.s, &g.s, &vec![(M, P1, true); hits], &log)
@@ -231,7 +233,8 @@ mod tests {
     #[test]
     fn the_record_passes_what_the_rules_say() {
         let gold = [
-            moved(P1, Verb::RevealTop, &[id::COPPER, id::GOLD]),
+            moved(P1, Verb::RevealTop, &[id::COPPER]),
+            moved(P1, Verb::RevealTop, &[id::GOLD]),
             moved(P1, Verb::Trash, &[id::GOLD]),
             moved(P1, Verb::DiscardAside, &[id::COPPER]),
         ];
@@ -244,12 +247,6 @@ mod tests {
         assert_eq!(said(Play::Entered, 1, &gold), None);
         assert_eq!(said(Play::Entered, 1, &[&knight[..], &[gone.clone()]].concat()), None);
         assert_eq!(said(Play::Supply, 1, &knight), None);
-        let shuffled = [
-            moved(P1, Verb::RevealTop, &[id::GOLD]),
-            moved(P1, Verb::Shuffle, &[]),
-            moved(P1, Verb::RevealTop, &[id::COPPER]),
-        ];
-        assert_eq!(said(Play::Entered, 1, &[&shuffled[..], &gold[1..]].concat()), None);
         assert_eq!(said(Play::Entered, 2, &[&knight[..], &[gone], &knight].concat()), None);
     }
 
@@ -264,6 +261,9 @@ mod tests {
         let of = |acts: &[&Entry]| said(Play::Entered, 1, &acts.iter().map(|&e| e.clone()).collect::<Vec<_>>());
         assert_eq!(of(&[&show, &trash, &rest, &gone]), None);
         assert!(of(&[]).is_some(), "nothing is shown");
+        let one = moved(P1, Verb::RevealTop, &[id::COPPER]);
+        assert!(of(&[&one, &rest]).is_some(), "one card is shown of a deck of five");
+        assert!(of(&[&one, &one, &one, &both]).is_some(), "three are shown");
         assert!(of(&[&show, &both]).is_some(), "nothing is trashed");
         assert!(of(&[&show, &trash, &gone]).is_some(), "the rest is not discarded");
         assert!(of(&[&show, &trash, &rest]).is_some(), "the Knight stays");
