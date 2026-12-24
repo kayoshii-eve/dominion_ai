@@ -3293,6 +3293,21 @@ expect night_watchman_looks_at_four "test result: FAILED" \
 expect beside_without_the_yes_to_the_deck "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> about\(by, Verb::TakeMoved\)/=> None/'" \
   "a_tracker_moves_a_lost_city_before_its_draw"
+expect the_moved_record_lets_any_number_of_questions "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/g\.card == card && g\.asked < g\.due\)/g.card == card)/'" \
+  "the_record_reports_a_question_too_many"
+expect the_moved_record_misses_no_question "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/g\.asked < g\.due && g\.piled/false \&\& g.piled/'" \
+  "the_record_reports_a_question_missing"
+expect sewers_bound_hears_no_landscape "test result: FAILED" \
+  "edit src/setup.rs 's/usize::from\(self\.rows\(table\)\.any/usize::from(rows().any/'" \
+  "sewers_loop_counts_the_marks"
+expect night_watchman_shows_its_discards "test result: FAILED" \
+  "edit src/cards/nocturne/night_watchman.rs 's/discard_selected\(sel\)/discard_selected_shown(sel)/'" \
+  "selfcheck::moved_b_scenes::"
+expect any_card_may_discard_face_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/by\.is_some_and\(\|c\| DISCARDS_FACE_UP\.contains\(&c\)\)/true/'" \
+  "a_discard_of_several_is_face_up"
 expect a_boon_s_gain_counted_onto_the_discard_pile "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/m\.hand == 0 \{ to_hand \}/m.hand == 0 { 0 }/'" \
   "a_boon_gains_a_card_to_the_hand_as_the_turn_starts"

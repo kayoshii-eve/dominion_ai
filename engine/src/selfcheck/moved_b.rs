@@ -535,4 +535,36 @@ mod tests {
             assert!(r.moved_b.decked > 50 && r.moved_b.again > 0, "{:?}", r.moved_b);
         }
     }
+
+    /// The record itself: a question beyond the effects that stand is reported.
+    #[test]
+    fn the_record_reports_a_question_too_many() {
+        let mut g = Game::new(&["Tracker"]);
+        g.arrange(P0, &[id::TRACKER], &[id::COPPER; 5], &[], &[]);
+        g.set_boons(&[id::THE_FIELDS_GIFT], &[]);
+        g.action_phase();
+        g.play(id::TRACKER);
+        gain(&mut g, id::SILVER);
+        let d = g.s.decision().expect("the yes or no");
+        for (asked, too_many) in [(0, false), (1, true)] {
+            let open = vec![super::Gain { by: P0, card: id::SILVER, asked, due: 1, piled: None }];
+            let mut r = super::MovedBRecord { open, ..Default::default() };
+            r.see(&g.s, d, LEAVE);
+            assert_eq!(r.wrong.is_some(), too_many, "asked {asked} times before");
+        }
+    }
+
+    /// A gain that is still on the discard pile at the next quiet decision, asked about less often
+    /// than effects stand, is reported; one that has left the pile is not.
+    #[test]
+    fn the_record_reports_a_question_missing() {
+        let mut g = Game::new(&["Tracker"]);
+        g.arrange(P0, &[], &[id::COPPER; 5], &[], &[id::SILVER]);
+        g.action_phase();
+        for (asked, piled, missing) in [(0, 1, true), (1, 1, false), (0, 2, false)] {
+            let open = vec![super::Gain { by: P0, card: id::SILVER, asked, due: 1, piled: Some(piled) }];
+            let mut r = super::MovedBRecord { open, ..Default::default() };
+            assert_eq!(r.differs(&g.s, &g.s, &[]).is_some(), missing, "asked {asked}, {piled} on the pile");
+        }
+    }
 }

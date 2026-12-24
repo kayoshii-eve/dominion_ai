@@ -69,6 +69,9 @@ pub use listeners::Listeners;
 mod moved;
 #[path = "selfcheck/moved_b.rs"]
 mod moved_b;
+#[cfg(test)]
+#[path = "selfcheck/moved_b_scenes.rs"]
+mod moved_b_scenes;
 use mats::MatRecord;
 pub use mats::Mats;
 pub use moved::MovedOn;
