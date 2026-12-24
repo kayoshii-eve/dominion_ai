@@ -522,6 +522,35 @@ impl Game {
         Ok(Game::of(state, chance, kinds, turn_limit))
     }
 
+    /// A game taken up at the start of turn `turn`: each player owns the cards of `decks`, by name,
+    /// just shuffled, `trash` lies in the trash and the rest is in the Supply.
+    #[staticmethod]
+    #[pyo3(signature = (kingdom, seed, turn, decks, trash=Vec::new(), turn_limit=DEFAULT_TURN_LIMIT))]
+    fn later(
+        kingdom: Vec<String>,
+        #[pyo3(from_py_with = seed_arg)] seed: u64,
+        turn: u16,
+        decks: [Vec<(String, u8)>; 2],
+        trash: Vec<(String, u8)>,
+        #[pyo3(from_py_with = limit_arg)] turn_limit: u16,
+    ) -> PyResult<Self> {
+        let mut chance = Rng::new(seed);
+        let k = self::kingdom(&kingdom, &[], None, &[])?;
+        let cards = |named: &[(String, u8)]| {
+            let card = |name: &str| {
+                CardId::by_name(name).ok_or_else(|| PyValueError::new_err(format!("no card named {name:?}")))
+            };
+            named.iter().map(|(name, n)| Ok((card(name)?, *n))).collect::<PyResult<Vec<_>>>()
+        };
+        let (a, b, t) = (cards(&decks[0])?, cards(&decks[1])?, cards(&trash)?);
+        let state = k
+            .start_later(Rules::default(), turn, [&a, &b], &t, &mut chance)
+            .map_err(setup_error)?
+            .ok_or_else(|| PyValueError::new_err("the game does not have these cards, or no turn 0"))?;
+        let kinds = Kinds::of(&state.observe(Player::P0));
+        Ok(Game::of(state, chance, kinds, turn_limit))
+    }
+
     /// `(actor, subject, asker_kind, asker, step)` of the decision in progress, public to both
     /// players; `None` when the game is over or ended at the turn limit.
     #[getter]

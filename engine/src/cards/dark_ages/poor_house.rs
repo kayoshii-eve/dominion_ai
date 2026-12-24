@@ -96,7 +96,7 @@ mod tests {
             for n in 0..paid {
                 assert_eq!(
                     (g.asks(), g.coins(), g.debt(P0)),
-                    (Some((P0, Asker::Card(id::POOR_HOUSE), 1)), 4 - n, 2 - n as u8)
+                    (Some((P0, Asker::Card(id::POOR_HOUSE), 1)), 4 - n, 2 - u32::from(n))
                 );
                 assert_eq!(g.legal(), [Choice::Stop, Choice::PAY_DEBT]);
                 g.step(Choice::PAY_DEBT);
@@ -105,7 +105,7 @@ mod tests {
                 g.close(id::POOR_HOUSE);
             }
             assert_eq!((g.asks().map(|a| a.1), g.coins()), (Some(Asker::Turn(Phase::Treasure)), 0), "{paid} paid");
-            assert_eq!((g.debt(P0), g.debt(P1)), (2 - paid as u8, 2));
+            assert_eq!((g.debt(P0), g.debt(P1)), (2 - paid as u32, 2));
         }
     }
 

@@ -1,6 +1,6 @@
 # Rising Sun のカード（王国 25 種、Event 10 種、Prophecy 15 種）
 
-Rising Sun の札と Event と Prophecy の裁定を、札ごとに短く書く。エンジンはこの拡張の札をまだ1つも動かさないので、この文書が実装の拠り所になる。
+Rising Sun の札と Event と Prophecy の裁定を、札ごとに短く書く。実装はこの文書に従う。
 
 出典は `sources/rulebooks/text/` の Rising Sun のルールブック（2024 年。以下 RisingSun-2024）と同じ PDF で、ページは PDF のページである。札の効果の数（コイン、Debt、獲得の上限）は、PDF のページの札の画像を拡大して読んだ。ルールブックの後の変更は、日本語のドミニオン wiki の次のページを読んで確かめた。どのページもリポジトリには入れない。
 

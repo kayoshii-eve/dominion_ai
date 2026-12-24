@@ -27,9 +27,11 @@ from dominion import FIRST_CARD, card_name, card_number, layout
 from dominion._core import ACTIONS
 from dominion.bots import BigMoneyGreening, BigSmithy
 from dominion.policies import Uniform
+from dominion.selfplay import effects
 from dominion.selfplay.collect import Decisions
 from dominion.selfplay.ending import endings
 from dominion.selfplay.evaluation import versus
+from dominion.selfplay.explore import Backward, explained
 from dominion.selfplay.kingdoms import Kingdom, Split, split
 from dominion.selfplay.loop import Collector
 from dominion.selfplay.net import SIZES, EntityTransformer
@@ -47,6 +49,9 @@ RIVALS = {
 }
 """The fixed players a run is measured against, each on kingdoms that hold the cards it plays."""
 
+CARD_VECTORS = {"learnt": lambda: None, "effects": effects.table}
+"""What a run's card vectors start from: the ``card_table`` of its network."""
+
 _BUY = layout.PHASES.index("buy")
 _PROVINCE = card_number("Province")
 _TICK, _LATE = 1.0, 3.0  # seconds: see _Awake
@@ -63,6 +68,8 @@ class Config:
     settings: Settings = Settings()
     facts: bool = False  # ``net.NetConfig.facts``
     foresee: bool = False  # ``net.NetConfig.foresee``
+    backward: float = 0.0  # share of the games side by side that begin near their end: ``explore.Backward``
+    card_vectors: str = "learnt"  # a key of ``CARD_VECTORS``
 
 
 class _Awake:
@@ -92,13 +99,16 @@ class Run:
     def __init__(self, config: Config, device: str):
         self.config = config
         torch.manual_seed(config.seed)
-        self.net = EntityTransformer(replace(SIZES[config.size], facts=config.facts, foresee=config.foresee)).to(device)
+        self.net = EntityTransformer(
+            replace(SIZES[config.size], facts=config.facts, foresee=config.foresee), CARD_VECTORS[config.card_vectors]()
+        ).to(device)
         self.draws, self.orders = (np.random.default_rng([config.seed, i]) for i in (1, 2))
         self.player = Sampler(self.net, self.draws)
         self.learner = Learner(self.net, config.settings, self.orders)
         fixed = config.kingdom and Split(tuple(sorted(config.kingdom)), (), ())
-        self.collector = Collector(config.rows, config.seed, kingdoms=fixed)
+        self.collector = Collector(config.rows, config.seed, kingdoms=fixed, backward=config.backward)
         self.kingdoms = [fixed.train] if fixed else list(split().new_sets)
+        self.order = Backward()
         self.updates = self.decisions = 0
         self.seconds = 0.0  # of playing and learning, without what the process stood still
 
@@ -128,7 +138,28 @@ class Run:
             "capped": sum(g.capped for g in games) / len(games),
             "stopped": (len(self.collector.stopped) - stopped) / len(games),
             "buys": buys(played, learned),
+            **(self._drawn(played) if self.config.backward else {}),
         }
+
+    def _drawn(self, played: Decisions) -> dict[str, Any]:
+        """Of the games begun near their end, by distance: how many seats, how much of the results the
+        chance said at a seat's first decision explains, and the share won by the player on move. Tells
+        the order, which sets how far the next games begin."""
+        first = np.append(True, (played.game[1:] != played.game[:-1]) | (played.seat[1:] != played.seat[:-1]))
+        where = {g.game: (int(g.start.situation), g.position.decision[0]) for g in self.collector.played if g.start.situation}
+        distance, mover = np.array([where.get(g, (-1, 0)) for g in played.game[first].tolist()]).T
+        said, result = (played.value[first] + 1) / 2, (played.result[first] + 1) / 2
+        moves, parts = mover == played.seat[first], {}
+        for d in np.unique(distance[distance >= 0]).tolist():
+            of = distance == d
+            won = round(float(result[of & moves].mean()), 3) if (of & moves).any() else None
+            parts[str(d)] = [int(of.sum()), round(explained(said[of], result[of]), 3), won]
+        share = round(float(np.isin(played.game, list(where)).mean()), 3)
+        line = {"reach": self.collector.reach, "drawn_share": share, "drawn": parts}
+        drawn = distance >= 0
+        self.order.saw(distance[drawn], moves[drawn], said[drawn], result[drawn])
+        self.collector.reach = self.order.reach
+        return line
 
     def evaluate(self, rivals: list[str], games: int, kingdoms: int = 64) -> dict[str, Any]:
         """The most likely actions against each of ``rivals``: about ``games`` games on up to
@@ -151,6 +182,7 @@ class Run:
             "collector": self.collector.state(),
             "random": [g.bit_generator.state for g in (self.draws, self.orders)],
             "counts": (self.updates, self.decisions, self.seconds),
+            "order": vars(self.order).copy(),
         }
 
     def restore(self, state: dict[str, Any]) -> None:
@@ -162,6 +194,7 @@ class Run:
         for g, was in zip((self.draws, self.orders), state["random"]):
             g.bit_generator.state = was
         self.updates, self.decisions, self.seconds = state["counts"]
+        vars(self.order).update(state["order"])
 
 
 def buys(played: Decisions, learned: Estimate) -> dict[str, dict[str, float]]:
@@ -246,8 +279,10 @@ def main() -> None:
     p.add_argument("--device", default="cpu")
     p.add_argument("--rows", type=int, default=Config.rows)
     p.add_argument("--trace", type=float, default=Settings.trace, help="the lambda of GAE")
+    p.add_argument("--card-vectors", choices=CARD_VECTORS, default=Config.card_vectors, help="what they start from")
     p.add_argument("--facts", action="store_true", help="the network reads tokens.FACTS")
     p.add_argument("--foresee", action="store_true", help="the network also says at every decision how the game will end")
+    p.add_argument("--backward", type=float, default=0.0, help="share of games begun near their end, then ever farther")
     p.add_argument("--kingdom", help="ten cards with commas between: every game is on them")
     p.add_argument("--every", type=int, default=16, help="updates from one evaluation to the next")
     p.add_argument("--all-every", type=int, default=64, help="the same against every fixed player")
@@ -257,7 +292,10 @@ def main() -> None:
     stop: list[bool] = []
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.append(True))
-    config = Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace), args.facts, args.foresee)
+    settings = Settings(trace=args.trace)
+    config = Config(
+        args.size, args.seed, kingdom, args.rows, settings, args.facts, args.foresee, args.backward, args.card_vectors
+    )
     run = Run(config, args.device)
     go(run, args.out, args.decisions, args.every, args.all_every, args.games, stop)
 

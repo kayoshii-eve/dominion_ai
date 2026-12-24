@@ -1668,6 +1668,22 @@ impl Zones {
         c
     }
 
+    /// Setup: the cards of these zones dealt out anew: each player's whole deck is `decks`, `trash`
+    /// lies in the trash and the rest is in the Supply. `None` when a kind has too few copies, or
+    /// with a card set aside for the game.
+    pub(in crate::kernel) fn dealt_out(&self, decks: [Counts; Player::COUNT], trash: Counts) -> Option<Zones> {
+        let all = self.census();
+        let mut supply = Counts::default();
+        for k in Slot::all() {
+            let out = u16::from(decks[0].get(k)) + u16::from(decks[1].get(k)) + u16::from(trash.get(k));
+            supply = supply.with(k, u8::try_from(u16::from(all.get(k)).checked_sub(out)?).ok()?);
+        }
+        let mut z = Zones::new(supply, decks).filter(|_| self.kept_aside.as_slice().is_empty())?;
+        z.supply.piles = self.supply.piles;
+        z.trash = trash;
+        Some(z)
+    }
+
     /// Setup: a pile of the Supply, or beside it when `in_supply` is false. At most 24 piles
     /// (capacity table), which setup checks before it adds them.
     pub(in crate::kernel) fn add_pile(&mut self, kind: Slot, in_supply: bool) {

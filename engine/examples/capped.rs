@@ -118,9 +118,9 @@ struct TurnSum {
     buy_options: usize,
     /// The cards each player owns and their Debt at the turn's first decision.
     owned: [u32; Player::COUNT],
-    debt_at_start: [u8; Player::COUNT],
+    debt_at_start: [u32; Player::COUNT],
     /// Coins, buys and each player's Debt at the turn's first Buy decision.
-    at_buy: Option<(u16, u8, [u8; Player::COUNT])>,
+    at_buy: Option<(u16, u8, [u32; Player::COUNT])>,
     /// The cards in play at the turn's last decision.
     played: Vec<(CardId, u8)>,
     /// The cards each player owns more of than at the decision before, summed over the turn.
@@ -371,8 +371,8 @@ fn player_line(turns: &[TurnSum], p: usize) -> String {
             *played.entry(k).or_default() += u32::from(n);
         }
     }
-    let seen: Vec<(u16, u8, u8)> = mine.iter().filter_map(|t| t.at_buy.map(|(c, b, d)| (c, b, d[p]))).collect();
-    let range = |f: fn(&(u16, u8, u8)) -> u16| match (seen.iter().map(f).min(), seen.iter().map(f).max()) {
+    let seen: Vec<(u16, u8, u32)> = mine.iter().filter_map(|t| t.at_buy.map(|(c, b, d)| (c, b, d[p]))).collect();
+    let range = |f: fn(&(u16, u8, u32)) -> u32| match (seen.iter().map(f).min(), seen.iter().map(f).max()) {
         (Some(lo), Some(hi)) => format!("{lo}..{hi}"),
         _ => "none".to_string(),
     };
@@ -381,9 +381,9 @@ fn player_line(turns: &[TurnSum], p: usize) -> String {
     format!(
         "  P{p} turns={} multi_turns={multi} buy_legal_turns={buy_turns} coins={} buys={} debt={} gained={} played={}",
         mine.len(),
-        range(|x| x.0),
-        range(|x| u16::from(x.1)),
-        range(|x| u16::from(x.2)),
+        range(|x| u32::from(x.0)),
+        range(|x| u32::from(x.1)),
+        range(|x| x.2),
         names(gained),
         names(played),
     )
