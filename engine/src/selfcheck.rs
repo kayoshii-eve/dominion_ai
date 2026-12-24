@@ -20,7 +20,7 @@ use crate::observe::{Position, Zone};
 use crate::par;
 use crate::setup::{Kingdom, LANDSCAPES};
 use crate::state::{Heir, Life, Rules, State};
-use crate::turn::{About, EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind, When};
+use crate::turn::{About, EngineFrame, Flag, Phase, Step as TurnStep, TreasureAnswer, TurnKind, When};
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Loc, PlayRef, DECK_CAP};
 
@@ -84,6 +84,8 @@ pub use triggers::Triggers;
 
 #[path = "selfcheck/events.rs"]
 mod events;
+#[path = "selfcheck/looks.rs"]
+mod looks;
 #[path = "selfcheck/menagerie.rs"]
 mod menagerie;
 
@@ -307,22 +309,25 @@ const EMPIRES: [&str; 13] = [
 ];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 23] = joined(
-    &[
-        "Delve",
-        "Windfall",
-        "Dominate",
-        "Ritual",
-        "Wedding",
-        "Salt the Earth",
-        "Advance",
-        "Banquet",
-        "Amass",
-        "Gather",
-        "Sea Trade",
-        "Ball",
-    ],
-    &MENAGERIE_EVENTS,
+const EVENTS: [&str; 26] = joined(
+    &joined::<23>(
+        &[
+            "Delve",
+            "Windfall",
+            "Dominate",
+            "Ritual",
+            "Wedding",
+            "Salt the Earth",
+            "Advance",
+            "Banquet",
+            "Amass",
+            "Gather",
+            "Sea Trade",
+            "Ball",
+        ],
+        &MENAGERIE_EVENTS,
+    ),
+    &["Expedition", "Quest", "Scouting Party"],
 );
 
 /// `INTRIGUE_POOL` and the Menagerie Events that needed next to nothing new of the kernel: pool
@@ -407,18 +412,21 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 281] = joined(
-    &joined::<275>(
-        &joined::<273>(
-            &joined::<270>(
-                &joined::<263>(&joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED), &COLUMNS),
-                &VILLAGES,
+pub const EVERY_CARD: [&str; 288] = joined(
+    &joined::<281>(
+        &joined::<279>(
+            &joined::<273>(
+                &joined::<270>(
+                    &joined::<263>(&joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED), &COLUMNS),
+                    &VILLAGES,
+                ),
+                &MOVED,
             ),
-            &MOVED,
+            &AROUND_DEBT,
         ),
         &SHUFFLED,
     ),
-    &AROUND_DEBT,
+    &LOOKS_B,
 );
 
 /// The cards that bring a shuffled pile: Cultist the Ruins, and Dame Anna, who names the Knights.
@@ -629,6 +637,13 @@ const AROUND_DEBT: [&str; 6] = ["Root Cellar", "Imperial Envoy", "Forum", "Craft
 /// `WAYS_B_POOL` and those six: pool 67.
 pub const DEBT_POOL: [&str; 102] = joined(&WAYS_B_POOL, &AROUND_DEBT);
 
+/// Cards and Events of Renaissance and Adventures that look, take and lower costs.
+const LOOKS_B: [&str; 7] =
+    ["Inventor", "Expedition", "Mountain Village", "Experiment", "Quest", "Raze", "Scouting Party"];
+
+/// `DEBT_POOL` and those: pool 68.
+pub const LOOKS_B_POOL: [&str; 109] = joined(&DEBT_POOL, &LOOKS_B);
+
 /// `LISTENER_POOL` and seven more plain Ways: pool 62. Setup refuses Way of the Horse or Way of
 /// the Butterfly beside an Action Duration that can be played again, so those kingdoms have no Way.
 pub const WAYS_B_POOL: [&str; 96] = joined(&LISTENER_POOL, &WAYS_B);
@@ -804,7 +819,8 @@ fn has_both(cards: &[&str]) -> bool {
 /// (63, `VILLAGE_POOL`), those of 58, Groom, Watchtower, Den of Sin and Tunnel (64, `MOVED_POOL`),
 /// those of 58 and the piles of several kinds (65, `COLUMN_POOL`), those of 52, the nine of 44,
 /// Ducat, the Projects and Flag Bearer (66, `OWNED_POOL`), those of 62 and the cards around Debt
-/// (67, `DEBT_POOL`), Watchtower and Sewers beside the cards that act when gained or trashed
+/// (67, `DEBT_POOL`), those of 67 and cards and Events of Renaissance and Adventures (68,
+/// `LOOKS_B_POOL`), Watchtower and Sewers beside the cards that act when gained or trashed
 /// (69, `MOVED_AGAIN_POOL`), or those of 65 and the cards with a shuffled pile (71,
 /// `SHUFFLED_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
@@ -849,6 +865,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         65 => Some(&COLUMN_POOL),
         66 => Some(&OWNED_POOL),
         67 => Some(&DEBT_POOL),
+        68 => Some(&LOOKS_B_POOL),
         69 => Some(&MOVED_AGAIN_POOL),
         71 => Some(&SHUFFLED_POOL),
         _ => None,
@@ -1702,7 +1719,7 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 67] = [
+const TRASHING: [(CardId, u8); 68] = [
     (id::DAME_ANNA, 1),
     (id::DAME_JOSEPHINE, 1),
     (id::DAME_MOLLY, 1),
@@ -1770,6 +1787,7 @@ const TRASHING: [(CardId, u8); 67] = [
     (id::MODIFY, 0),
     (id::CARPENTER, 0),
     (id::WAY_OF_THE_GOAT, 0),
+    (id::RAZE, 1),
 ];
 
 /// Two things the Dark Ages cards must leave true, read from the observation and the log. No card
@@ -2070,21 +2088,22 @@ impl TrashRecord {
 }
 
 /// What the Hinterlands cards count in a turn, read from the plays of the public log apart from
-/// the engine's counters: the Highways and Bridges played, which the turn's cost reduction must equal when
+/// the engine's counters: the Highways, Bridges and Inventors played, which the turn's cost reduction must equal when
 /// buying, as each kind's cost must be its printed cost less them and Cheap, and the Crossroads
 /// played, of which only the first gives three Actions
 /// (`docs/rules/cards/hinterlands.md`).
 #[derive(Clone, Copy, Debug, Default)]
 struct TurnCounts {
-    /// Plays of Highway and of Bridge.
+    /// Plays of Highway, Bridge and Inventor.
     cuts: u8,
     crossroads: u8,
-    /// The latest play of the log, if it was one of those two, which a Way may replace.
+    /// The latest play of the log, if it was one of those three, which a Way may replace.
     cut_last: Option<CardId>,
 }
 
 impl TurnCounts {
-    /// A Highway or a Bridge played by a Way lowers no cost: its instructions do not run.
+    /// A Highway, a Bridge or an Inventor played by a Way lowers no cost: its instructions do not
+    /// run.
     fn see(&mut self, s: &State, c: Choice) {
         if c != Choice::Stop && chooses_way(s).is_some() {
             if let Some(card) = self.cut_last {
@@ -2097,7 +2116,7 @@ impl TurnCounts {
         let times = |card| 1 + u8::from(reckless_pile(s) == Some(card));
         for e in log {
             let Entry::Played { card, .. } = *e else { continue };
-            self.cut_last = (card == id::HIGHWAY || card == id::BRIDGE).then_some(card);
+            self.cut_last = [id::HIGHWAY, id::BRIDGE, id::INVENTOR].contains(&card).then_some(card);
             if let Some(card) = self.cut_last {
                 self.cuts += times(card);
             }
@@ -2130,13 +2149,14 @@ impl TurnCounts {
         if let Some(want) = actions.filter(|&want| want != s.turn.actions) {
             return Some(format!("{} Actions after a Crossroads, {want} by the plays", s.turn.actions));
         }
-        // A Way choice asked in the Buy phase comes before the play's instructions.
-        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) || chooses_way(s).is_some() {
+        // Only at the turn's own question: the choice of a Way comes before the play's instructions,
+        // and a gain's Reactions before what the play does after the gain.
+        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy) && d.kind.step == 0) {
             return None;
         }
         let (has, want) = (s.turn.cheaper, self.cuts);
         if has != want {
-            return Some(format!("costs lowered by {has}, {want} plays of Highway and Bridge"));
+            return Some(format!("costs lowered by {has}, {want} plays of Highway, Bridge and Inventor"));
         }
         let cheap = s.landscapes.traits.as_slice().iter().find(|&&(_, i)| s.landscape_id(i) == id::CHEAP);
         s.kinds.slots().find_map(|k| {
@@ -2358,9 +2378,9 @@ impl OwedRecord {
             self.acts.extend([(number, Act::Coin); 2]);
         }
         let in_pile = |card: CardId| s.slot_of(card).map_or(0, |k| i64::from(s.count(Loc::Supply, k)));
-        // A gained Port brings another one, a Skulk a Gold.
+        // A gained Port or Experiment brings another one, a Skulk a Gold.
         let gained = |card: CardId| match card {
-            id::PORT => in_pile(card).min(2),
+            id::PORT | id::EXPERIMENT => in_pile(card).min(2),
             id::SKULK => 1 + in_pile(id::GOLD).min(1),
             _ => 1,
         };
@@ -3114,6 +3134,7 @@ fn acts_by_itself(e: &Entry) -> bool {
         Verb::Gain => &[
             id::LOST_CITY,
             id::PORT,
+            id::EXPERIMENT,
             id::CRUMBLING_CASTLE,
             id::HAUNTED_CASTLE,
             id::SPRAWLING_CASTLE,
@@ -3849,7 +3870,7 @@ impl WayRecord {
                 // one; a Lost City draws for the player who did not gain it, here a possessed one.
                 let copy = self.copy.filter(|&k| s.in_supply(k)).map(|k| s.id(k));
                 let gained = match copy {
-                    Some(id::PORT) => (2 * taken).min(pile),
+                    Some(id::PORT | id::EXPERIMENT) => (2 * taken).min(pile),
                     Some(_) => taken.min(pile),
                     None => 0,
                 };
@@ -4040,7 +4061,7 @@ fn may_end_unasked(c: CardId) -> bool {
 /// window, unless it used the Way and the card stayed. Mining Village and Engineer move themselves
 /// only when their player says so (`Resolving::see`). Another copy may stay in play that way,
 /// so the public zones alone do not say which play's card left.
-const MOVES_ITSELF: [CardId; 9] = [
+const MOVES_ITSELF: [CardId; 10] = [
     id::ACTING_TROUPE,
     id::ROYAL_CARRIAGE,
     id::RATCATCHER,
@@ -4050,6 +4071,7 @@ const MOVES_ITSELF: [CardId; 9] = [
     id::ISLAND,
     id::TREASURE_MAP,
     id::HORSE,
+    id::EXPERIMENT,
 ];
 
 /// The kinds of card whose replay by a Royal Carriage the self-check counts apart.
@@ -4280,6 +4302,12 @@ impl Resolving {
             (b, 0) if b == id::SHOP || b == id::CONCLAVE => 1,
             (id::CULTIST, 1) => 1,
             (b, 0) if b == id::COURIER => 1,
+            // Raze trashing itself, in its own play: an Estate's, a Command card's or a Way of the
+            // Mouse's Raze is not in play and stays where it lies.
+            (b, 0) if b == id::RAZE && c == Choice::Mode(0) && self.answering() == Some(b) => {
+                self.left();
+                return None;
+            }
             (id::MINING_VILLAGE, 0) | (id::ENGINEER, 1) if c == Choice::Mode(1) => {
                 self.left();
                 return None;
@@ -4404,6 +4432,15 @@ impl Resolving {
                 self.mat += carriage;
             }
         }
+    }
+
+    /// The card of the play that `left` speaks of.
+    fn answering(&self) -> Option<CardId> {
+        let mut i = self.open.len().checked_sub(1)?;
+        if self.open[i].replay && i > 0 {
+            i -= 1;
+        }
+        Some(self.open[i].open.card)
     }
 
     /// The card of the play that just answered left play: no window of it shows.
@@ -5965,6 +6002,9 @@ struct Game {
     tallies: Tallies,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
+    /// The last turn an Expedition was bought in, and how many were, from the choices.
+    expeditions: (u16, u8),
+    looks: looks::LooksRecord,
     /// `see_trash_to_gain`.
     trashed_potion: bool,
     end: Option<State>,
@@ -6158,6 +6198,8 @@ impl Game {
             allies: AlliesRecord::of(s),
             tallies: Tallies::default(),
             inherited: [0; Player::COUNT],
+            expeditions: (0, 0),
+            looks: looks::LooksRecord::default(),
             trashed_potion: false,
             end: None,
             measure: Measure::default(),
@@ -6260,6 +6302,10 @@ impl Game {
         if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::INHERITANCE) {
             self.inherited[d.subject.index()] += 1;
         }
+        if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::EXPEDITION) {
+            let n = if self.expeditions.0 == s.turn.number { self.expeditions.1 } else { 0 };
+            self.expeditions = (s.turn.number, n + 1);
+        }
         let before = *s;
         let window = !self.owed.due.is_empty();
         let actions = self.counts.actions_after(s, d, c);
@@ -6288,6 +6334,7 @@ impl Game {
             || TokenRecord::reads_moves(s)
             || Tallies::reads_moves(s, d)
             || events::reads_moves(s)
+            || looks::reads_moves(s)
             || s.slot_of(id::FORUM).is_some()
             || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
@@ -6295,14 +6342,18 @@ impl Game {
         s.step_with(c, &mut watched, steps).expect("a choice from the legal list");
         *chance = watched.inner;
         let log = watched.journal.in_order_seen_by(Player::P0);
-        self.tokens.read(&before, s, d, c, &log, &mut self.trashes);
+        let autos = steps.take_auto();
+        let looked_taken = std::iter::once((d, c))
+            .chain(autos.iter().map(|a| (a.decision, a.choice)))
+            .filter(|&(d, c)| matches!(c, Choice::Card(_)) && (d.kind.asker, d.kind.step) == (Asker::Card(id::RAZE), 3))
+            .count() as u16;
+        self.tokens.read(&before, s, d, c, &log, &mut self.trashes, looked_taken);
         self.tokens.starts(&before, s, &log, &self.owed);
         self.way_gifts.token = self.tokens.at_cleanup;
         if let Some(r) = &mut self.druid {
             r.token = self.tokens.at_cleanup;
         }
         let latest = watched.journal.latest_turn_seen_by(Player::P0);
-        let autos = steps.take_auto();
         autos.iter().for_each(|a| self.beside.picked(a.decision, a.choice, a.number));
         let (rest, beside) = match self.beside.read(&before, s, &log, latest.len()) {
             Ok(rest) => (rest, None),
@@ -6320,6 +6371,12 @@ impl Game {
             let mut raised = before;
             raised.turn.actions += self.beside.landed;
             raised.turn.buys += self.beside.landed_buys;
+            // The next hand by the Outpost and the Expeditions of the turn, not by the engine's count.
+            if has_landscape(&raised, id::EXPEDITION) {
+                let usual = if raised.turn.has(Flag::OutpostPlayed) { 3 } else { 5 };
+                let (turn, n) = self.expeditions;
+                raised.turn.cleanup_draw = usual + if turn == raised.turn.number { 2 * n } else { 0 };
+            }
             raised
         };
         let actions = actions.map(|n| n + self.beside.landed);
@@ -6336,6 +6393,7 @@ impl Game {
         let mut asks = Vec::new();
         // A choice with one legal answer is made by the run loop inside the step: Band of
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
+        let looks = self.looks.stepped(&before, s, d, c, &autos, &log);
         let mut wrong = self.adventures.see(d, c, named);
         for a in autos {
             self.counted.auto(a.decision, a.choice, a.card);
@@ -6487,6 +6545,7 @@ impl Game {
         }
         let counted = self.menagerie.stepped(&before, s, d, c, plain, chooses_way(s).is_some(), &self.beside, gave);
         self.failure = self.failure.take().or_else(|| counted.map(|e| (Failure::Invariant, e)));
+        self.failure = self.failure.take().or_else(|| looks.map(|e| (Failure::Invariant, e)));
         if self.failure.is_none() {
             let dark = forager_differs(&before, s, d, c)
                 .or_else(|| dark_ages_differs(&before, s, d, c, plain))
@@ -6592,7 +6651,8 @@ fn play_one(cfg: &Config, g: u64, checks: Checks, watch: &mut dyn FnMut(&State, 
             + game.groups.as_ref().map_or(0, |r| r.reckless_gone)
             + game.trashes.reckless_gone(&s)
             + game.nocturne.as_ref().map_or(0, |r| r.reckless_gone)
-            + game.tokens.reckless_gone;
+            + game.tokens.reckless_gone
+            + game.looks.reckless_gone;
         let e = game.traits.differs(&s, &game.measure, &game.plays, gone);
         game.failure = e.map(|e| (Failure::Invariant, e));
     }
@@ -8834,6 +8894,63 @@ mod tests {
         assert_eq!(game.failure, None);
     }
 
+    /// Games with the cards and Events whose numbers `looks` reads from the log.
+    #[test]
+    fn selfcheck_runs_clean_with_the_looks() {
+        const PILES: [&str; 5] = ["Raze", "Throne Room", "Village", "Scouting Party", "Quest"];
+        let r = run(&Config { games: 300, seed: 68, agent: Agent::Uniform, turn_cap: 400, pool: &PILES });
+        println!("{r}");
+        assert_eq!(r.failures(), 0, "{r}");
+    }
+
+    /// A possessed turn whose last purchase is a Quest that empties the hand with nothing in play:
+    /// Clean-up moves only its draw, and then the Village that Advance trashed comes back to the
+    /// discard pile, in the Quest's own step. P1 is at the Quest's price, holding one Curse.
+    fn a_quest_that_ends_a_possessed_turn() -> kit::Game {
+        use kit::{P0, P1};
+        let k = Kingdom::from_names(&["Possession", "Village"], &["Advance", "Quest"]).expect("a kingdom");
+        let mut g = kit::Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
+        g.play(id::POSSESSION);
+        g.arrange(P1, &[id::VILLAGE, id::CURSE], &[id::COPPER; 6], &[], &[]);
+        g.next_turn();
+        g.action_phase();
+        g.until(P1, Phase::Buy);
+        g.set_buys(2);
+        g.step(kit::card(id::ADVANCE));
+        while g.s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::ADVANCE)) {
+            let village = g.legal().into_iter().find(|&c| c == kit::card(id::VILLAGE));
+            g.step(village.expect("Advance takes and gains a Village"));
+        }
+        g.step(kit::card(id::QUEST));
+        g
+    }
+
+    /// Possession's return is no discard of the Quest's, and a second discard before the draws is.
+    #[test]
+    fn a_quest_s_discards_end_at_the_draws_of_its_step() {
+        let g = a_quest_that_ends_a_possessed_turn();
+        assert_eq!(said_choosing(g, &[Choice::Mode(1)], 1), None);
+
+        let mut g = a_quest_that_ends_a_possessed_turn();
+        let mut record = looks::LooksRecord::default();
+        let bought = g.s.decision().expect("the price");
+        let (before, c) = (g.s, Choice::Mode(1));
+        let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+        g.s.step_with(c, &mut watched, &mut Steps::new()).expect("a legal price");
+        assert_ne!(g.s.turn.number, before.turn.number, "the step ended the turn");
+        let mut log = watched.journal.in_order_seen_by(Player::P0);
+        assert!(!log.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. })), "{log:?}");
+        let discards = log.iter().filter(|e| matches!(e, Entry::Moved { verb: Verb::Discard, .. })).count();
+        assert_eq!(discards, 2, "the Curse and the returned Village: {log:?}");
+        let mut once = record;
+        assert_eq!(once.stepped(&before, &g.s, bought, c, &[], &log), None);
+        log.insert(0, log[0].clone());
+        let wrong = record.stepped(&before, &g.s, bought, c, &[], &log);
+        assert!(wrong.as_deref().is_some_and(|w| w.ends_with("discarded 2, 1 by its text")), "{wrong:?}");
+    }
+
     /// What the self-check says of `turns` turns from `g` in which each card of `wanted` is chosen,
     /// in order, at the first decision that offers it, and `Mode(0)`, `Stop` or the first choice at the others.
     fn said(g: kit::Game, wanted: &[CardId], turns: u16) -> Option<String> {
@@ -9609,7 +9726,8 @@ mod tests {
             let gone = game.mats.as_ref().map_or(0, |r| r.reckless_gone)
                 + game.groups.as_ref().map_or(0, |r| r.reckless_gone)
                 + game.trashes.reckless_gone(&g.s)
-                + game.tokens.reckless_gone;
+                + game.tokens.reckless_gone
+                + game.looks.reckless_gone;
             let e = game.traits.differs(&g.s, &game.measure, &game.plays, gone);
             game.failure = e.map(|e| (Failure::Invariant, e));
         }

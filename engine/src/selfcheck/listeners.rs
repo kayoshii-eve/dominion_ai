@@ -268,7 +268,7 @@ impl ListenerRecord {
 
 /// What is wrong with the gains of the purchase of `bought`: that card, the card of each pick of
 /// Haggler's, of Border Village and Farmland and those a Castle brings (`picks`), a Gold for each
-/// effect of Hoard's (`golds`), and a second Port with each Port, each as far as its pile has them,
+/// effect of Hoard's (`golds`), and a second Port or Experiment with each, each as far as its pile has them,
 /// all onto the discard pile. Where a card that gains when trashed was trashed (by Farmland, Souk),
 /// what its trigger gained may come on top (`TriggerRecord`). No other card run here moves a gain
 /// elsewhere or makes another on a purchase (Tomb acts on a trash, Lost City draws): a unit that
@@ -285,8 +285,10 @@ fn gains_differ(
     let mut due: Vec<CardId> = brought.to_vec();
     due.push(bought);
     due.extend((0..golds).map(|_| id::GOLD));
-    let ports = due.iter().filter(|&&c| c == id::PORT).count();
-    due.extend(std::iter::repeat_n(id::PORT, ports));
+    for second in [id::PORT, id::EXPERIMENT] {
+        let brought = due.iter().filter(|&&c| c == second).count();
+        due.extend(std::iter::repeat_n(second, brought));
+    }
     if let Some((c, _)) = gains.iter().find(|g| !g.1) {
         return Some(format!("{} gained and not onto the discard pile", c.name()));
     }

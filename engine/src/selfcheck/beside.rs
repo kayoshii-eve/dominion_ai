@@ -444,7 +444,6 @@ impl Beside {
         if verb == Verb::Gain || trashes {
             self.windows.extend(cards.iter().map(|&c| (c, under)));
         }
-        let second_port = by == Some(id::PORT);
         let place = found.and_then(|(i, at)| {
             let o = &mut self.open[i];
             o.to_come.drain(..at);
@@ -516,7 +515,7 @@ impl Beside {
                 id::HAUNTED_CASTLE if [before.turn.player, before.turn.controller] == [player; 2] => {
                     opens(c, player, gain(id::GOLD), place, taken);
                 }
-                id::PORT if !second_port => opens(c, player, gain(id::PORT), place, taken),
+                id::PORT | id::EXPERIMENT if by != Some(c) => opens(c, player, gain(c), place, taken),
                 id::SPRAWLING_CASTLE => opens(c, player, moves(Verb::Gain, 3, 0, 1), place, taken),
                 id::LOST_CITY => opens(c, player.other(), Moves { required: false, ..draw(1) }, None, false),
                 _ => {}

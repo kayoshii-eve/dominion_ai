@@ -1083,25 +1083,30 @@ fn all(s: &State, at: Loc) -> Counts {
     s.kinds.slots().fold(Counts::default(), |c, k| c.with(k, s.zones.count(at, k)))
 }
 
-/// The kind of the card that step `st` put onto the deck of the viewer's opponent, when it was the
-/// top of the discard pile: the viewer sees another kind on top, or no pile, and so which card went.
-fn top_gone_to_the_deck(st: Step, before: &State, after: &State, viewer: Player) -> Option<Shown> {
-    let Step::DiscardToDeck { player, .. } = st else { return None };
+/// The kind of the card that step `st` took unshown from the discard pile of the viewer's opponent
+/// onto the deck or into the hand, when it was the top: the viewer sees another kind on top, or no
+/// pile, and so which card went.
+fn top_gone(st: Step, before: &State, after: &State, viewer: Player) -> Option<Shown> {
+    let (player, verb, at) = match st {
+        Step::DiscardToDeck { player, .. } => (player, TOP_TO_DECK, Some(before.zones.size(Loc::Deck(player)))),
+        Step::DiscardToHand { player, shown: false, .. } => (player, "reveal into the hand", None),
+        _ => return None,
+    };
     let top = |s: &State| s.zones.own[player.index()].discard_top;
     let gone = top(before).filter(|_| player != viewer && top(before) != top(after))?;
-    let at = Some(before.zones.size(Loc::Deck(player)));
-    Some(Shown { verb: TOP_TO_DECK, player, cards: one(gone), moved: 0, at })
+    Some(Shown { verb, player, cards: one(gone), moved: 0, at })
 }
 
 /// The card that step `st` took out of a discard pile, for `places`: its kind when the viewer
 /// sees which (`top_gone`: as the pile's top), else the number.
 fn left_the_pile(st: Step, before: &State, after: &State, viewer: Player, top_gone: bool) -> Option<Shown> {
     let put_back = matches!(st, Step::DiscardToDeck { .. });
+    let unshown = put_back || matches!(st, Step::DiscardToHand { shown: false, .. });
     let player = [Player::P0, Player::P1].into_iter().find(|&p| {
         let [was, is] = [before, after].map(|s| s.zones.size(Loc::Discard(p)));
-        is < was && (is > 0 || put_back)
+        is < was && (is > 0 || unshown)
     })?;
-    let hidden = put_back && player != viewer && !top_gone;
+    let hidden = unshown && player != viewer && !top_gone;
     let gone = arrived(after, before, Loc::Discard(player));
     let (cards, moved) = if hidden { (Counts::default(), gone.total()) } else { (gone, 0) };
     (gone.total() > 0).then_some(Shown { verb: LEFT_PILE, player, cards, moved, at: None })
@@ -1212,7 +1217,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::TopToHand { player }
         | Step::ShownToHand { player, .. }
         | Step::AsideToHand { player, .. }
-        | Step::DiscardToHand { player, .. } => {
+        | Step::DiscardToHand { player, shown: true, .. } => {
             ("reveal into the hand", player, arrived(before, after, Loc::Hand(player)))
         }
         Step::RevealDiscard { player } => ("reveal the discard pile", player, all(Loc::Discard(player))),
@@ -1520,9 +1525,9 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     shown.extend(e);
                     shown.extend(shown_in_the_deck(st, by, &before, s, viewer));
                     shown.extend(group_emptied(e, &before, s, &mut unshown));
-                    let top_gone = top_gone_to_the_deck(st, &before, s, viewer);
-                    shown.extend(top_gone);
-                    shown.extend(left_the_pile(st, &before, s, viewer, top_gone.is_some()));
+                    let top = top_gone(st, &before, s, viewer);
+                    shown.extend(top);
+                    shown.extend(left_the_pile(st, &before, s, viewer, top.is_some()));
                     shown.extend(left_the_hand(e, &before, s));
                 }
                 // Throne Room's later plays of its card, which is in play.
@@ -3306,7 +3311,7 @@ mod tests {
             EngineFrame::Step(Step::RevealTopdeck { player: p, card: k }),
             EngineFrame::Step(Step::DiscardToDeck { player: p, card: k }),
             EngineFrame::Step(Step::DiscardToDeckShown { player: p, card: k, n: 1 }),
-            EngineFrame::Step(Step::DiscardToHand { player: p, card: k }),
+            EngineFrame::Step(Step::DiscardToHand { player: p, card: k, shown: true }),
             EngineFrame::Step(Step::SetAside { player: p, card: k }),
             EngineFrame::Step(Step::HandToTavern { player: p, card: k }),
             EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0, end: 2 }),
