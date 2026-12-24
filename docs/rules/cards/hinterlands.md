@@ -1,6 +1,6 @@
 # Hinterlands の王国カード（第2版、全26種）
 
-`data/cards/hinterlands/` の 26 種の裁定を、カードごとに書く。全部が王国カードで、ランドスケープと Supply の外の札はない。第1版にだけある札はこのデータになく、この文書も扱わない。エンジンが動かすのは Crossroads、Margrave、Oasis、Stables、Spice Merchant、Wheelwright、Witch's Hut、Jack of All Trades、Develop、Cartographer、Highway、Nomads、Border Village、Farmland、Inn、Souk の 16 種で、ほかは準備が拒む。
+`data/cards/hinterlands/` の 26 種の裁定を、カードごとに書く。全部が王国カードで、ランドスケープと Supply の外の札はない。第1版にだけある札はこのデータになく、この文書も扱わない。エンジンが動かすのは Crossroads、Margrave、Oasis、Stables、Spice Merchant、Wheelwright、Witch's Hut、Jack of All Trades、Develop、Cartographer、Highway、Nomads、Border Village、Farmland、Inn、Souk、Tunnel の 17 種で、ほかは準備が拒む。
 
 出典の記号は次のとおりで、ページは PDF のページ順（紙面の番号と同じ）である。
 
@@ -299,6 +299,6 @@
 
 - +4 カードの後、手札を 2 枚、公開して捨てる。2 枚未満ならある分を捨てる。
 - 2 枚とも Action の札なら、他のプレイヤーは全員 Curse を 1 枚獲得する。ほかの種類を持つ札でも Action なら数える（p.7）。1 枚しか捨てられなかった時は、Curse を出さないと読む（Q-0194）。
-- 捨てた札の能力（Trail、Weaver、Tunnel）は、捨てた時点で解決し、その後で Curse を配る。2 枚が Action かは捨てた札の種類で決まり、能力で場に出ても変わらない。
+- 捨てた札の能力（Trail、Weaver、Tunnel）は、2枚とも捨てた後で解決し、その後で Curse を配る。Tunnel と一緒に捨てた Watchtower は手札にないので、Tunnel の Gold には使えない。2 枚が Action かは捨てた札の種類で決まり、能力で場に出ても変わらない。
 - Moat を見せた相手は Curse を受けない。Curse の山が空なら得ない。
 - 見えるもの: 捨てた 2 枚は両方が見る（p.7）。

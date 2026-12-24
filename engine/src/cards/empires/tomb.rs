@@ -165,7 +165,7 @@ mod tests {
         let mut g = with(&["Village"], &[id::COPPER; 5]);
         let (village, trash) = (g.slot(id::VILLAGE), g.size(Loc::Trash));
         for (p, tokens) in [(P0, [1, 0]), (P1, [1, 1])] {
-            g.run_steps(&[Step::Trash { player: p, card: village, from: Loc::Supply }]);
+            g.run_steps(&[Step::Trash { player: p, card: village, from: Loc::Supply, unheard: None }]);
             assert_eq!((g.turn().0, g.vp_tokens()), (P0, tokens));
         }
         assert_eq!((g.count(Loc::Supply, id::VILLAGE), g.size(Loc::Trash)), (8, trash + 2));

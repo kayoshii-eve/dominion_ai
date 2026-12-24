@@ -9,7 +9,7 @@ impl Behavior for LostInTheWoods {
     const ID: CardId = id::LOST_IN_THE_WOODS;
     const TRIGGERS: &'static [Trigger<Self>] = &[Trigger {
         when: When::StartOfTurn,
-        live: Live::Held(StateCard::LostInTheWoods),
+        live: Live::Held(Held::State(StateCard::LostInTheWoods)),
         optional: true,
         fire: start,
     }];

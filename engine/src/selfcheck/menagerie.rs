@@ -44,6 +44,10 @@ pub(super) struct MenagerieRecord {
     /// The Scrap trashes of cards of six coins or more that still give all six, once the trash's
     /// window has closed. A Reckless Scrap can make two in one step.
     all_six: u8,
+    /// The Horses that the Scrap picks of the step took. No other card gains one in a step where a
+    /// Scrap's six waits below a trash window: its picks come in the Scrap's own resolution, and no
+    /// card is played and no Event bought before the six has run.
+    picked_horses: u8,
     /// What a Groom owes for the types of the card it gained, once that gain (Port's window) has
     /// run its course: the turn's part and whether a Horse is among it.
     groom: Option<(Gives, bool)>,
@@ -58,6 +62,9 @@ pub(super) struct MenagerieRecord {
     /// Something counted was still to come when the last step stopped: the next one is compared
     /// too, though it may give nothing new.
     owing: bool,
+    /// Silvers that Crumbling Castles gained or trashed in a step judged here have still to bring: a
+    /// window can ask before their triggers fire.
+    unbrought: u8,
     wrong: Option<&'static str>,
 }
 
@@ -132,6 +139,8 @@ impl MenagerieRecord {
                 self.scrap = (left > 1).then_some((set, left - 1));
                 self.gives.get_or_insert_default();
                 if left == 1 {
+                    let left_in_pile = s.slot_of(id::HORSE).is_some_and(|k| s.count(Loc::Supply, k) > 0);
+                    self.picked_horses += u8::from(set & HORSE != 0 && left_in_pile);
                     self.benefits(set);
                 }
             }
@@ -217,17 +226,23 @@ impl MenagerieRecord {
         let open = |when: When| {
             s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == when))
         };
-        if !open(When::Trash) {
-            for _ in 0..std::mem::take(&mut self.all_six) {
-                self.benefits((1 << ALL_SIX) - 1);
-            }
+        // With Sewers and Reckless the first trash's six can have run while the second trash's window
+        // is open: the log then shows their Horse, apart from that of the step's own picks.
+        let horse =
+            |e: &&Entry| matches!(e, Entry::Moved { verb: Verb::Gain, cards, .. } if cards.contains(&id::HORSE));
+        let picked = std::mem::take(&mut self.picked_horses);
+        let logged = (log.iter().filter(horse).count() as u8).saturating_sub(picked);
+        let ran = if open(When::Trash) { logged } else { self.all_six };
+        for _ in 0..ran.min(self.all_six) {
+            self.all_six -= 1;
+            self.benefits((1 << ALL_SIX) - 1);
         }
         if !groom_waits(s) {
             self.groomed();
         }
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         // Read as soon as the Lodge asks nothing more: what runs after it moves the hand again.
-        if !matches!(next, Some((Asker::Card(id::HUNTING_LODGE), _))) {
+        if !matches!(next, Some((Asker::Card(id::HUNTING_LODGE), _))) && !open(When::Discard) {
             if let Some(due) = self.new_hand.take() {
                 let p = before.turn.player;
                 let has = s.size(Loc::Hand(p));
@@ -273,6 +288,7 @@ impl MenagerieRecord {
         let called = std::mem::take(&mut self.called);
         let further = std::mem::take(&mut self.further_silvers);
         let gives = self.gives.take();
+        let unbrought = std::mem::take(&mut self.unbrought) + super::columns::crumbling_silvers(log);
         if !std::mem::take(&mut self.owing) && gives.is_none() {
             return None;
         }
@@ -290,24 +306,31 @@ impl MenagerieRecord {
         let coffers = u16::from(c == Choice::SPEND_COFFERS);
         let villager = u8::from(c.is_token_move(d.kind) && c == Choice::SPEND_VILLAGER);
         let (was, is) = (counters_to_come(before), counters_to_come(s));
+        // What the pile lost beside the rest is what the Crumbling Castles brought by now.
+        let given = beside.gained.iter().filter(|&&c| c == id::SILVER).count() as u8;
+        let rest = silvers(before).saturating_sub(was.silvers + gives.silvers + further + given);
+        let left = silvers(s).saturating_sub(is.silvers);
+        let brought = rest.saturating_sub(left).min(unbrought);
+        let asks_first = open(When::Trash) || open(When::Gain);
+        self.unbrought = if asks_first { unbrought - brought } else { 0 };
+        let brings = if asks_first { brought } else { unbrought };
         // Conclave's Action is `Beside`'s, which counts it when it comes: not as one to come.
         let (waited, waits) = beside.waiting;
-        self.owing = is != Gives { actions: waits, ..Gives::default() };
+        self.owing = is != Gives { actions: waits, ..Gives::default() } || self.unbrought > 0;
         // The coins still to come count less the -1 coin token if it still lies there.
         let has = (
             s.turn.actions + spent + is.actions - waits,
             s.turn.buys,
             s.turn.coins + paid + super::coins_due(s, is.coins),
-            silvers(s).saturating_sub(is.silvers),
+            left,
         );
         let more = beside.added[before.turn.player.index()];
-        let given = beside.gained.iter().filter(|&&c| c == id::SILVER).count() as u8;
         let due = (
             before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
                 - beside.landed,
             before.turn.buys + gives.buys + more.buys as u8,
             before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers + more.coins as u16 + gave),
-            silvers(before).saturating_sub(was.silvers + gives.silvers + further + given),
+            silvers(before).saturating_sub(was.silvers + gives.silvers + further + given).saturating_sub(brings),
         );
         let player = s.turn.player;
         (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))

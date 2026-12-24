@@ -167,9 +167,9 @@ pub(crate) struct Measure {
     pub(crate) followed_again: u64,
     /// Cards returned from play to their pile (Reckless).
     pub(crate) returned: u64,
-    /// Own triggers of moved cards fired (`Live::Moved`), for a trash and for a gain, by the player
-    /// each acted for.
-    pub(crate) own_fired: [[u64; Player::COUNT]; 2],
+    /// Own triggers of moved cards fired (`Live::Moved`), for a trash, a gain and a discard, by the
+    /// player each acted for.
+    pub(crate) own_fired: [[u64; Player::COUNT]; 3],
 }
 
 /// An inline list that moves on to a `Vec` when full.
@@ -300,7 +300,12 @@ impl Steps {
     /// The own trigger of a card moved at `when` fires for `p`.
     pub(in crate::kernel) fn own_fired(&mut self, when: When, p: Player) {
         if let Some(m) = &mut self.measure {
-            m.own_fired[usize::from(when == When::Gain)][p.index()] += 1;
+            let at = match when {
+                When::Gain => 1,
+                When::Discard => 2,
+                _ => 0,
+            };
+            m.own_fired[at][p.index()] += 1;
         }
     }
 
@@ -395,6 +400,7 @@ impl Steps {
             "frame stack would pass STACK_CAP: the stack_bound row of the capacity table is wrong"
         );
         self.flush_planned(&mut s.stack);
+        s.answers.settle(s.stack.as_slice());
         for e in self.groups.drain(..) {
             s.pending.add_group(e);
         }
@@ -490,6 +496,9 @@ pub(crate) trait Hidden {
     /// hand. Known to `owner`, to whoever controls `owner`'s turn, and to a player who had seen
     /// its deck position (`zones::Own::drawn_seen`).
     fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot);
+    /// `card` is one of several cards `owner` discarded at once, whose own trigger at `when` may
+    /// act. Known to `owner` and to whoever controls `owner`'s turn.
+    fn discarded(&mut self, _owner: Player, _when: When, _card: &mut Slot) {}
     /// A field that would name a card some player may not know, in a frame that no game of the
     /// cards setup accepts holds at a decision (`what` names it). The observation cannot hide
     /// it, and counts it.
@@ -581,21 +590,18 @@ impl Holds for EngineFrame {
             | EngineFrame::Playing { me, follow: _, lasts: _ }
             | EngineFrame::Resolved { me, plays_left: _, repeats_last: _ }
             | EngineFrame::NextPlay { me, plays_left: _, repeats_last: _ } => public(me, v),
-            // A bought card or Event is public (Dominion2nd p.5).
+            // A bought card, Event or Project is public (Dominion2nd p.5).
             EngineFrame::Pay(_) | EngineFrame::Event { player: _, index: _ } => {}
             // `used` marks the hand sources that resolved and stay in hand; the only one setup
             // accepts, Moat, shows itself as it resolves. A window about a moved card follows a gain, a trash or
             // a discard of one card, which every player sees, or a discard of several cards at
-            // once, whose cards are hidden; those windows open only when a card listens to
-            // discards, and none that setup accepts does.
-            EngineFrame::Window(Window { when, player: _, about, used: _, used_landscapes: _ }) => {
-                match about {
-                    About::Moved(_) if *when == When::Discard => v.unreached("the card of a discard window"),
-                    About::Play(r) => v.record(r),
-                    // A card played where it lies is a Supply pile's top card, which every player sees.
-                    About::Moved(_) | About::InPlace(_) | About::Nothing => {}
-                }
-            }
+            // once, of which the other player sees the top one.
+            EngineFrame::Window(Window { when, player: _, about, used: _, used_landscapes: _ }) => match about {
+                About::Moved(m) if m.by.is_unseen() => v.discarded(m.by.player(), *when, &mut m.card),
+                About::Play(r) => v.record(r),
+                // A card played where it lies is a Supply pile's top card, which every player sees.
+                About::Moved(_) | About::InPlace(_) | About::Nothing => {}
+            },
             EngineFrame::WindowEach { when, player: _, card: _, n: _, more: _ } => {
                 if *when == When::Discard {
                     v.unreached("the card of a discard window")
@@ -606,12 +612,12 @@ impl Holds for EngineFrame {
                 // The card a gain or trash moved: public.
                 Source::Moved(_) => {}
                 Source::Landscape(_)
-                | Source::State(_)
+                | Source::Held(_)
                 | Source::Pending(_)
                 | Source::Group(_)
                 | Source::PossessedTrash => {}
             },
-            EngineFrame::Deliver { outcome: Outcome { moved: _, card }, shown } => {
+            EngineFrame::Deliver { outcome: Outcome { moved: _, card, by: _ }, shown } => {
                 if card.is_some() && !*shown {
                     v.unreached("a delivered outcome's card");
                 }
@@ -642,6 +648,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::SwapLooked { player: _ }
         | Step::DiscardSelected { from: _ }
         | Step::TrashSelected { from: _ }
+        | Step::DiscardShown { from: _ }
         | Step::DiscardAside { player: _, only: _ }
         | Step::ShuffleAsideIntoDeck { player: _ }
         | Step::DeckToDiscard { player: _ }
@@ -651,7 +658,6 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::ReceiveBoon { player: _, held: _ }
         | Step::TurnBoon
         | Step::SpendBoon { player: _, boon: _, received: _ }
-        | Step::DiscardShown { from: _ }
         | Step::DiscardBoon(_)
         | Step::TopToVillage { player: _ }
         | Step::VillageToHand { player: _ }
@@ -659,6 +665,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardHex(_)
         | Step::TakeState { player: _, state: _ }
         | Step::ReturnState { player: _, state: _ }
+        | Step::TakeArtifact { player: _, artifact: _ }
         | Step::TopToWaiting { player: _, group: _ }
         | Step::SetAsideSelected { from: _, group: _ }
         | Step::ReturnGroup { group: _ }
@@ -672,16 +679,21 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } | Step::HexOthers(me) => public(me, v),
         // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
         Step::Gain { player: _, card: _, to: _, own: _, bought: _ } => {}
+        // The trash is face up.
+        Step::GainFromTrash { player: _, card: _, to: _ } => {}
+        // The card is the window's, declared there.
+        Step::TakeMoved { to: _ } | Step::PlayMoved | Step::RevealMoved => {}
         // Every player was shown the card where it lies.
         Step::ShownToHand { player: _, card: _, n: _ } => {}
         Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
-        | Step::Trash { player: _, card: _, from: _ }
+        | Step::Trash { player: _, card: _, from: _, unheard: _ }
         | Step::Discard { player: _, card: _, from: _ }
         | Step::Topdeck { player: _, card: _ }
         | Step::RevealTopdeck { player: _, card: _ }
         | Step::DiscardToDeck { player: _, card: _ }
         | Step::DiscardToDeckShown { player: _, card: _, n: _ }
+        | Step::DiscardToHand { player: _, card: _ }
         | Step::SetAside { player: _, card: _ }
         | Step::HandToTavern { player: _, card: _ }
         | Step::AsideToHand { player: _, card: _ }
@@ -825,7 +837,8 @@ impl Paused for Frame {
     }
 
     fn answer(self, s: &mut State, steps: &mut Steps, c: Choice) -> Result<Answered, Illegal> {
-        if self.asking(s).is_some_and(|a| c.is_token_move(a.kind)) {
+        let asking = self.asking(s);
+        if asking.is_some_and(|a| c.is_token_move(a.kind)) {
             let mut legal = Legal::EMPTY;
             self.legal(s, &mut legal);
             if !legal.contains(c) {
@@ -840,7 +853,14 @@ impl Paused for Frame {
         }
         match self {
             Frame::Engine(f) => f.answer(s, steps, c),
-            Frame::Card(f) => f.answer(s, steps, c),
+            Frame::Card(f) => {
+                let done = f.answer(s, steps, c)?;
+                if let (Some(a), Choice::Mode(mode)) = (asking, c) {
+                    let by = s.actor(a.subject);
+                    s.answers.note(s.stack.as_slice(), f.card_id(), by, mode);
+                }
+                Ok(done)
+            }
         }
     }
 
@@ -1437,7 +1457,7 @@ mod paths {
     fn game(cards: &[CardId], hand: &[(CardId, u8)]) -> (State, Capped) {
         let mut k = Kingdom::EMPTY;
         for &c in cards {
-            k.piles.push(c);
+            k.add_pile(c, cards.len()).expect("room");
         }
         let mut rng = Capped::test(21);
         let mut s = k.build(Rules::default(), &mut rng).expect("built");

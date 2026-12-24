@@ -9,6 +9,9 @@ A card's vector is learnt from random numbers. With a ``card_table``, a row of n
 number that is known before any game, it is instead a learnt linear map of the card's row plus a
 learnt remainder that starts at 0: cards with like rows start alike, and a card no game has held is
 read through the map the others taught.
+
+With ``NetConfig.foresee`` it also says at every decision how the game will end: from each card row, the
+cards of that kind each player will own; from the scene row, the Province pile and the turns to come.
 """
 
 from __future__ import annotations
@@ -21,7 +24,8 @@ import torch
 from torch import nn
 
 from dominion import FIRST_CARD, layout
-from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, NO_CARD, SCENE_NUMBERS, STEPS, Tokens
+from dominion.selfplay.collect import Ending
+from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, FACTS, NO_CARD, OWNERS, SCENE_NUMBERS, STEPS, Tokens
 
 HEADS = 4
 """Attention heads of every size; the weights do not depend on it."""
@@ -31,6 +35,11 @@ HEADS = 4
 class NetConfig:
     width: int
     layers: int
+    facts: bool = False
+    """Whether it reads the columns ``tokens.FACTS``. Without them its weights, those a seed draws
+    included, and its answers are as if the rows did not hold these facts."""
+    foresee: bool = False
+    """Whether it says ``Output.ending``."""
 
 
 SIZES = {
@@ -48,6 +57,7 @@ class Output(NamedTuple):
 
     policy: torch.Tensor  # (n, a) log-probability of each of ``Tokens.action``; -inf past the last
     win: torch.Tensor  # (n,) logit of the chance p to win, a tie as half
+    ending: Ending | None = None
 
     def value(self) -> torch.Tensor:
         """``(n,)`` the chance to win less the chance to lose, ``2p - 1`` in -1..1: the value every
@@ -79,8 +89,17 @@ class EntityTransformer(nn.Module):
         super().__init__()
         width = config.width
         self.card = nn.Embedding(CARDS + 1, width)
-        self.card_numbers = nn.Linear(len(CARD_NUMBERS), width)
-        self.scene_numbers = nn.Linear(len(SCENE_NUMBERS), width)
+        # Without ``facts`` it reads each kind of row up to the first column that came with them, and
+        # reads as 0 the three card columns that had their place before the rows filled them.
+        cards, scene = len(CARD_NUMBERS), len(SCENE_NUMBERS)
+        read = None
+        if not config.facts:
+            cards, scene = CARD_NUMBERS.index("owed"), SCENE_NUMBERS.index("answered_0")
+            read = torch.tensor([float(n not in FACTS) for n in CARD_NUMBERS[:cards]])
+        self.card_columns, self.scene_columns = cards, scene
+        self.register_buffer("read", read, persistent=False)
+        self.card_numbers = nn.Linear(cards, width)
+        self.scene_numbers = nn.Linear(scene, width)
         self.phase = nn.Embedding(len(layout.PHASES), width)
         self.step = nn.Embedding(STEPS, width)
         self.given = nn.Embedding(FIRST_CARD + 1, width)
@@ -93,6 +112,13 @@ class EntityTransformer(nn.Module):
             nn.init.normal_(vectors.weight, std=0.1)
         for weight in (self.card_score.weight, *self.mode_scores.parameters(), *self.win.parameters()):
             nn.init.zeros_(weight)
+        self.foresee = config.foresee
+        if config.foresee:  # made last: the weights above are the same with it and without
+            self.register_buffer("owners", torch.from_numpy(OWNERS), persistent=False)
+            self.last_cards = nn.Linear(width, 2)
+            self.last_turn = nn.Linear(width, 2)
+            for weight in (*self.last_cards.parameters(), *self.last_turn.parameters()):
+                nn.init.zeros_(weight)
         self.card_map = None
         if card_table is not None:
             self.register_buffer("card_table", torch.tensor(card_table, dtype=torch.float32))
@@ -108,8 +134,12 @@ class EntityTransformer(nn.Module):
 
     def forward(self, tokens: Tokens) -> Output:
         t = tokens
-        scene = self.scene_numbers(t.scene_numbers) + self.phase(t.phase) + self.step(t.step) + self.given(t.given)
-        cards = self.card_vectors(t.card) + self.card_numbers(t.card_numbers)
+        numbers = t.card_numbers[..., : self.card_columns]
+        if self.read is not None:
+            numbers = numbers * self.read
+        scene = self.scene_numbers(t.scene_numbers[..., : self.scene_columns])
+        scene = scene + self.phase(t.phase) + self.step(t.step) + self.given(t.given)
+        cards = self.card_vectors(t.card) + self.card_numbers(numbers)
         x = torch.cat([scene[:, None], cards], 1)
         seen = nn.functional.pad(t.card != NO_CARD, (1, 0), value=True)
         for block in self.blocks:
@@ -118,7 +148,11 @@ class EntityTransformer(nn.Module):
 
         scores = torch.cat([self.mode_scores(x[:, 0]), self.card_score(x[:, 1:]).squeeze(-1)], 1)
         policy = scores.gather(1, t.read).masked_fill(t.action < 0, -torch.inf).log_softmax(-1)
-        return Output(policy, self.win(x[:, 0]).squeeze(-1))
+        ending = None
+        if self.foresee:
+            provinces, turns = self.last_turn(x[:, 0]).unbind(-1)
+            ending = Ending(t.card_numbers @ self.owners + self.last_cards(x[:, 1:]), provinces, turns)
+        return Output(policy, self.win(x[:, 0]).squeeze(-1), ending)
 
 
 def to_torch(tokens: Tokens, device: torch.device | str = "cpu") -> Tokens:

@@ -19,7 +19,7 @@ use crate::observe::{Observation, Zone};
 use crate::par;
 use crate::selfcheck::{choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent, Capped};
 use crate::state::{Heir, Rules, State};
-use crate::turn::{EngineFrame, GainTo, Phase, Step, TurnKind, When};
+use crate::turn::{About, EngineFrame, GainTo, Moved, Phase, Step, TakeTo, TurnKind, When, Window};
 use crate::view::{shows_choice, Entry, Journal, Watched};
 use crate::zones::{Cell, Counts, Deck, Group, Loc, Move, Seen, DECK_CAP};
 
@@ -281,8 +281,8 @@ fn drawn_fields_are_cards_in_hand(s: &State) -> Result<(), String> {
 
 /// The checks of one state as `viewer` sees it: the observation accounts for every card, the
 /// determinized state holds the same cards (census) and breaks no zone invariant, each drawn
-/// field of its frames is a card of its declared types in its owner's hand, its observation is
-/// the one it came from, and at the viewer's own decision it offers the real legal choices, as
+/// field of its frames is a card of its declared types in its owner's hand, the cards that go back
+/// to a pile of several kinds were played in the real order, its observation is the one it came from, and at the viewer's own decision it offers the real legal choices, as
 /// does the observation.
 fn round_trip(s: &State, viewer: Player, totals: &Counts, rng: &mut Rng) -> Result<bool, String> {
     round_trip_with(s, viewer, totals, rng, |obs, rng| obs.determinize(rng))
@@ -312,6 +312,9 @@ fn round_trip_with(
         return Err(format!("P{} determinized: {e}", viewer.index()));
     }
     drawn_fields_are_cards_in_hand(&det).map_err(|e| format!("P{} determinized: {e}", viewer.index()))?;
+    if !det.zones.play_order().eq(s.zones.play_order()) {
+        return Err(format!("P{} determinized: the order of play differs", viewer.index()));
+    }
     if det.observe(viewer) != obs {
         return Err(format!("P{} determinized: its observation differs from the one it came from", viewer.index()));
     }
@@ -503,10 +506,13 @@ struct Visible {
     /// The event the open window's question is about, and whose turn to answer: a decision a game
     /// stopped at shows both players what is asked (Q-0012), and one kind of question serves every
     /// window of a phase (a trash inside the window of the turn's start). Last, at the other
-    /// player's decision only, how many windows of the same move wait below: part of which decision
-    /// is stopped. At the viewer's own decision it would tell the viewer something of the other's
-    /// hand, so it is not read there and a difference is a leak.
-    event: Option<(When, Player, usize)>,
+    /// player's decision only, what else of the stopped decision the observation shows: how many
+    /// windows of the same move wait below, and what the open window is about with the landscapes
+    /// that have acted in it (which card's trash it is: a card the other player holds or not
+    /// decides how long each window stays open). At the viewer's own decision these would tell the
+    /// viewer something of the other's hand, so they are not read there and a difference is a leak.
+    /// No window below the top is read but to count those of the same move.
+    event: Option<(When, Player, Stopped)>,
     legal: Option<Legal>,
     sizes: Vec<u16>,
     public: Vec<u8>,
@@ -516,6 +522,10 @@ struct Visible {
     /// Sorted: which of two cards of a group the viewer has not seen is which does not show.
     waiting: Vec<(Group, bool, bool, Option<Slot>)>,
 }
+
+/// At the other player's decision: the windows of the same move that wait below, and the top
+/// window's `about` and `used_landscapes`. At the viewer's own: 0 and `None`.
+type Stopped = (usize, Option<(About, u8)>);
 
 impl Visible {
     /// Whether two worlds look the same but for the marks of the decks and of the cards that wait.
@@ -549,6 +559,8 @@ fn visible(s: &State, viewer: Player) -> Visible {
     for at in [Loc::Supply, Loc::Trash] {
         public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
     }
+    public.extend(s.zones.columns().flatten().map(|k| k.index() as u8));
+    public.extend(s.zones.play_order().map(|(_, k)| k.index() as u8));
     let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer), Loc::VillageMat(viewer), Loc::Stranded(viewer)]
         .into_iter()
         .flat_map(|at| s.kinds.slots().map(move |k| s.zones.count(at, k)))
@@ -576,12 +588,34 @@ fn visible(s: &State, viewer: Player) -> Visible {
     let decision = s.decision();
     let event = match s.stack.last() {
         Some(Frame::Engine(EngineFrame::Window(w))) => decision.map(|d| {
-            let waiting = if d.actor == viewer { 0 } else { w.group(s).count() };
-            (w.when, w.player, waiting)
+            // The other player saw only the top one of cards discarded together, so how many more
+            // of them will ask is not shown. Read from the pile and not from the engine's mark on the
+            // window: while a copy there is one the viewer has not seen, this may be it.
+            let discards = w.when == When::Discard;
+            let unseen = |g: &Window| match g.about {
+                About::Moved(m) if discards && m.by.player() != viewer => {
+                    let pile = &s.zones.own[m.by.player().index()];
+                    pile.discard.get(m.card) > pile.discard_seen.get(m.card)
+                }
+                _ => false,
+            };
+            let theirs = d.actor != viewer;
+            let waiting = if theirs { w.group(s).filter(|g| !unseen(g)).count() } else { 0 };
+            // The window on top shows its card once the viewer has seen a copy of it discarded, but
+            // not whether more wait below, nor whether this one is a copy the viewer did not see.
+            let asked = match w.about {
+                About::Moved(m) if discards && m.by.player() != viewer => {
+                    let seen = s.zones.own[m.by.player().index()].discard_seen.get(m.card) > 0;
+                    seen.then_some(About::Moved(Moved { more: false, by: m.by.shown(), ..m }))
+                }
+                about => Some(about),
+            };
+            let asked = asked.filter(|_| theirs).map(|about| (about, w.used_landscapes));
+            (w.when, w.player, (waiting, asked))
         }),
         // Which of the waiting effects is asked about: they are named one after another aloud.
         Some(Frame::Engine(EngineFrame::WhichFirst(w))) => {
-            decision.map(|_| (When::StartOfTurn, w.group.owner(), w.group.number().into()))
+            decision.map(|_| (When::StartOfTurn, w.group.owner(), (w.group.number().into(), None)))
         }
         _ => None,
     };
@@ -1156,7 +1190,10 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::RevealHand { player } => ("reveal the hand", player, all(Loc::Hand(player))),
         Step::RevealTopdeck { player, card } => ("reveal onto the deck", player, in_hand(player, card)),
         Step::RevealTop { player, .. } => (REVEALED, player, arrived(before, after, Loc::Aside(player))),
-        Step::TopToHand { player } | Step::ShownToHand { player, .. } | Step::AsideToHand { player, .. } => {
+        Step::TopToHand { player }
+        | Step::ShownToHand { player, .. }
+        | Step::AsideToHand { player, .. }
+        | Step::DiscardToHand { player, .. } => {
             ("reveal into the hand", player, arrived(before, after, Loc::Hand(player)))
         }
         Step::RevealDiscard { player } => ("reveal the discard pile", player, all(Loc::Discard(player))),
@@ -1172,6 +1209,24 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
                 }
             }
             ("gain", player, c)
+        }
+        Step::GainFromTrash { player, .. } => ("gain", player, arrived(after, before, Loc::Trash)),
+        Step::TakeMoved { to: TakeTo::Trash } => {
+            let (player, _) = crate::turn::takes(before)?;
+            ("trash", player, trashed(player))
+        }
+        Step::TakeMoved { .. } => {
+            let (player, card) = crate::turn::takes(before)?;
+            let went = before.zones != after.zones;
+            (MOVED_ON, player, if went { one(card) } else { Counts::default() })
+        }
+        Step::PlayMoved => {
+            let (player, card) = crate::turn::takes(before)?;
+            (PLAY, player, one(card))
+        }
+        Step::RevealMoved => {
+            let (player, card) = crate::turn::takes(before)?;
+            ("reveal", player, one(card))
         }
         Step::Trash { player, .. } | Step::TrashFromDeck { player, .. } => ("trash", player, trashed(player)),
         Step::MoveThis { me, to: Loc::Trash } => ("trash", me.owner(), trashed(me.owner())),
@@ -1262,7 +1317,8 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 /// rulebook p.8 as later changed, CornucopiaGuilds-2024 p.4, p.6, `docs/rules/cards/intrigue.md`; Hunter: `docs/rules/cards/allies.md`). Written from the rules, not read
 /// from the card files: a card that shows what it should only look at, or shows more, does so in the
 /// steps and in the log alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 13] = [
+const REVEALS_IN_PLACE: [(CardId, u8); 14] = [
+    (id::PATRICIAN, 1),
     (id::WILL_O_WISP, 1),
     (id::SEA_CHART, 1),
     (id::MAGPIE, 1),
@@ -1501,9 +1557,16 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
                     let cards = arrived(&before, s, Loc::Supply);
-                    if cards.total() > 0 {
+                    let in_order: Vec<Slot> = (before.zones.columns().zip(s.zones.columns()))
+                        .flat_map(|(was, now)| now[was.len()..].to_vec())
+                        .collect();
+                    if in_order.is_empty() && cards.total() > 0 {
                         shown.push(Shown { verb: RETURN, player, cards, moved: 0, at: None });
                     }
+                    shown.extend(in_order.into_iter().map(|k| {
+                        let cards = Counts::default().with(k, 1);
+                        Shown { verb: RETURN, player, cards, moved: 0, at: None }
+                    }));
                     shown.push(Shown { verb: CLEANUP, player, cards: Counts::default(), moved: 0, at: None });
                 }
                 _ => top.proceed(s, &mut steps, chance),
@@ -1574,6 +1637,8 @@ const PLAY: &str = "play";
 /// A card in play played again (`view::Play::Again`): Throne Room's later plays, Royal
 /// Carriage's replay.
 const PLAY_AGAIN: &str = "play again";
+/// The card just gained or discarded, moved on in sight of both.
+const MOVED_ON: &str = "take the moved card";
 
 /// A Supply card played and left there (`view::Play::Supply`): Band of Misfits, Overlord.
 const PLAY_SUPPLY: &str = "play from the Supply";
@@ -1679,7 +1744,8 @@ const INHERIT: &str = "set aside under the Estate token";
 const CLEANUP: &str = "clean-up";
 
 /// Cards a player's Clean-up returned from play to their Supply pile
-/// (`view::Verb::ReturnFromPlay`), read from the pile's count.
+/// (`view::Verb::ReturnFromPlay`), read from the pile's count: of a pile of several kinds one card
+/// at a time, in the order they lie.
 const RETURN: &str = "return from play";
 
 /// The marker `step_seen` puts where a turn started, with the new turn's player: the turn's
@@ -2439,44 +2505,22 @@ fn throne_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorl
     for i in range {
         let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x7e70_2e00);
         let target = targets[(i / 4) as usize % targets.len()];
-        let mut names: Vec<&str> = pool.iter().copied().filter(|&n| n != target && n != "Throne Room").collect();
-        let n = 8.min(names.len());
-        for j in 0..n {
-            let k = j + agent.below((names.len() - j) as u32) as usize;
-            names.swap(j, k);
-        }
-        names.truncate(n);
-        names.push("Throne Room");
-        if target != "Throne Room" {
-            names.push(target);
+        let mut names = eight_beside(&["Throne Room", target], pool, &mut agent);
+        if target == "Throne Room" {
+            names.pop();
         }
         let kingdom = with_ways(&mut agent, &names, pool, &ways);
         let rules = Rules { auto_single: i % 3 == 0 };
         let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
         let mut chance = Capped::new(agent.next_u64(), cap(400));
         let mut real = kingdom.start(rules, &mut chance).expect("a kingdom setup runs");
-        let acts = |s: &State| {
-            let action = |d: Decision| d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
-            s.turn.actions > 0 && s.decision().is_some_and(action)
-        };
-        let (mut left, mut depth) = (agent.below(160), 0);
-        while let Some(d) = real.decision() {
-            if (left == 0 && acts(&real)) || real.turn.number > 400 {
-                break;
-            }
-            left = left.saturating_sub(1);
-            let c = choose(pick, d, &real.legal(), &mut agent);
-            real.step(c, &mut chance).expect("a legal choice");
-            depth += 1;
-        }
-        let Some(d) = real.decision().filter(|_| acts(&real)) else { continue };
+        let (d, depth) = to_an_action(&mut real, pick, &mut agent, &mut chance);
+        let Some(d) = d else { continue };
         let script: Vec<Choice> =
             [id::THRONE_ROOM, CardId::by_name(target).expect("a card")].map(Choice::Card).to_vec();
         let gained = script.iter().all(|&c| {
             let Choice::Card(card) = c else { return false };
-            let Some(k) = real.slot_of(card) else { return false };
-            let gain = Move::Gain(k, GainTo::Hand);
-            real.zones.apply(&real.kinds, d.subject, d.actor, gain, &mut chance).moved == 1
+            gained_to_hand(&mut real, d.subject, d.actor, card, &mut chance)
         });
         if !gained {
             continue;
@@ -2499,6 +2543,97 @@ fn throne_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorl
             continue;
         }
         let chances = WorldChance::pair(viewer, &mut agent);
+        step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script }, &mut agent, r);
+    }
+}
+
+/// `must` after eight others of `pool`, or as many as it has.
+fn eight_beside<'a>(must: &[&'a str], pool: &[&'a str], rng: &mut Rng) -> Vec<&'a str> {
+    let mut names: Vec<&str> = pool.iter().copied().filter(|n| !must.contains(n)).collect();
+    let n = 8.min(names.len());
+    for j in 0..n {
+        let k = j + rng.below((names.len() - j) as u32) as usize;
+        names.swap(j, k);
+    }
+    names.truncate(n);
+    names.extend(must);
+    names
+}
+
+/// Plays on to a decision drawn at random (up to 159 decisions in) and from there to the next Action
+/// decision with an Action left, which it returns with the number of decisions taken.
+fn to_an_action(s: &mut State, pick: Agent, agent: &mut Rng, chance: &mut Capped) -> (Option<Decision>, u64) {
+    let acts = |s: &State| {
+        let action = |d: Decision| d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
+        s.turn.actions > 0 && s.decision().is_some_and(action)
+    };
+    let (mut left, mut depth) = (agent.below(160), 0);
+    while let Some(d) = s.decision() {
+        if (left == 0 && acts(s)) || s.turn.number > 400 {
+            break;
+        }
+        left = left.saturating_sub(1);
+        let c = choose(pick, d, &s.legal(), agent);
+        s.step(c, chance).expect("a legal choice");
+        depth += 1;
+    }
+    (s.decision().filter(|_| acts(s)), depth)
+}
+
+/// `p`, whose turn `ctl` plays, gains `card` into the hand, in public. False when none is left.
+fn gained_to_hand(s: &mut State, p: Player, ctl: Player, card: CardId, chance: &mut Capped) -> bool {
+    let Some(k) = s.slot_of(card) else { return false };
+    s.zones.apply(&s.kinds, p, ctl, Move::Gain(k, GainTo::Hand), chance).moved == 1
+}
+
+/// `pairs` pairs of worlds in which the other player discards several cards at once, some of which
+/// act when discarded. The viewer sees one of the cards and that a question is asked, and may not
+/// learn how many more will ask: the pairs above reach two such worlds under one top card about once
+/// in ten thousand, even in kingdoms of cards that discard. The kingdom holds Militia, one card of
+/// the pool with an effect of its own when discarded, and eight others. The game is played as for
+/// `throne_worlds`; the player to act gains a Militia and is the viewer, and the other player gains
+/// three of the cards into their hand in public, where both worlds hold them; the rest of that
+/// player's hidden cards each world deals at random. Both worlds play Militia first and go on as in
+/// `two_worlds`, with its checks.
+pub fn discard_worlds(pairs: u64, seed: u64, pool: &[&str]) -> TwoWorlds {
+    worlds(Worlds::Discard, par::threads(), pairs, seed, pool)
+}
+
+fn discard_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorlds) {
+    let (cards, ways) = split_pool(pool);
+    let pool = &cards[..];
+    let acts = |n: &&str| CardId::by_name(n).is_some_and(|c| crate::setup::has_own_trigger(c, When::Discard));
+    let targets: Vec<&str> = pool.iter().copied().filter(acts).collect();
+    if targets.is_empty() || !pool.contains(&"Militia") {
+        return;
+    }
+    for i in range {
+        let mut agent = Rng::new(seed ^ i.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xd15c_a4d0);
+        let target = targets[i as usize % targets.len()];
+        let names = eight_beside(&["Militia", target], pool, &mut agent);
+        let kingdom = with_ways(&mut agent, &names, pool, &ways);
+        let rules = Rules { auto_single: i % 3 == 0 };
+        let pick = if i % 4 == 1 { Agent::Greedy } else { Agent::Uniform };
+        let mut chance = Capped::new(agent.next_u64(), cap(400));
+        let mut real = kingdom.start(rules, &mut chance).expect("a kingdom setup runs");
+        let (d, depth) = to_an_action(&mut real, pick, &mut agent, &mut chance);
+        let Some(viewer) = d.filter(|d| d.actor == d.subject).map(|d| d.actor) else { continue };
+        let other = viewer.other();
+        let card = CardId::by_name(target).expect("a card");
+        let three = (0..3).all(|_| gained_to_hand(&mut real, other, other, card, &mut chance));
+        if !three || !gained_to_hand(&mut real, viewer, viewer, id::MILITIA, &mut chance) {
+            continue;
+        }
+        r.pairs += 1;
+        r.depth += depth;
+        let obs = real.observe(viewer);
+        let [a, b] = [(); 2].map(|()| obs.determinize(&mut Rng::new(agent.next_u64())));
+        if a.observe(viewer) != obs || b.observe(viewer) != obs {
+            r.first_failure.get_or_insert_with(|| format!("pair {i}: a sample observes otherwise than its source"));
+            continue;
+        }
+        let chances = WorldChance::pair(viewer, &mut agent);
+        let script = vec![Choice::Card(id::MILITIA)];
         step_both(Pair { i, worlds: [a, b], chances, viewer, pick, script }, &mut agent, r);
     }
 }
@@ -2580,6 +2715,7 @@ enum Worlds {
     Hand,
     Possessed,
     Throne,
+    Discard,
 }
 
 impl Worlds {
@@ -2590,6 +2726,7 @@ impl Worlds {
             Worlds::Hand => "hand_worlds",
             Worlds::Possessed => "possessed_worlds",
             Worlds::Throne => "throne_worlds",
+            Worlds::Discard => "discard_worlds",
         }
     }
 
@@ -2600,6 +2737,7 @@ impl Worlds {
             Worlds::Hand => hand_worlds_in(range, seed, pool, r),
             Worlds::Possessed => possessed_worlds_in(range, seed, pool, r),
             Worlds::Throne => throne_worlds_in(range, seed, pool, r),
+            Worlds::Discard => discard_worlds_in(range, seed, pool, r),
         }
     }
 }
@@ -2708,6 +2846,16 @@ mod tests {
         assert!(throne_worlds(10, 1, &["Village", "Smithy"]).pairs == 0, "no Throne Room in the pool");
     }
 
+    /// Tunnels among cards discarded together: the viewer learns that one asks, and not how many.
+    #[test]
+    fn discard_worlds_leak_nothing() {
+        let r = discard_worlds(300, 0xd15c, &crate::selfcheck::MOVED_POOL);
+        println!("{r}");
+        assert!(r.clean(), "{:?}", r.first_failure);
+        assert!(r.pairs > 200, "{r}");
+        assert!(discard_worlds(10, 1, &KINGDOM_CARDS).pairs == 0, "no card of the pool acts when discarded");
+    }
+
     /// Pairs around a possessed turn: the same checks, with every compared step equal, and
     /// compared steps inside possessed turns with the viewer as the possessor and as the
     /// possessed player. Pairs sampled before the turn are told apart inside it when the
@@ -2779,6 +2927,15 @@ mod tests {
         let other: u64 =
             r.plays.iter().filter(|((c, own), _)| !own && !info(*c).types.has(Types::TREASURE)).map(|(_, n)| n).sum();
         assert!(other >= r.pairs, "most pairs compare an Action of the other player: {other}\n{r}");
+    }
+
+    /// Few piles, so that both kinds of a Reckless pile are often in play at once: a sampled world
+    /// keeps the order they were played in.
+    #[test]
+    fn obscheck_runs_clean_with_reckless_on_the_columns() {
+        const PILES: [&str; 6] = ["Settlers", "Patrician", "Festival", "Cheap", "Reckless", "Way of the Horse"];
+        let r = run(&Config { games: 150, seed: 65, agent: Agent::Uniform, turn_cap: 200, playouts: 1, pool: &PILES });
+        assert_eq!((r.failures, r.panics), (0, 0), "{r}");
     }
 
     /// A short run of the observation check in a debug build. The CI check runs the release
@@ -3060,6 +3217,27 @@ mod tests {
         }
     }
 
+    /// A sampled world in which the cards of the Reckless pile were played in another order.
+    #[test]
+    fn the_round_trip_fails_a_sample_with_another_order_of_play() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let world = |plays: [CardId; 2]| {
+            let mut g = Game::traits(&["Settlers"], &[], &[("Reckless", "Settlers")]);
+            g.arrange(P0, &plays, &[id::SILVER; 12], &[], &[]);
+            g.action_phase();
+            plays.iter().for_each(|&c| g.play(c));
+            g.s
+        };
+        let [s, other] = [[id::SETTLERS, id::BUSTLING_VILLAGE], [id::BUSTLING_VILLAGE, id::SETTLERS]].map(world);
+        for viewer in [P0, P1] {
+            let totals = s.zones.census();
+            assert_eq!(round_trip(&s, viewer, &totals, &mut Rng::new(3)), Ok(viewer == P0));
+            let wrong = |_: &Observation, rng: &mut Rng| other.observe(viewer).determinize(rng);
+            let err = round_trip_with(&s, viewer, &totals, &mut Rng::new(3), wrong).expect_err("another order");
+            assert!(err.contains("the order of play"), "P{}: {err}", viewer.index());
+        }
+    }
+
     /// Frames that no game of the cards setup accepts holds at a decision, put below one by hand:
     /// each field declared as unreached is counted by the observation, and the round trip fails
     /// on it. A frame with no such field counts nothing.
@@ -3075,17 +3253,17 @@ mod tests {
             EngineFrame::Window(Window { when, player: p, about, used: [0; 8], used_landscapes: 0 })
         };
         let unreached = [
-            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: false },
-            window(When::Discard, About::Moved(Moved { card: k, own: true, more: false, by: By::effect(p) })),
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k), ..Outcome::default() }, shown: false },
             EngineFrame::WindowEach { when: When::Discard, player: p, card: k, n: 2, more: false },
             EngineFrame::Fire(Source::Card(k)),
             EngineFrame::Step(Step::Reveal { player: p, card: k }),
-            EngineFrame::Step(Step::Trash { player: p, card: k, from: Loc::Hand(p) }),
+            EngineFrame::Step(Step::Trash { player: p, card: k, from: Loc::Hand(p), unheard: None }),
             EngineFrame::Step(Step::Discard { player: p, card: k, from: Loc::Hand(p) }),
             EngineFrame::Step(Step::Topdeck { player: p, card: k }),
             EngineFrame::Step(Step::RevealTopdeck { player: p, card: k }),
             EngineFrame::Step(Step::DiscardToDeck { player: p, card: k }),
             EngineFrame::Step(Step::DiscardToDeckShown { player: p, card: k, n: 1 }),
+            EngineFrame::Step(Step::DiscardToHand { player: p, card: k }),
             EngineFrame::Step(Step::SetAside { player: p, card: k }),
             EngineFrame::Step(Step::HandToTavern { player: p, card: k }),
             EngineFrame::Step(Step::PlaceKnown { player: p, card: k, at: 0, end: 2 }),
@@ -3100,9 +3278,10 @@ mod tests {
             EngineFrame::Step(Step::Inherit { player: p, card: Some(k) }),
         ];
         let counted = [
-            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None }, shown: false },
-            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k) }, shown: true },
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: None, ..Outcome::default() }, shown: false },
+            EngineFrame::Deliver { outcome: Outcome { moved: 1, card: Some(k), ..Outcome::default() }, shown: true },
             window(When::Gain, About::Moved(Moved { card: k, own: true, more: false, by: By::effect(p) })),
+            window(When::Discard, About::Moved(Moved { card: k, own: true, more: false, by: By::effect(p) })),
             EngineFrame::WindowEach { when: When::Trash, player: p, card: k, n: 2, more: false },
             EngineFrame::Marks(Marks::NONE),
             window(When::AttackPlayed, About::Nothing),
@@ -3884,8 +4063,76 @@ mod tests {
         assert_eq!([a.asks(), b.asks()], [Some((P1, start, 1)); 2]);
         assert_ne!(a.s.observe(P0), b.s.observe(P0));
         let [x, y] = [a, b].map(|g| visible(&g.s, P0));
-        assert_eq!([x.event, y.event], [Some((When::Trash, P1, 0)), Some((When::StartOfTurn, P1, 0))]);
+        let read = [&x, &y].map(|v| v.event.map(|(when, player, (waiting, _))| (when, player, waiting)));
+        assert_eq!(read, [Some((When::Trash, P1, 0)), Some((When::StartOfTurn, P1, 0))]);
         assert_eq!(Visible { event: None, ..x }, Visible { event: None, ..y }, "nothing else tells them apart");
+    }
+
+    /// Pair 822 of `two_worlds` in `obscheck 1 1 12000 20262301 1000 66`, reduced: P1 calls
+    /// Ratcatcher, trashes an Estate, trashes a Copper by Sewers and takes Tomb's token for the
+    /// Copper. With a Market Square P1 is still asked about the Copper; without one its window is
+    /// done and P1 is asked about the Estate. P0 reads which card the question is about. A window
+    /// left open below that the question does not show is not read, so it stays a leak.
+    #[test]
+    fn the_card_a_window_asks_about_is_read_at_the_other_player_s_decision() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let piles = ["Market Square", "Ratcatcher"];
+        let k = crate::setup::Kingdom::from_names(&piles, &["Sewers", "Tomb"]).expect("runs");
+        let rules = Rules { auto_single: false, ..Rules::default() };
+        let [a, b] = [(id::ESTATE, id::MARKET_SQUARE), (id::MARKET_SQUARE, id::ESTATE)].map(|(x, y)| {
+            let mut g = Game::of(k, rules, 17);
+            g.own(P1, id::SEWERS);
+            g.to_mat(P1, id::RATCATCHER);
+            g.arrange(P0, &[id::COPPER; 5], &[id::COPPER; 5], &[], &[]);
+            g.arrange(P1, &[id::COPPER, id::ESTATE, x], &[id::COPPER, id::COPPER, y], &[], &[]);
+            g.next_turn();
+            for c in [id::RATCATCHER, id::ESTATE, id::SEWERS, id::COPPER, id::TOMB] {
+                g.step(Choice::Card(c));
+            }
+            g.s
+        });
+        assert_eq!(a.decision(), b.decision());
+        assert_ne!(a.observe(P0), b.observe(P0));
+        let [x, y] = [&a, &b].map(|s| visible(s, P0));
+        assert_ne!(x.event, y.event);
+        assert_eq!(Visible { event: None, ..x }, Visible { event: None, ..y }, "nothing else tells them apart");
+
+        let mut left_open = a;
+        let below = crate::turn::Window::new(When::TurnEnd, P0, About::Nothing);
+        left_open.stack = Default::default();
+        left_open.stack.push(Frame::Engine(EngineFrame::Window(below)));
+        for &f in a.stack.as_slice() {
+            left_open.stack.push(f);
+        }
+        assert_ne!(left_open.observe(P0), a.observe(P0));
+        assert_eq!(visible(&left_open, P0), visible(&a, P0), "the reading excuses no window below");
+    }
+
+    /// Pair 8779 of `hand_worlds` in `obscheck 3000 5 12000 7640204 1000 64`, reduced: P1
+    /// discards one Tunnel or two. P0 saw how many cards went and the top one, not how many of
+    /// them will ask.
+    #[test]
+    fn the_number_of_tunnels_waiting_to_be_shown_is_not_read() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let [a, b] = [(id::COPPER, id::TUNNEL), (id::TUNNEL, id::COPPER)].map(|(x, below)| {
+            let mut g = Game::new(&["Militia", "Tunnel"]);
+            g.ask_everything();
+            g.arrange(P0, &[id::MILITIA], &[id::COPPER; 5], &[], &[]);
+            g.arrange(P1, &[id::TUNNEL, x, id::COPPER, id::COPPER, id::COPPER], &[id::COPPER, below], &[], &[]);
+            g.action_phase();
+            g.play(id::MILITIA);
+            // Picks go in the order of the kinds, the Coppers first.
+            for c in [x, id::TUNNEL] {
+                g.step(Choice::Card(c));
+            }
+            g.s
+        });
+        assert_ne!(a.stack.as_slice().len(), b.stack.as_slice().len(), "a window for each Tunnel");
+        let [x, y] = [a, b].map(|s| visible(&s, P0));
+        let read = [&x, &y].map(|v| v.event.map(|(when, player, (waiting, _))| (when, player, waiting)));
+        assert_eq!(read, [Some((When::Discard, P1, 0)); 2]);
+        assert_eq!(x, y, "P0 may tell nothing apart");
+        assert!(a.observe(P0) == b.observe(P0), "and the observation tells nothing apart");
     }
 
     /// Pair 1208 of `two_worlds` in `obscheck 500 5 3000 1 1000 44` (pool 44), reduced: P1 trashes two
@@ -3912,7 +4159,8 @@ mod tests {
         });
         assert_ne!(a.observe(P0), b.observe(P0));
         let [x, y] = [&a, &b].map(|s| visible(s, P0));
-        assert_eq!([x.event, y.event], [Some((When::Trash, P1, 1)), Some((When::Trash, P1, 0))]);
+        let read = [&x, &y].map(|v| v.event.map(|(when, player, (waiting, _))| (when, player, waiting)));
+        assert_eq!(read, [Some((When::Trash, P1, 1)), Some((When::Trash, P1, 0))]);
         assert_eq!(Visible { event: None, ..x }, Visible { event: None, ..y }, "nothing else tells them apart");
 
         let own = [a, b].map(|mut s| {

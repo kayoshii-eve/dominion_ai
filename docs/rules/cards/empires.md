@@ -13,7 +13,7 @@ Empires の札のうち、2人戦の対局に入るもの全部を、私たち�
 - 「寄付ページ」は、手元の日本語のドミニオン wiki の「寄付」（Donate）のページ、「無謀なページ」は「無謀な」（Reckless）のページである。どのページもリポジトリに入れない。
 - 「W墓標」は、手元に保存した日本語のドミニオン wiki の「墓標」のページである。
 
-エンジンは得点だけを持つ Landmark（Bandit Fort、Fountain、Keep、Museum、Obelisk、Orchard、Palace、Tower、Triumphal Arch、Wall、Wolf Den）と、Overlord、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Advance、Banquet、Debt、Tomb を動かす。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
+エンジンは得点だけを持つ Landmark（Bandit Fort、Fountain、Keep、Museum、Obelisk、Orchard、Palace、Tower、Triumphal Arch、Wall、Wolf Den）と、Overlord、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Advance、Banquet、Debt、Tomb を動かす。分割された山と Castle の山では、Settlers、Bustling Village、Patrician、Emporium と8種の Castle が動く。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
 - 「読み」は、出典に直接は書かれず、出典から推した解釈である。コインの記号の中の数字は、EM の札の画像では読めないことがある。そうした数は EM21 の札の画像を高い解像度で読み、項にページを添えた。
 
 ## 共通の決まり
@@ -305,7 +305,7 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 ### Small Castle（コスト 5、Action・Victory・Castle、EM p.5）
 
 - 2 点。この札か手札の Castle を1枚廃棄する（廃棄できる札があれば必須）。廃棄したら、山の一番上の Castle を獲得する（EM p.7）。
-- どちらを廃棄するかは自分が選ぶ。場から移った後の2回目の使用や、置いたままの使用では、この札は選べない。手札に Castle がなければ何もない。
+- どちらを廃棄するかは自分が選ぶ。場から移った後の2回目の使用や、置いたままの使用では、この札は選べない（札が動いたら追えない規則からの読み）。手札に Castle がなければ何もない。
 - コスト 5 なので、一番上にある間は Overlord が選べ、Band of Misfits は選べない。
 
 ### Haunted Castle（コスト 6、Victory・Castle、EM p.5）

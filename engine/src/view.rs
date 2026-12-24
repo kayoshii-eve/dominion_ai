@@ -24,7 +24,7 @@
 
 use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck};
 use crate::decision::{Asker, Choice};
-use crate::ids::{id, CardId, Player, StateCard};
+use crate::ids::{id, Artifact, CardId, Player, StateCard};
 use crate::log::{GameLog, Mismatch};
 use crate::state::KindTable;
 use crate::zones::{Counts, Done, Loc, Move, Own, Vis};
@@ -42,12 +42,18 @@ pub enum Verb {
     RevealDiscard,
     LookDiscard,
     Gain,
+    GainFromTrash,
+    /// The card just gained, trashed or discarded, moved on by an effect of its window (Watchtower).
+    TakeMoved,
+    /// One of several cards discarded at once, shown (Tunnel).
+    RevealDiscarded,
     Trash,
     Discard,
     Topdeck,
     RevealTopdeck,
     DiscardToDeck,
     DiscardToDeckShown,
+    DiscardToHand,
     SetAside,
     /// A card of the open set-aside group to hand (Sage).
     AsideToHand,
@@ -118,6 +124,9 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::RevealDiscard => (Verb::RevealDiscard, All),
         Move::LookDiscard => (Verb::LookDiscard, Count),
         Move::Gain(..) => (Verb::Gain, All),
+        Move::GainFromTrash(..) => (Verb::GainFromTrash, All),
+        Move::TakeMoved(..) => (Verb::TakeMoved, All),
+        Move::RevealDiscarded(_) => (Verb::RevealDiscarded, All),
         Move::Trash(_, Loc::DeckTop(..)) => (Verb::TrashFromDeck, All),
         Move::Trash(..) => (Verb::Trash, All),
         Move::Discard(_, Loc::DeckTop(..)) => (Verb::DiscardFromDeck, All),
@@ -126,6 +135,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::RevealTopdeck(_) => (Verb::RevealTopdeck, All),
         Move::DiscardToDeck(_) => (Verb::DiscardToDeck, Count),
         Move::DiscardToDeckShown(..) => (Verb::DiscardToDeckShown, All),
+        Move::DiscardToHand(_) => (Verb::DiscardToHand, All),
         Move::SetAside(_) => (Verb::SetAside, All),
         Move::ToTavern(_) => (Verb::ToTavern, All),
         Move::AsideToHand(_) => (Verb::AsideToHand, All),
@@ -208,6 +218,10 @@ enum Act {
         state: StateCard,
         taken: bool,
     },
+    Took {
+        player: Player,
+        artifact: Artifact,
+    },
 }
 
 /// How a card was played. Every play is public, so every viewer sees it in full.
@@ -247,13 +261,16 @@ pub enum Entry {
     Played { player: Player, card: CardId, how: Play },
     /// A Boon or Hex turned over, or Obelisk's pile drawn at setup: its deck and its index there.
     Fate { deck: FateDeck, index: u8 },
-    /// An Event `player` bought. Public; nothing is gained.
+    /// An Event or a Project `player` bought. Public; nothing is gained.
     Bought { player: Player, event: CardId },
     /// A Boon or Hex `player` received, whether one of Druid's three Boons or one turned over just
     /// before (`Fate`). Public.
     Received { player: Player, fate: CardId },
     /// `player` took a side of a State (`taken`), or returned it. Public.
     State { player: Player, state: StateCard, taken: bool },
+    /// `player` took an Artifact they did not hold, from the other player when they held it.
+    /// Public.
+    Took { player: Player, artifact: Artifact },
 }
 
 /// The acts of a game in full, in the order the engine performed them, kept while a `Chance`
@@ -371,7 +388,7 @@ impl Journal {
         self.acts.push(Act::Played { player: owner, card, how: Play::Entered });
     }
 
-    /// An Event `player` bought (`turn::buy_event`).
+    /// An Event or a Project `player` bought (`turn::buy_landscape`).
     pub(crate) fn bought(&mut self, player: Player, event: CardId) {
         self.acts.push(Act::Bought { player, event });
     }
@@ -384,6 +401,11 @@ impl Journal {
     /// A side of a State `player` took or returned (`Step::TakeState`, `Step::ReturnState`).
     pub(crate) fn state(&mut self, player: Player, state: StateCard, taken: bool) {
         self.acts.push(Act::State { player, state, taken });
+    }
+
+    /// An Artifact changed hands (`Step::TakeArtifact`).
+    pub(crate) fn took(&mut self, player: Player, artifact: Artifact) {
+        self.acts.push(Act::Took { player, artifact });
     }
 
     /// A card of `owner` played where it lies, `how`: again while in play, or from the Supply.
@@ -527,6 +549,10 @@ fn rank(verb: Verb) -> u8 {
         Verb::Stranded => 40,
         Verb::GroupAside => 41,
         Verb::GroupReturn => 42,
+        Verb::DiscardToHand => 43,
+        Verb::GainFromTrash => 44,
+        Verb::TakeMoved => 45,
+        Verb::RevealDiscarded => 46,
     }
 }
 
@@ -550,7 +576,8 @@ fn sort_moved(entries: &mut [Entry]) {
         | Entry::Fate { .. }
         | Entry::Bought { .. }
         | Entry::Received { .. }
-        | Entry::State { .. } => (false, 0, 0),
+        | Entry::State { .. }
+        | Entry::Took { .. } => (false, 0, 0),
     });
 }
 
@@ -607,6 +634,7 @@ fn seen(a: &Act, viewer: Player) -> Option<Entry> {
         &Act::Bought { player, event } => Entry::Bought { player, event },
         &Act::Received { player, fate } => Entry::Received { player, fate },
         &Act::State { player, state, taken } => Entry::State { player, state, taken },
+        &Act::Took { player, artifact } => Entry::Took { player, artifact },
     })
 }
 
@@ -753,7 +781,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 47;
+    const MOVES: usize = 51;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -807,6 +835,10 @@ mod tests {
             Move::ReturnGroup(_) => 44,
             Move::StrandGroup(_) => 45,
             Move::ShownToHand(..) => 46,
+            Move::DiscardToHand(_) => 47,
+            Move::GainFromTrash(..) => 48,
+            Move::TakeMoved(..) => 49,
+            Move::RevealDiscarded(_) => 50,
         }
     }
 
@@ -882,6 +914,10 @@ mod tests {
             Move::AsideToHand(k),
             Move::DiscardFromTop(1),
             Move::ShownToHand(k, 2),
+            Move::DiscardToHand(k),
+            Move::GainFromTrash(k, GainTo::Discard),
+            Move::TakeMoved(k, L::Hand(P0), L::Deck(P0)),
+            Move::RevealDiscarded(k),
         ];
         let mut seen = [false; MOVES];
         for m in moves {

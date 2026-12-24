@@ -236,7 +236,7 @@ class CardAnswers:
     else the lowest legal entry; so Moat, whose reaction the turn structure asks, is never
     revealed.
 
-    A set is picked one card at a time and the row does not show the picks so far, so each answer
+    A set is picked one card at a time and these answers do not read the picks so far, so each
     is the first wanted card the mask still offers, in the row's card order.
 
     With ``gives_up_provinces`` a Province is dead weight like any other victory card. Without it,

@@ -2,10 +2,11 @@
 //! a choice leaves the turn and the hand with, which cards a decision may offer, and what Hunter
 //! takes, Sentinel trashes and Barbarian gives (`docs/rules/cards/allies.md`).
 
-use super::{cards_due, coins_due, mate_left, ran_on};
+use super::{asks_above, cards_due, coins_due, mate_left, outer_windows, ran_on};
 use crate::decision::{Asker, Choice, Decision, Legal};
 use crate::ids::{id, info, CardId, Class, Cost, Player, Slot, Types};
 use crate::state::State;
+use crate::turn::When;
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -37,6 +38,8 @@ pub(super) struct AlliesRecord {
     hand: Option<(Player, CardId, u16)>,
     /// What Hunter revealed, took and discarded, while its cards are on the way.
     hunt: Option<(Player, Vec<CardId>, Vec<CardId>, Vec<CardId>)>,
+    /// The discard windows open under the Hunter's play.
+    hunt_outer: usize,
     /// The card chosen from the hand whose instructions have not run: a window or the Way choice
     /// comes first.
     chosen: Option<CardId>,
@@ -51,7 +54,7 @@ pub(super) struct AlliesRecord {
 
 /// Reckless is on the pile of `card`, so one play follows its instructions twice.
 fn reckless(s: &State, card: CardId) -> bool {
-    let on = |&(k, i): &(Slot, u8)| s.id(k) == card && s.landscape_id(i) == id::RECKLESS;
+    let on = |&(k, i): &(Slot, u8)| s.id(k) == super::columns::heading(card) && s.landscape_id(i) == id::RECKLESS;
     s.landscapes.traits.as_slice().iter().any(on)
 }
 
@@ -59,13 +62,8 @@ fn reckless(s: &State, card: CardId) -> bool {
 fn piles(s: &State, fits: impl Fn(Slot) -> bool) -> Vec<CardId> {
     let pile =
         |k: Slot| matches!(info(s.id(k)).class, Class::Kingdom | Class::BasicSupply) && s.landscapes.mouse != Some(k);
-    s.kinds.slots().filter(|&k| pile(k) && s.count(Loc::Supply, k) > 0 && fits(k)).map(|k| s.id(k)).collect()
-}
-
-fn empty_piles(s: &State) -> usize {
-    let pile =
-        |k: Slot| matches!(info(s.id(k)).class, Class::Kingdom | Class::BasicSupply) && s.landscapes.mouse != Some(k);
-    s.kinds.slots().filter(|&k| pile(k) && s.count(Loc::Supply, k) == 0).count()
+    let had = |k: Slot| s.count(Loc::Supply, k) > 0 && s.zones.column(k).is_none_or(|c| c.last() == Some(&k));
+    s.kinds.slots().filter(|&k| pile(k) && had(k) && fits(k)).map(|k| s.id(k)).collect()
 }
 
 fn cards_left(s: &State, p: Player) -> u16 {
@@ -109,13 +107,13 @@ impl AlliesRecord {
             (id::MODIFY, 2) | (id::CARPENTER, 1) => {
                 let cap = match self.trashed {
                     // With no pile empty it trashes nothing: a card named here is an earlier one's.
-                    _ if by == id::CARPENTER && empty_piles(s) == 0 => Cost::coins(4),
+                    _ if by == id::CARPENTER && super::empty_piles(s) == 0 => Cost::coins(4),
                     Some(card) => cost(card).plus(2),
                     None => return Some(format!("{} asks for a gain with nothing trashed", by.name())),
                 };
                 piles(s, |k| s.cost_of(k).le(cap))
             }
-            (id::CARPENTER, 0) if empty_piles(s) == 0 => {
+            (id::CARPENTER, 0) if super::empty_piles(s) == 0 => {
                 return Some("Carpenter trashes with no pile empty".to_string())
             }
             (id::BARBARIAN, 2) => {
@@ -310,6 +308,7 @@ impl AlliesRecord {
                     }
                     if *card == id::HUNTER {
                         self.hunt = Some((*player, Vec::new(), Vec::new(), Vec::new()));
+                        self.hunt_outer = outer_windows(before, s, When::Discard);
                         over = false;
                     }
                     if *card == id::COURIER {
@@ -346,7 +345,9 @@ impl AlliesRecord {
         // While a window or the Way choice comes first, nothing is revealed yet.
         let waits = self.hunt.as_ref().is_some_and(|h| h.1.is_empty())
             && s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step > 0);
-        if waits || s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::HUNTER)) {
+        let asks = s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::HUNTER));
+        // A card it discarded asks before it takes the others.
+        if waits || asks || asks_above(s, When::Discard, self.hunt_outer) {
             return None;
         }
         let (p, revealed, taken, gone) = self.hunt.take()?;

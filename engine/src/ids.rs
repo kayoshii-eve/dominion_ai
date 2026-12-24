@@ -269,6 +269,50 @@ impl StateCard {
     }
 }
 
+/// An Artifact: at most one player holds it, and it is no card and takes no `Slot`
+/// (Dominion-Renaissance-Rules p.3).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Artifact {
+    Flag,
+    Horn,
+    Key,
+    Lantern,
+    TreasureChest,
+}
+
+impl Artifact {
+    pub(crate) const COUNT: usize = 5;
+
+    pub(crate) const ALL: [Artifact; Artifact::COUNT] =
+        [Artifact::Flag, Artifact::Horn, Artifact::Key, Artifact::Lantern, Artifact::TreasureChest];
+
+    pub fn card(self) -> CardId {
+        match self {
+            Artifact::Flag => id::FLAG,
+            Artifact::Horn => id::HORN,
+            Artifact::Key => id::KEY,
+            Artifact::Lantern => id::LANTERN,
+            Artifact::TreasureChest => id::TREASURE_CHEST,
+        }
+    }
+}
+
+/// What a player holds beside cards, and what a trigger is live through (`Live::Held`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Held {
+    State(StateCard),
+    Artifact(Artifact),
+}
+
+impl Held {
+    pub(crate) fn card(self) -> CardId {
+        match self {
+            Held::State(st) => st.card(),
+            Held::Artifact(a) => a.card(),
+        }
+    }
+}
+
 #[expect(
     dead_code,
     reason = "the generated card table holds one id constant per card in data/cards/ids.txt, and most of them are named by no card file or test yet; remove this attribute when every generated constant is used"

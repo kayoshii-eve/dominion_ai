@@ -1,6 +1,9 @@
 """Way A's learner (dominion.selfplay.ppo) and its run (dominion.selfplay.run)."""
 
 import json
+import subprocess
+import sys
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -11,6 +14,7 @@ from dominion import FIRST_CARD, card_name, layout  # noqa: E402
 from dominion.policies import choice_of  # noqa: E402
 from dominion.selfplay import run as way_a  # noqa: E402
 from dominion.selfplay.collect import Answer, Decisions, Opponents  # noqa: E402
+from dominion.selfplay.kingdoms import split  # noqa: E402
 from dominion.selfplay.loop import Collector  # noqa: E402
 from dominion.selfplay.net import SIZES, EntityTransformer, to_torch  # noqa: E402
 from dominion.selfplay.ppo import Estimate, Learner, Sampler, Settings, estimate  # noqa: E402
@@ -149,6 +153,43 @@ def test_the_parts_of_a_minibatch_do_not_change_the_step(record):
     assert torch.allclose(*nets, atol=1e-4) and not torch.allclose(nets[0], torch.cat([p.detach().ravel() for p in network().parameters()]), atol=1e-4)
 
 
+def test_an_update_is_ppo_under_its_settings(record):
+    """Against the same update written out here: every epoch a new order, whole minibatches from its
+    front and the rest left out, the mean loss of a minibatch, its gradient limited, a step of AdamW.
+    Every setting is away from its default.
+
+    AdamW gives a weight with hardly any gradient a whole step whose direction rounding decides, so the
+    two are held together as vectors: how far apart they end over how far the weights went.
+    Measured: at most 2e-4 with other parts, threads or kernels, at least 0.05 with a planted fault."""
+    s = Settings(epochs=3, minibatch=256, part=100, clip=0.01, entropy=0.3, rate=3e-3, decay=0.5, norm=0.5)
+    learned, n = estimate(record, 0.99), len(record.column)
+    net, plain = network(2), network(2)
+    Learner(net, s, np.random.default_rng(4)).learn(record, learned)
+
+    rng, adam = np.random.default_rng(4), torch.optim.AdamW(plain.parameters(), s.rate, weight_decay=s.decay)
+    gain = torch.from_numpy((learned.advantage - learned.advantage.mean()) / learned.advantage.std())
+    target, column = torch.from_numpy(learned.target), torch.from_numpy(record.column)
+    before = torch.from_numpy(record.policy[np.arange(n), record.column]).log()
+    assert n % s.minibatch
+    for _ in range(s.epochs):
+        for rows in rng.permutation(n)[: n - n % s.minibatch].reshape(-1, s.minibatch):
+            out = plain(to_torch(Tokens(*(x[rows] for x in record.tokens))))
+            ratio = (out.policy[np.arange(len(rows)), column[rows]] - before[rows]).exp()
+            policy = -torch.minimum(ratio * gain[rows], ratio.clamp(1 - s.clip, 1 + s.clip) * gain[rows])
+            win = torch.nn.functional.binary_cross_entropy_with_logits(out.win, target[rows], reduction="none")
+            entropy = -(out.policy.exp() * torch.where(out.policy > -torch.inf, out.policy, 0)).sum(1)
+            adam.zero_grad()
+            (policy + win - s.entropy * entropy).mean().backward()
+            torch.nn.utils.clip_grad_norm_(plain.parameters(), s.norm)
+            adam.step()
+
+    first, got, want = (torch.nn.utils.parameters_to_vector(x.parameters()).detach() for x in (network(2), net, plain))
+    assert (got - want).norm() / (want - first).norm() < 5e-3
+    logs = (said(x, record.tokens)[0] for x in (network(2), net))
+    start, after = (-(np.exp(q) * q).sum(1).mean() for q in (np.where(p > -np.inf, p, 0) for p in logs))
+    assert after > start
+
+
 def test_an_action_that_did_better_grows_likelier_and_the_chance_goes_to_its_target(record):
     net, n = network(2), len(record.column)
     many = (record.tokens.action >= 0).sum(1) > 1
@@ -176,17 +217,19 @@ def test_the_sampler_draws_as_the_policy_says(record):
     np.testing.assert_allclose(answer.value, 2 * win - 1, atol=1e-6)
 
 
-def small(tmp, name, updates, stop=None):
+def small(tmp, name, updates, stop=None, foresee=False):
     """A run of ``updates`` updates of some 500 decisions, evaluated and saved after every second."""
-    config = way_a.Config("xxs", 3, KINGDOM, rows=4, settings=Settings(decisions=500, minibatch=256))
+    config = way_a.Config("xxs", 3, KINGDOM, rows=4, settings=Settings(decisions=500, minibatch=256), foresee=foresee)
     run = way_a.Run(config, "cpu")
     way_a.go(run, tmp / name, 500 * updates, every=2, all_every=100, games=4, stop=[] if stop is None else stop)
     lines = [json.loads(line) for line in (tmp / name / "log.jsonl").read_text().splitlines()]
     return run, [{k: v for k, v in line.items() if k not in ("seconds", "load")} for line in lines]
 
 
-def test_a_run_killed_or_told_to_stop_goes_on_as_if_it_had_not(tmp_path, monkeypatch):
-    whole, lines = small(tmp_path, "whole", 5)
+@pytest.mark.parametrize("foresee", [False, True])
+def test_a_run_killed_or_told_to_stop_goes_on_as_if_it_had_not(tmp_path, monkeypatch, foresee):
+    whole, lines = small(tmp_path, "whole", 5, foresee=foresee)
+    assert (lines[-1]["ending"] > 0) == foresee
     assert len(lines) >= 4 and "against" in lines[1] and "against" not in lines[0]
     calls, stop = [], []
 
@@ -199,10 +242,10 @@ def test_a_run_killed_or_told_to_stop_goes_on_as_if_it_had_not(tmp_path, monkeyp
         return estimate(*args)
 
     monkeypatch.setattr(way_a, "estimate", interrupted)
-    assert small(tmp_path, "parts", 5, stop)[1] == lines[:1]
+    assert small(tmp_path, "parts", 5, stop, foresee)[1] == lines[:1]
     with pytest.raises(KeyboardInterrupt):
-        small(tmp_path, "parts", 5)
-    parts, again = small(tmp_path, "parts", 5)
+        small(tmp_path, "parts", 5, foresee=foresee)
+    parts, again = small(tmp_path, "parts", 5, foresee=foresee)
     assert again == lines
     for a, b in zip(whole.net.state_dict().values(), parts.net.state_dict().values(), strict=True):
         assert torch.equal(a, b)
@@ -243,9 +286,66 @@ def test_the_buys_are_those_of_the_games_replayed():
     assert all(0 < b["probability"] < 1 and 0 < b["said"] < 1 for b in got.values())
 
 
-def test_a_run_is_measured_against_every_fixed_player_on_kingdoms_that_hold_its_cards():
+def short():
+    """A run whose updates are of some 500 decisions on one kingdom."""
+    return way_a.Run(way_a.Config("xxs", 3, KINGDOM, rows=4, settings=Settings(decisions=500, minibatch=256)), "cpu")
+
+
+def test_matches_between_two_updates_do_not_change_what_is_learned():
+    weights = []
+    for measured in (False, True):
+        run = short()
+        run.update()
+        if measured:
+            run.evaluate(["uniform"], games=4)
+        run.update()
+        weights.append(run.net.state_dict().values())
+    assert all(map(torch.equal, *weights))
+
+
+def test_the_trace_of_the_command_line_is_the_one_a_run_estimates_with(tmp_path, monkeypatch):
+    asked = []
+
+    def one_update(run, *_):
+        run.config = replace(run.config, settings=replace(run.config.settings, decisions=500))
+        run.update()
+
+    monkeypatch.setattr(way_a, "go", one_update)
+    monkeypatch.setattr(way_a, "estimate", lambda played, trace: asked.append(trace) or estimate(played, trace))
+    monkeypatch.setattr(way_a.signal, "signal", lambda *_: None)
+    monkeypatch.setattr(sys, "argv", ["run", str(tmp_path), "--size", "xxs", "--rows", "4", "--trace", "0.5"])
+    way_a.main()
+    assert asked == [0.5]
+
+
+def test_the_seconds_of_a_run_leave_out_the_time_its_process_stood_still():
+    """A process that stops itself for four seconds in the middle of an update."""
+    code = """
+import os, signal, subprocess, time
+from dominion.selfplay import run as way_a
+from dominion.selfplay.ppo import Settings
+
+def stood_still(*args):
+    subprocess.Popen(["sh", "-c", f"sleep 4; kill -CONT {os.getpid()}"])
+    os.kill(os.getpid(), signal.SIGSTOP)
+    return estimate(*args)
+
+estimate, way_a.estimate = way_a.estimate, stood_still
+run = way_a.Run(way_a.Config("xxs", 3, rows=4, settings=Settings(decisions=500, minibatch=256)), "cpu")
+start = time.monotonic()
+said = run.update()["seconds"]
+print(said, time.monotonic() - start - said)
+"""
+    said, left_out = map(float, subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120).stdout.split())
+    assert said > 0 and left_out > 2.5
+
+
+def test_a_run_is_measured_against_every_fixed_player_on_kingdoms_that_hold_its_cards(monkeypatch):
+    played_on, versus = [], way_a.versus
+    monkeypatch.setattr(way_a, "versus", lambda player, bot, kingdoms, *a: played_on.extend(kingdoms) or versus(player, bot, kingdoms, *a))
     run = way_a.Run(way_a.Config("xxs", 1), "cpu")
     out = run.evaluate(list(way_a.RIVALS), games=8, kingdoms=2)
+    assert set(played_on) <= set(split().new_sets), "a run that draws its kingdoms is measured only where it never trains"
     assert set(out) == set(way_a.RIVALS)
     for result in out.values():
         assert result["games"] == 8 and result["kingdoms"] == 2 and 0 <= result["low"] <= result["rate"] <= result["high"] <= 1

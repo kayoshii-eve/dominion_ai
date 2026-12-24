@@ -1,6 +1,6 @@
 # カーネルの拡張（残りのカードが要る仕組み）
 
-まだ動かないカードとランドスケープが要る仕組みを、1度ずつ作れる形に決め、作る順を書く。単位 L1 のコードだけがある。L の節と「聞き手の1つの形」のうち L1 の部分は、作った形である。今のカーネルの決まりは [engine-architecture.md](engine-architecture.md)、手順の番号と窓の決まり W1 から W9 は [turn-structure.md](../rules/turn-structure.md)、カードの規則は [docs/rules/cards/](../rules/cards/) にある。
+まだ動かないカードとランドスケープが要る仕組みを、1度ずつ作れる形に決め、作る順を書く。単位 L1 と T のコードがある。L の節と「聞き手の1つの形」のうち L1 の部分と、T の節は、作った形である。今のカーネルの決まりは [engine-architecture.md](engine-architecture.md)、手順の番号と窓の決まり W1 から W11 は [turn-structure.md](../rules/turn-structure.md)、カードの規則は [docs/rules/cards/](../rules/cards/) にある。
 
 数には出し方を付ける。「実測」はこの文書を書いた木でコマンドが出した値、「計算」は実測の値からの計算、「見積り」は動かしていない値である。
 
@@ -49,7 +49,19 @@
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 17,318 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限 18 KiB（18,432 バイト）まで 1,114 バイトある。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 22,632 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 24 KiB（24,576 バイト）である。上限は、`m2-state-size` の単位がフレームを小さくした後に下げる。
+
+フレームの積みの上限は `STACK_CAP` = 800 である。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
+
+| 王国の要 | `stack_bound` | Sewers なし（main） |
+|---|---|---|
+| Cursed Village と Catacombs | 504 | - |
+| Souk と Bridge | 568 | 510 |
+| 上の形に Cheap の Souk | 776 | 616 |
+
+テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が全部の項の最大を足して出す天井は 488 で、上の王国より小さい。廃棄と獲得の項をテストが選んだ王国から取るので、天井になっていない。そのためテストは上の3つの王国も持ち、どれも上限に収まることを確かめる（`cargo test --release --lib no_legal_kingdom_of_the_accepted -- --nocapture`）。
+
+Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる。`moved_bound` が、廃棄で札を得る札と Rats の1枚ごとに段を数えるからである。上の3つの王国の1山を Watchtower に替えた最大は、順に 678、762、1,107 である。Watchtower を残した局所探索（使い捨てのテスト）の最大は、Sewers ありで 1,527、Sewers なしで 746 である。超える王国は準備が拒む（`SetupError::Capacity`）。無作為に引いた Watchtower と Sewers の王国 100,000 個では超えるものがなく、最大は 634 だった（使い捨てのテスト。Inheritance も持つ 100,000 個では 553）。上の3つの王国は、Watchtower がないので、この段を持たない。
 
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
@@ -62,14 +74,14 @@
 | M 順のある山 | 山ごとの表向きの順 134、隠れた山の一番上 3 | +137 | なし |
 | B 山とランドスケープのトークン | 山は今の `Pile::tokens`。人ごとの 6 つのトークンの場所、ランドスケープごとの数 | +18 | 使用の前の足し 1 段 |
 | X 準備で加わる山、返却、交換 | `Companion` に種類を足す。準備の選択 | +4 | 種類が増える（上限 63） |
-| R 持ち主のあるランドスケープ | 人ごとのキューブのビット、Artifact の持ち主、Sun | +6 | ランドスケープの聞き手は表に入れない |
+| R 持ち主のあるランドスケープ | 人ごとのキューブのビット、Artifact の持ち主、聞き手のあるランドスケープのビット、Sun | +16（実測、Sun を除く） | ランドスケープの聞き手は表に入れない |
 | O 手番でない人の使用 | なし。数を足す手順にプレイヤーを付ける | 0 | 相手の使用の段が、手番の使用の上に積まれる |
 | H ターンの記録 | 今のターンの獲得の `Counts`、各人の前のターンの獲得の `Counts`、小さい数 3 | +192 | なし |
 | A 使い直しと別の場所からの使用 | `Step::Play` の `from` を広げる | 0 | `Impl::plays_cards` の段が増える |
 | D 山札の順と名指し | Shadow の裏面の印（位置ごとに 1 ビット、2人分） | +256 | なし |
 | E 追加ターンと終わり | `TurnKind` を足し、飛ばす数と終わりの一巡 | +4 | 追加ターンの列の容量 4 を数え直す |
 
-L と脇の群のほかのバイトは、欄の大きさの和である（計算）。残りの合計は +804 で、`State` は約 18,050 バイトになる（計算）。`print_sizes` の上限に収まる。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
+L と脇の群のほかのバイトは、欄の大きさの和である（計算）。残りの合計は +804 で、`State` は約 23,340 バイトになる（計算）。`print_sizes` の上限に収まる。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
 
 以下、仕組みごとに、データ、手順、窓、誰が決めるか、誰が見るか、検査が覚えることを書く。
 
@@ -86,12 +98,16 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### T 動いた札の行き先
 
-- データ: `Moved` が、札が最初に置かれた所にまだあるかを1ビットで持つ。札を動かす手順は、下にある同じ動きの窓の印を消す（`take_own` と同じ走査）。捨て札で別の札に覆われた時も、出典の言う場合だけ消す。札は種類で名指すので、捨て札のどの1枚かは持たない。
-- 手順: 獲得した札を山札の上、手札、脇、廃棄置き場へ移す、動いた札を使う、廃棄置き場から獲得する。札が自分の獲得先を持つ時は `Behavior` の定数にする（Den of Sin、Ghost Town、Guardian、Night Watchman の手札）。Possession のターンの獲得も、この定数を読む。
-- 窓: 今の `Live::Moved` を、`When::Discard` でも使う（Tunnel、Trail、Weaver）。まとめて捨てる手順は、聞くものがある時だけ1枚ずつの窓を開く（今の `listens`）。Trait の「この山の札を獲得した時」は、`TraitRule` に trigger を足す。
+作った。形は [engine-architecture.md](engine-architecture.md) の「動いた札の行き先」、規則は [turn-structure.md](../rules/turn-structure.md) の W11 にある。後のカードの単位は、`card.rs` の動詞（`take_moved`、`play_moved`、`reveal_moved`、`gain_from_trash`、`GAINED_TO`、`Fired::lies`）を使う。効果が自分で獲得した札をさらに動かす時は、`Outcome::lies` を読む（Replace。Continue、Summon も同じ形）。
+
+- 捨ての窓は `Live::Moved` を `When::Discard` でも使う（Tunnel。Trail、Weaver も同じ形）。まとめて捨てる手順は、聞くものがある時だけ1枚ずつの窓を開く。
 - 決める人は獲得した人（Possession では操る人）。行き先は公開で、山札の上に置いた札は両者が知る。
-- 問い: Q-0112、Q-0192、Q-0227。
-- 検査: 自己検査は、獲得のログの行と、最後にある所を札ごとに追う。二つの世界の検査の `places` に、獲得した札が捨て札から出る動きを足す。
+- 問い: Q-0112、Q-0192、Q-0227、Q-0410、Q-0411。
+
+まだないもの。
+
+- 符号化の欄: 窓が尋ねている札（どの札か）と、その札がまだ動いた先にあるか。これがないので、`check_setup` は Watchtower、Tunnel、Den of Sin のある対局を拒む。欄を足す単位が、版を上げる。
+- Trait の「この山の札を獲得した時」: `TraitRule` に trigger がない。
 
 ### C 値段と種別の計算
 
@@ -139,9 +155,9 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### M 順のある山
 
-- `PileOrder::Runs` を、下から上への種類の列に置き換える。1つの山は 16 枚までである。戻した札は一番上に載るので、同じ種類が離れて並ぶことがあり、種類ごとの枚数では持てない。順は公開である。
+- 単位 M1 のコードがある。分割された山と Castle の山は下から上への種類の列（`PileOrder::Column`、1つの山は 16 枚まで）で、戻した札は一番上に載るので、同じ種類が離れて並ぶことがある。順は公開である。形は [engine-architecture.md](engine-architecture.md) の「順のある山」にある。Settlers、Bustling Village、Patrician、Emporium、8種の Castle が動く。Catapult/Rocks と Sauna/Avanto は、同じ表に行を足す形で後の単位が作る。
 - Knights、Ruins、Loot（単位 M2）は `PileOrder::Shuffled` で、見えている一番上だけを持ち、次の札は、めくる時に `Chance` が残りの枚数から選ぶ（山札の不明な位置と同じ）。Loot は一番上も見えない。
-- 値段と種別を読む「山」は、今の一番上の札である。空の山の数え方、`in_supply`、Trait の付く山は、種類でなく山を引数に取る形に変える。
+- 値段と種別を読む「山」は、今の一番上の札である。空の山は、列が空の山である。Trait は、始めに一番上にある種類の名前で山に付く。
 - 種類の数: 452 の王国の山から 10 を選ぶ王国 1,000,000 個で、山と一緒に入る札を足した種類は最も多くて 48 だった（使い捨てのスクリプトの実測。Loot を使う Event は足していない）。基本の札と Shelter、Platinum、Horse などの 14 を足しても 63 に収まる。Black Market と、わざと選んだ王国は `TooManyKinds` で拒む。
 - 問い: Q-0080、Q-0217。
 - 検査: `Chance` がめくる札は、観測のサンプリングが残りから引き直す。二つの世界は、隠れた山の中身を変えた組を足す。

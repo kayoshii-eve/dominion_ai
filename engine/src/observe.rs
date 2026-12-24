@@ -35,17 +35,23 @@
 //!   `determinize` deals that field a hidden card of the owner's hand with the declared types.
 //!   A field declared as one no game reaches at a decision is counted (`unreached`), not hidden.
 
+use crate::answers::EFFECT_MODES;
 use crate::chance::{Chance, DrawEvent, DrawKind};
 use crate::decision::{Decision, GameResult, Legal};
-use crate::frame::{Hidden, Holds};
-use crate::ids::{CardId, Player, Slot, StateCard, Types, HEXES};
-use crate::state::{Heir, State};
-use crate::turn::{Flag, Phase, TurnKind};
+use crate::frame::{Frame, Hidden, Holds};
+use crate::ids::{Artifact, CardId, Player, Slot, StateCard, Types, HEXES};
+use crate::state::{Heir, State, MAX_KINDS};
+use crate::turn::{EngineFrame, Flag, Phase, TurnKind, When};
 use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Seen, Waiting, Zones, IN_PLAY_CAP};
 
 /// The kind a masked deck position shows when the viewer has not seen it. The position keeps
 /// who has seen it, and `observe` reads such positions by their seen bits, never by this kind.
 const HIDDEN: Slot = Slot::FIRST;
+
+/// The positions from the top of a deck that `Observation::deck_shown` answers for: what an `i16`
+/// holds as bits. The deepest card one player has seen lay 6 from the top in 2.9 million decisions
+/// of random games of every accepted card, and 4 from the top in 2.0 million of the base set.
+pub const SHOWN_DEPTH: usize = 15;
 
 /// One player's view. `Copy`, fixed size, no heap.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -142,6 +148,12 @@ impl<const N: usize> Hidden for Mask<'_, N> {
         }
     }
 
+    fn discarded(&mut self, owner: Player, _when: When, card: &mut Slot) {
+        if !sees_as(self.s, self.viewer, owner) {
+            *card = HIDDEN;
+        }
+    }
+
     fn unreached(&mut self, _what: &'static str) {
         self.unreached = self.unreached.saturating_add(1);
     }
@@ -157,6 +169,9 @@ impl<const N: usize> Mask<'_, N> {
     /// zero-sized, so none holds a card. Reads the places that hold each record on the way:
     /// masking changes no handle.
     fn frames(&mut self, masked: &mut State) {
+        for p in [Player::P0, Player::P1].into_iter().filter(|&p| !sees_as(self.s, self.viewer, p)) {
+            crate::turn::hide_waiting_discards(&mut masked.stack, p);
+        }
         for f in masked.stack.as_mut_slice() {
             f.hidden(self);
         }
@@ -320,6 +335,7 @@ impl State {
     fn observe_by(&self, viewer: Player, refine: bool) -> Observation {
         let other = viewer.other();
         let mut masked = *self;
+        masked.answers.keep_only(viewer);
         let own_unseen = hide_unseen(&mut masked.zones.own[viewer.index()].deck, viewer);
         let sees_hand = controls(self, viewer, other);
         let o = &mut masked.zones.own[other.index()];
@@ -443,6 +459,35 @@ impl Hidden for Fill<'_, '_, '_> {
     fn unreached(&mut self, _what: &'static str) {}
 }
 
+/// Gives each window about a card of a discard whose cards the viewer did not see one of the cards
+/// dealt to that discard pile whose own trigger the window offers. A deal without one leaves the
+/// window no choice, and `Observation::determinize` deals again.
+struct Discarded<'a, 'c> {
+    s: &'a State,
+    viewer: Player,
+    deal: &'a mut Dealer<'c>,
+}
+
+impl Hidden for Discarded<'_, '_> {
+    fn drawn(&mut self, _owner: Player, _types: Types, _card: &mut Slot) {}
+
+    fn discarded(&mut self, owner: Player, when: When, card: &mut Slot) {
+        if sees_as(self.s, self.viewer, owner) {
+            return;
+        }
+        let there = self.s.zones.own[owner.index()].discard;
+        let mut acting = Counts::default();
+        for (k, n) in there.iter().filter(|&(k, _)| crate::turn::own_trigger(self.s, k, when).is_some()) {
+            acting = acting.with(k, n);
+        }
+        if acting.total() > 0 {
+            *card = self.deal.one(self.s, owner, &mut acting);
+        }
+    }
+
+    fn unreached(&mut self, _what: &'static str) {}
+}
+
 impl Observation {
     pub fn viewer(&self) -> Player {
         self.viewer
@@ -516,6 +561,11 @@ impl Observation {
         s.zones.waiting.as_mut_slice().sort_unstable();
         deal.positions(&mut s, o, v, &mut left);
         s.zones.own[o.index()].deck.pool = left;
+        let mut stack = s.stack;
+        for f in stack.as_mut_slice() {
+            f.hidden(&mut Discarded { s: &s, viewer: v, deal: &mut deal });
+        }
+        s.stack = stack;
         s
     }
 
@@ -644,6 +694,42 @@ impl Observation {
         }
     }
 
+    /// The kinds of the game, public from setup: entry `i` names what entry `i` of `known_by_kind`
+    /// and `unknown_by_kind` counts. In the engine's order, and with Way of the Mouse's card.
+    pub fn kinds(&self) -> &[CardId] {
+        &self.masked.kinds.ids[..self.masked.kinds.len()]
+    }
+
+    /// `known(zone, c)` for every kind `c` of the game at once, by `kinds`; 0 past the last.
+    pub fn known_by_kind(&self, zone: Zone) -> [u8; MAX_KINDS] {
+        let mut n = [0; MAX_KINDS];
+        match zone {
+            Zone::Deck(p) => {
+                let deck = &self.masked.zones.own[p.index()].deck;
+                for (k, _) in deck.cells[..deck.len as usize]
+                    .iter()
+                    .filter_map(|c| c.card())
+                    .filter(|(_, seen)| seen.by(self.viewer))
+                {
+                    n[k.index()] += 1;
+                }
+                if p == self.viewer {
+                    for (k, m) in deck.pool.iter().chain(self.own_unseen.iter()) {
+                        n[k.index()] += m;
+                    }
+                }
+            }
+            Zone::Waiting(p) => self.waiting(p).flatten().for_each(|k| n[k.index()] += 1),
+            _ => n = self.masked.zones.counts(self.loc(zone)).by_slot(),
+        }
+        n
+    }
+
+    /// `unknown(c)` for every kind `c` of the game at once, by `kinds`; 0 past the last.
+    pub fn unknown_by_kind(&self) -> [u8; MAX_KINDS] {
+        self.unknown.by_slot()
+    }
+
     pub fn discard_top(&self, p: Player) -> Option<CardId> {
         self.masked.zones.own[p.index()].discard_top.map(|k| self.masked.id(k))
     }
@@ -656,6 +742,15 @@ impl Observation {
             Some((k, seen)) if seen.by(self.viewer) => Position::Known(self.masked.id(k)),
             _ => Position::Unknown,
         })
+    }
+
+    /// Which of the top `SHOWN_DEPTH` cards of `p`'s deck the other player has seen: bit `i` for
+    /// position `i` from the top. Public, as who looks at a card and who sees it put there is.
+    pub fn deck_shown(&self, p: Player) -> u16 {
+        let deck = &self.masked.zones.own[p.index()].deck;
+        let top = deck.cells[..deck.len as usize].iter().rev().take(SHOWN_DEPTH).enumerate();
+        let seen = top.filter(|(_, c)| c.card().is_some_and(|(_, seen)| seen.by(self.viewer.other())));
+        seen.fold(0, |bits, (i, _)| bits | 1 << i)
     }
 
     /// Way of the Mouse's card, set aside for the game with no owner: public to both players all
@@ -722,6 +817,17 @@ impl Observation {
         StateCard::ALL.into_iter().filter(move |&st| self.masked.holds_state(p, st))
     }
 
+    /// Who holds an Artifact: public to both players.
+    pub fn holder(&self, a: Artifact) -> Option<Player> {
+        self.masked.holder(a)
+    }
+
+    /// The Projects `p` has a cube on: public to both players.
+    pub fn projects(&self, p: Player) -> impl Iterator<Item = CardId> + '_ {
+        let ids = self.landscapes().iter().enumerate();
+        ids.filter(move |&(i, _)| self.masked.owns(p, i as u8)).map(|(_, &c)| c)
+    }
+
     /// Whether the game has the Hexes, and with them the States (a Doom card is in it).
     pub(crate) fn has_hexes(&self) -> bool {
         self.masked.fate.hexes | self.masked.fate.hexes_discard != 0
@@ -745,6 +851,21 @@ impl Observation {
         self.masked.obelisk_pile().map(|k| self.masked.id(k))
     }
 
+    /// The cards of the Supply pile that holds, or held, `card`, from the top down. Every player
+    /// may look through a pile of several kinds (Dominion-Empires-Rules p.5), so its order is
+    /// public all game; only the first can be bought, gained or named.
+    pub fn pile(&self, card: CardId) -> Vec<CardId> {
+        let s = &self.masked;
+        let Some(k) = s.slot_of(card).filter(|&k| s.zones.has_pile(k)) else { return Vec::new() };
+        let column = s.zones.column(k).map(|cards| cards.iter().rev().map(|&c| s.id(c)).collect());
+        column.unwrap_or_else(|| vec![card; usize::from(s.count(Loc::Supply, k))])
+    }
+
+    /// The card that names the first Supply pile of several kinds in an order, empty or not.
+    pub(crate) fn first_of_columns(&self) -> Option<CardId> {
+        self.masked.zones.column_names().next().map(|k| self.masked.id(k))
+    }
+
     /// The landscapes of the game (Events, Landmarks, Ways, Traits), in the order the kingdom named them:
     /// public to both players all game, as every landscape is.
     pub fn landscapes(&self) -> &[CardId] {
@@ -755,6 +876,48 @@ impl Observation {
     /// the viewer cannot tell.
     pub fn unknown(&self, card: CardId) -> u8 {
         self.masked.slot_of(card).map_or(0, |k| self.unknown.get(k))
+    }
+
+    /// The cards the actor has picked so far in the set the decision in progress takes one card at a
+    /// time, each kind with its number. They still lie where they were. Empty for a viewer who may
+    /// not know the picks.
+    pub fn picked(&self) -> impl Iterator<Item = (CardId, u8)> + '_ {
+        let picks = self.decision().map(|d| self.masked.zones.selected(d.subject));
+        self.named(picks)
+    }
+
+    /// How often the actor has chosen each mode so far in the effect that asks: entry `m` for mode
+    /// `m`. All 0 for the other player, and when no card asks.
+    pub fn answered(&self) -> [u8; EFFECT_MODES] {
+        self.masked.answered()
+    }
+
+    /// The plays that effects in progress still owe, by card: once the play that resolves now is
+    /// over, a Throne Room plays its card again. The innermost first, a card once for each effect
+    /// that owes it. Public: every player saw the card played.
+    pub fn plays_owed(&self) -> impl Iterator<Item = (CardId, u8)> + '_ {
+        self.masked.stack.as_slice().iter().rev().filter_map(|f| match *f {
+            Frame::Engine(
+                EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. },
+            ) if plays_left > 0 => Some((self.masked.id(me.card()), plays_left)),
+            _ => None,
+        })
+    }
+
+    /// The cards of the viewer's own hand the other player knows are there, each kind with its
+    /// number. The viewer may know it: a card is marked when an event both players saw showed it to
+    /// the other player, and the marks leave by what that player sees go (`Zones::apply`).
+    pub fn hand_shown(&self) -> impl Iterator<Item = (CardId, u8)> + '_ {
+        self.named(Some(&self.masked.zones.own[self.viewer.index()].hand_seen))
+    }
+
+    /// As `hand_shown`, of the viewer's own discard pile.
+    pub fn discard_shown(&self) -> impl Iterator<Item = (CardId, u8)> + '_ {
+        self.named(Some(&self.masked.zones.own[self.viewer.index()].discard_seen))
+    }
+
+    fn named<'a>(&'a self, of: Option<&'a Counts>) -> impl Iterator<Item = (CardId, u8)> + 'a {
+        of.into_iter().flat_map(|c| c.iter()).map(|(k, n)| (self.masked.id(k), n))
     }
 
     /// The public part of the game for in-crate readers (the turn, tokens, pending effects,
@@ -805,6 +968,8 @@ impl Observation {
         let (sa, sb) = (a.stack.as_slice(), b.stack.as_slice());
         let at = sa.iter().zip(sb).position(|(x, y)| x != y).unwrap_or(sa.len().min(sb.len()));
         parts.extend([
+            ("the order of a Supply pile".into(), !a.zones.columns().eq(b.zones.columns())),
+            ("the order of play".into(), !a.zones.play_order().eq(b.zones.play_order())),
             ("zones".into(), a.zones != b.zones),
             (format!("the frame stack at {at}: {:?} against {:?}", sa.get(at), sb.get(at)), a.stack != b.stack),
             ("pending".into(), a.pending != b.pending),
@@ -1437,6 +1602,37 @@ mod tests {
                 det.step(c, &mut rng).expect("the pick goes on");
             }
             assert_eq!(det.size(Loc::Hand(P1)), 3, "the sample's pick discards down to three");
+        }
+    }
+
+    /// The order of play is observed as the order alone, not by the indices of the records: a
+    /// Copper that left play before three cards of the Reckless pile were played, or between them,
+    /// leaves the records at other indices.
+    #[test]
+    fn the_order_of_play_is_observed_and_not_the_indices() {
+        use crate::selfcheck::kit::{id, Game};
+        let world = |before: usize| {
+            let mut g = Game::traits(&["Settlers"], &[], &[("Reckless", "Settlers")]);
+            let plays = [id::SETTLERS, id::BUSTLING_VILLAGE, id::SETTLERS];
+            g.arrange(P0, &[id::COPPER, plays[0], plays[1], plays[2]], &[id::SILVER; 6], &[], &[]);
+            let kinds = g.s.kinds;
+            let (copper, plays) = (g.slot(id::COPPER), plays.map(|c| g.slot(c)));
+            let enter = |g: &mut Game, k| {
+                g.s.zones.enter_play(&kinds, P0, k, Loc::Hand(P0), HostSet::EMPTY, &mut g.rng).expect("room")
+            };
+            let gone = enter(&mut g, copper);
+            for (i, k) in plays.into_iter().enumerate() {
+                if i == before {
+                    g.s.zones.apply(&kinds, P0, P0, Move::LeavePlay(gone, Loc::Trash), &mut g.rng);
+                }
+                enter(&mut g, k);
+            }
+            g.s
+        };
+        let (a, b) = (world(0), world(2));
+        assert_ne!(a.zones, b.zones, "the records sit at other indices");
+        for viewer in [P0, P1] {
+            assert_eq!(a.observe(viewer), b.observe(viewer));
         }
     }
 

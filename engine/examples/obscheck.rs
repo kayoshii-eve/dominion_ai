@@ -1,7 +1,8 @@
 //! Runs the observation check: complete games with each agent, every observation of every step
 //! round-tripped through determinization, determinized playouts, every log replayed; then the
 //! two-world checks, from the setup, from samples of one observation, from worlds that share
-//! the other player's hand, around a possessed turn, and at Throne Room's play of each card.
+//! the other player's hand, around a possessed turn, at Throne Room's play of each card, and at a
+//! Militia that makes the other player discard cards which act when discarded.
 //! Exits with status 1 on any failure.
 //!
 //! `cargo run --release --example obscheck -- [games per agent] [playouts per game] [pairs] [seed] [turn cap] [pool]`
@@ -18,7 +19,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use dominion_engine::obscheck::{
-    hand_worlds, possessed_worlds, run, sampled_worlds, throne_worlds, two_worlds, Config,
+    discard_worlds, hand_worlds, possessed_worlds, run, sampled_worlds, throne_worlds, two_worlds, Config,
 };
 use dominion_engine::selfcheck::{self, Agent, KINGDOM_CARDS};
 
@@ -30,7 +31,7 @@ fn main() -> ExitCode {
     let n = arg(5, KINGDOM_CARDS.len() as u64);
     let pool = selfcheck::pool(n as usize).unwrap_or_else(|| {
         panic!(
-            "a pool of 26, of 29 to {} cards, 34 to 49, 51 to 63, or 0 (every card setup accepts), not {n}",
+            "a pool of 26, of 29 to {} cards, 34 to 49, 51 to 66, or 0 (every card setup accepts), not {n}",
             KINGDOM_CARDS.len()
         )
     });
@@ -42,7 +43,7 @@ fn main() -> ExitCode {
         println!("seconds {:.2}", t.elapsed().as_secs_f64());
         failed |= r.failed();
     }
-    for check in [two_worlds, sampled_worlds, hand_worlds, possessed_worlds, throne_worlds] {
+    for check in [two_worlds, sampled_worlds, hand_worlds, possessed_worlds, throne_worlds, discard_worlds] {
         let t = Instant::now();
         let r = check(pairs, seed, pool);
         println!("{r}");
