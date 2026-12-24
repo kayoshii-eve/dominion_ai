@@ -10579,6 +10579,21 @@ mod tests {
         assert_eq!(held(&s, Loc::Trash, e), trash + 1);
     }
 
+    /// Sir Michael played again is answered with a Beggar out of a hand of three: two are left for the
+    /// attack. Of a hand of five the attack takes one card after the Beggar.
+    #[test]
+    fn a_beggar_discarded_at_sir_michael_is_no_card_too_many() {
+        use kit::*;
+        let (c, beggar) = (id::COPPER, id::BEGGAR);
+        for n in [2, 4] {
+            let mut g = Game::new(&["Dame Anna", "Beggar"]);
+            g.arrange(P0, &[id::SIR_MICHAEL, c], &[c; 8], &[], &[]);
+            g.arrange(P1, &[&[beggar][..], &vec![c; n]].concat(), &[c; 12], &[], &[]);
+            let s = scene(g, &[id::SIR_MICHAEL, beggar].map(card));
+            assert_eq!(held(&s, Loc::Supply, id::SILVER), g.count(Loc::Supply, id::SILVER) - 2);
+        }
+    }
+
     /// A Market Square answers the trash of a Sir Vander, whose own Gold comes in the same step.
     #[test]
     fn a_market_square_and_the_sir_vander_it_answers_bring_a_gold_each() {

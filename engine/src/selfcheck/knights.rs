@@ -167,7 +167,7 @@ impl KnightRecord {
 
     /// Sir Michael's victim holds three cards when the cards of the attack are shown, or the fewer
     /// they had: less the one Sewers trashed from it in the step, for the card an attack before this
-    /// one trashed. What it sets off may draw them more, or a Market Square leave the hand.
+    /// one trashed, and the Reaction discarded at the play (Beggar). What it sets off may draw them more, or a Market Square leave the hand.
     fn hand_differs(&self, before: &State, s: &State, log: &[Entry], causes: &[Option<CardId>]) -> Option<String> {
         let fight = self.fight.as_ref().filter(|f| f.card == id::SIR_MICHAEL)?;
         let victim = fight.attacker.other();
@@ -178,11 +178,13 @@ impl KnightRecord {
         if !did(Verb::RevealTop) || moved {
             return None;
         }
-        let sewers = |(e, by): &(&Entry, &Option<CardId>)| {
-            **by == Some(id::SEWERS) && matches!(e, Entry::Moved { player, .. } if *player == victim)
+        // The discard of the attack itself is `DiscardTogether`.
+        let gone = |(e, by): &(&Entry, &Option<CardId>)| {
+            matches!(e, Entry::Moved { player, verb, .. }
+                if *player == victim && (**by == Some(id::SEWERS) || *verb == Verb::Discard))
         };
         let [had, has] = [before, s].map(|s| s.size(Loc::Hand(victim)));
-        let had = had - log.iter().zip(causes).filter(sewers).count() as u16;
+        let had = had - log.iter().zip(causes).filter(gone).count() as u16;
         (has != had.min(3)).then(|| format!("Sir Michael leaves {has} cards in a hand of {had}"))
     }
 
