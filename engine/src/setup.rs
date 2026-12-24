@@ -2402,7 +2402,7 @@ mod tests {
                 assert!(Impl::of(r.card).expect("a card file").way(
                     &s,
                     &mut steps,
-                    Me::new(P0, host, This::InPlay(host), smithy)
+                    Me::new(P0, host, This::InPlay, smithy)
                 ));
                 assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
                 continue;
@@ -2479,7 +2479,7 @@ mod tests {
                 // Its play plays a card only under Inheritance: here a Village under P0's token.
                 s.tokens[0].inherited = crate::state::Heir::Bought(Some(slot(&s, id::VILLAGE)));
             }
-            let me = Me::new(P0, host, This::InPlay(host), k);
+            let me = Me::new(P0, host, This::InPlay, k);
             s.behavior(k).play(&s, &mut steps, me);
             assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
             assert_eq!(steps.holds() > 0, r.holds, "{}", r.card.name());

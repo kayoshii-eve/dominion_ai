@@ -1,7 +1,7 @@
 //! The whole game as one `Copy` value, and the reads card code may make of it.
 
 use crate::answers::Answers;
-use crate::card::{Me, This, TraitRule};
+use crate::card::{Me, TraitRule};
 use crate::cards::{CardFrame, Impl};
 use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
@@ -316,11 +316,6 @@ impl State {
         self.zones.empty_supply_piles()
     }
 
-    /// The card `me`'s instructions call "this" is still in play, where the play put it.
-    pub(crate) fn still_in_play(&self, me: crate::card::Me) -> bool {
-        matches!(me.this, crate::card::This::InPlay(r) if self.zones.find(r).is_some())
-    }
-
     pub(crate) fn phase(&self) -> Phase {
         self.turn.phase
     }
@@ -377,16 +372,16 @@ impl State {
         self.turn.player
     }
 
-    /// Whether "this" is still in play as this play left it (Small Castle). Never for a card
-    /// played where it lies.
-    pub(crate) fn this_in_play(&self, me: Me) -> bool {
-        matches!(me.this, This::InPlay(r) if self.zones.find(r).is_some())
+    /// Whether "this" is still in play as this play left it (Small Castle, Mining Village): never
+    /// for a card played where it lies.
+    pub(crate) fn still_in_play(&self, me: Me) -> bool {
+        me.in_play().is_some_and(|r| self.zones.find(r).is_some())
     }
 
     /// Whether "this" can go back to its pile: still in play as this play left it, and of a kind
     /// that has a pile.
     pub(crate) fn can_return(&self, me: Me) -> bool {
-        let This::InPlay(r) = me.this else { return false };
+        let Some(r) = me.in_play() else { return false };
         self.zones.find(r).is_some_and(|rec| self.zones.has_pile(rec.card()))
     }
 

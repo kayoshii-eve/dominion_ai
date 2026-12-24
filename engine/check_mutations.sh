@@ -361,7 +361,7 @@ expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
 # whether choosing its trigger calls the card; card code cannot aim its self-move at another card
 # by rebuilding its play, nor call a card itself.
 expect self_move_this_unhandled "error[E0004]" \
-  "edit src/turn.rs 's/\n            This::Supply\(_\) \| This::Aside => none,//'"
+  "edit src/turn.rs 's/\n            This::Supply \| This::Aside => none,//'"
 expect call_zone_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Moved \| Live::Table \| Live::Owned \| Live::Held\(_\) => None,//'"
 expect card_reaims_its_self_move "error[E0451]" \
@@ -373,11 +373,11 @@ expect card_calls_a_card "error[E0603]" \
 # play), a window's play must say what it names when no record does, and card code cannot read
 # which record a play has.
 expect in_place_window_unhandled "error[E0004]" \
-  "edit src/turn.rs 's/\n        This::Supply\(_\) \| This::Aside => About::InPlace\(played\),//'"
+  "edit src/turn.rs 's/\n        This::Supply \| This::Aside => About::InPlace\(played\),//'"
 expect in_place_keeper_unhandled "error[E0004]" \
-  "edit src/card.rs 's/\n            Some\(\(_, This::Supply\(_\) \| This::Aside\)\) => \(None, false\),//'"
+  "edit src/card.rs 's/\n            Some\(\(_, This::Supply \| This::Aside\)\) => \(None, false\),//'"
 expect in_place_play_end_unhandled "error[E0004]" \
-  "edit src/turn.rs 's/\n                This::Supply\(_\) => \{\}//'"
+  "edit src/turn.rs 's/\n                This::Supply => \{\}//'"
 expect in_place_fired_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n            About::InPlace\(card\) => \(None, Some\(PlayId \{ owner: self.player, card, host: None \}\)\),//'"
 expect card_reads_a_play_s_record "error[E0616]" \
@@ -452,10 +452,10 @@ expect replay_keeps_nothing "test result: FAILED" \
   "edit src/turn.rs 's/\n *s\.zones\.keep\(r, by\);//'" \
   "a_carriage_that_replayed_caravan with_every_record_in_use"
 expect replay_drops_what_it_sets_up "test result: FAILED" \
-  "edit src/turn.rs 's/This::InPlay\(r\), card\), card, true\);/This::InPlay(r), card), card, false);/'" \
+  "edit src/turn.rs 's/This::InPlay, card\), card, true\);/This::InPlay, card), card, false);/'" \
   "a_carriage_that_replayed_caravan"
 expect replay_opens_its_own_window "test result: FAILED" \
-  "edit src/turn.rs 's/plan_one\(s, steps, Me::new\(owner, r, This::InPlay\(r\), card\), card, true\);/plan_play(s, steps, Me::new(owner, r, This::InPlay(r), card), card, 0, true, true);/'" \
+  "edit src/turn.rs 's/plan_one\(s, steps, Me::new\(owner, r, This::InPlay, card\), card, true\);/plan_play(s, steps, Me::new(owner, r, This::InPlay, card), card, 0, true, true);/'" \
   "a_chain_with_royal_carriage two_carriages_both"
 expect call_resolves_like_a_play "test result: FAILED" \
   "edit src/turn.rs 's/Some\(me\) => Some\(me\),/Some(me) => {\n                    steps.push(Frame::Engine(window(When::ActionResolved, w.player, About::Play(me.host))));\n                    Some(me)\n                }/'" \
@@ -626,7 +626,7 @@ expect way_runs_the_card_s_own_instructions "test result: FAILED" \
   "edit src/turn.rs 's/WayAnswer::Own => \{/_ => {/'" \
   "a_duration_played_only_by_the_way_is_discarded_at_clean_up"
 expect aside_card_moves_itself "test result: FAILED" \
-  "edit src/turn.rs 's/This::Supply\(_\) \| This::Aside => none,/This::Supply(_) => none, This::Aside => apply(s, me.owner, Move::LeavePlay(me.host, Loc::Tavern(me.owner)), chance),/'" \
+  "edit src/turn.rs 's/This::Supply \| This::Aside => none,/This::Supply => none, This::Aside => apply(s, me.owner, Move::LeavePlay(me.host, Loc::Tavern(me.owner)), chance),/'" \
   "a_set_aside_ratcatcher_does_not_go_to_the_mat"
 expect mouse_in_the_kingdom_accepted "test result: FAILED" \
   "edit src/setup.rs 's/\} else if self\.has\(c\) \{/} else if false {/'" \

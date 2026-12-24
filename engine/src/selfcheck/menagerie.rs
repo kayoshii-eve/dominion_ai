@@ -6,7 +6,6 @@
 //! `OwedRecord`'s.
 
 use super::events::{self, EventRecord};
-use crate::card::This;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
@@ -206,7 +205,7 @@ impl MenagerieRecord {
         // names the copy.
         let waiting_copy_in_play = matches!(s.stack.as_slice().last(),
             Some(Frame::Engine(EngineFrame::ChooseWay(w)))
-                if matches!(w.me.this, This::InPlay(r) if s.zones.find(r).is_some()));
+                if s.still_in_play(w.me));
         let last = log.iter().rposition(|e| matches!(e, Entry::Played { .. }));
         for (i, e) in log.iter().enumerate() {
             let Entry::Played { card, how, .. } = *e else { continue };

@@ -1568,7 +1568,7 @@ impl Window {
             return None;
         }
         s.stack.as_slice().iter().rev().find_map(|f| match f {
-            Frame::Engine(EngineFrame::NextPlay { me, .. }) if me.this == This::InPlay(host) => {
+            Frame::Engine(EngineFrame::NextPlay { me, .. }) if me.in_play() == Some(host) => {
                 Some(PlayId { owner: me.owner, card: me.card, host: None })
             }
             _ => None,
@@ -1851,7 +1851,7 @@ impl Paused for EngineFrame {
             EngineFrame::Resolved { me, plays_left, repeats_last } => {
                 // A card played where it lies opens no window of its own: its host's play resolves
                 // right after it, with nothing between the two, and opens one (Q-0140).
-                if let This::InPlay(r) = me.this {
+                if let Some(r) = me.in_play() {
                     if s.types_of(me.card).has(Types::ACTION) {
                         steps.push(Frame::Engine(window(When::ActionResolved, me.owner, About::Play(r))));
                     }
@@ -1859,18 +1859,18 @@ impl Paused for EngineFrame {
                 steps.push(Frame::Engine(EngineFrame::NextPlay { me, plays_left, repeats_last }));
             }
             EngineFrame::NextPlay { me, plays_left, repeats_last } => match me.this {
-                This::InPlay(r) if plays_left > 0 => {
-                    let played = s.zones.find(r).map_or(me.card, |c| c.card());
+                This::InPlay if plays_left > 0 => {
+                    let played = s.zones.find(me.host).map_or(me.card, |c| c.card());
                     played_in_place(s, me.owner, played, Play::Again, chance);
                     plan_play(s, steps, me, played, plays_left - 1, repeats_last, repeats_last);
                 }
-                This::InPlay(r) => s.zones.set_busy(r, false),
+                This::InPlay => s.zones.set_busy(me.host, false),
                 // `Step::PlaySupply` is the only place that builds `This::Supply`, and it passes 0:
                 // a repeat of a card played where it lies (Throne Room's, Royal Carriage's) would
                 // have to say which Supply card to play again, and a silent skip would hide it.
-                This::Supply(_) if plays_left > 0 => unreachable!("a card played where it lies is played once"),
+                This::Supply if plays_left > 0 => unreachable!("a card played where it lies is played once"),
                 // The host's own play is still in progress: its busy mark stays.
-                This::Supply(_) => {}
+                This::Supply => {}
                 // As a Supply card: played once per play of the card that used the Way or of the
                 // Estate; a repeat repeats that card, whose play plays the set-aside card again.
                 This::Aside if plays_left > 0 => unreachable!("a set-aside card is played once per play"),
@@ -2057,7 +2057,7 @@ fn take_own(s: &mut State, card: Slot) -> Window {
 fn call(s: &mut State, owner: Player, card: Slot, chance: &mut dyn Chance) -> Option<Me> {
     let host = enter_play(s, owner, card, Loc::Tavern(owner), chance)?;
     s.zones.set_busy(host, false);
-    Some(Me::new(owner, host, This::InPlay(host), card))
+    Some(Me::new(owner, host, This::InPlay, card))
 }
 
 /// Whether anything in the game can put an effect into a window at `when`: a kind's trigger at
@@ -2846,18 +2846,18 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             if let Some(by) = by {
                 s.zones.keep(host, by);
             }
-            let me = Me::new(owner, host, This::InPlay(host), card);
+            let me = Me::new(owner, host, This::InPlay, card);
             plan_play(s, steps, me, card, times.saturating_sub(1), repeats_last, true);
             Outcome { moved: 1, card: Some(card), ..none }
         }
         Step::MoveThis { me, to } => match me.this {
-            This::InPlay(r) if to == Loc::Trash => {
-                moved_with_window(s, steps, chance, me.owner, Move::LeavePlay(r, to), When::Trash)
+            This::InPlay if to == Loc::Trash => {
+                moved_with_window(s, steps, chance, me.owner, Move::LeavePlay(me.host, to), When::Trash)
             }
             // A card of a kind with no pile stays where it is.
-            This::InPlay(_) if to == Loc::Supply && !s.can_return(me) => none,
-            This::InPlay(r) => apply(s, me.owner, Move::LeavePlay(r, to), chance),
-            This::Supply(_) | This::Aside => none,
+            This::InPlay if to == Loc::Supply && !s.can_return(me) => none,
+            This::InPlay => apply(s, me.owner, Move::LeavePlay(me.host, to), chance),
+            This::Supply | This::Aside => none,
         },
         Step::ExtraTurn { player, kind } => {
             // With two players the queue derives whose extra turn it is from the turn player
@@ -2942,12 +2942,12 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             // One play and no `Resolved`: the replay runs inside the target's `ActionResolved`
             // window, which opens again after it and offers the next call, and the target's own
             // `NextPlay`, below that window, keeps its record busy until its last play is done.
-            plan_one(s, steps, Me::new(owner, r, This::InPlay(r), card), card, true);
+            plan_one(s, steps, Me::new(owner, r, This::InPlay, card), card, true);
             none
         }
         Step::PlaySupply { card, me } => {
             played_in_place(s, me.owner, card, Play::Supply, chance);
-            plan_play(s, steps, Me::new(me.owner, me.host, This::Supply(card), card), card, 0, true, true);
+            plan_play(s, steps, Me::new(me.owner, me.host, This::Supply, card), card, 0, true, true);
             none
         }
         // The set-aside card does not move and is not in play: one play of its kind, hosted by
@@ -3099,8 +3099,8 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
         steps.push(Frame::Engine(window(When::AttackPlayed, me.owner.other(), About::Play(me.host))));
     }
     let about = match me.this {
-        This::InPlay(r) => About::Play(r),
-        This::Supply(_) | This::Aside => About::InPlace(played),
+        This::InPlay => About::Play(me.host),
+        This::Supply | This::Aside => About::InPlace(played),
     };
     steps.push(Frame::Engine(window(When::Played, me.owner, about)));
     let follow = follow(s, played);

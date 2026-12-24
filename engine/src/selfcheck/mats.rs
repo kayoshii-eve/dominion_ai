@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use super::TrashRecord;
-use crate::card::{Me, This};
+use crate::card::Me;
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, CardId, Player, Slot};
 use crate::state::{Life, State};
@@ -174,7 +174,7 @@ impl MatRecord {
 
     /// `play`: the play whose instructions asked `d`.
     pub(super) fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
-        let in_place = play.is_some_and(|me| !matches!(me.this, This::InPlay(_)));
+        let in_place = play.is_some_and(|me| me.in_play().is_none());
         let again = match d.kind.asker {
             Asker::Card(id::THRONE_ROOM) => 1,
             Asker::Card(id::KINGS_COURT) => 2,
