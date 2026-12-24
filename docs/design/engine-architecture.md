@@ -1766,7 +1766,7 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 規則は [cards/empires.md](../rules/cards/empires.md) の各項にある。動かすのは Bandit Fort、Fountain、Keep、Museum、Obelisk、Orchard、Palace、Tower、Triumphal Arch、Wall、Wolf Den である。
 
 - 得点: Landmark は `Behavior::SCORE` だけを持つ。`turn::score` が、対局の Landmark ごと、プレイヤーごとに1回呼ぶ。種別は印刷のもので読む（終了時は誰のターンでもないので、Inheritance の Estate は Action でない）。得点は 0 より下になる。
-- Obelisk の山: 準備が、王国の Action の山から1つを `Chance::fate`（`FateDeck::ObeliskPiles`、番号は王国の中の山の順）で引き、`Landscapes::obelisk` に山の種類で持つ。全員に見える（`Observation::obelisk`）。Action の山がない王国では持たない。分割された山と Castle の山は、山の全部の種類を `State::owned_of_pile` で数える。Ruins が動く時も同じ形にする。
+- Obelisk の山: 準備が、王国の Action の山と Ruins の山から1つを `Chance::fate`（`FateDeck::ObeliskPiles`、番号は王国の中の山の順、Ruins は最後）で引き、`Landscapes::obelisk` に山の種類で持つ。全員に見える（`Observation::obelisk`）。Action の山がない王国では持たない。分割された山と Castle の山は、山の全部の種類を `State::owned_of_pile` で数える。Ruins の山も同じである。
 - 符号化: 版 7 の行には Obelisk の山の欄がないので、`encode::check_setup` は Obelisk のある対局を拒む。ほかの 10 個は `landscapes` の欄だけで通る。
 - 容量: `RUNS` の行はどれも 0 で、上限も拒む王国も変わらない。
 - 自己検査のプール 57（`LANDMARK_POOL`）: プール 52 とこの 11 個。王国を引く最後に、Tomb と合わせて 2 つまでの Landmark を引くので、ほかのプールの対局は変わらない。
@@ -1820,20 +1820,23 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 
 ## 順のある山
 
-分割された山と Castle の山は、札の種類が下から上へ並ぶ1本の列である（`zones.rs` の `Column`、`Supply::columns`、山は `PileOrder::Column`）。動くのは Settlers/Bustling Village、Patrician/Emporium、Castle の3つで、表は `setup.rs` の `COLUMN_PILES` にある。
+分割された山と Castle の山は、札の種類が下から上へ並ぶ1本の列である（`zones.rs` の `Column`、`Supply::columns`、山は `PileOrder::Column`）。動くのは Settlers/Bustling Village、Patrician/Emporium、Castle、Ruins、Knights の5つで、表は `setup.rs` の `COLUMN_PILES` にある。
 
 - 列は1枚ずつ持つ。戻した札は一番上に載り、同じ種類が離れて並ぶことがある。種類ごとの枚数（`Supply::counts`）は列の札も数える。
 - 山の種類は隣り合う `Slot` を持つ。山の名前は、始めに一番上にある種類である（`State::pile_of`）。Trait と Obelisk はその名前の山に付き、全部の種類に働く。
 - 「山が差し出す種類」は一番上の札だけである（`State::in_supply`）。購入の候補、Supply の札を選ぶ答え、Way of the Horse と Butterfly の戻し先の後の獲得は、ここを通る。札の名前を指す呼び出し側は、種類を指したままでよい。
 - 山そのものの種別が要る所（準備の Trait と Obelisk）は `State::pile_types` を読む。Castle の山は Victory・Castle で、Action の山でも Treasure の山でもない。
-- 順は公開である。`Observation::pile` が上からの順を返し、二つの世界の検査は順の違いを公開の違いとして比べる。サンプリングは列をそのまま写す。
-- 符号化: 版の行に列の順の欄がないので、`encode::check_setup` はこの3つの山のある対局を、山の名前の札と欄を挙げて拒む。山が空でも拒む。次の版には、列ごとの札の並びの欄が要る。
+- 分割された山と Castle の順は公開である。`Observation::pile` が上からの順を返し、二つの世界の検査は順の違いを公開の違いとして比べる。サンプリングは列をそのまま写す。
+- 符号化: 版の行に列の順の欄がないので、`encode::check_setup` はこの5つの山のある対局を、山の名前の札（Ruins は Cultist）と欄を挙げて拒む。山が空でも拒む。
+- 次の版の行に要る欄は、どの山にも同じ3つである。(1) 知られている札を上から並べた種類の列（`Observation::pile`、16 枚まで）、(2) その下の裏向きの枚数、(3) 裏向きの札でありえる種類ごとの枚数（どちらも `Observation::face_down`）。分割された山と Castle は (2) と (3) が 0、Ruins と Knights は (3) の和が (2) 以上（Knights は等しい）、Loot は (1) が空になる。1種類の山は今の枚数の欄で足りる。順が分からないことは (3) が枚数だけで順を持たないことで表れ、札ごとの欄は要らない。
 - 使った順: Reckless がこの山に付くと、札は使った順に1枚ずつ戻る（Q-0420）。場の記録の番号は空いた一番小さいものを使い回すので、使った順ではない。そこで、この山の札の記録の番号だけを、使った順の列（`InPlay::order`、16 個まで）に持つ。順が要るのはこの山の札だけなので、全部の記録（256 個）に番号を足すより小さい。列に載る記録は数にまとめない（`Zones::pinned`）。観測は列を写し、`canonical_records` は番号だけを付け替える。Reckless がこの山にない対局では列は空で、使った順だけが違う2つの局面は等しい。
 - 裏向きの札のある山（Ruins、Knights）: 列は両方が知っている札だけを下から上へ持ち、その下の裏向きの札は枚数（`Column::hidden`）だけを持つ。何がどの順にあるかは、どこにも持たない。`Supply::counts` は、そこにありえる札の全部を数える（Ruins は 5 種を 10 枚ずつの 50 枚、Knights は 10 枚）ので、裏向きの札の候補は `counts` から列の札を引いたものである（`Zones::face_down`）。残りの枚数は `Zones::left_in_pile` で読む。
-- 札をめくる: 知っている最後の札が山を離れると、その移動の中で `Zones::uncover` が `Chance` に次の札を求める（`DrawKind::Pile`）。同じ効果の2度目の獲得は、もう次の札を見ている。記録には `Event::TurnedUp`、両方の公開のログには `Entry::TurnedUp` が載る。準備で並べるのと 1 枚ずつ選ぶのが同じ分布になることは、`abandoned_mine.rs` のテストが全部の組で確かめる。
+- 札をめくる: 知っている最後の札が山を離れると、その移動の中で `Zones::uncover` が `Chance` に次の札を求める（`DrawKind::Pile`）。同じ効果の2度目の獲得は、もう次の札を見ている。記録には `Event::TurnedUp`、両方の公開のログには `Entry::TurnedUp` が載る。準備で並べるのと 1 枚ずつ選ぶのが同じ分布になることは、`setup.rs` のテスト `card_by_card_is_the_distribution_of_one_shuffle` が、始めの2枚の全部の組で確かめる。
 - 裏向きの札の観測: `Observation::pile` は知っている札を上から、`Observation::face_down` は裏向きの枚数と、ありえる札を返す。順は誰も知らず、どちらも言わない。サンプリングは列と枚数を写し、次の札はその局面の `Chance` が選ぶ。
-- 新しい山: `COLUMN_PILES` の行、札ごとの `RUNS` の行、自己検査の `selfcheck/columns.rs` の `COLUMNS` の行、プールへの先頭の札の名前を足す。
-- 自己検査: `selfcheck/columns.rs` が、準備の並びと公開のログだけから列を持ち、手ごとにエンジンの列、差し出す種類、空の山の数、札が与える勝利点トークンと比べる。戻る順は、ログの「使った」の行から自分で持つ列で決め、エンジンが戻したと言う順は使わない。`obscheck` は、サンプリングした局面が使った順を保つことを確かめる。植えた誤りは `check_mutations.sh` の `column_` と `crumbling_castle_token_` の行である。
+- 裏向きの札の漏れ: 二つの世界の検査は、組の半分で、めくる札を世界ごとに別に引く（`WorldChance::piles_differ`）。その2つは一番上の下だけが違い、見る側が見分けてよいのは札がめくられた時である。公開として比べるのは、裏向きの札のある山では一番上の札と枚数だけなので、エンジンが次の札を早く決めて観測かログに出せば落ちる（変異 `the_next_card_of_a_pile_is_known_too_early`）。
+- 新しい山: `COLUMN_PILES` の行、札ごとの `RUNS` の行、自己検査の `selfcheck/columns.rs` の `COLUMNS` か `SHUFFLED` の行、プールへの先頭の札の名前を足す。
+- 自己検査: `selfcheck/columns.rs` が、準備の並びと公開のログだけから列を持ち、手ごとにエンジンの列、差し出す種類、空の山の数、札が与える勝利点トークンと比べる。戻る順は、ログの「使った」の行から自分で持つ列で決め、エンジンが戻したと言う順は使わない。`obscheck` は、サンプリングした局面が使った順を保つことを確かめる。裏向きの札のある山では、めくられた札が、最後の知っている札が離れた時の、まだ見えていない札の1枚であることを確かめる。Knights の攻撃（見せた札、廃棄、残り、相討ち）は `selfcheck/knights.rs` が、廃棄で引く枚数は `draws_when_trashed` が持つ。植えた誤りは `check_mutations.sh` の `column_`、`shuffled_pile_`、`knight_`、`cultist_`、`crumbling_castle_token_` の行である。
+- 自己検査のプール 71（`SHUFFLED_POOL`）: プール 65 と Cultist、Dame Anna（Knights の山の名前）。
 - 一度に捨てて全部を見せる: Opulent Castle は手札の勝利点の札を先に選び、まとめて捨てる（`Plan::discard_selected_shown`）。1枚ずつの公開の移動をしてから、捨てた時の窓を開く（Q-0421）。
 - 大きさと速さ: 列（`Supply::columns`）と使った順（`InPlay::order` と `InPlay::ordered`、22 バイト）の分だけ `State` は大きい。王国の札の種類の一覧は `Kingdom::kinds` に1度だけ作る。`speed play 33 3000 1 5` は 633 億命令、`speed play 0 3000 1 5` は 846 億命令である（`/usr/bin/time -l`）。この3つの山のない対局も、`in_supply` が山の一番上を見る分などを払う。その内訳は切り分けていない。
 - 上限（プール 65 の王国 20,000 個、テスト `column_bounds_and_the_kingdoms_setup_refuses`）: 準備が拒む王国はない。種類は、3つの山を全部入れて最も多くて 30（`MAX_KINDS` は 63）、スタックの上限は 277、待つ効果の上限は 14 である。
