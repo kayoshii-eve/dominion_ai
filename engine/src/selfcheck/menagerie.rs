@@ -299,7 +299,8 @@ impl MenagerieRecord {
         let villager = u8::from(c.is_token_move(d.kind) && c == Choice::SPEND_VILLAGER);
         let (was, is) = (counters_to_come(before), counters_to_come(s));
         // What the pile lost beside the rest is what the Crumbling Castles brought by now.
-        let rest = silvers(before).saturating_sub(was.silvers + gives.silvers);
+        let given = beside.gained.iter().filter(|&&c| c == id::SILVER).count() as u8;
+        let rest = silvers(before).saturating_sub(was.silvers + gives.silvers + further + given);
         let left = silvers(s).saturating_sub(is.silvers);
         let brought = rest.saturating_sub(left).min(unbrought);
         let asks_first = open(When::Trash) || open(When::Gain);
@@ -316,7 +317,6 @@ impl MenagerieRecord {
             left,
         );
         let more = beside.added[before.turn.player.index()];
-        let given = beside.gained.iter().filter(|&&c| c == id::SILVER).count() as u8;
         let due = (
             before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
                 - beside.landed,

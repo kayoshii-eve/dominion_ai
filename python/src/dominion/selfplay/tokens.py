@@ -52,7 +52,7 @@ SCENE_NUMBERS: tuple[str, ...] = (
 """The columns of ``Tokens.scene_numbers``. Points are of the cards the player owns, base set."""
 
 MISSING: tuple[str, ...] = ("picked", "hand_shown", "discard_shown", "given")
-"""What encoding version 5 does not carry, columns of ``card_numbers`` and fields of ``Tokens``. They
+"""What encoding version 6 does not carry, columns of ``card_numbers`` and fields of ``Tokens``. They
 are 0, so two decisions that differ only in them look the same."""
 
 STEPS = 32

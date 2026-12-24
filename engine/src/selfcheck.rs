@@ -10800,6 +10800,20 @@ mod tests {
         assert_eq!([id::SILVER, id::GOLD].map(|c| held(&s, Loc::Discard(P0), c)), [2, 1]);
     }
 
+    /// A Watchtower trashes the Crumbling Castle a Groom gains: the Silver of the trash comes while
+    /// that of the gain still waits, and the pile lost one of the two.
+    #[test]
+    fn a_watchtower_trashes_the_castle_a_groom_gains() {
+        use kit::*;
+        let mut g = Game::new(&["Watchtower", "Groom", "Market Square", "Humble Castle"]);
+        g.drain(id::HUMBLE_CASTLE, 1);
+        g.arrange(P0, &[id::GROOM, id::WATCHTOWER], &[id::COPPER; 8], &[], &[]);
+        let script = [card(id::GROOM), card(id::CRUMBLING_CASTLE), card(id::WATCHTOWER), Choice::Mode(0)];
+        let s = scene(g, &script);
+        assert_eq!(held(&s, Loc::Trash, id::CRUMBLING_CASTLE), 1);
+        assert_eq!(held(&s, Loc::Discard(P0), id::SILVER), 2);
+    }
+
     /// Sewers answers a Watchtower's trash, the Catacombs it trashes gains a card under the same
     /// Watchtower, and Sewers answers that trash too. A Market Square answers the Sewers' trash.
     #[test]

@@ -49,7 +49,7 @@ for _ in range(200):
     wins_a = (batch.agent_outcome[batch.done & ~batch.ended_limit, 0] == 1).sum()
 ```
 
-A policy is `policy(obs, mask) -> actions`. `obs` is the deciding player's encoded observation (`int16`, one row per game), `mask` its legal entries of the 792-entry action space; the answer is one action index per row. Read fields of `obs` by name with `dm.layout.get(obs, "known")`, never by a fixed position: the layout belongs to `dm.ENCODING_VERSION` (5 today), and a later version moves fields.
+A policy is `policy(obs, mask) -> actions`. `obs` is the deciding player's encoded observation (`int16`, one row per game), `mask` its legal entries of the 792-entry action space; the answer is one action index per row. Read fields of `obs` by name with `dm.layout.get(obs, "known")`, never by a fixed position: the layout belongs to `dm.ENCODING_VERSION` (6 today), and a later version moves fields.
 
 What these arrays mean, and how not to corrupt a training signal with them:
 

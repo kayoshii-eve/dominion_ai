@@ -1179,7 +1179,7 @@ impl Decide<Engine> for NightPhase {
 /// The bit of `Window::used_landscapes`, above every landscape's and below `ARTIFACT_USED`, for
 /// Lost in the Woods, the one State that stays with its holder once its trigger has run.
 const STAYING_STATE: u8 = 1 << 6;
-const _: () = assert!(crate::setup::LANDSCAPES <= 7);
+const _: () = assert!(crate::setup::LANDSCAPES <= 6);
 
 /// A trigger window. Candidates are recomputed from the state each time the window is on top,
 /// so the window stores no list that could go stale. The player picks which source resolves

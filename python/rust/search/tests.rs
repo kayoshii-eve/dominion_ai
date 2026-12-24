@@ -425,7 +425,7 @@ fn a_root_with_one_legal_action_asks_nothing() {
     assert!(said.rows[0] == free.row(&free.state, ROOT), "the first question is about the other root");
 }
 
-/// Chapel's picks of equal cards show the same row in encoding version 5: each pick is a node of its
+/// Chapel's picks of equal cards show the same row in encoding version 6: each pick is a node of its
 /// own, so the root's visits stay one a simulation.
 #[test]
 fn a_row_met_twice_in_a_walk_is_two_nodes() {
