@@ -198,7 +198,8 @@ def test_an_update_is_ppo_under_its_settings(record):
     assert got_losses.steps == len(norms)
     watched = np.array_split(np.random.default_rng(4).permutation(n)[: s.minibatch], 3)[0]
     was, now = (said(x, Tokens(*(t[watched] for t in record.tokens)))[0] for x in (network(2), plain))
-    kl = np.where(was > -np.inf, np.exp(was) * np.nan_to_num(was - now), 0).sum(1).mean()
+    legal = was > -np.inf
+    kl = (np.exp(was[legal]) * (was[legal] - now[legal])).sum() / len(watched)
     np.testing.assert_allclose(got_losses.moved, kl, rtol=5e-2)
     np.testing.assert_allclose(got_losses.norm, np.mean(norms), rtol=2e-2)
     np.testing.assert_allclose(got_losses.blocks["blocks.0"], np.mean(encoder), rtol=2e-2)
