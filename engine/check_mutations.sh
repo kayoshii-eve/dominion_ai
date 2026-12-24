@@ -2042,7 +2042,7 @@ expect menagerie_record_gives_one_of_two_trashes_of_a_step "test result: FAILED"
   "the_menagerie_record_counts_two_effects_of_one_step"
 
 expect highway_record_does_not_wait_for_a_way "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ \|\| chooses_way\(s\)\.is_some\(\) \{/ {/'" \
+  "edit src/selfcheck.rs 's/if !s\.decision\(\)\.is_some_and\(\|d\| d\.kind\.asker == Asker::Turn\(Phase::Buy\) && d\.kind\.step == 0\) \{/if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) {/'" \
   "the_highway_record_waits_for_a_way_asked_in_the_buy_phase"
 
 expect desperation_stays_bought_for_the_next_turn "test result: FAILED" \

@@ -2043,10 +2043,9 @@ impl TurnCounts {
         if let Some(want) = actions.filter(|&want| want != s.turn.actions) {
             return Some(format!("{} Actions after a Crossroads, {want} by the plays", s.turn.actions));
         }
-        // A Way choice asked in the Buy phase comes before the play's instructions, and a gain's
-        // Reactions (step 1) before what the play does after the gain.
-        let buys = |d: Decision| d.kind.asker == Asker::Turn(Phase::Buy) && d.kind.step == 0;
-        if !s.decision().is_some_and(buys) || chooses_way(s).is_some() {
+        // Only at the turn's own question: the choice of a Way comes before the play's instructions,
+        // and a gain's Reactions before what the play does after the gain.
+        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy) && d.kind.step == 0) {
             return None;
         }
         let (has, want) = (s.turn.cheaper, self.cuts);
