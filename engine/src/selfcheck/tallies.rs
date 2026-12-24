@@ -172,8 +172,9 @@ impl Tallies {
         d: Decision,
         c: Choice,
         log: &[Entry],
+        causes: &[Option<CardId>],
     ) -> Option<String> {
-        let followed = self.follow(before, s, d, c, log);
+        let followed = self.follow(before, s, d, c, log, causes);
         let gained = self.may_gain(before, d, c, log);
         let counted = self.counted(judged, before, s, d, c, log);
         followed.or(gained).or(counted)
@@ -208,7 +209,15 @@ impl Tallies {
 
     /// Hideout, Scholar and Old Witch, from the log of the step and the state before it, so a
     /// step that ends the turn is judged like any other.
-    fn follow(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+    fn follow(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        log: &[Entry],
+        causes: &[Option<CardId>],
+    ) -> Option<String> {
         if s.has_way() {
             return None;
         }
@@ -303,8 +312,14 @@ impl Tallies {
                     } else if d.kind.asker == Asker::Card(id::OLD_WITCH) && *verb == Verb::Trash && is_curse {
                         return Some("Old Witch trashed a second Curse".to_string());
                     }
-                    if *verb == Verb::Trash && !own && is_curse {
+                    // A Curse just gained that a Watchtower trashes was not in the hand.
+                    if *verb == Verb::Trash && !own && is_curse && causes[i] != Some(id::WATCHTOWER) {
                         their_curses = their_curses.saturating_sub(1);
+                    }
+                    // The question comes once the windows of the Curse's gain have closed, and Sewers
+                    // can trash the last Curse in one of them.
+                    if let Some(f) = self.open.as_mut().filter(|f| f.cursed) {
+                        f.holds = their_curses > 0;
                     }
                     let Some(f) = &mut self.open else { continue };
                     match (f.card, verb) {
