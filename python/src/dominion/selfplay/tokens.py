@@ -67,6 +67,11 @@ _POINTS = {card_number(c): p for c, p in (("Estate", 1), ("Duchy", 3), ("Provinc
 _GARDENS = card_number("Gardens")
 _COLUMN = {name: i for i, name in enumerate(CARD_NUMBERS)}
 
+OWNERS = np.zeros((len(CARD_NUMBERS), 2), np.float32)
+"""``card_numbers @ OWNERS`` is ``(n, k, 2)``: the tens of each card that the deciding player and the other own."""
+OWNERS[[_COLUMN[f"me_{place}"] for place in _PLACES], 0] = 1
+OWNERS[[*(_COLUMN[f"other_{place}"] for place in _PLACES), _COLUMN["other_unknown"]], 1] = 1
+
 
 class Tokens(NamedTuple):
     """``n`` decisions: NumPy arrays here, tensors after ``net.to_torch``."""

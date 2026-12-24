@@ -4,6 +4,10 @@ scene row and one row a card kind. Needs PyTorch.
 A card's score is read from its row by one vector shared by all of them; the scores of the modes and
 of Stop, and the chance to win, from the scene row. The readouts start at 0, so an untrained network
 plays every legal action alike and gives one half. Nothing depends on the order of the card rows.
+
+Two options of ``NetConfig`` make one mechanism of planning. The memo is rows that the network writes
+for itself before the first turn, by reading the kingdom through its own blocks; they stand beside the
+card rows at every decision after. ``foresee`` makes it say at every decision how the game will end.
 """
 
 from __future__ import annotations
@@ -15,7 +19,8 @@ import torch
 from torch import nn
 
 from dominion import FIRST_CARD, layout
-from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, NO_CARD, SCENE_NUMBERS, STEPS, Tokens
+from dominion.selfplay.collect import Ending
+from dominion.selfplay.tokens import CARD_NUMBERS, CARDS, NO_CARD, OWNERS, SCENE_NUMBERS, STEPS, Tokens
 
 HEADS = 4
 """Attention heads of every size; the weights do not depend on it."""
@@ -25,6 +30,9 @@ HEADS = 4
 class NetConfig:
     width: int
     layers: int
+    memo: int = 0  # rows of the memo; 0: none
+    reads: int = 1  # times the kingdom is read, each with the memo the last one left
+    foresee: bool = False
 
 
 SIZES = {
@@ -42,6 +50,7 @@ class Output(NamedTuple):
 
     policy: torch.Tensor  # (n, a) log-probability of each of ``Tokens.action``; -inf past the last
     win: torch.Tensor  # (n,) logit of the chance p to win, a tie as half
+    ending: Ending | None = None
 
     def value(self) -> torch.Tensor:
         """``(n,)`` the chance to win less the chance to lose, ``2p - 1`` in -1..1: the value every
@@ -69,6 +78,7 @@ class Block(nn.Module):
 class EntityTransformer(nn.Module):
     def __init__(self, config: NetConfig):
         super().__init__()
+        self.config = config
         width = config.width
         self.card = nn.Embedding(CARDS + 1, width)
         self.card_numbers = nn.Linear(len(CARD_NUMBERS), width)
@@ -85,20 +95,51 @@ class EntityTransformer(nn.Module):
             nn.init.normal_(vectors.weight, std=0.1)
         for weight in (self.card_score.weight, *self.mode_scores.parameters(), *self.win.parameters()):
             nn.init.zeros_(weight)
+        # Made last, so that the options leave the weights above as they are without them.
+        if config.memo:
+            self.blank = nn.Parameter(0.1 * torch.randn(config.memo, width))
+            self.write = nn.Linear(width, width)
+            nn.init.zeros_(self.write.bias)
+        if config.foresee:
+            self.register_buffer("owners", torch.from_numpy(OWNERS), persistent=False)
+            self.last_cards = nn.Linear(width, 2)
+            self.last_turn = nn.Linear(width, 2)
+            for weight in (*self.last_cards.parameters(), *self.last_turn.parameters()):
+                nn.init.zeros_(weight)
 
-    def forward(self, tokens: Tokens) -> Output:
-        t = tokens
-        scene = self.scene_numbers(t.scene_numbers) + self.phase(t.phase) + self.step(t.step) + self.given(t.given)
-        cards = self.card(t.card) + self.card_numbers(t.card_numbers)
-        x = torch.cat([scene[:, None], cards], 1)
-        seen = nn.functional.pad(t.card != NO_CARD, (1, 0), value=True)
+    def think(self, card: torch.Tensor) -> torch.Tensor:
+        """The memo ``(g, memo, width)`` of ``g`` games from ``Tokens.card``, their kinds of card, which
+        is all that is known before the cards are dealt."""
+        cards = self.card(card) + self.card_numbers.bias  # the row of a card that is nowhere yet
+        seen = nn.functional.pad(card != NO_CARD, (self.config.memo, 0), value=True)
+        memo = self.blank.expand(len(card), -1, -1)
+        for _ in range(self.config.reads):
+            memo = self.blank + self.write(self._body(torch.cat([memo, cards], 1), seen)[:, : self.config.memo])
+        return memo
+
+    def _body(self, x: torch.Tensor, seen: torch.Tensor) -> torch.Tensor:
         for block in self.blocks:
             x = block(x, seen)
-        x = self.norm(x)
+        return self.norm(x)
 
-        scores = torch.cat([self.mode_scores(x[:, 0]), self.card_score(x[:, 1:]).squeeze(-1)], 1)
+    def forward(self, tokens: Tokens, memo: torch.Tensor | None = None) -> Output:
+        """``memo`` is ``think(tokens.card)`` where the caller kept it."""
+        t = tokens
+        if memo is None and self.config.memo:
+            memo = self.think(t.card)
+        scene = self.scene_numbers(t.scene_numbers) + self.phase(t.phase) + self.step(t.step) + self.given(t.given)
+        cards = self.card(t.card) + self.card_numbers(t.card_numbers)
+        before = 1 + self.config.memo
+        x = torch.cat([scene[:, None], *([] if memo is None else [memo]), cards], 1)
+        x = self._body(x, nn.functional.pad(t.card != NO_CARD, (before, 0), value=True))
+
+        scores = torch.cat([self.mode_scores(x[:, 0]), self.card_score(x[:, before:]).squeeze(-1)], 1)
         policy = scores.gather(1, t.read).masked_fill(t.action < 0, -torch.inf).log_softmax(-1)
-        return Output(policy, self.win(x[:, 0]).squeeze(-1))
+        ending = None
+        if self.config.foresee:
+            provinces, turns = self.last_turn(x[:, 0]).unbind(-1)
+            ending = Ending(t.card_numbers @ self.owners + self.last_cards(x[:, before:]), provinces, turns)
+        return Output(policy, self.win(x[:, 0]).squeeze(-1), ending)
 
 
 def to_torch(tokens: Tokens, device: torch.device | str = "cpu") -> Tokens:
