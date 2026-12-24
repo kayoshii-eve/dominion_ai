@@ -10956,10 +10956,9 @@ mod tests {
         (found, next_turn)
     }
 
-    /// `choices_under_the_records`, until turn `end` starts: also the game as it then stands.
-    fn records_until(mut g: kit::Game, script: &[Choice], end: u16) -> (Option<String>, kit::Game, kit::Game) {
+    /// Every record of the self-check, from the arranged game `g` on.
+    fn records_of(g: &kit::Game) -> super::Game {
         use kit::*;
-        g.action_phase();
         let most = usize::MAX;
         let mut game = super::Game { failure: None, ..super::Game::of(&g.s, (most, most, most), CHECKS) };
         game.columns.iter_mut().for_each(|c| c.begin_at(&g.s));
@@ -10971,6 +10970,14 @@ mod tests {
             let owing = |c: &CardId| super::OWING.iter().any(|o| o.0 == *c);
             game.owed.projects[p.index()] = g.s.observe(p.other()).projects(p).filter(owing).collect();
         }
+        game
+    }
+
+    /// `choices_under_the_records`, until turn `end` starts: also the game as it then stands.
+    fn records_until(mut g: kit::Game, script: &[Choice], end: u16) -> (Option<String>, kit::Game, kit::Game) {
+        use kit::*;
+        g.action_phase();
+        let mut game = records_of(&g);
         let mut steps = Steps::measuring();
         let (mut script, mut next_turn) = (script.iter().peekable(), g);
         let mut choices = 0;
@@ -11327,6 +11334,77 @@ mod tests {
 
     fn held(s: &crate::state::State, at: Loc, c: CardId) -> u8 {
         s.slot_of(c).map_or(0, |k| s.count(at, k))
+    }
+
+    /// Two gains of one name in one purchase, the second in the window of the first (Port) or after it
+    /// (Banquet), under one or two effects that offer a gained card to the deck: over every order and
+    /// answer the records differ in nothing, and with no yes each effect asks about each gain once.
+    #[test]
+    fn two_gains_of_one_name_are_asked_about_apart() {
+        use kit::*;
+        let effects = [id::WAY_OF_THE_SEAL, id::TRACKER, id::TIARA, id::TRAVELLING_FAIR];
+        let pairs = effects.iter().enumerate().flat_map(|(i, &a)| effects[i..].iter().map(move |&b| vec![a, b]));
+        for on in effects.map(|a| vec![a]).into_iter().chain(pairs) {
+            for (bought, gains) in [(id::PORT, 2), (id::BANQUET, 3)] {
+                every_order_and_answer(&on, bought, gains);
+            }
+        }
+    }
+
+    fn every_order_and_answer(on: &[CardId], bought: CardId, gains: usize) {
+        use kit::*;
+        let lands = ["Way of the Seal", "Travelling Fair", "Banquet"];
+        let mut start = Game::traits(&["Village", "Tracker", "Tiara", "Port"], &lands, &[]);
+        let (mut hand, mut script) = (vec![id::GOLD; 4], vec![]);
+        for &by in on {
+            match by {
+                id::WAY_OF_THE_SEAL => (hand.push(id::VILLAGE), script.extend([card(id::VILLAGE), card(by)])),
+                id::TRAVELLING_FAIR => ((), ()),
+                _ => (hand.push(by), script.extend([card(by), Choice::Stop])),
+            };
+        }
+        script.extend([card(id::GOLD); 4]);
+        script.extend(on.iter().filter(|&&by| by == id::TRAVELLING_FAIR).map(|&by| card(by)));
+        script.push(card(bought));
+        start.arrange(P0, &hand, &[id::COPPER; 6], &[], &[]);
+        start.set_boons(&[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT], &[]);
+        start.action_phase();
+        start.set_actions(2);
+        // The choices of one path, each with the number there were: the next path takes the next of the
+        // last that has one left.
+        let mut path: Vec<(usize, usize)> = vec![];
+        loop {
+            let (mut g, mut game, mut steps) = (start, records_of(&start), Steps::measuring());
+            let (mut script, mut at, mut asked, mut moved) = (script.iter().peekable(), 0, 0, false);
+            loop {
+                let legal = g.legal();
+                let (_, asker, step) = g.asks().expect("the turn is not over");
+                let c = if script.peek().is_some() {
+                    let next = script.next_if(|c| legal.contains(c)).copied();
+                    next.unwrap_or(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] })
+                } else if matches!(asker, Asker::Turn(_)) && step == 0 {
+                    break;
+                } else if asker == Asker::Card(id::BANQUET) {
+                    card(id::VILLAGE)
+                } else {
+                    if at == path.len() {
+                        path.push((0, legal.len()));
+                    }
+                    at += 1;
+                    legal[path[at - 1].0]
+                };
+                if matches!(asker, Asker::Card(by) if on.contains(&by)) && script.peek().is_none() {
+                    asked += 1;
+                    moved |= c == Choice::Mode(1);
+                }
+                game.step(&mut g.s, c, &mut g.rng, &mut steps);
+                assert_eq!(game.failure, None, "{on:?}, {bought:?}: {path:?}");
+            }
+            assert!(moved || asked == gains * on.len(), "{on:?}, {bought:?}: {asked} questions, {path:?}");
+            while path.pop_if(|(i, n)| *i + 1 == *n).is_some() {}
+            let Some(last) = path.last_mut() else { return };
+            last.0 += 1;
+        }
     }
 
     /// Watchtower trashes a gained Crumbling Castle, which gains a Silver and a token for the gain
