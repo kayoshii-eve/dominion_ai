@@ -12368,7 +12368,8 @@ mod tests {
     fn an_inn_put_on_the_deck_is_shuffled_in_the_same_step() {
         use kit::*;
         let mut g = Game::new(&["Watchtower", "Inn", "Craftsman"]);
-        g.arrange(P0, &[id::CRAFTSMAN, id::WATCHTOWER], &[id::COPPER; 8], &[], &[]);
+        // The Copper keeps the turn open: the step of the Watchtower's answer ends with the Inn's.
+        g.arrange(P0, &[id::CRAFTSMAN, id::WATCHTOWER, id::COPPER], &[id::COPPER; 8], &[], &[]);
         let script = [card(id::CRAFTSMAN), card(id::INN), card(id::WATCHTOWER), Choice::Mode(1)];
         let s = scene(g, &script);
         assert_eq!(held(&s, Loc::Discard(P0), id::INN), 0);
