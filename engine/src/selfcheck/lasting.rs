@@ -70,7 +70,8 @@ pub(super) struct LastingRecord {
     answers: u64,
     /// The card bought, until its gain shows.
     paid: Option<CardId>,
-    /// A purchase is under way: the Curses it owes, those a card let its player pick, those gained.
+    /// A purchase is under way: the Curses it owes, those its player picked, which may be gains
+    /// (Haggler) or not (a Hex that puts one on the deck), and those gained.
     buying: bool,
     owed: u64,
     picked: u64,
@@ -266,8 +267,7 @@ impl LastingRecord {
             return Some(format!("the Attacks {} reached the other player, {} due", names(&reached), names(&due)));
         }
         let left = s.slot_of(id::CURSE).is_some_and(|k| s.count(Loc::Supply, k) > 0);
-        let want = owed + picked;
-        if gained > want || gained < want && left {
+        if gained > owed + picked || gained < owed && left {
             return Some(format!("a purchase brought {gained} Curses, {owed} owed by Swamp Hag and {picked} picked"));
         }
         let own_way = matches!(self.first_answer, Some(Choice::Card(way)) if way != id::ENCHANTRESS);
