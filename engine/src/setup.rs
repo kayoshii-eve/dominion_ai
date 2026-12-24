@@ -1500,6 +1500,13 @@ impl Kingdom {
         cards
     }
 
+    /// The rows of `table` for everything in the game, landscapes too. A bound that asks what can
+    /// act, or how many frames it keeps, reads these; only a count of copies reads `kinds`, as a
+    /// landscape has none.
+    fn rows<'t>(&self, table: &'t [Runs]) -> impl Iterator<Item = &'t Runs> {
+        self.registering().into_iter().filter_map(move |c| find(table, c))
+    }
+
     /// The most frames kept over a gain window (`Runs::on_gain`): by the deepest own trigger of a
     /// gained card, and by the listeners that act on each gain (`Plan::each_time`), one inside
     /// another: a card one of them gains opens a window in which the others act, and none acts on
@@ -1524,9 +1531,8 @@ impl Kingdom {
 
     fn gain_bound_over(&self, table: &[Runs], sewers: usize, each_souk: bool) -> usize {
         let kinds = self.kinds();
-        let rows = || kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_gain > 0);
-        let landscapes = self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
-        let each: usize = rows().chain(landscapes).filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
+        let rows = || self.rows(table).filter(|r| r.on_gain > 0);
+        let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
         let marks = if each > 0 { 2 } else { 1 };
         let frames = |r: &Runs| marks * r.on_gain;
         // The own triggers that can open a window inside their own are one inside another, each
@@ -1542,7 +1548,7 @@ impl Kingdom {
             .map(|r| frames(r) + if chain_sewers > 0 { 0 } else { over(r) })
             .max()
             .unwrap_or(0);
-        let trashed = kinds.iter().filter_map(|&c| find(table, c)).map(|r| r.on_trash).max().unwrap_or(0);
+        let trashed = self.rows(table).map(|r| r.on_trash).max().unwrap_or(0);
         let chained: usize = singles()
             .filter(|r| r.chains)
             .map(|r| {
@@ -1581,10 +1587,8 @@ impl Kingdom {
     /// The frames of the deepest trigger over one trash window with those of the listeners that act
     /// each time, and the frames of the window itself, which keeps the listeners' marks below it.
     fn trash_fires(&self, table: &[Runs]) -> (usize, usize) {
-        let kinds = self.kinds();
-        let rows = kinds.iter().chain(self.landscapes.as_slice()).filter_map(|&c| find(table, c));
         let (each, own): (Vec<&Runs>, Vec<&Runs>) =
-            rows.filter(|r| r.on_trash > 0).partition(|r| acts_each_time(r.card));
+            self.rows(table).filter(|r| r.on_trash > 0).partition(|r| acts_each_time(r.card));
         let fires = own.iter().map(|r| r.on_trash).max().unwrap_or(0) + each.iter().map(|r| r.on_trash).sum::<usize>();
         (fires, if each.is_empty() { 1 } else { 2 })
     }
@@ -1622,7 +1626,7 @@ impl Kingdom {
             TRASH_GAINS.iter().any(|&(c, gains)| c == r.card && gains.is_some_and(can))
         };
         let (gainers, gains) = deepest(&loops, |r| r.on_trash);
-        let marks = usize::from(rows().any(|r| acts_each_time(r.card) && r.on_gain > 0));
+        let marks = usize::from(self.rows(table).any(|r| acts_each_time(r.card) && r.on_gain > 0));
         let in_chain = if self.mouse_plays() { ACTION_LEVELS } else { 0 };
         let (fires, window) = self.trash_fires(table);
         // Without both halves there is no level, and `level` alone may be less than `in_chain`.
@@ -1698,19 +1702,19 @@ impl Kingdom {
             let drawn = [id::MARKET_SQUARE, id::RATS].iter().all(|c| kinds.contains(c));
             let drawn = if sewers && drawn { kingdom_pile_size(id::RATS) as usize } else { 0 };
             let levels = gaining().map(copies).sum::<usize>() + usize::from(sewers) + drawn;
-            let deepest = rows().map(|r| r.on_trash).max().unwrap_or(0);
+            let deepest = self.rows(table).map(|r| r.on_trash).max().unwrap_or(0);
             let tower = find(table, id::WATCHTOWER).map_or(0, |r| r.on_gain);
             let through = find(table, id::SEWERS).filter(|_| sewers).map_or(0, |r| 2 + r.on_trash);
             add += levels * (4 + tower + deepest + through);
         }
-        let trashed = rows().map(|r| r.on_trash).max().unwrap_or(0);
+        let trashed = self.rows(table).map(|r| r.on_trash).max().unwrap_or(0);
         if kinds.contains(&id::WATCHTOWER) && kinds.contains(&id::CURSED_VILLAGE) && trashed > 0 {
             add += (TRASHING_HEXES + 1) * (4 + gain + trashed);
         }
         let waiting = kinds.iter().filter(|&&c| has_own_trigger(c, When::Discard));
         let shown: usize = waiting.map(|&c| kingdom_pile_size(c) as usize).sum();
         if shown > 0 {
-            let fired = rows().map(|r| r.fires).max().unwrap_or(0);
+            let fired = self.rows(table).map(|r| r.fires).max().unwrap_or(0);
             add += shown + fired + 2 + gain;
         }
         add
@@ -2940,7 +2944,6 @@ mod tests {
             "Mining Village cont",
             "Nomads plan",
             "Border Village plan",
-            "Farmland trashes",
             "Haggler plan",
             "Harem plan",
             "Mill cont",

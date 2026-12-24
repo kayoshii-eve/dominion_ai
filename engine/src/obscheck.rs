@@ -1339,12 +1339,19 @@ const REVEALS_IN_PLACE: [(CardId, u8); 14] = [
     (id::SEER, 3),
 ];
 
-/// Whether the rules let the card `by` show what step `st` shows in `before`, for the one step that
-/// shows a whole discard pile: Bad Omens, when it put fewer than two Coppers onto the deck it had
-/// emptied (Dominion-Nocturne-Rules p.10). Written from the rules, as `REVEALS_IN_PLACE` is.
+/// The cards that discard several cards at once and show each of them: Quest, Shepherd, Opulent
+/// Castle and Witch's Hut (`docs/rules/cards/`). Of any other such discard the other player sees the
+/// number and the top card (Q-0009). Written from the rules, as `REVEALS_IN_PLACE` is.
+const DISCARDS_FACE_UP: [CardId; 4] = [id::QUEST, id::SHEPHERD, id::OPULENT_CASTLE, id::WITCHS_HUT];
+
+/// Whether the rules let the card `by` show what step `st` shows in `before`, for a step that
+/// discards several cards face up (`DISCARDS_FACE_UP`) and the one that shows a whole discard pile:
+/// Bad Omens, when it put fewer than two Coppers onto the deck it had emptied
+/// (Dominion-Nocturne-Rules p.10).
 fn may_show(st: Step, by: Option<CardId>, before: &State) -> bool {
     match st {
         Step::RevealDiscard { player } => by == Some(id::BAD_OMENS) && before.zones.size(Loc::Deck(player)) < 2,
+        Step::DiscardShown { .. } => by.is_some_and(|c| DISCARDS_FACE_UP.contains(&c)),
         _ => true,
     }
 }
@@ -2792,6 +2799,15 @@ mod tests {
 
     const PAIRS: u64 = 500;
     const COMPARED: u64 = 40_000;
+
+    /// Only the cards of `DISCARDS_FACE_UP` may show the cards they discard at once.
+    #[test]
+    fn a_discard_of_several_is_face_up_only_for_the_cards_that_say_so() {
+        let s = crate::selfcheck::kit::Game::new(&["Night Watchman"]).s;
+        let st = Step::DiscardShown { from: Loc::Hand(Player::P0) };
+        assert!(may_show(st, Some(id::SHEPHERD), &s));
+        assert!(!may_show(st, Some(id::NIGHT_WATCHMAN), &s));
+    }
 
     /// Acceptance 2 of the observation unit: at least 100,000 compared steps over at least 1,000
     /// pairs, every decision kind with each player deciding, every card of the default
