@@ -207,8 +207,12 @@ impl LooksRecord {
         if let Some(n) = took.then(|| self.taking.take()).flatten() {
             let acts: Vec<_> = log.iter().filter_map(by_player).collect();
             let from = acts.iter().rposition(|a| a.0 == Verb::Look).unwrap_or(0);
-            let mut after = acts[from..].iter().skip_while(|a| a.0 != Verb::Draw);
-            let taken = after.next().map_or(0, |a| a.1);
+            // The log in order holds one entry for each card drawn.
+            let mut after = acts[from..].iter().skip_while(|a| a.0 != Verb::Draw).peekable();
+            let mut taken = 0;
+            while let Some(a) = after.next_if(|a| a.0 == Verb::Draw) {
+                taken += a.1;
+            }
             let discarded =
                 after.next().filter(|a| matches!(a.0, Verb::Discard | Verb::DiscardTogether)).map_or(0, |a| a.1);
             if (taken, discarded) != (1, n - 1) {
