@@ -56,8 +56,8 @@ class Opponents:
 
 @dataclass(frozen=True)
 class Start:
-    """Where a game starts: the setup of ``kingdom``, or (way A) ``position``, a kept copy of a game at
-    a decision of the kind named ``situation``. The cards ``position``'s deciding player cannot see are dealt again."""
+    """Where a game starts: the setup of ``kingdom``, or (way A) ``position``, a game at a decision of the
+    kind named ``situation``, if it has a name. The cards ``position``'s deciding player cannot see are dealt again."""
 
     kingdom: Kingdom
     situation: str | None = None

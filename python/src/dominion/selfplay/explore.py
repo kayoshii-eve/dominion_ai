@@ -1,5 +1,6 @@
-"""Games that begin near their end, from decks drawn at random, and the order that begins them farther
-from it as a run learns (docs/design/selfplay-base.md, section 4). NumPy only."""
+"""Other ways for a game to begin (docs/design/selfplay-base.md, section 4): near its end, from decks drawn
+at random, with the order that begins it farther from it as a run learns; and without some of the
+starting cards. NumPy only."""
 
 from __future__ import annotations
 
@@ -88,6 +89,15 @@ def midway(rng: np.random.Generator, kingdom: Kingdom, seed: int, distance: int,
                 game = Game.later(list(kingdom), deal, turn, lists, thrown, turn_cap)
                 if _hand_coins(game, mover) >= 8:
                     return game
+
+
+def lean(rng: np.random.Generator, kingdom: Kingdom, seed: int, turn_cap: int) -> Game:
+    """A new game whose players both lack the same starting cards: 0 to 4 Coppers and 0 to 3 Estates, not
+    neither, each pair as likely."""
+    coppers, estates = divmod(int(rng.integers(1, 20)), 4)
+    gone = {"Copper": coppers, "Estate": estates}
+    deck = [(c, n - gone[c]) for c, n in _START.items() if n > gone[c]]
+    return Game.later(list(kingdom), seed, 1, (deck, deck), [(c, 2 * n) for c, n in gone.items() if n], turn_cap)
 
 
 def _points(deck: dict[str, int]) -> int:

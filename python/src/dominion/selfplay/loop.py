@@ -18,7 +18,7 @@ from dominion import layout
 from dominion._core import ACTIONS, OBS_LEN, Game
 from dominion.batch import Batch, VecEnv
 from dominion.selfplay.collect import TURN_CAP, Answer, Decisions, Opponents, Player, Start, Starts
-from dominion.selfplay.explore import midway, turns_left
+from dominion.selfplay.explore import lean, midway, turns_left
 from dominion.selfplay.kingdoms import Split, split
 from dominion.selfplay.tokens import SCENE_NUMBERS, tokenize
 
@@ -128,7 +128,7 @@ class Collector:
     (with no ``past``: all against itself). The decisions of ``past`` are not recorded. ``starts``
     chooses where games start; without it every game is on a training kingdom of ``kingdoms``, and
     new, but that the share ``backward`` of the rows plays ``explore.midway`` games, begun up to
-    ``reach`` turns from the end.
+    ``reach`` turns from the end, and the share ``thinned`` of them ``explore.lean`` games.
 
     ``played`` holds the finished games of the last ``collect``, ``stopped`` every game this
     collector has stopped at ``turn_decisions``, and ``longest_turn`` the most decisions any turn has had.
@@ -145,6 +145,7 @@ class Collector:
         turn_cap: int = TURN_CAP,
         turn_decisions: int = TURN_DECISIONS,
         backward: float = 0.0,
+        thinned: float = 0.0,
     ):
         if opponents is None:
             opponents = Opponents(1.0, 0.0) if past is None else Opponents()
@@ -152,11 +153,13 @@ class Collector:
             raise ValueError(f"the shares of {opponents} are not shares that sum to 1")
         if past is None and opponents.past > 0:
             raise ValueError("a share of games against a past self needs one")
-        if backward and starts is not None:
-            raise ValueError("backward and starts both choose where games start")
+        if (backward or thinned) and starts is not None:
+            raise ValueError("backward or thinned, and starts, both choose where games start")
+        if min(backward, thinned) < 0 or backward + thinned > 1:
+            raise ValueError(f"no rows can be shared out as {backward} and {thinned}")
         self.n, self.seed, self.past, self.opponents, self.starts = n, seed, past, opponents, starts
         self.kingdoms = split() if kingdoms is None else kingdoms
-        self.turn_cap, self.turn_decisions, self.backward = turn_cap, turn_decisions, backward
+        self.turn_cap, self.turn_decisions, self.backward, self.thinned = turn_cap, turn_decisions, backward, thinned
         self.reach = 0
         self._reach = np.zeros(n, np.int64)  # as it was when the row's game began
         self.played: list[Played] = []
@@ -279,6 +282,8 @@ class Collector:
         if start.position is None and game % self.n < round(self.backward * self.n):
             distance = reach if rng.random() < 0.5 else int(rng.integers(reach + 1))
             start = Start(start.kingdom, str(distance), midway(rng, start.kingdom, setup, distance, self.turn_cap))
+        elif start.position is None and game % self.n < round((self.backward + self.thinned) * self.n):
+            start = Start(start.kingdom, position=lean(rng, start.kingdom, setup, self.turn_cap))
         position = start.position or Game(list(start.kingdom), setup, turn_limit=self.turn_cap)
         past = int(rng.integers(2)) if rng.random() < self.opponents.past else -1
         return game, start, position, seed, tuple(s for s in (0, 1) if s != past)
@@ -350,7 +355,8 @@ class Collector:
             self._see_turn(batch)
 
     def _made(self) -> tuple:
-        return self.n, self.seed, self.opponents, self.kingdoms, self.turn_cap, self.turn_decisions, self.backward
+        shares = self.backward, self.thinned
+        return self.n, self.seed, self.opponents, self.kingdoms, self.turn_cap, self.turn_decisions, *shares
 
     def _record(self) -> Decisions:
         slots, *shared = zip(*self._ready)

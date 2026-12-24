@@ -1,4 +1,4 @@
-"""Games that begin near their end, and the run that begins them ever farther from it."""
+"""Games that begin near their end or without some starting cards, and the runs that begin them so."""
 
 import json
 
@@ -86,6 +86,36 @@ def test_the_backward_order_goes_farther_when_the_farthest_games_are_mastered_or
     assert order.reach == 3
 
 
+def test_a_thinned_game_begins_like_a_new_one_without_the_same_starting_cards_of_both():
+    rng, gone = np.random.default_rng(1), set()
+    for seed in range(300):
+        game = ways.lean(rng, KINGDOM, seed, 200)
+        decks = [zones(game, f"hand{s}", f"deck{s}") for s in (0, 1)]
+        assert decks[0] == decks[1] and set(decks[0]) <= {"Copper", "Estate"}
+        lost = 7 - decks[0]["Copper"], 3 - decks[0].get("Estate", 0)
+        assert zones(game, "trash") == {c: 2 * n for c, n in zip(("Copper", "Estate"), lost) if n}
+        supply = zones(game, "supply")
+        assert (supply["Copper"], supply["Estate"], supply["Province"], supply["Village"]) == (46, 8, 8, 10)
+        assert game.decision[0] == 0 and sum(zones(game, "hand0").values()) == 5
+        gone.add(lost)
+    assert gone == {(c, e) for c in range(5) for e in range(4)} - {(0, 0)}
+
+
+def test_the_shares_of_the_rows_begin_as_told():
+    def turn_and_cards(game):
+        obs = game.observe(game.decision[0])[0][None]
+        return int(layout.get(obs, "turn_number")[0]), sum(zones(game, "hand0", "deck0", "hand1", "deck1").values())
+
+    collector = Collector(8, SEED, backward=0.25, thinned=0.5)
+    collector.collect(Buyer(), 1)
+    begun = [turn_and_cards(g[2]) for g in collector._games]
+    assert all(turn > 1 for turn, _ in begun[:2])
+    assert all(turn == 1 and cards < 20 for turn, cards in begun[2:6])
+    assert begun[6:] == [(1, 20)] * 2
+    with pytest.raises(ValueError, match="shared out"):
+        Collector(8, SEED, backward=0.75, thinned=0.5)
+
+
 def net(seed=2):
     torch.manual_seed(seed)
     made = EntityTransformer(SIZES["xxs"])
@@ -93,8 +123,9 @@ def net(seed=2):
     return made
 
 
-def test_a_backward_run_that_stopped_goes_on_as_if_it_had_not(tmp_path):
-    config = way_a.Config("xxs", 3, KINGDOM, rows=4, settings=Settings(decisions=500, minibatch=256), foresee=True, backward=0.5)
+def test_a_run_that_stopped_goes_on_as_if_it_had_not(tmp_path):
+    settings = Settings(decisions=500, minibatch=256)
+    config = way_a.Config("xxs", 3, KINGDOM, rows=4, settings=settings, foresee=True, backward=0.5, thinned=0.25)
 
     def played(name, *lengths):
         for updates in lengths:
