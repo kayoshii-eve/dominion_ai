@@ -2794,6 +2794,9 @@ expect beside_asks_for_a_third_port "test result: FAILED" \
 expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/ \+ further \+ given\)/ + further)/g'" \
   "a_watchtower_trashes_the_castle_a_groom_gains"
+expect a_horse_of_the_step_s_picks_counted_as_given "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/horses_in_log\.saturating_sub\(picked\)/horses_in_log/'" \
+  "a_horse_of_a_scrap_s_picks_is_not_that_of_the_six_still_to_come"
 expect war_counted_over_a_swindler "test result: FAILED" \
   "edit src/selfcheck.rs 's/let n = trashed\[p\.index\(\)\];/let _ = trashed;\n        let n = log.iter().filter(|e| matches!(e, Entry::Moved { player, verb: Verb::Trash | Verb::TrashFromDeck, .. } if *player == p)).count() as u64;/'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"

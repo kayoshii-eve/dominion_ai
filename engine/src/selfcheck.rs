@@ -10800,6 +10800,25 @@ mod tests {
         assert_eq!([id::SILVER, id::GOLD].map(|c| held(&s, Loc::Discard(P0), c)), [2, 1]);
     }
 
+    /// A Reckless Scrap trashes a Potion, and its last pick takes a Silver and a Horse; in the same
+    /// step the second pass trashes one of two Golds, all the hand holds, without asking, and the
+    /// window of that trash asks. The Horse of the step's picks is not one of the six that Gold
+    /// still owes.
+    #[test]
+    fn a_horse_of_a_scrap_s_picks_is_not_that_of_the_six_still_to_come() {
+        use kit::*;
+        let traits = [("Reckless", "Scrap")];
+        let mut g = Game::traits(&["Scrap", "Familiar"], &["Sewers", "Tomb", "Reckless"], &traits);
+        g.own(P0, id::SEWERS);
+        g.arrange(P0, &[id::SCRAP, id::POTION, id::GOLD, id::GOLD], &[id::COPPER; 8], &[], &[]);
+        // Tomb first and no Sewers for the Potion, so that the Golds are still held; the Horse,
+        // the one benefit left for the last pick, is taken without asking.
+        let picks = [1, 2, 4].map(Choice::Mode);
+        let script = [&[card(id::SCRAP), card(id::POTION), card(id::TOMB), Choice::Stop][..], &picks].concat();
+        let s = scene(g, &script);
+        assert_eq!([id::SILVER, id::HORSE].map(|c| held(&s, Loc::Discard(P0), c)), [2, 2]);
+    }
+
     /// A Watchtower trashes the Crumbling Castle a Groom gains: the Silver of the trash comes while
     /// that of the gain still waits, and the pile lost one of the two.
     #[test]
