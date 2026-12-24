@@ -3080,6 +3080,28 @@ expect engineer_second_without_a_trash "test result: FAILED" \
 expect debt_past_the_row_wraps "test result: FAILED" \
   "edit src/encode.rs 's/obs\.debt\(p\)\.min\(i16::MAX as u32\) as i16/obs.debt(p) as i16/'" \
   "a_debt_past_the_row_reads_as_the_largest_number_it_holds"
+# What the self-check knows of Forum and Engineer (the review of pull request 154).
+expect forum_buy_read_at_its_gain "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/had\[p\.index\(\)\] \+ forum_gains\(log, p\) - waits\[p\.index\(\)\]/forum_gains(log, p) + 0 * (had[p.index()] + waits[p.index()])/'" \
+  "a_forum_s_buy_is_counted_when_it_comes"
+expect forum_buy_forgotten_at_a_turn_s_start "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\[1 \+ actions \+ given\(\|f\| f\.actions\), 1 \+ buys, coins\]/[1 + actions + given(|f| f.actions), 1 + buys - i64::from(forums), coins]/'" \
+  "a_forum_s_buy_is_counted_when_it_comes"
+expect forum_buy_to_the_turn_s_player_at_any_gain "test result: FAILED" \
+  "edit src/cards/empires/forum.rs 's/if f\.player == h\.state\(\)\.turn_player\(\) \{/if true {/'" \
+  "a_forum_s_buy_is_counted_when_it_comes"
+expect engineer_that_left_still_a_play_to_call "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \| \(id::ENGINEER, 1\) if c == Choice::Mode\(1\)/ if c == Choice::Mode(1)/'" \
+  "an_engineer_that_trashed_itself_is_no_play_to_call"
+expect engineer_trash_brings_no_second_gain "test result: FAILED" \
+  "edit src/cards/empires/engineer.rs 's/if did\.moved > 0 \{/if did.moved > 9 {/'" \
+  "an_engineer_s_gains_are_judged"
+expect engineer_gains_at_five "test result: FAILED" \
+  "edit src/cards/empires/engineer.rs 's/Cost::coins\(4\)/Cost::coins(5)/'" \
+  "an_engineer_s_gains_are_judged"
+expect engineer_gains_debt_and_potion_costs "test result: FAILED" \
+  "edit src/cards/empires/engineer.rs 's/s\.cost_of\(card\)\.le\(Cost::coins\(4\)\)/s.cost_of(card).coins <= 4/'" \
+  "an_engineer_s_gains_are_judged"
 
 if [[ $list == yes ]]; then
   exit 0
