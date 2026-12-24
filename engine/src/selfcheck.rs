@@ -5596,6 +5596,14 @@ fn shielded(s: &State, p: Player) -> bool {
     s.pending.unaffected_by(p.other(), p)
 }
 
+/// Whether an effect the other player left hears the gains of the turn's player (Swamp Hag): its
+/// place in the window is the gainer's to choose, so what the gained card does may come after it.
+/// Read from the engine's table, which `LastingRecord` judges by the plays.
+fn cursing(s: &State) -> bool {
+    let p = s.turn.player;
+    s.pending.entries().iter().any(|e| e.when == crate::turn::When::Gain && e.player != p && e.hears(p))
+}
+
 /// Whether `p`'s next Action play asks the Way choice: always with a Way, and for the turn's first
 /// under an Enchantress, whose answer says that the card's own instructions do not run.
 fn asks_way(s: &State, p: Player) -> bool {
@@ -6529,6 +6537,7 @@ impl Game {
             let fired = steps.measured().unwrap_or_default();
             // A Watchtower asks in the window of a gain, before what the gained card does.
             let listened = before.slot_of(id::WATCHTOWER).is_some()
+                || cursing(&before)
                 || self.listeners.as_ref().is_some_and(|l| l.made_in(&before, &log));
             let acts = (&log[..], &self.beside.causes[..]);
             self.failure = r.differs(&before, s, acts, &fired, listened).map(|e| (Failure::Invariant, e));

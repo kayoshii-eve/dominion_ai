@@ -464,4 +464,18 @@ mod tests {
         let Lasting { curses, most, kept_off, replaced, .. } = all;
         assert!(curses > 50 && most > 1 && kept_off > 20 && replaced > 50, "{all:?}");
     }
+
+    /// A purchase of Lost City under a Swamp Hag: its player says which of the Curse and the draw
+    /// comes first.
+    #[test]
+    fn a_lost_city_may_draw_after_the_curse() {
+        const POOL: [&str; 4] = ["Swamp Hag", "Lost City", "Village", "Festival"];
+        let mut curses = 0;
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 100, seed: 71, agent, turn_cap: 400, pool: &POOL });
+            assert_eq!(r.failures(), 0, "{r}");
+            curses += r.lasting.curses;
+        }
+        assert!(curses > 50, "{curses}");
+    }
 }
