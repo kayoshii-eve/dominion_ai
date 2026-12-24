@@ -2825,7 +2825,7 @@ expect a_square_that_left_the_hand_still_due "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/next\.filter\(\|n\| !left\(n\)\)/next/'" \
   "a_market_square_sewers_trashed_is_not_offered_again"
 expect a_horse_of_the_step_s_picks_counted_as_given "test result: FAILED" \
-  "edit src/selfcheck/menagerie.rs 's/horses_in_log\.saturating_sub\(picked\)/horses_in_log/'" \
+  "edit src/selfcheck/menagerie.rs 's/\.saturating_sub\(picked\);/;/'" \
   "a_horse_of_a_scrap_s_picks_is_not_that_of_the_six_still_to_come"
 expect returned_trash_counted_as_discarded "test result: FAILED" \
   "edit src/selfcheck/moved.rs 's/discarded\.min\(back\)/0/'" \
