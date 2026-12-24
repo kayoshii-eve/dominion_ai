@@ -6462,7 +6462,8 @@ impl Game {
         let owed = turns.iter().find_map(|t| self.owed.started(s, t));
         let owed = owed.or_else(|| self.groups.as_mut().and_then(|r| r.differs(s, &log, &turns)));
         let owed = owed.or_else(|| self.columns.as_mut().and_then(|r| r.differs(&before, s, &log)));
-        let owed = owed.or_else(|| self.knights.as_mut().and_then(|r| r.differs(&before, s, &hits, &log)));
+        let owed = owed
+            .or_else(|| self.knights.as_mut().and_then(|r| r.differs(&before, s, &hits, (&log, &self.beside.causes))));
         let owed = owed.or_else(|| knights::ruins_differ(&before, s, &hits, &log));
         if let Some(r) = &mut self.knights {
             self.trashes.lost_knights(before.turn.kind, r.take_gone());
@@ -10561,6 +10562,46 @@ mod tests {
             let (game, _) = checked(g, choices, 1);
             assert_eq!(game.failure.map(|f| f.1), None, "{}", by.name());
         }
+    }
+
+    /// Sir Michael attacks twice, and Sewers answers the first trash with a card of the hand: the
+    /// second attack finds two cards there, in the step of that answer.
+    #[test]
+    fn a_card_sewers_trashes_between_two_attacks_of_sir_michael_is_no_card_too_many() {
+        use kit::*;
+        let mut g = Game::traits(&["Dame Anna", "Throne Room"], &["Sewers"], &[]);
+        g.own(P1, id::SEWERS);
+        let (c, e) = (id::COPPER, id::ESTATE);
+        g.arrange(P0, &[id::THRONE_ROOM, id::SIR_MICHAEL, c], &[c; 8], &[], &[]);
+        g.arrange(P1, &[e, c, c], &[id::SILVER, c, c, c, c, c, c, c, c, c], &[], &[]);
+        let trash = g.count(Loc::Trash, e);
+        let s = scene(g, &[id::THRONE_ROOM, id::SIR_MICHAEL, id::SEWERS, e].map(card));
+        assert_eq!(held(&s, Loc::Trash, e), trash + 1);
+    }
+
+    /// A Market Square answers the trash of a Sir Vander, whose own Gold comes in the same step.
+    #[test]
+    fn a_market_square_and_the_sir_vander_it_answers_bring_a_gold_each() {
+        use kit::*;
+        let mut g = Game::new(&["Dame Anna", "Junk Dealer", "Market Square"]);
+        let hand = [id::JUNK_DEALER, id::SIR_VANDER, id::MARKET_SQUARE];
+        g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+        let golds = g.count(Loc::Supply, id::GOLD);
+        let s = scene(g, &hand.map(card));
+        assert_eq!(held(&s, Loc::Supply, id::GOLD), golds - 2);
+    }
+
+    /// Way of the Butterfly sends a Sir Martin back onto a Knight that costs one more. With no Duchy
+    /// left nothing on offer does, and nothing is asked.
+    #[test]
+    fn a_knight_sent_back_covers_the_one_a_butterfly_would_gain() {
+        use kit::*;
+        let mut g = Game::traits(&["Dame Anna", "Village"], &["Way of the Butterfly"], &[]);
+        g.arrange(P0, &[id::SIR_MARTIN, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.show_on_pile(id::SIR_DESTRY);
+        g.drain(id::DUCHY, g.count(Loc::Supply, id::DUCHY));
+        let s = scene(g, &[card(id::SIR_MARTIN), card(id::WAY_OF_THE_BUTTERFLY), Choice::Mode(0)]);
+        assert_eq!([id::SIR_MARTIN, id::SIR_DESTRY].map(|c| held(&s, Loc::Supply, c)), [1, 1]);
     }
 
     /// A Knight's victim trashes a Treasure Map off the deck, and Dame Anna one from her player's
