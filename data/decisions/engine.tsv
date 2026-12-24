@@ -163,7 +163,8 @@ Spice Merchant	2	step:Reward
 Stables	1	step:DiscardTreasure		
 Wheelwright	1	step:DiscardOne		
 Wheelwright	2	step:GainAction		
-Witch's Hut	1	step:First,step:Second		
+Tunnel	1	window:Discard		
+Witch's Hut	1	step:DiscardTwo		
 Baron	1	step:Offer		
 Courtier	1	step:Show		
 Courtier	2	step:Choose		
@@ -281,6 +282,8 @@ Rabble	1	-		recorded: Q-0004 cards discarded together go at once, and which one 
 Rabble	2	step:Place		
 Vault	1	step:DiscardForCoins		
 Vault	2	step:Offer,step:DiscardTwo		
+Watchtower	1	window:Gain		
+Watchtower	2	step:Send		
 Ducat	1	step:MayTrash		
 Hideout	1	step:TrashOne		
 Old Witch	1	step:TrashCurse		

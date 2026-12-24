@@ -8,7 +8,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
 use crate::state::State;
-use crate::turn::{EngineFrame, Phase, Step as Planned, TurnKind};
+use crate::turn::{EngineFrame, Phase, Step as Planned, TurnKind, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -39,12 +39,17 @@ struct Due {
     want: [CardId; 6],
     len: u8,
     made: u8,
+    /// The cards of these a Watchtower trashed.
+    sent: u8,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct EventRecord {
     /// The turn in which Desperation was bought last.
     desperate: Option<u16>,
+    /// The turn, and the Buys and coins Desperation leaves once the window of its gain has asked,
+    /// with the gain windows open under it.
+    leaves: Option<(u16, (u8, u16), usize)>,
     /// The gains a purchase is still to make.
     due: Option<Due>,
     /// Populate: the piles to take from, a bit per slot, and those picked.
@@ -58,6 +63,11 @@ pub(super) struct EventRecord {
 impl EventRecord {
     /// One answer; `named`: the card it names as it was then.
     pub(super) fn see(&mut self, s: &State, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
+        if (d.kind.asker, d.kind.step, c) == (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(0)) {
+            if let Some(due) = self.due.as_mut().filter(|due| due.gainer == d.subject) {
+                due.sent += 1;
+            }
+        }
         let (Asker::Card(by), Choice::Card(card)) = (d.kind.asker, c) else { return };
         match (by, d.kind.step) {
             (id::POPULATE, 0) => {
@@ -142,7 +152,7 @@ impl EventRecord {
             if let (Some(gains), true) = (gains_of(event), same_turn) {
                 let mut want = [id::HORSE; 6];
                 want[..gains.len()].copy_from_slice(&gains);
-                self.due = Some(Due { event, gainer, want, len: gains.len() as u8, made: 0 });
+                self.due = Some(Due { event, gainer, want, len: gains.len() as u8, made: 0, sent: 0 });
             }
             let one_looked = before.size(Loc::Deck(buyer)) + before.size(Loc::Discard(buyer)) > 0;
             let discards = log.iter().filter(|e| matches!(e, Entry::Moved { verb: Verb::DiscardFromDeck, .. }));
@@ -180,10 +190,17 @@ impl EventRecord {
                 // Horses onto the deck: they lie on top, unless a possessed turn took them.
                 if matches!(due.event, id::STAMPEDE | id::DEMAND) && !possessed && same_turn {
                     let on_top = |i| before.slot_of(id::HORSE) == s.known_top(buyer, i);
-                    if !(0..due.len).all(on_top) {
+                    if !(0..due.len - due.sent).all(on_top) {
                         wrong = Some(format!("{:?} left no Horses on top of the deck", due.event));
                     }
                 }
+            }
+        }
+        if let Some((turn, want, _)) = self.leaves.filter(|l| !super::asks_above(s, When::Gain, l.2)) {
+            self.leaves = None;
+            let has = (s.turn.buys, s.turn.coins);
+            if turn == s.turn.number && has != want {
+                wrong = Some(format!("Desperation left {has:?} Buys and coins, {want:?} by its text"));
             }
         }
         let asker = s.decision().map(|d| (d.kind.asker, d.kind.step));
@@ -193,7 +210,9 @@ impl EventRecord {
             let has = (s.turn.buys, s.turn.coins);
             let want =
                 (before.turn.buys + u8::from(got), before.turn.coins + super::coins_due(before, 2 * u16::from(got)));
-            if has != want {
+            if super::opened(before, s, When::Gain) {
+                self.leaves = Some((s.turn.number, want, super::outer_windows(before, s, When::Gain)));
+            } else if has != want {
                 wrong = Some(format!("Desperation left {has:?} Buys and coins, {want:?} by its text"));
             }
         }

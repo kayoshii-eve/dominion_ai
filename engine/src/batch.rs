@@ -1897,6 +1897,7 @@ mod tests {
             "Collection",
             "Crypt",
             "Cursed Village",
+            "Den of Sin",
             "Desperation",
             "Dominate",
             "Druid",
@@ -1919,6 +1920,8 @@ mod tests {
             "Settlers",
             "Skulk",
             "Tomb",
+            "Tunnel",
+            "Watchtower",
             "Wedding",
             "Werewolf",
         ];

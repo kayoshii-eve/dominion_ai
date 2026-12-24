@@ -167,9 +167,9 @@ pub(crate) struct Measure {
     pub(crate) followed_again: u64,
     /// Cards returned from play to their pile (Reckless).
     pub(crate) returned: u64,
-    /// Own triggers of moved cards fired (`Live::Moved`), for a trash and for a gain, by the player
-    /// each acted for.
-    pub(crate) own_fired: [[u64; Player::COUNT]; 2],
+    /// Own triggers of moved cards fired (`Live::Moved`), for a trash, a gain and a discard, by the
+    /// player each acted for.
+    pub(crate) own_fired: [[u64; Player::COUNT]; 3],
 }
 
 /// An inline list that moves on to a `Vec` when full.
@@ -300,7 +300,12 @@ impl Steps {
     /// The own trigger of a card moved at `when` fires for `p`.
     pub(in crate::kernel) fn own_fired(&mut self, when: When, p: Player) {
         if let Some(m) = &mut self.measure {
-            m.own_fired[usize::from(when == When::Gain)][p.index()] += 1;
+            let at = match when {
+                When::Gain => 1,
+                When::Discard => 2,
+                _ => 0,
+            };
+            m.own_fired[at][p.index()] += 1;
         }
     }
 
@@ -491,6 +496,9 @@ pub(crate) trait Hidden {
     /// hand. Known to `owner`, to whoever controls `owner`'s turn, and to a player who had seen
     /// its deck position (`zones::Own::drawn_seen`).
     fn drawn(&mut self, owner: Player, types: Types, card: &mut Slot);
+    /// `card` is one of several cards `owner` discarded at once, whose own trigger at `when` may
+    /// act. Known to `owner` and to whoever controls `owner`'s turn.
+    fn discarded(&mut self, _owner: Player, _when: When, _card: &mut Slot) {}
     /// A field that would name a card some player may not know, in a frame that no game of the
     /// cards setup accepts holds at a decision (`what` names it). The observation cannot hide
     /// it, and counts it.
@@ -587,16 +595,13 @@ impl Holds for EngineFrame {
             // `used` marks the hand sources that resolved and stay in hand; the only one setup
             // accepts, Moat, shows itself as it resolves. A window about a moved card follows a gain, a trash or
             // a discard of one card, which every player sees, or a discard of several cards at
-            // once, whose cards are hidden; those windows open only when a card listens to
-            // discards, and none that setup accepts does.
-            EngineFrame::Window(Window { when, player: _, about, used: _, used_landscapes: _ }) => {
-                match about {
-                    About::Moved(_) if *when == When::Discard => v.unreached("the card of a discard window"),
-                    About::Play(r) => v.record(r),
-                    // A card played where it lies is a Supply pile's top card, which every player sees.
-                    About::Moved(_) | About::InPlace(_) | About::Nothing => {}
-                }
-            }
+            // once, of which the other player sees the top one.
+            EngineFrame::Window(Window { when, player: _, about, used: _, used_landscapes: _ }) => match about {
+                About::Moved(m) if m.by.is_unseen() => v.discarded(m.by.player(), *when, &mut m.card),
+                About::Play(r) => v.record(r),
+                // A card played where it lies is a Supply pile's top card, which every player sees.
+                About::Moved(_) | About::InPlace(_) | About::Nothing => {}
+            },
             EngineFrame::WindowEach { when, player: _, card: _, n: _, more: _ } => {
                 if *when == When::Discard {
                     v.unreached("the card of a discard window")
@@ -612,7 +617,7 @@ impl Holds for EngineFrame {
                 | Source::Group(_)
                 | Source::PossessedTrash => {}
             },
-            EngineFrame::Deliver { outcome: Outcome { moved: _, card }, shown } => {
+            EngineFrame::Deliver { outcome: Outcome { moved: _, card, by: _ }, shown } => {
                 if card.is_some() && !*shown {
                     v.unreached("a delivered outcome's card");
                 }
@@ -674,6 +679,10 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } | Step::HexOthers(me) => public(me, v),
         // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
         Step::Gain { player: _, card: _, to: _, own: _, bought: _ } => {}
+        // The trash is face up.
+        Step::GainFromTrash { player: _, card: _, to: _ } => {}
+        // The card is the window's, declared there.
+        Step::TakeMoved { to: _ } | Step::PlayMoved | Step::RevealMoved => {}
         // Every player was shown the card where it lies.
         Step::ShownToHand { player: _, card: _, n: _ } => {}
         Step::Unaffected { player: _, attack } => v.record(attack),

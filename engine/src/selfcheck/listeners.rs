@@ -58,10 +58,6 @@ pub(super) struct ListenerRecord {
     /// What the gains since the last settling ask for, and how often each acted.
     owed: [u64; 3],
     acted: [u64; 3],
-    /// The Golds that Market Squares of the turn's player brought since then: a gained Ducat may trash
-    /// a Copper, which a Market Square answers. And whether the choice of the step was one.
-    squares: u64,
-    square: bool,
     /// The card bought, until its gain shows; and the one Haggler's effects answer.
     paid: Option<CardId>,
     bought: Option<CardId>,
@@ -107,9 +103,6 @@ impl ListenerRecord {
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Buy), 0) if !is_landscape(card) => self.paid = Some(card),
             (Asker::Turn(_), 1) => {
-                let square = card == id::MARKET_SQUARE && d.subject == s.turn.player;
-                self.square |= square;
-                self.squares += u64::from(square);
                 if let Some(i) = HEARD.iter().position(|h| h.0 == card) {
                     self.acted[i] += 1;
                 }
@@ -144,8 +137,8 @@ impl ListenerRecord {
     }
 
     /// The first difference after the step from `before` to `s`, whose acts are `log`, and `plain`
-    /// without what a Boon, a Hex or a gained Skulk did: the effects hear those gains too, but the
-    /// purchase does not owe them.
+    /// without what `Beside` reads: the effects hear those gains too, but the purchase does not owe
+    /// them.
     pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry], plain: &[Entry]) -> Option<String> {
         let player = before.turn.player;
         for e in log {
@@ -176,21 +169,15 @@ impl ListenerRecord {
                 _ => {}
             }
         }
-        // One that answers a Boon's or a Hex's trash is not in `plain`, nor is its Gold.
-        let shown = |e: &Entry| {
-            matches!(e, Entry::Moved { player: p, verb: Verb::Discard, cards, .. }
-                if *p == player && cards.contains(&id::MARKET_SQUARE))
-        };
-        if std::mem::take(&mut self.square) && log.iter().any(shown) && !plain.iter().any(shown) {
-            self.squares -= 1;
-        }
         for e in plain {
             match e {
                 Entry::Moved { player: p, verb: Verb::Gain, cards, top, .. } if *p == player => {
                     // Gains of one step are one entry, whose top is one of its cards; Inn
-                    // shuffles its own away from the pile.
+                    // shuffles its own away from the pile, and Den of Sin goes to the hand (`MovedRecord`
+                    // checks it).
                     let onto = top.is_some_and(|t| cards.contains(&t))
                         || cards.contains(&id::INN)
+                        || cards.contains(&id::DEN_OF_SIN)
                         || plain.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::DiscardToDeckShown, .. }));
                     self.gains.extend(cards.iter().map(|&card| (card, onto)));
                 }
@@ -228,7 +215,6 @@ impl ListenerRecord {
         });
         let castles: Vec<CardId> = std::mem::take(&mut self.castle).into_iter().chain(castles).collect();
         let brought = [&picked[..], &castles, &of_gains].concat();
-        let golds = acted[HOARD] + std::mem::take(&mut self.squares);
         self.counts.acts.iter_mut().zip(acted).for_each(|(n, x)| *n += x);
         if over {
             (self.made, self.latest) = ([0; 3], None);
@@ -247,7 +233,7 @@ impl ListenerRecord {
         if !over && picks != n && bought.is_some_and(cheaper) {
             return Some(format!("{n} effects of Haggler for {bought:?} gave {picks} cards"));
         }
-        bought.and_then(|b| gains_differ(s, b, &brought, golds, &gains, &returned, trashed))
+        bought.and_then(|b| gains_differ(s, b, &brought, acted[HOARD], &gains, &returned, trashed))
     }
 
     /// The turn's player gained `card`: each effect made so far that hears it owes one act.
@@ -278,11 +264,11 @@ impl ListenerRecord {
 
 /// What is wrong with the gains of the purchase of `bought`: that card, the card of each pick of
 /// Haggler's, of Border Village and Farmland and those a Castle brings (`picks`), a Gold for each
-/// effect of Hoard's and each Market Square discarded (`golds`), and a second Port or Experiment with each,
-/// each as far as its pile has them, all onto the discard pile. Where a card that gains when trashed
-/// was trashed (by Farmland, Souk), what its trigger gained may come on top (`TriggerRecord`). No
-/// other card run here moves a gain elsewhere or makes another on a purchase (Tomb acts on a trash,
-/// Lost City draws): a unit that adds one adds it here.
+/// effect of Hoard's (`golds`), and a second Port or Experiment with each, each as far as its pile has them,
+/// all onto the discard pile. Where a card that gains when trashed was trashed (by Farmland, Souk),
+/// what its trigger gained may come on top (`TriggerRecord`). No other card run here moves a gain
+/// elsewhere or makes another on a purchase (Tomb acts on a trash, Lost City draws): a unit that
+/// adds one adds it here.
 fn gains_differ(
     s: &State,
     bought: CardId,

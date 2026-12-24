@@ -42,6 +42,11 @@ pub enum Verb {
     RevealDiscard,
     LookDiscard,
     Gain,
+    GainFromTrash,
+    /// The card just gained, trashed or discarded, moved on by an effect of its window (Watchtower).
+    TakeMoved,
+    /// One of several cards discarded at once, shown (Tunnel).
+    RevealDiscarded,
     Trash,
     Discard,
     Topdeck,
@@ -119,6 +124,9 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::RevealDiscard => (Verb::RevealDiscard, All),
         Move::LookDiscard => (Verb::LookDiscard, Count),
         Move::Gain(..) => (Verb::Gain, All),
+        Move::GainFromTrash(..) => (Verb::GainFromTrash, All),
+        Move::TakeMoved(..) => (Verb::TakeMoved, All),
+        Move::RevealDiscarded(_) => (Verb::RevealDiscarded, All),
         Move::Trash(_, Loc::DeckTop(..)) => (Verb::TrashFromDeck, All),
         Move::Trash(..) => (Verb::Trash, All),
         Move::Discard(_, Loc::DeckTop(..)) => (Verb::DiscardFromDeck, All),
@@ -543,6 +551,9 @@ fn rank(verb: Verb) -> u8 {
         Verb::GroupAside => 41,
         Verb::GroupReturn => 42,
         Verb::DiscardToHand => 43,
+        Verb::GainFromTrash => 44,
+        Verb::TakeMoved => 45,
+        Verb::RevealDiscarded => 46,
     }
 }
 
@@ -771,7 +782,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 49;
+    const MOVES: usize = 52;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -827,6 +838,9 @@ mod tests {
             Move::ShownToHand(..) => 46,
             Move::DiscardToHand(_, true) => 47,
             Move::DiscardToHand(_, false) => 48,
+            Move::GainFromTrash(..) => 49,
+            Move::TakeMoved(..) => 50,
+            Move::RevealDiscarded(_) => 51,
         }
     }
 
@@ -904,6 +918,9 @@ mod tests {
             Move::ShownToHand(k, 2),
             Move::DiscardToHand(k, true),
             Move::DiscardToHand(k, false),
+            Move::GainFromTrash(k, GainTo::Discard),
+            Move::TakeMoved(k, L::Hand(P0), L::Deck(P0)),
+            Move::RevealDiscarded(k),
         ];
         let mut seen = [false; MOVES];
         for m in moves {
