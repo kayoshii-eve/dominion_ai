@@ -68,6 +68,12 @@ impl MenagerieRecord {
         MenagerieRecord { pile, ..MenagerieRecord::default() }
     }
 
+    /// A test's arranged game may have taken Horses from the pile before the records began.
+    #[cfg(test)]
+    pub(super) fn begin_at(&mut self, s: &State) {
+        self.pile = s.slot_of(id::HORSE).map(|k| s.count(Loc::Supply, k));
+    }
+
     fn take_horses(&mut self, n: u8) {
         self.pile = self.pile.map(|p| p.saturating_sub(n));
     }

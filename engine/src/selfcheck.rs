@@ -11033,6 +11033,7 @@ mod tests {
         let most = usize::MAX;
         let mut game = super::Game { failure: None, ..super::Game::of(&g.s, (most, most, most), CHECKS) };
         game.columns.iter_mut().for_each(|c| c.begin_at(&g.s));
+        game.menagerie.begin_at(&g.s);
         // The arranged game has Hexes left and cubes that no line of a log gave the records.
         if let Some(r) = &mut game.hexes {
             r.left = g.s.fate.hexes;
@@ -12112,6 +12113,22 @@ mod tests {
             let left = next_turn.s.slot_of(id::HORSE).map_or(0, |k| next_turn.s.count(Loc::Supply, k));
             assert_eq!((found, had - left), (None, horses), "{}", event.name());
         }
+    }
+
+    /// A Horse whose play Enchantress replaces stays in play, with no Way in the game, and goes
+    /// back when a Royal Carriage plays it again.
+    #[test]
+    fn a_horse_an_enchantress_kept_in_play_goes_back_when_played_again() {
+        use kit::*;
+        let k = Kingdom::from_names(&["Supplies", "Enchantress", "Royal Carriage"], &[]).expect("cards the loop runs");
+        let mut g = kit::Game::of(k, Rules { auto_single: false }, 17);
+        g.arrange(P1, &[id::HORSE], &[id::COPPER; 6], &[], &[]);
+        g.to_mat(P1, id::ROYAL_CARRIAGE);
+        g.arrange(P0, &[id::ENCHANTRESS], &[id::COPPER; 6], &[], &[]);
+        let had = g.count(Loc::Supply, id::HORSE);
+        let script = [id::ENCHANTRESS, id::HORSE, id::ENCHANTRESS, id::ROYAL_CARRIAGE].map(card);
+        let (found, _, end) = records_until(g, &script, 3);
+        assert_eq!((found, end.count(Loc::Supply, id::HORSE) - had), (None, 1));
     }
 
     /// Desperation's two coins under the -1 coin token, and a Coffers spent at its question, with
