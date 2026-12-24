@@ -26,6 +26,9 @@ use crate::zones::{Counts, Loc, PlayRef, DECK_CAP};
 
 #[path = "selfcheck/allies.rs"]
 mod allies;
+#[cfg(test)]
+#[path = "selfcheck/ally_scenes.rs"]
+mod ally_scenes;
 #[path = "selfcheck/alone.rs"]
 mod alone;
 #[path = "selfcheck/beside.rs"]
