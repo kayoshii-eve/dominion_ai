@@ -56,37 +56,19 @@ def estimate(decisions: Decisions, trace: float) -> Estimate:
 
 
 class Sampler:
-    """Way A's ``Player``: draws each action from the network's policy with the numbers of ``rng``. It
-    keeps the memo of every kingdom it meets, so a network that has learned needs a new ``Sampler``."""
+    """Way A's ``Player``: draws each action from the network's policy with the numbers of ``rng``."""
 
     def __init__(self, net: EntityTransformer, rng: np.random.Generator):
         self.net, self.rng = net, rng
-        self._memos: dict[bytes, np.ndarray] = {}
-
-    def memo(self, card: np.ndarray) -> torch.Tensor | None:
-        """The network's memo for the games of ``Tokens.card``; None from one that writes none."""
-        if not self.net.config.memo:
-            return None
-        device, games = next(self.net.parameters()).device, [kinds.tobytes() for kinds in card]
-        new = {game: kinds for game, kinds in zip(games, card) if game not in self._memos}
-        if new:
-            thought = self.net.think(torch.from_numpy(_padded(np.stack(list(new.values())))).to(device))
-            self._memos.update(zip(new, thought.cpu().numpy()))
-        return torch.from_numpy(np.stack([self._memos[game] for game in games])).to(device)
 
     def answer(self, tokens: Tokens, rows: np.ndarray, roots: Roots) -> Answer:
         with torch.no_grad():
-            out = self.net(to_torch(tokens, next(self.net.parameters()).device), self.memo(tokens.card))
+            out = self.net(to_torch(tokens, next(self.net.parameters()).device))
             said = torch.cat([out.policy.exp(), out.value()[:, None]], 1).cpu().numpy()
         policy, value = said[:, :-1], said[:, -1]
         up_to = policy.cumsum(1, dtype=np.float64)
         drawn = self.rng.random(len(policy)) * up_to[:, -1]
         return Answer((up_to <= drawn[:, None]).sum(1), policy, value)
-
-
-def _padded(rows: np.ndarray) -> np.ndarray:
-    """``rows``, then some of them again up to a power of two: a device compiles for every new shape."""
-    return np.resize(rows, (1 << (len(rows) - 1).bit_length(), *rows.shape[1:]))
 
 
 class Losses(NamedTuple):
@@ -119,16 +101,8 @@ class Learner:
             order = self.rng.permutation(n)
             for at in range(0, n - size + 1, size):
                 self.optimizer.zero_grad()
-                rows, memo = order[at : at + size], None
-                if self.net.config.memo:  # written once for all parts, and learned from all their decisions
-                    kingdoms, of = np.unique(decisions.tokens.card[rows], axis=0, return_inverse=True)
-                    written = self.net.think(torch.from_numpy(_padded(kingdoms)).to(self.device))
-                    memo = written.detach().requires_grad_()
-                for part in np.array_split(np.arange(size), -(-size // s.part)):
-                    read = None if memo is None else memo[torch.from_numpy(of[part]).to(self.device)]
-                    sums.append(self._part(decisions, gain, learned, before, rows[part], size, read))
-                if memo is not None:
-                    written.backward(memo.grad)
+                for part in np.array_split(order[at : at + size], -(-size // s.part)):
+                    sums.append(self._part(decisions, gain, learned, before, part, size))
                 nn.utils.clip_grad_norm_(self.net.parameters(), s.norm)
                 self.optimizer.step()
                 if drift is None:
@@ -137,15 +111,14 @@ class Learner:
         return Losses(*means, drift)
 
     def _part(
-        self, decisions: Decisions, gain: np.ndarray, learned: Estimate, before: np.ndarray, part: np.ndarray, size: int,
-        memo: torch.Tensor | None,
-    ) -> torch.Tensor:  # fmt: skip
+        self, decisions: Decisions, gain: np.ndarray, learned: Estimate, before: np.ndarray, part: np.ndarray, size: int
+    ) -> torch.Tensor:
         """Adds the gradient of the rows ``part`` of a minibatch of ``size``; the sums of what
         ``Losses`` averages."""
         arrays = (gain, learned.target, before, decisions.column)
         gain, target, before, column = (torch.from_numpy(x[part]).to(self.device) for x in arrays)
         tokens = to_torch(Tokens(*(x[part] for x in decisions.tokens)), self.device)
-        out = self.net(tokens, memo)
+        out = self.net(tokens)
         moved = out.policy.gather(1, column[:, None])[:, 0] - before
         ratio, clip = moved.exp(), self.settings.clip
         policy = -torch.minimum(ratio * gain, ratio.clamp(1 - clip, 1 + clip) * gain).sum()

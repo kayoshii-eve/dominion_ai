@@ -176,17 +176,19 @@ def test_the_sampler_draws_as_the_policy_says(record):
     np.testing.assert_allclose(answer.value, 2 * win - 1, atol=1e-6)
 
 
-def small(tmp, name, updates, stop=None):
+def small(tmp, name, updates, stop=None, foresee=False):
     """A run of ``updates`` updates of some 500 decisions, evaluated and saved after every second."""
-    config = way_a.Config("xxs", 3, KINGDOM, rows=4, settings=Settings(decisions=500, minibatch=256))
+    config = way_a.Config("xxs", 3, KINGDOM, rows=4, settings=Settings(decisions=500, minibatch=256), foresee=foresee)
     run = way_a.Run(config, "cpu")
     way_a.go(run, tmp / name, 500 * updates, every=2, all_every=100, games=4, stop=[] if stop is None else stop)
     lines = [json.loads(line) for line in (tmp / name / "log.jsonl").read_text().splitlines()]
     return run, [{k: v for k, v in line.items() if k not in ("seconds", "load")} for line in lines]
 
 
-def test_a_run_killed_or_told_to_stop_goes_on_as_if_it_had_not(tmp_path, monkeypatch):
-    whole, lines = small(tmp_path, "whole", 5)
+@pytest.mark.parametrize("foresee", [False, True])
+def test_a_run_killed_or_told_to_stop_goes_on_as_if_it_had_not(tmp_path, monkeypatch, foresee):
+    whole, lines = small(tmp_path, "whole", 5, foresee=foresee)
+    assert (lines[-1]["ending"] > 0) == foresee
     assert len(lines) >= 4 and "against" in lines[1] and "against" not in lines[0]
     calls, stop = [], []
 
@@ -199,10 +201,10 @@ def test_a_run_killed_or_told_to_stop_goes_on_as_if_it_had_not(tmp_path, monkeyp
         return estimate(*args)
 
     monkeypatch.setattr(way_a, "estimate", interrupted)
-    assert small(tmp_path, "parts", 5, stop)[1] == lines[:1]
+    assert small(tmp_path, "parts", 5, stop, foresee)[1] == lines[:1]
     with pytest.raises(KeyboardInterrupt):
-        small(tmp_path, "parts", 5)
-    parts, again = small(tmp_path, "parts", 5)
+        small(tmp_path, "parts", 5, foresee=foresee)
+    parts, again = small(tmp_path, "parts", 5, foresee=foresee)
     assert again == lines
     for a, b in zip(whole.net.state_dict().values(), parts.net.state_dict().values(), strict=True):
         assert torch.equal(a, b)

@@ -1,5 +1,4 @@
-"""The memo written before the first turn and the end foreseen at every decision (dominion.selfplay.net,
-.ending, .ppo)."""
+"""The end of the game foreseen at every decision (dominion.selfplay.ending, .net, .ppo)."""
 
 import numpy as np
 import pytest
@@ -11,17 +10,17 @@ from dominion.selfplay.ending import endings  # noqa: E402
 from dominion.selfplay.loop import Collector  # noqa: E402
 from dominion.selfplay.net import EntityTransformer, NetConfig, to_torch  # noqa: E402
 from dominion.selfplay.ppo import Learner, Sampler, Settings, estimate  # noqa: E402
-from dominion.selfplay.tokens import NO_CARD, Tokens  # noqa: E402
+from dominion.selfplay.tokens import CARD_NUMBERS, NO_CARD  # noqa: E402
 
 SEED = 20261224
 PLAIN = NetConfig(32, 2)
-PLANNER = NetConfig(32, 2, memo=3, reads=2, foresee=True)
+SEER = NetConfig(32, 2, foresee=True)
 POINTS = {"Estate": 1, "Duchy": 3, "Province": 6, "Curse": -1}
 
 
-def network(config=PLANNER, seed=1):
+def network(config=SEER):
     """A network whose readouts are drawn too: what it says then depends on its input."""
-    torch.manual_seed(seed)
+    torch.manual_seed(1)
     net = EntityTransformer(config)
     for name in ("card_score", "mode_scores", "win", "last_cards", "last_turn"):
         if hasattr(net, name):
@@ -67,37 +66,26 @@ def test_what_came_is_what_the_games_replayed_one_by_one_show(played):
         assert (came.provinces[record.game == p.game] == (left == 0)).all()
 
 
-def test_the_options_leave_the_other_weights_as_they_are_without_them():
-    plain, planner = network(PLAIN).state_dict(), network().state_dict()
-    torch.manual_seed(1)
-    a = EntityTransformer(PLAIN).state_dict()
-    torch.manual_seed(1)
-    b = EntityTransformer(PLANNER).state_dict()
-    assert set(plain) < set(planner) and all(torch.equal(a[name], b[name]) for name in a)
+def test_the_other_weights_are_the_same_with_the_prediction_and_without_it():
+    a, b = network(PLAIN).state_dict(), network(SEER).state_dict()
+    assert set(b) - set(a) == {f"{name}.{part}" for name in ("last_cards", "last_turn") for part in ("weight", "bias")}
+    assert all(torch.equal(a[name], b[name]) for name in a)
 
 
-def test_the_kept_memos_are_those_of_the_network_and_belong_to_the_kingdom(played):
+def test_an_untrained_network_says_that_everybody_ends_with_what_is_owned_now(played):
     record, _ = played
-    net, tokens = network(), record.tokens
-    player = Sampler(net, np.random.default_rng(1))
-    for part in (slice(0, 5), slice(3, 700), slice(0, None)):  # kingdoms met before and new ones
-        some = Tokens(*(x[part] for x in tokens))
-        with torch.no_grad():
-            want = net(to_torch(some))
-        got = player.answer(some, np.arange(len(some.card)), None)
-        np.testing.assert_allclose(got.policy, want.policy.exp().numpy(), atol=1e-5)
-        np.testing.assert_allclose(got.value, want.value().numpy(), atol=1e-5)
-    memo = player.memo(tokens.card).numpy()
-    other = np.flatnonzero((tokens.card != tokens.card[0]).any(1))
-    assert (memo[record.game == record.game[0]] == memo[0]).all() and abs(memo[other] - memo[0]).max((1, 2)).min() > 1e-3
+    torch.manual_seed(1)
     with torch.no_grad():
-        moved = net(to_torch(tokens), torch.from_numpy(np.roll(memo, len(memo) // 2, 0))).value() - net(to_torch(tokens)).value()
-    assert abs(moved).max() > 1e-3, "nothing reads the memo"
+        said = EntityTransformer(SEER)(to_torch(record.tokens)).ending
+    numbers = record.tokens.card_numbers
+    own = sum(numbers[:, :, CARD_NUMBERS.index(f"me_{place}")] for place in ("hand", "deck", "discard", "in_play", "aside"))
+    other = sum(numbers[:, :, CARD_NUMBERS.index(f"other_{place}")] for place in ("hand", "deck", "discard", "in_play", "aside", "unknown"))
+    np.testing.assert_allclose(said.cards.numpy(), np.stack([own, other], 2), atol=1e-6)
+    assert own.sum() > 0 and other.sum() > 0
 
 
-def test_the_memo_learns_from_every_decision_as_if_it_were_written_anew_for_each(played):
-    """One plain gradient step over everything, in parts and with one memo a kingdom, against the
-    losses written out over a network that writes the memo of every row."""
+def test_the_prediction_adds_its_part_to_the_losses(played):
+    """One plain gradient step over everything, in parts, against the losses written out."""
     record, games = played
     n, learned = len(record.column), estimate(record, 0.99)._replace(ending=endings(record, games))
     net, other = network(), network()
@@ -125,7 +113,7 @@ def test_the_memo_learns_from_every_decision_as_if_it_were_written_anew_for_each
 def test_the_end_is_foreseen_better_by_a_network_that_was_taught_it(played):
     record, games = played
     learned = estimate(record, 0.99)._replace(ending=endings(record, games))
-    learner = Learner(network(PLANNER), Settings(minibatch=256), np.random.default_rng(1))
+    learner = Learner(network(SEER), Settings(minibatch=256), np.random.default_rng(1))
     first = learner.learn(record, learned).ending
     for _ in range(4):
         last = learner.learn(record, learned).ending

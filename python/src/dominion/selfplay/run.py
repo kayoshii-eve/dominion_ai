@@ -31,7 +31,7 @@ from dominion.selfplay.ending import endings
 from dominion.selfplay.evaluation import versus
 from dominion.selfplay.kingdoms import Kingdom, Split, split
 from dominion.selfplay.loop import Collector
-from dominion.selfplay.net import SIZES, EntityTransformer, NetConfig
+from dominion.selfplay.net import SIZES, EntityTransformer
 from dominion.selfplay.opponents import ChapelMoney, DoubleWitch, VillageSmithy
 from dominion.selfplay.ppo import Estimate, Learner, Sampler, Settings, estimate
 from dominion.selfplay.tokens import CARD_NUMBERS
@@ -59,20 +59,16 @@ class Config:
     kingdom: Kingdom | None = None  # None: drawn anew for every game
     rows: int = 1024  # games side by side
     settings: Settings = Settings()
-    memo: int = 0  # as in ``net.NetConfig``, with the two below
-    reads: int = 1
-    foresee: bool = False
-
-    def net(self) -> NetConfig:
-        return replace(SIZES[self.size], memo=self.memo, reads=self.reads, foresee=self.foresee)
+    foresee: bool = False  # as in ``net.NetConfig``
 
 
 class Run:
     def __init__(self, config: Config, device: str):
         self.config = config
         torch.manual_seed(config.seed)
-        self.net = EntityTransformer(config.net()).to(device)
+        self.net = EntityTransformer(replace(SIZES[config.size], foresee=config.foresee)).to(device)
         self.draws, self.orders = (np.random.default_rng([config.seed, i]) for i in (1, 2))
+        self.player = Sampler(self.net, self.draws)
         self.learner = Learner(self.net, config.settings, self.orders)
         fixed = config.kingdom and Split(tuple(sorted(config.kingdom)), (), ())
         self.collector = Collector(config.rows, config.seed, kingdoms=fixed)
@@ -83,7 +79,7 @@ class Run:
     def update(self) -> dict[str, Any]:
         """Plays, learns once, and says how it went."""
         start, stopped = time.perf_counter(), len(self.collector.stopped)
-        played = self.collector.collect(Sampler(self.net, self.draws), self.config.settings.decisions)
+        played = self.collector.collect(self.player, self.config.settings.decisions)
         learned = estimate(played, self.config.settings.trace)
         if self.config.foresee:
             learned = learned._replace(ending=endings(played, self.collector.played))
@@ -223,10 +219,7 @@ def main() -> None:
     p.add_argument("--device", default="cpu")
     p.add_argument("--rows", type=int, default=Config.rows)
     p.add_argument("--trace", type=float, default=Settings.trace, help="the lambda of GAE")
-    p.add_argument("--memo", type=int, default=Config.memo, help="rows the network writes for itself before the first turn")
-    p.add_argument("--reads", type=int, default=Config.reads, help="times it reads the kingdom for them")
-    p.add_argument("--foresee", action="store_true", help="it also says at every decision how the game will end")
-    p.add_argument("--foresee-weight", type=float, default=Settings.foresee)
+    p.add_argument("--foresee", action="store_true", help="the network also says at every decision how the game will end")
     p.add_argument("--kingdom", help="ten cards with commas between: every game is on them")
     p.add_argument("--every", type=int, default=16, help="updates from one evaluation to the next")
     p.add_argument("--all-every", type=int, default=64, help="the same against every fixed player")
@@ -236,8 +229,8 @@ def main() -> None:
     stop: list[bool] = []
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.append(True))
-    settings = Settings(trace=args.trace, foresee=args.foresee_weight)
-    run = Run(Config(args.size, args.seed, kingdom, args.rows, settings, args.memo, args.reads, args.foresee), args.device)
+    config = Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace), args.foresee)
+    run = Run(config, args.device)
     go(run, args.out, args.decisions, args.every, args.all_every, args.games, stop)
 
 
