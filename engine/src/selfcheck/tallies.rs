@@ -137,7 +137,7 @@ impl Tallies {
         let Choice::Card(card) = c else { return None };
         let judged = |card, times, spent, trashed| Some(Judged { card, times, spent, trashed });
         let again = |card| 1 + u8::from(reckless_pile(s) == Some(card));
-        let way = s.has_way();
+        let way = s.may_replace();
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Action), 0) if !way && [id::ARISTOCRAT, id::ARTIST].contains(&card) => {
                 judged(card, again(card), 1, None)
@@ -209,7 +209,7 @@ impl Tallies {
     /// Hideout, Scholar and Old Witch, from the log of the step and the state before it, so a
     /// step that ends the turn is judged like any other.
     fn follow(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
-        if s.has_way() {
+        if s.may_replace() {
             return None;
         }
         let p = before.turn.player;

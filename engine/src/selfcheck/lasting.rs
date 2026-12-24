@@ -1,0 +1,295 @@
+//! The self-check's record of the effects that last until their player's next turn: the Curses of
+//! Swamp Hag, the Attacks Lighthouse keeps off, the first Actions Enchantress replaces. Kept apart
+//! from the engine's table: what lasts is read from the plays of the public log and the choices,
+//! what it did from the gains, the answers and the players the engine's Attacks reached. Compared
+//! at every decision of a phase, when all that a play or a purchase started is done.
+
+use crate::card::Me;
+use crate::decision::{Asker, Choice, Decision};
+use crate::frame::Started;
+use crate::ids::{id, CardId, Player, Types};
+use crate::state::{State, Uses};
+use crate::turn::{Phase, When};
+use crate::view::{Entry, Play, Verb};
+use crate::zones::Loc;
+
+use super::{is_landscape, reckless_pile};
+
+/// Attacks whose every play that follows its instructions reaches the other player, unless a Moat
+/// or a Lighthouse keeps it off.
+const REACHES: [CardId; 6] =
+    [id::WITCH, id::MILITIA, id::BUREAUCRAT, id::SEA_WITCH, id::SWAMP_HAG, id::ENCHANTRESS];
+
+/// Games with one of the cards, and what they did. Printed only when a game had one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lasting {
+    pub games: u64,
+    /// Curses the purchases brought, and the most of one purchase.
+    pub curses: u64,
+    pub most: u64,
+    /// Plays of the cards of `REACHES` that Lighthouse kept off.
+    pub kept_off: u64,
+    /// First Actions replaced, and those of them for which a Way was used.
+    pub replaced: u64,
+    pub ways: u64,
+}
+
+impl Lasting {
+    pub(super) fn absorb(&mut self, later: &Lasting) {
+        let Lasting { games, curses, most, kept_off, replaced, ways } = *later;
+        self.games += games;
+        self.curses += curses;
+        self.most = self.most.max(most);
+        self.kept_off += kept_off;
+        self.replaced += replaced;
+        self.ways += ways;
+    }
+}
+
+/// What each player's plays since their last turn started keep up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Holds {
+    hags: [u64; Player::COUNT],
+    shields: [bool; Player::COUNT],
+    charms: [bool; Player::COUNT],
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct LastingRecord {
+    pub(super) counts: Lasting,
+    holds: Holds,
+    /// The latest play while a Moat or a Way can still undo it: its player, and what stood before.
+    latest: Option<(Player, Holds, usize)>,
+    /// The turn's player has played an Action in the turn.
+    acted: bool,
+    /// The first Action of the turn was due to be replaced; the first answer of the turn's Way
+    /// choices, and how many of its answers named Enchantress.
+    charmed: bool,
+    /// `counts` has it.
+    counted: bool,
+    first_answer: Option<Choice>,
+    answers: u64,
+    /// The card bought, until its gain shows.
+    paid: Option<CardId>,
+    /// A purchase is under way: the Curses it owes, those a card let its player pick, those gained.
+    buying: bool,
+    owed: u64,
+    picked: u64,
+    gained: u64,
+    /// The Attacks of `REACHES` that must reach the other player, and those that did.
+    due: Vec<CardId>,
+    reached: Vec<CardId>,
+    /// Plays to come whose lasting part is lost: repeated by a Throne Room that is not in play.
+    lost: Option<(CardId, u8)>,
+    wrong: Option<String>,
+}
+
+impl LastingRecord {
+    /// The record at the start of a game with one of the cards; `None` in a game without.
+    pub(super) fn of(s: &State) -> Option<LastingRecord> {
+        [id::SWAMP_HAG, id::LIGHTHOUSE, id::ENCHANTRESS]
+            .iter()
+            .any(|&c| s.slot_of(c).is_some())
+            .then(|| LastingRecord { counts: Lasting { games: 1, ..Default::default() }, ..Default::default() })
+    }
+
+    /// The Curses the purchase under way owes its player.
+    pub(super) fn curses(&self) -> u64 {
+        self.owed
+    }
+
+    /// A choice, the run loop's own too, `play` the play whose card asked it.
+    pub(super) fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
+        let Choice::Card(card) = c else {
+            if matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 2 {
+                self.first_answer.get_or_insert(c);
+            }
+            return;
+        };
+        match (d.kind.asker, d.kind.step) {
+            (Asker::Turn(Phase::Buy), 0) if !is_landscape(card) => (self.paid, self.buying) = (Some(card), true),
+            (Asker::Turn(_), 1) if card == id::MOAT => self.undo(d.subject.other()),
+            (Asker::Turn(_), 2) => {
+                self.first_answer.get_or_insert(c);
+                self.answers += u64::from(card == id::ENCHANTRESS);
+                self.undo(d.subject);
+            }
+            (Asker::Card(id::THRONE_ROOM | id::KINGS_COURT), 0) if play.is_some_and(|me| me.in_play().is_none()) => {
+                self.lost = Some((card, if d.kind.asker == Asker::Card(id::THRONE_ROOM) { 1 } else { 2 }));
+            }
+            (Asker::Card(_), _) if card == id::CURSE => self.picked += u64::from(self.buying),
+            _ => {}
+        }
+    }
+
+    /// The latest play, `p`'s, does nothing of its own to the other player.
+    fn undo(&mut self, p: Player) {
+        if let Some((_, holds, due)) = self.latest.take_if(|l| l.0 == p) {
+            self.holds = holds;
+            self.due.truncate(due);
+        }
+    }
+
+    fn played(&mut self, s: &State, p: Player, card: CardId, how: Play) {
+        let types = s.slot_of(card).map_or(Types::default(), |k| s.types_of(k));
+        let other = p.other();
+        self.latest = None;
+        if p == s.turn.player && types.has(Types::ACTION) && !std::mem::replace(&mut self.acted, true) {
+            self.charmed = self.holds.charms[other.index()];
+            if self.charmed {
+                return;
+            }
+        }
+        if let Some((_, n)) = self.lost.as_mut().filter(|l| l.0 == card && how == Play::Again && l.1 > 0) {
+            *n -= 1;
+            return;
+        }
+        self.latest = Some((p, self.holds, self.due.len()));
+        let times = 1 + u8::from(reckless_pile(s) == Some(card));
+        if card == id::LIGHTHOUSE {
+            self.holds.shields[p.index()] = true;
+        }
+        if !REACHES.contains(&card) {
+            return;
+        }
+        if self.holds.shields[other.index()] {
+            self.counts.kept_off += 1;
+            return;
+        }
+        self.due.extend(std::iter::repeat_n(card, times.into()));
+        match card {
+            id::SWAMP_HAG => self.holds.hags[p.index()] += u64::from(times),
+            id::ENCHANTRESS => self.holds.charms[p.index()] = true,
+            _ => {}
+        }
+    }
+
+    fn read(&mut self, s: &State, log: &[Entry], mut called: Option<CardId>) {
+        for e in log {
+            match e {
+                // A card called from the Tavern mat shows as played and is not.
+                Entry::Played { card, .. } if called == Some(*card) => called = None,
+                Entry::Played { player, card, how } => self.played(s, *player, *card, *how),
+                Entry::Moved { player, verb: Verb::Gain, cards, .. } => {
+                    let mine = *player == s.turn.player;
+                    for card in cards {
+                        // What the possessor gains in the turn is not bought by its gainer (Q-0102).
+                        if self.paid == Some(*card) {
+                            self.paid = None;
+                            self.owed += if mine { self.holds.hags[player.other().index()] } else { 0 };
+                        } else if mine && *card == id::CURSE && self.buying {
+                            self.gained += 1;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The first difference after the step from `before` to `s`, whose acts are `log`, `own` of them
+    /// before the latest of the turns `started` in it. `hits`: the players Attacks reached.
+    pub(super) fn differs(
+        &mut self,
+        before: &State,
+        s: &State,
+        (d, c): (Decision, Choice),
+        (log, own): (&[Entry], usize),
+        started: &[Started],
+        hits: &[(CardId, Player, bool)],
+    ) -> Option<String> {
+        for &(card, victim, _) in hits {
+            if self.holds.shields[victim.index()] {
+                self.wrong = Some(format!("{} reached {victim:?} under a Lighthouse", card.name()));
+            }
+            if REACHES.contains(&card) {
+                self.reached.push(card);
+            }
+        }
+        let called = match (d.kind.asker, d.kind.step, c) {
+            (Asker::Turn(_), 1, Choice::Card(k)) if s.slot_of(k).is_some_and(|k| s.types_of(k).has(Types::RESERVE)) => {
+                Some(k)
+            }
+            (Asker::Turn(_), 1, Choice::Card(id::ESTATE)) => Some(id::ESTATE),
+            _ => None,
+        };
+        let over = !started.is_empty() || s.status().over().is_some();
+        self.read(before, if started.is_empty() { log } else { &log[..own] }, called);
+        let settled = |s: &State| s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
+        let mut wrong = self.wrong.take();
+        if over || settled(s) {
+            wrong = wrong.or_else(|| self.settle(before, s));
+        }
+        for t in started {
+            let p = t.player.index();
+            (self.holds.hags[p], self.holds.shields[p], self.holds.charms[p]) = (0, false, false);
+        }
+        if !started.is_empty() {
+            (self.acted, self.charmed, self.counted) = (false, false, false);
+            (self.first_answer, self.answers) = (None, 0);
+            (self.latest, self.lost) = (None, None);
+            self.read(s, &log[own..], None);
+        }
+        let same_turn = started.is_empty() && settled(s) && s.turn.phase == before.turn.phase;
+        let replaced = same_turn && d.kind.step == 2 && c == Choice::Card(id::ENCHANTRESS);
+        wrong
+            .or_else(|| if settled(s) { self.table_differs(s) } else { None })
+            .or_else(|| if replaced { gave_differs(before, s) } else { None })
+    }
+
+    /// Everything the plays and the purchase so far started is done.
+    fn settle(&mut self, before: &State, s: &State) -> Option<String> {
+        let (mut due, mut reached) = (std::mem::take(&mut self.due), std::mem::take(&mut self.reached));
+        due.sort();
+        reached.sort();
+        let (owed, picked, gained) =
+            (std::mem::take(&mut self.owed), std::mem::take(&mut self.picked), std::mem::take(&mut self.gained));
+        (self.paid, self.buying, self.latest) = (None, false, None);
+        self.counts.curses += owed.min(gained);
+        self.counts.most = self.counts.most.max(owed.min(gained));
+        let names = |v: &[CardId]| v.iter().map(|c| c.name()).collect::<Vec<_>>().join(", ");
+        if due != reached {
+            return Some(format!("the Attacks {} reached the other player, {} due", names(&reached), names(&due)));
+        }
+        let left = s.slot_of(id::CURSE).is_some_and(|k| s.count(Loc::Supply, k) > 0);
+        let want = owed + picked;
+        if gained > want || gained < want && left {
+            return Some(format!("a purchase brought {gained} Curses, {owed} owed by Swamp Hag and {picked} picked"));
+        }
+        let own_way = matches!(self.first_answer, Some(Choice::Card(way)) if way != id::ENCHANTRESS);
+        if self.answers != u64::from(self.charmed && !own_way) {
+            let (n, due) = (self.answers, self.charmed);
+            return Some(format!("Enchantress replaced {n} plays of the turn; the first Action was due: {due}"));
+        }
+        if self.charmed && s.turn.number == before.turn.number && !std::mem::replace(&mut self.counted, true) {
+            self.counts.replaced += 1;
+            self.counts.ways += u64::from(own_way);
+        }
+        None
+    }
+
+    /// The table holds what the plays say.
+    fn table_differs(&self, s: &State) -> Option<String> {
+        let entries = s.pending.entries();
+        let has = [Player::P0, Player::P1].map(|p| {
+            let of = |c: CardId, when: When| {
+                let named = move |e: &&crate::state::Listener| e.frame.is_some_and(|f| f.card_id() == c);
+                entries.iter().filter(move |e| e.player == p && e.when == when).filter(named)
+            };
+            let hags = of(id::SWAMP_HAG, When::Gain).map(|e| u64::from(e.count)).sum::<u64>();
+            let charm = of(id::ENCHANTRESS, When::Instructions).any(|e| e.policy.uses == Uses::Standing);
+            (hags, s.pending.unaffected_by(p.other(), p), charm)
+        });
+        let want = [0, 1].map(|i| (self.holds.hags[i], self.holds.shields[i], self.holds.charms[i]));
+        (has != want).then(|| format!("{has:?} last for the players (Curses, unaffected, first Action), {want:?} due"))
+    }
+}
+
+/// A replaced play gives one Action and one card, and nothing else.
+fn gave_differs(before: &State, s: &State) -> Option<String> {
+    let p = before.turn.player;
+    let there = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)) > 0 && !before.has_minus_card(p);
+    let want = (before.turn.actions + 1, before.turn.coins, before.size(Loc::Hand(p)) + u16::from(there));
+    let has = (s.turn.actions, s.turn.coins, s.size(Loc::Hand(p)));
+    (has != want).then(|| format!("a play replaced by Enchantress left {has:?} Actions, coins and cards, {want:?} due"))
+}

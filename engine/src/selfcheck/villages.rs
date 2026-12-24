@@ -262,7 +262,7 @@ fn run_in(before: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<Vec<(
         if (d.kind.step, c, *card) == (1, Choice::Card(id::ROYAL_CARRIAGE), id::ROYAL_CARRIAGE) {
             continue;
         }
-        if !before.has_way() {
+        if !before.may_replace() {
             run.push((*card, *how == crate::view::Play::Entered));
         } else if !info(*card).types.has(Types::ACTION) {
             return None;
@@ -324,7 +324,7 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     if host.is_some_and(|by| ran_on(before, s, by)) || declines && run.first().is_some_and(|r| ran_on(before, s, r.0)) {
         return None;
     }
-    if plays && run.is_empty() && !before.has_way() {
+    if plays && run.is_empty() && !before.may_replace() {
         return None;
     }
     let mut held = i64::from(before.size(Loc::Hand(p)));

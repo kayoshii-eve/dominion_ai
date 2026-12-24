@@ -81,7 +81,7 @@ impl NameRecord {
         asks: &[u16],
     ) -> Option<String> {
         let drew_up = std::mem::take(&mut self.drew_up);
-        if s.has_way() {
+        if s.may_replace() {
             return None;
         }
         // The Curses each player gained, from which entry on, and the cards they drew after.

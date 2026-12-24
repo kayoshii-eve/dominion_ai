@@ -243,7 +243,7 @@ impl NocturneRecord {
                         self.reacted = 0;
                     }
                     if [id::CURSED_VILLAGE, id::TRAGIC_HERO].contains(card) && !enchanted(before, *player) {
-                        self.drawing(before, *player, *card, &log[i + 1..], of_pick && !before.has_way());
+                        self.drawing(before, *player, *card, &log[i + 1..], of_pick && !before.may_replace());
                     }
                 }
                 Entry::Moved { verb: Verb::Trash | Verb::TrashThis, cards, .. }

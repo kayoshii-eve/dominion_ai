@@ -367,7 +367,7 @@ impl TokenRecord {
                         (id::ESTATE, Heir::Bought(Some(k))) => s.id(k),
                         _ => card,
                     };
-                    self.played(before.has_way(), player, card);
+                    self.played(before.may_replace(), player, card);
                     if card == id::RELIC {
                         let victim = player.other();
                         if asked(victim) {

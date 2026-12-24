@@ -36,6 +36,8 @@ mod columns;
 mod groups;
 #[path = "selfcheck/landmarks.rs"]
 mod landmarks;
+#[path = "selfcheck/lasting.rs"]
+mod lasting;
 #[path = "selfcheck/listeners.rs"]
 mod listeners;
 #[path = "selfcheck/mats.rs"]
@@ -63,6 +65,8 @@ use beside::{Added, Beside};
 use columns::ColumnRecord;
 use groups::GroupRecord;
 pub use landmarks::Landmarks;
+use lasting::LastingRecord;
+pub use lasting::Lasting;
 use listeners::ListenerRecord;
 pub use listeners::Listeners;
 #[path = "selfcheck/moved.rs"]
@@ -870,6 +874,7 @@ pub struct Report {
     pub triggers: Triggers,
     pub landmarks: Landmarks,
     pub listeners: Listeners,
+    pub lasting: Lasting,
     pub moved: MovedOn,
     pub owned: Owned,
 }
@@ -1990,7 +1995,7 @@ impl TurnCounts {
     fn actions_after(&self, s: &State, d: Decision, c: Choice) -> Option<u8> {
         let from_hand = d.kind.asker == Asker::Turn(Phase::Action);
         let repeated = matches!((d.kind.asker, d.kind.step), (Asker::Card(id::THRONE_ROOM | id::KINGS_COURT), 0));
-        if c != Choice::Card(id::CROSSROADS) || !(from_hand || repeated) || s.has_way() {
+        if c != Choice::Card(id::CROSSROADS) || !(from_hand || repeated) || s.may_replace() {
             return None;
         }
         let times = 1 + u8::from(reckless_pile(s) == Some(id::CROSSROADS));
@@ -2033,7 +2038,10 @@ impl TurnCounts {
 /// (`docs/rules/cards/menagerie.md`), and Outpost owes none. Haven is not here: it owes one card
 /// back to the hand for each card it sets aside. Amulet
 /// owes a choice (`docs/rules/cards/adventures.md`).
-const OWING: [(CardId, [i64; 5]); 19] = [
+const OWING: [(CardId, [i64; 5]); 22] = [
+    (id::SWAMP_HAG, [0, 0, 3, 0, 0]),
+    (id::LIGHTHOUSE, [0, 0, 1, 0, 0]),
+    (id::ENCHANTRESS, [0, 0, 0, 2, 0]),
     // Cobbler owes a gain to the hand, counted as its choice is made (`OwedRecord::see`).
     (id::COBBLER, [0, 0, 0, 0, 0]),
     (id::RAIDER, [0, 0, 3, 0, 0]),
@@ -2822,7 +2830,7 @@ impl CountRecord {
                 wrong("Pendant's coins", coins, paid(plays * twice(id::PENDANT) * names))
             }
             // With a Way the step may end at its choice, before the effect.
-            Some(id::SWAMP_SHACKS) if !s.has_way() => {
+            Some(id::SWAMP_SHACKS) if !s.may_replace() => {
                 let from_action = d.kind.asker == Asker::Turn(Phase::Action);
                 if !from_action && !matches!(asked, Some((id::THRONE_ROOM | id::KINGS_COURT, 0))) {
                     return None;
@@ -3037,7 +3045,7 @@ impl EmpiresRecord {
         };
         let step = (d.kind.asker, d.kind.step);
         let play = chosen.filter(|c| step == (Asker::Turn(Phase::Action), 0) && EMPIRES_PLAYS.contains(c));
-        let play = play.filter(|_| !before.has_way());
+        let play = play.filter(|_| !before.may_replace());
         let event = chosen.filter(|c| step == (Asker::Turn(Phase::Buy), 0) && BOUGHT_EVENTS.contains(c));
         let times = i64::from(1 + u8::from(play.is_some() && reckless_pile(before) == play));
         match play {
@@ -3476,6 +3484,9 @@ pub struct Ways {
 impl Ways {
     fn see(&mut self, s: &State, d: Decision, c: Choice) {
         let Some(&Frame::Engine(EngineFrame::ChooseWay(w))) = s.stack.as_slice().last() else { return };
+        if c == Choice::Card(id::ENCHANTRESS) {
+            return;
+        }
         debug_assert!(matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 2);
         self.offered += 1;
         if c == Choice::Stop {
@@ -4634,6 +4645,7 @@ impl Report {
             triggers,
             landmarks,
             listeners,
+            lasting,
             moved,
             owned,
         } = later;
@@ -4681,6 +4693,7 @@ impl Report {
         self.triggers.absorb(&triggers);
         self.landmarks.absorb(&landmarks);
         self.listeners.absorb(&listeners);
+        self.lasting.absorb(&lasting);
         self.moved.absorb(&moved);
         self.owned.absorb(&owned);
     }
@@ -4900,6 +4913,14 @@ impl fmt::Display for Report {
                 "listeners games={} acts: hagglers={hagglers} hoards={hoards} collections={collections} \
                  gains with several={} most={}",
                 t.games, t.together, t.most
+            )?;
+        }
+        let t = &self.lasting;
+        if t.games > 0 {
+            writeln!(
+                f,
+                "lasting games={} curses={} most={} attacks_kept_off={} first_actions_replaced={} by_a_way={}",
+                t.games, t.curses, t.most, t.kept_off, t.replaced, t.ways
             )?;
         }
         let on = &self.moved;
@@ -5393,9 +5414,16 @@ fn chooses_way(s: &State) -> Option<crate::ids::Slot> {
 /// those plays asks the Way choice first, and the answer says which card it plays.
 fn played(s: &State, p: Player, card: CardId, n: u64, out: &mut BTreeMap<CardId, u64>) {
     *out.entry(card).or_default() += n;
-    if card == id::ESTATE && !s.has_way() {
+    if card == id::ESTATE && !asks_way(s, p) {
         heir_play(s, p, n, out);
     }
+}
+
+/// Whether `p`'s next Action play asks the Way choice: always with a Way, and for the turn's first
+/// under an Enchantress, whose answer says that the card's own instructions do not run.
+fn asks_way(s: &State, p: Player) -> bool {
+    let replaced = |e: &crate::state::Listener| e.when == crate::turn::When::Instructions && e.hears(p);
+    s.has_way() || s.first_action(p) && s.pending.entries().iter().any(replaced)
 }
 
 /// `n` plays of the card under `p`'s Estate token; none when no card qualified.
@@ -5445,7 +5473,7 @@ fn owed(s: &State) -> Counts {
         // An Estate's play still owed will play the card under its player's token too, as
         // `played` counts it.
         let heir = match s.inherited(owner) {
-            Heir::Bought(Some(k)) if s.id(card) == id::ESTATE && !s.has_way() => Some(k),
+            Heir::Bought(Some(k)) if s.id(card) == id::ESTATE && !asks_way(s, owner) => Some(k),
             _ => None,
         };
         for _ in 0..n {
@@ -5665,6 +5693,7 @@ struct Game {
     columns: Option<ColumnRecord>,
     triggers: Option<TriggerRecord>,
     listeners: Option<ListenerRecord>,
+    lasting: Option<LastingRecord>,
     moved: Option<MovedRecord>,
     owned: Option<OwnedRecord>,
     villages: villages::VillageRecord,
@@ -5854,6 +5883,7 @@ impl Game {
             columns: ColumnRecord::of(s),
             triggers: TriggerRecord::of(s),
             listeners: ListenerRecord::of(s),
+            lasting: LastingRecord::of(s),
             moved: MovedRecord::of(s),
             owned: OwnedRecord::of(s),
             villages: Default::default(),
@@ -5939,6 +5969,9 @@ impl Game {
             if let Some(r) = &mut self.listeners {
                 r.see(s, d, c, named);
             }
+            if let Some(r) = &mut self.lasting {
+                r.see(s.deciding_play(), d, c);
+            }
             if let Some(r) = &mut self.moved {
                 r.see(s, d, c);
             }
@@ -5972,6 +6005,7 @@ impl Game {
             || self.columns.is_some()
             || self.triggers.is_some()
             || self.listeners.is_some()
+            || self.lasting.is_some()
             || self.moved.is_some()
             || self.owned.is_some()
             || self.allies.is_some()
@@ -6017,7 +6051,8 @@ impl Game {
         };
         let actions = actions.map(|n| n + self.beside.landed);
         let gave = villages::gave(&before, s, &log);
-        self.trashes.owe(&steps.take_hits());
+        let hits = steps.take_hits();
+        self.trashes.owe(&hits);
         let mut unshown = None;
         if call == Some(Call::Unknown) {
             match replayed(&log) {
@@ -6050,6 +6085,9 @@ impl Game {
             }
             if let Some(r) = &mut self.listeners {
                 r.see(&before, a.decision, a.choice, a.card);
+            }
+            if let Some(r) = &mut self.lasting {
+                r.see(a.play, a.decision, a.choice);
             }
             if let Some(r) = &mut self.owned {
                 r.see(a.decision, a.choice);
@@ -6199,6 +6237,15 @@ impl Game {
         if self.failure.is_none() {
             self.failure = self.villages.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
         }
+        let lasting = self.lasting.as_mut().and_then(|r| {
+            let owed = r.curses();
+            let wrong = r.differs(&before, s, (d, c), (&log, own), &turns, &hits);
+            if let Some(l) = &mut self.listeners {
+                l.curses = owed.max(r.curses());
+            }
+            wrong
+        });
+        self.failure = self.failure.take().or(lasting.map(|e| (Failure::Invariant, e)));
         if let (None, Some(r)) = (&self.failure, &mut self.listeners) {
             self.failure = r.differs(&before, s, &log, plain).map(|e| (Failure::Invariant, e));
         }
@@ -6236,7 +6283,10 @@ fn play_one(cfg: &Config, g: u64, checks: Checks, watch: &mut dyn FnMut(&State, 
     let mut chance = Capped::for_turns(chance_seed, cfg.turn_cap);
     let mut agent = Rng::new(agent_seed);
     let kingdom = random_kingdom_of(&mut agent, cfg.pool);
-    let rules = Rules { auto_single: g % 2 == 0 };
+    // The records read a play that Enchantress replaces from the answer that says so, as a Way's: the
+    // answer is asked for and not given by the run loop inside the play's own step.
+    let replaces = kingdom.has(id::ENCHANTRESS);
+    let rules = Rules { auto_single: g % 2 == 0 && !replaces };
     let bounds = (kingdom.stack_bound(), kingdom.waiting_effects_bound(), kingdom.pinned_bound());
     let mut s = kingdom.start(rules, &mut chance).expect("a kingdom of cards the run loop runs");
     #[cfg(test)]
@@ -6392,6 +6442,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(t) = &game.listeners {
             r.listeners.absorb(&t.counts);
+        }
+        if let Some(t) = &game.lasting {
+            r.lasting.absorb(&t.counts);
         }
         if let Some(t) = &game.moved {
             r.moved.absorb(&t.counts);
@@ -13348,6 +13401,18 @@ pub(crate) mod kit {
             let mut all = from.s.pending.entries().iter().enumerate();
             let (_, e) = all.find(|&(i, _)| from.s.pending.card_id(i as u8) == c).expect("an entry of the card");
             self.s.pending.add(e.player, when, e.policy, None, e.frame);
+        }
+
+        /// Test setup: as `listen`, for `p` and with `policy`.
+        pub(crate) fn listen_as(
+            &mut self,
+            from: &Game,
+            c: CardId,
+            (p, when, policy): (Player, crate::turn::When, crate::state::Policy),
+        ) {
+            let mut all = from.s.pending.entries().iter().enumerate();
+            let (_, e) = all.find(|&(i, _)| from.s.pending.card_id(i as u8) == c).expect("an entry of the card");
+            self.s.pending.add(p, when, policy, None, e.frame);
         }
 
         /// Test setup: an entry for one event alone with the frame `c` has registered in `from`.
