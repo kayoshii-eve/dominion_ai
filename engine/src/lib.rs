@@ -74,6 +74,7 @@ mod sizes {
         println!("Listener {}", size_of::<crate::state::Listener>());
         println!("Pending {}", size_of::<crate::state::Pending>());
         println!("Stack {}", size_of::<crate::state::Stack>());
+        println!("Answers {}", size_of::<crate::answers::Answers>());
         println!("KindTable {}", size_of::<crate::state::KindTable>());
         println!("Turn {}", size_of::<crate::turn::Turn>());
         println!("ExtraTurns {}", size_of::<crate::turn::ExtraTurns>());

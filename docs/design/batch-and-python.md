@@ -79,7 +79,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 ### 3. 符号化（版 7）
 
 - 版は定数 `encode::VERSION`（Python では `dominion.ENCODING_VERSION`）で、どの行も先頭に持つ。欄を動かすか、意味か大きさを変える時に上げる。版 3 の行（2,090 個）を版 7 の読み手に渡すと、`encode::Decoded::new` は先頭の版を読む前に、行の長さの検査（「an encoded row holds encode::LEN entries」）で止まる（テスト `a_row_of_another_length_is_refused`）。版 7 と同じ長さで版の数だけが違う行は、次の版の検査（「a row of another encoding version」）で止まる（テスト `a_row_of_another_version_is_refused`）。
-- 1行は `int16` の 3,388 個（6,776 バイト）である。数はどれも整数のまま持つ。正規化、埋め込み、欄を落とすことは学習側の仕事である。
+- 1行は `int16` の 3,456 個（6,912 バイト）である。数はどれも整数のまま持つ。正規化、埋め込み、欄を落とすことは学習側の仕事である。
 - カードは、全カードの表（783 種）ではなく、その対局の種類ごとの欄（最大 63）で持つ。欄 `j` は対局の種類をカード番号の小さい順に並べた `j` 番目で、`card` の欄がそのカード番号を持つ。同じカードの組の王国は、どの順で王国を作っても同じ並びになる。Way of the Mouse が脇に置くカードは王国の山を持たないので、種類の欄に入らない。そのカード番号は `mouse` の欄が直接持つ。
 - 欠けのなさは、公開の読み手が返す値についてである。`encode::difference` は、行だけから全部の読み手の値を作り直し（`encode::Decoded`）、観測と比べて最初に違う読み手の名前を返す。比べるのは、どの区画、どのカード番号（0 から 782 の全部）、どの山札の位置（0 から 832）についても全部である。合法手は順まで比べる。
 
@@ -231,11 +231,12 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 | `projects` | 3124 | (2,2) | 各プレイヤーがキューブを置いた Project のカード番号（昇順）。余りは -1 | `projects` |
 | `artifacts` | 3128 | (5,) | Flag、Horn、Key、Lantern、Treasure Chest の持ち主。いなければ -1 | `holder` |
 | `picked` | 3133 | (63,) | 集合を1枚ずつ選ぶ決定で、決める人が種類の欄の札をすでに選んだ枚数。選んだ札はまだ元の区画に数える | `picked` |
-| `answered` | 3196 | () | 尋ねている効果がすでに受け取り、まだ持っている答えの、行動の番号（Sentry の1枚目の行き先）。なければ -1 | `answered` |
-| `plays_owed` | 3197 | (63,) | 途中の効果が、種類の欄の札をこの後にもう何回使うか（Throne Room の2回目） | `plays_owed` |
-| `hand_shown` | 3260 | (63,) | 見る人の手札のうち、そこにあると相手が知っている枚数 | `hand_shown` |
-| `discard_shown` | 3323 | (63,) | 見る人の捨て札のうち、そこにあると相手が知っている枚数 | `discard_shown` |
-| `deck_shown` | 3386 | (2,) | 各プレイヤーの山札の上から 15 枚のうち、見る人でない方が見た位置。上から `i` 番目（0 から）が `i` 番目のビット | `deck_shown` |
+| `answered` | 3196 | (6,) | 決める人が、尋ねている効果の中で、モード 0 から 5 をそれぞれ何回選んだか（Sentry の1枚目の行き先）。決める人でない方の行では 0 | `answered` |
+| `plays_owed` | 3202 | (63,) | 途中の効果が、種類の欄の札をこの後にもう何回使うか（Throne Room の2回目） | `plays_owed` |
+| `owed_at` | 3265 | (63,) | 残っている使用のうち次の 15 回の、どれが種類の欄の札か。前に `i` 回の使用がある使用が `i` 番目のビット | `plays_owed` |
+| `hand_shown` | 3328 | (63,) | 見る人の手札のうち、そこにあると相手が知っている枚数 | `hand_shown` |
+| `discard_shown` | 3391 | (63,) | 見る人の捨て札のうち、そこにあると相手が知っている枚数 | `discard_shown` |
+| `deck_shown` | 3454 | (2,) | 各プレイヤーの山札の上から 15 枚のうち、見る人でない方が見た位置。上から `i` 番目（0 から）が `i` 番目のビット | `deck_shown` |
 
 区画の順（`size` と `known` の1つ目の軸）: 手札 P0、手札 P1、山札 P0、山札 P1、捨て札 P0、捨て札 P1、場 P0、場 P1、酒場マット P0、酒場マット P1、脇 P0、脇 P1、Supply、廃棄置き場、Possession廃棄置き場 P0、Possession廃棄置き場 P1（`dominion.layout.ZONES`）。フェイズの番号: 0 Start、1 Action、2 Treasure、3 Buy、4 Night、5 Cleanup（`dominion.layout.PHASES`）。行動の番号: モード `m` は `m`、Stop は 8、カード番号 `c` は `9 + c`（`dominion.FIRST_CARD`）。財宝の決定のモード 0 は、自動で出してよい財宝をまとめて出す（Q-0006、テスト `test_play_all_is_mode_zero_of_the_treasure_decision`）。
 
@@ -261,7 +262,7 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 ## 版 7
 
-版 7 の行は、`encode::check_setup` が通す王国（Debt の Overlord、脇に札を置く Way of the Mouse、買った人ごとにトークンを持つ Event の Inheritance、山に付く Trait、持ち主のある Project と Artifact）を学習側が遊べる形で持ち、進行中のターンの残りと種類、各プレイヤーのトークンを持つ。基本セットの王国では、違う札の使用が2つ残っている時の順を除いて、決定に要る事実を全部持つ。同じ行で観測が違う決定は、[decisions.md](decisions.md) の 4 節がわざと残すと書くものだけである。
+版 7 の行は、`encode::check_setup` が通す王国（Debt の Overlord、脇に札を置く Way of the Mouse、買った人ごとにトークンを持つ Event の Inheritance、山に付く Trait、持ち主のある Project と Artifact）を学習側が遊べる形で持ち、進行中のターンの残りと種類、各プレイヤーのトークンを持つ。基本セットの王国では、決定に要る事実で行に欠けるものは見つかっていない。同じ行で観測が違う決定は、[decisions.md](decisions.md) の 4 節がわざと残すと書くものだけである。
 
 ### 観測が読めるものと、行の欄
 
@@ -279,7 +280,8 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 | `outpost_turn()`、`possessed_turn()`、`previous_turn_same_player()` | `turn_kind`、`previous_turn_same_player` |
 | `outpost_played()`、`no_action_buys()`、`envious_treasure()` | `outpost_played`、`no_action_buys`、`envious_treasure` |
 | `plays()`: このターンに使ったカードと、その回数 | `turn_played`、`mouse_played` |
-| `picked()`、`answered()`、`plays_owed()`: 決定の途中 | 同じ名前の欄 |
+| `picked()`、`answered()`: 決定の途中 | 同じ名前の欄 |
+| `plays_owed()`: 途中の効果が残している使用（次に来るものが先） | `plays_owed`、`owed_at` |
 | `hand_shown()`、`discard_shown()`、`deck_shown(p)`: 見る人でない方が知っていること | 同じ名前の欄 |
 | `traits()`: Trait と、それが付いた山 | `pile_trait`（Trait のカード番号は `landscapes` にも入る） |
 | Way の選択（`decision`、`legal`） | 欄を足さない。尋ねるのはターンの構造（フェイズ）、`step` は 2、合法手は Stop（札自身の手順）と Way のカード番号。テスト `a_game_with_a_way_is_accepted_at_setup_and_its_row_carries_the_way` が合法手の2つを確かめる |
@@ -287,10 +289,13 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 ### 版 7 の欄の決め方
 
-- 決定の途中は3つの欄が持つ。どれも、決める人の行にだけ値が入るか、公開である。
+- 決定の途中は4つの欄が持つ。どの札にも共通の仕組みから作り、札のファイルは何も言わない。どれも、決める人の行にだけ値が入るか、公開である。
   - `picked` は種類ごとの枚数である。Cellar、Chapel、Militia、Poacher の途中は、選んだ札だけが違う。選んだ枚数の合計は、欄を足せば出る。
-  - `answered` は1つの数で、`legal` と同じ行動の番号を使う。基本セットで先の答えを持つのは Sentry だけで、場合は 4 つである。1枚目を尋ねている時は -1、2枚目を尋ねている時は1枚目を廃棄（0）、捨てる（1）、残す（2）。1枚目が廃棄なら、エンジンが2枚の順を入れ替えてから2枚目を一番上として尋ねる。ほかの札の先の答えは、合法手か区画に出る。Remodel と Mine で廃棄した札は廃棄置き場と獲得できる札の一覧に、Artisan が獲得した札は手札に、Vassal と Library が尋ねる札は合法手にある。
-  - `plays_owed` は種類ごとの回数である。`turn_played` からは決まらない。Throne Room が使った Vassal から Cellar を使う途中と、Vassal から使った Throne Room が Cellar を使う途中は、ほかの欄が全部等しく、残っているのは前が Vassal、後が Cellar である（テスト `a_row_holds_the_plays_a_throne_room_still_owes`）。
+  - `answered` はモードごとの回数である。エンジンの実行のループが、札の決定にモードで答えるたびに数える（`engine/src/answers.rs`）。効果とは、札1枚の手順の1回の実行で、使用、発動した誘発、買った Event、受けた Boon と Hex のそれぞれが1つである。中で始まった別の効果の答えは混ざらず、それが終わると外側の回数に戻る。その効果に札の手順が残らなくなれば消える。選んだモードは、効果が動くまで相手に告げられないので、決める人の観測だけが持つ。
+    - 札を選んだ答えは数えない。Remodel と Mine で廃棄した札は廃棄置き場と獲得できる札の一覧に、Artisan が獲得した札は手札に、Vassal と Library が尋ねる札は合法手にある。
+    - モードの順は持たない。1つの効果でモードを3回以上尋ねる札（Scrap、Courtier）は、選んだ集合だけを使うので、回数で足りる。
+  - `plays_owed` は種類ごとの回数である。`turn_played` からは決まらない。Throne Room が使った Vassal から Cellar を使う途中と、Vassal から使った Throne Room が Cellar を使う途中は、ほかの欄が `owed_at` を除いて全部等しく、残っているのは前が Vassal、後が Cellar である（テスト `a_row_holds_the_plays_a_throne_room_still_owes`）。
+  - `owed_at` は残っている使用の順で、`deck_shown` と同じビットの形である。Throne Room 3枚と Vassal と Artisan では、残りが同じ2つでも、次が Vassal か Throne Room かで、山札に戻すとよい札が違う（テスト `a_row_holds_the_order_of_the_plays_owed`）。最初に来る位置だけを数で持つ形は、2種類が2回ずつ入り混じると順が決まらない。残りが 15 回を超えると、超えた分は回数だけになる。
 - 尋ねている効果にほかに残っていることは、欄を足さない。Artisan の2つ目の指示は `asker` と `step` から、Militia であと何枚捨てるかは手札の枚数と `picked` から、Library であと何枚引くかは手札の枚数から、Sentry が見ている札は `deck_position` から出る。
 - 待っている Merchant の効果も、欄を足さない。基本セットの Merchant は Action フェイズにだけ使うので、待っている数は、`turn_played` の Silver が 0 なら Merchant の回数、1 以上なら 0 である。財宝のフェイズに Merchant を使える札が入れば、この式は成り立たない。
 - 相手が知っている自分の札は `hand_shown`、`discard_shown`、`deck_shown` が持つ。エンジンは、両方のプレイヤーが見た出来事（獲得、公開、一番上に見える捨て札）で札が動く時に印を付け、相手に見えない動きで印を下げる（`Zones::apply`）。印は公開の出来事だけの関数なので、本人も卓で数えられる。相手が本当は何を推したかではなく、証明できる枚数の下の端である。
@@ -421,7 +426,7 @@ README の「What encoding version 7 does not carry」と同じ一覧である�
 - ターン（`Turn`、`returned`、`return_first`）: 前のターンが決定を返さなかったかを示す A1 の印と、Highway と Bridge がこのターンにコストを下げた幅（`cheaper`）。残る Action、Buy、コイン、Potion と、ターンの種類は行にある。
 - トークンと待っている効果（`Tokens`、`Pending`）: 勝利点トークン、State、ターンの終わりまで持つ Boon、使った Event、同点の時に比べる各プレイヤーのふつうのターンの数、あとで動く効果。場の札は行にあるが、どれが Clean-up の後も場に残るか（Caravan、Outpost、それを使った Throne Room、King's Court、King's Cache）と、Caravan が持ち主の次のターンの始めに1枚引くことは行にない。方策は、次のターンの始めに効果が動くことを行から知れない。`check_setup` が通す王国カードでは、Cobbler、Raider、Merchant、Caravan、Outpost、Fishing Village、Merchant Ship、Wharf、Sea Witch、Tactician、Tide Pools、Astrolabe、Barge、Rope、Longship、Enlarge、Dungeon、Amulet が待っている項目を作る。Bard、Idol、Pixie が持ち込む The River's Gift も、ターンの終わりの引きを待つ項目を作る。Way of the Squirrel も、ターンの終わりの引きを待つ項目を作る。
 - 山札について知られていること（`Seen`、`own_unseen`）: 見る人自身の山札が、順の決まっていない札と、シャッフルで順が決まったが誰も見ていない位置にどう分かれるか。山札の上から 15 枚より深い位置を相手が見たか。
-- フレーム（`Stack`、`unreached`）: 途中の効果が持つもののうち、`answered` と `plays_owed` の外のもの。獲得の上限の値（合法手には出る）、拡張の札が数えている途中の枚数や選んだ利益（Scrap、Courtier）、窓がどの札の使用や移動についてか、残りの使用が2つ以上ある時の順。場の札のつながりと、済んだ Attack に影響されなかった人の印（`Played`）も行にない。観測が隠せなかったフレームの欄の数（`Observation::unreached`）は、準備が受け入れるカードのどの決定でも 0 で、バッチの検査は 0 でなければ落ちる。
+- フレーム（`Stack`、`unreached`）: 途中の効果が持つもののうち、`picked`、`answered`、`plays_owed`、`owed_at` の外のもの。獲得の上限の値（合法手には出る）、札を1枚ずつ処理する効果が何枚目まで進んだか、窓がどの札の使用や移動についてか。場の札のつながりと、済んだ Attack に影響されなかった人の印（`Played`）も行にない。観測が隠せなかったフレームの欄の数（`Observation::unreached`）は、準備が受け入れるカードのどの決定でも 0 で、バッチの検査は 0 でなければ落ちる。
 - 待っている追加ターン（`ExtraTurns`）: 追加ターンの列と、このターンに Possession を使って次に操るターンが来るという印。Outpost と Possession がこれらを作る。今のターンの種類は `turn_kind` に、このターンに Outpost 自身の指示を実行したことは `outpost_played` にある。行から分からないのは、この後にどの追加ターンが待っているかである。
 - ほかの種類の山（`FateDecks`）: Boon と Hex の山と、その捨て札の山。方策は、どの Boon と Hex が残っているかを数えられない。使うカードは、Boon が Bard、Druid、Idol、Pixie、Fool、Hex が Werewolf、Skulk、Cursed Village で、`check_setup` は Druid、Fool と Hex の 3 枚のある対局を拒む。Bard、Idol、Pixie の対局の行は、残りの Boon を持たない。Obelisk が準備で引いた山（`Observation::obelisk`）も持たない。Obelisk のある対局も `check_setup` が拒む。何種類かの札でできた山の札の順（`Observation::pile`）も持たない。Settlers、Patrician、Humble Castle の山のある対局は `check_setup` が拒む。
 
