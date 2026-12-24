@@ -5,10 +5,17 @@ Amulet	3	step:Choose
 Amulet	4	step:TrashOne		
 Artificer	1	step:Discard		
 Artificer	2	step:Gain		
+Asceticism	1	step:OneMore		
+Asceticism	2	step:Trash		
 Ball	1	step:GainUpToFour		
 Ball	2	step:GainUpToFour		
+Capital City	1	step:Choose,step:Discard		
+Capital City	2	step:Pay	step:Pay	
+Change	1	step:TrashOne	turn:MayAct	
+Change	2	step:GainDearer		
 Coin of the Realm	1	window:ActionResolved		
 Craftsman	1	step:GainUpTo		
+Credit	1	step:GainOne		
 Dungeon	1	step:Discard		
 Dungeon	2	step:Discard		
 Engineer	1	step:GainUpTo		
@@ -21,9 +28,11 @@ Guide	1	window:StartOfTurn
 Guide	2	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Inheritance	1	step:Choose		
 Miser	1	step:Choose		
+Practice	1	step:PlayTwice		
 Ratcatcher	1	window:StartOfTurn		
 Ratcatcher	2	step:TrashOne		
 Royal Carriage	1	window:ActionResolved		
+Snake Witch	1	step:Reveal		
 Trade	1	step:TrashUpToTwo		
 Transmogrify	1	window:StartOfTurn		
 Transmogrify	2	step:TrashOne		

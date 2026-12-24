@@ -3271,6 +3271,41 @@ for ((w = 0; w < workers; w++)); do
     echo "seconds of the clean pass after the last mutation, worker $w: $(cat "$work/.worker-$w/verified")"
 done
 
+# Debt and the rest of the turn.
+expect litter_takes_no_debt "test result: FAILED" \
+  "edit src/cards/rising_sun/litter.rs 's/p.take_debt\(1\)/p.take_debt(0)/'" \
+  litter_draws_two
+expect credit_takes_no_debt "test result: FAILED" \
+  "edit src/cards/rising_sun/credit.rs 's/p.take_debt\(debt\)/p.take_debt(0)/'" \
+  credit_gains_an_action
+expect asceticism_pays_past_the_coins "test result: FAILED" \
+  "edit src/cards/rising_sun/asceticism.rs 's/paid < s.turn_coins\(\) \&\& //'" \
+  asceticism_pays_one_amount
+expect change_takes_debt_without_a_gain "test result: FAILED" \
+  "edit src/cards/rising_sun/change.rs 's/p.trash\(self.owner, card, Loc::Hand\(self.owner\)\);/p.trash(self.owner, card, Loc::Hand(self.owner));\n        p.take_debt(1);/'" \
+  change_with_no_dearer
+expect change_gains_a_card_no_dearer "test result: FAILED" \
+  "edit src/cards/rising_sun/change.rs 's/coins > s.cost_of/coins >= s.cost_of/'" \
+  change_takes_the_difference
+expect snake_witch_curses_without_the_return "test result: FAILED" \
+  "edit src/cards/rising_sun/snake_witch.rs 's/p.to_pile\(self.me\);\n//'" \
+  snake_witch_returns_itself
+expect practice_plays_once "test result: FAILED" \
+  "edit src/cards/rising_sun/practice.rs 's/None, 2\)/None, 1)/'" \
+  practice_plays_an_action
+expect capital_city_pays_coins_for_one_discard "test result: FAILED" \
+  "edit src/cards/allies/capital_city.rs 's/sel.len\(\) == 2/sel.len() >= 1/'" \
+  capital_city_discards_two
+expect galleria_hears_a_gain_before_it "test result: FAILED" \
+  "edit src/cards/allies/galleria.rs 's/p.add_coins\(3\);/p.add_coins(3);\n    p.add_buys(1);/'" \
+  galleria_hears_only_later
+expect galleria_hears_no_three "test result: FAILED" \
+  "edit src/cards/allies/galleria.rs 's/Cost::coins\(3\), //'" \
+  galleria_gives_a_buy
+expect groundskeeper_counts_actions "test result: FAILED" \
+  "edit src/cards/empires/groundskeeper.rs 's/Types::VICTORY/Types::ACTION/'" \
+  groundskeeper_counts
+
 # Two effects written in one hook in an order the engine would run differently cannot be
 # written: steps run in the order the hook wrote them, by construction. The unit test
 # frame::tests::plan_runs_in_written_order checks the one place that turns a plan into stack order.

@@ -1780,3 +1780,14 @@
 - 分かっていること:
   - Flag は1つで、持ち主は1人か、いない。[確認: docs/rules/cards/renaissance.md の Flag]
 - 回答（2026-12-23、ユーザー）: 後に処理した方に残る。1人が廃棄して Flag Bearer を獲得し Flag を取った後、もう1人も廃棄して Flag Bearer を獲得すれば、Flag は後の人に移る。
+
+## Q-0520 戻せない Snake Witch は、手札を公開できるか
+
+- 質問した日: 2026-12-25
+- 状態: 未回答
+- 質問: 場を離れた後（Throne Room の2回目など）の Snake Witch で、手札の名前が全部違う時、戻せないまま手札を公開できるか。
+- 分かっていること:
+  - 戻せなければ Curse は獲得しない。[確認: docs/rules/cards/rising_sun.md の Snake Witch]
+  - エンジンは、戻せる時だけ公開を聞く。
+- 回答:
+

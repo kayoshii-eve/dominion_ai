@@ -82,10 +82,10 @@ pub use triggers::Triggers;
 
 #[path = "selfcheck/events.rs"]
 mod events;
-#[path = "selfcheck/rest_of_turn.rs"]
-mod rest_of_turn;
 #[path = "selfcheck/menagerie.rs"]
 mod menagerie;
+#[path = "selfcheck/rest_of_turn.rs"]
+mod rest_of_turn;
 
 /// The 26 kingdom cards of the base set (Dominion2nd p.2). A self-check over these alone draws
 /// the kingdoms it drew before the probe cards ran, seed for seed.
@@ -729,10 +729,8 @@ const REST_CARDS: [&str; 9] = [
 ];
 
 /// `INTRIGUE_POOL`, those and the partners it lacks: pool 74.
-pub const REST_OF_TURN_POOL: [&str; 91] = joined(
-    &joined::<86>(&INTRIGUE_POOL, &REST_CARDS),
-    &["Gold Mine", "Engineer", "Highway", "Haggler", "Supplies"],
-);
+pub const REST_OF_TURN_POOL: [&str; 91] =
+    joined(&joined::<86>(&INTRIGUE_POOL, &REST_CARDS), &["Gold Mine", "Engineer", "Highway", "Haggler", "Supplies"]);
 
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
@@ -5655,7 +5653,7 @@ fn stone_coins(before: &State, s: &State, d: Decision, c: Choice) -> Option<Stri
 /// The choices of a card "costing up to" a number of coins alone, which is never a card with a
 /// Potion in its cost (Dominion-Alchemy-Rules p.2): read from the printed costs, apart from the
 /// comparison the cards make.
-const COINS_ALONE: [CardId; 8] = [
+const COINS_ALONE: [CardId; 9] = [
     id::IRONWORKS,
     id::WORKSHOP,
     id::ARTISAN,
@@ -5664,6 +5662,7 @@ const COINS_ALONE: [CardId; 8] = [
     id::UNIVERSITY,
     id::INHERITANCE,
     id::ARMORY,
+    id::CREDIT,
 ];
 
 /// Also the gains of The Earth's Gift and Altar, and of Remodel, Mine and Wheelwright when the card they
@@ -6193,12 +6192,20 @@ impl Game {
         let own = log.len() - if began { latest.len() } else { 0 };
         let (plain, plain_own) = rest.as_ref().map_or((&log[..], own), |(rest, own)| (&rest[..], *own));
         self.way_gifts.beside(s, &self.beside);
+        let mut galleria = 0;
+        let mut rest = None;
+        if let Some(r) = &mut self.rest {
+            galleria = r.landed_buys(&before, s, &log);
+            rest = r.differs(&before, s, d, c, &log);
+            let controller = usize::from(before.turn.kind == TurnKind::Possessed) ^ before.turn.player.index();
+            self.debts.0[controller] += r.take_debt();
+        }
         // The records from here on count a card's Actions and Buys: Conclave's Action and Forum's
-        // Buy, when they came in the step, are counted as there before it.
+        // and Galleria's Buys, when they came in the step, are counted as there before it.
         let before = {
             let mut raised = before;
             raised.turn.actions += self.beside.landed;
-            raised.turn.buys += self.beside.landed_buys;
+            raised.turn.buys += self.beside.landed_buys + galleria;
             raised
         };
         let actions = actions.map(|n| n + self.beside.landed);
@@ -6323,12 +6330,8 @@ impl Game {
                 let found = found.or_else(|| self.counted.differs(&before, s, d, c, plain, gave));
                 found.map(|e| (Failure::Invariant, e))
             });
-        if let Some(r) = &mut self.rest {
-            if let Some(e) = r.differs(&before, s, d, c, &log) {
-                self.failure.get_or_insert((Failure::Invariant, e));
-            }
-            let controller = usize::from(before.turn.kind == TurnKind::Possessed) ^ before.turn.player.index();
-            self.debts.0[controller] += r.take_debt();
+        if let Some(e) = rest {
+            self.failure.get_or_insert((Failure::Invariant, e));
         }
         let debt = self.debts.differs(&before, s, d, c, &log);
         if self.failure.is_none() {
