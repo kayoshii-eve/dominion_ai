@@ -749,7 +749,7 @@ expect event_offered_with_debt "test result: FAILED" \
   "edit src/turn.rs 's/if t\.buys == 0 \|\| tokens\.debt > 0 \{/if t.buys == 0 {/'" \
   "the_event_is_offered_only_when_it_can_be_bought"
 expect record_misses_the_heir_play "test result: FAILED" \
-  "edit src/selfcheck.rs 's/    if card == id::ESTATE && !s\.has_way\(\) \{\n        heir_play\(s, p, n, out\);\n    \}//'" \
+  "edit src/selfcheck.rs 's/    if card == id::ESTATE && !asks_way\(s, p\) \{\n        heir_play\(s, p, n, out\);\n    \}//'" \
   "selfcheck_runs_clean_with_the_event"
 expect heir_ask_takes_an_estate_whose_asks_were_seen "test result: FAILED" \
   "edit src/selfcheck.rs 's/if p\.open\.card == id::ESTATE && p\.hi > 0 && p\.asks_left\(\) \{/if p.open.card == id::ESTATE \&\& p.hi > 0 {/'" \
@@ -1604,7 +1604,7 @@ expect turn_s_start_missing_from_the_journal "test result: FAILED" \
   "edit src/turn.rs 's/j\.turn_began\(\);/let _ = j;/'" \
   "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
 expect replay_by_the_log_without_the_token_s_card "test result: FAILED" \
-  "edit src/selfcheck.rs 's/if card == id::ESTATE && !s\.has_way\(\) \{\n        heir_play\(s, p, n, out\)/if false \&\& !s.has_way() {\n        heir_play(s, p, n, out)/'" \
+  "edit src/selfcheck.rs 's/if card == id::ESTATE && !asks_way\(s, p\) \{\n        heir_play\(s, p, n, out\)/if false \&\& !asks_way(s, p) {\n        heir_play(s, p, n, out)/'" \
   "a_call_counted_from_the_log_counts_the_card_under_the_token"
 expect haunting_checked_in_a_later_step "test result: FAILED" \
   "edit src/selfcheck.rs 's/self\.haunted\.take\(\)/self.haunted/'" \
@@ -2691,7 +2691,7 @@ expect names_record_offers_nothing_wrong "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/\(got != want\)\.then/false.then/'" \
   "selfcheck::names::"
 expect names_record_reads_no_log "test result: FAILED" \
-  "edit src/selfcheck/names.rs 's/if s\.has_way\(\) \{/if true {/'" \
+  "edit src/selfcheck/names.rs 's/if s\.may_replace\(\) \{/if true {/'" \
   "selfcheck::names::"
 expect names_record_skips_menagerie "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/menagerie\(before, d, \*player, log, i, \(asks, six\)\)/None/'" \

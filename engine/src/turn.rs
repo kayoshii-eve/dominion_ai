@@ -1637,7 +1637,8 @@ fn set_by(s: &mut State, i: usize, by: impl FnOnce(By) -> By) {
 /// player's window about the same event (`open_both`), and neither does the continuation of the step
 /// that moved it, whose `Deliver` waits right below the windows and their marks.
 fn taken(s: &mut State, i: usize) {
-    let Frame::Engine(EngineFrame::Window(Window { player, about: About::Moved(m), .. })) = s.stack.as_slice()[i] else {
+    let Frame::Engine(EngineFrame::Window(Window { player, about: About::Moved(m), .. })) = s.stack.as_slice()[i]
+    else {
         unreachable!("the window at `i` is about a card moved")
     };
     set_by(s, i, By::gone);

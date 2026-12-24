@@ -78,6 +78,7 @@ mod tests {
         }
         g.next_turn();
         g.arrange(P1, theirs, &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
         g
     }
 
@@ -101,6 +102,7 @@ mod tests {
             assert_eq!((g.turn().0, g.size(Loc::Hand(P0)), g.pending()), (P0, drawn, 0), "{mine:?}");
             g.next_turn();
             g.arrange(P1, &[id::FESTIVAL], &[id::COPPER; 10], &[], &[]);
+            g.action_phase();
             g.play(id::FESTIVAL);
             assert_eq!(has(&g), (2, 2, 0), "{mine:?}");
         }
@@ -110,7 +112,7 @@ mod tests {
     #[test]
     fn its_owner_s_actions_are_their_own() {
         let mut g = Game::new(&["Enchantress", "Outpost", "Festival"]);
-        g.arrange(P0, &[id::ENCHANTRESS, id::OUTPOST], &[id::FESTIVAL; 12], &[], &[]);
+        g.arrange(P0, &[id::ENCHANTRESS, id::OUTPOST], &[id::FESTIVAL; 8], &[], &[]);
         g.action_phase();
         g.set_actions(2);
         g.play(id::ENCHANTRESS);
@@ -132,6 +134,7 @@ mod tests {
         g.next_turn();
         assert_eq!((g.turn().0, g.turn().1), (P1, TurnKind::Outpost));
         g.arrange(P1, &[id::VILLAGE, id::VILLAGE], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
         g.play(id::VILLAGE);
         assert_eq!(has(&g), (1, 0, 2));
         g.play(id::VILLAGE);
@@ -166,14 +169,14 @@ mod tests {
     fn with_a_way_the_player_uses_one_of_the_two() {
         let way = id::WAY_OF_THE_SHEEP;
         for choice in [id::ENCHANTRESS, way] {
-            let g = Game::traits(&["Enchantress", "Festival"], &["Way of the Sheep"], &[]);
-            let mut g = Game { ..g };
+            let mut g = Game::traits(&["Enchantress", "Festival"], &["Way of the Sheep"], &[]);
             g.arrange(P0, &[id::ENCHANTRESS], &[id::COPPER; 12], &[], &[]);
             g.action_phase();
             g.play(id::ENCHANTRESS);
             g.step(Choice::Stop);
             g.next_turn();
             g.arrange(P1, &[id::FESTIVAL, id::FESTIVAL], &[id::COPPER; 10], &[], &[]);
+            g.action_phase();
             g.play(id::FESTIVAL);
             assert_eq!(g.asks(), Some((P1, Asker::Turn(Phase::Action), 2)));
             g.accepted(&[id::ENCHANTRESS, way].map(card));
@@ -197,17 +200,20 @@ mod tests {
             let mut g = Game::new(&["Enchantress", "Moat", "Lighthouse", "Festival"]);
             g.action_phase();
             g.next_turn();
-            g.arrange(P1, &[guard], &[id::MOAT; 12], &[], &[]);
+            g.arrange(P1, &[guard], &[id::MOAT; 8], &[], &[]);
+            g.action_phase();
             if guard == id::LIGHTHOUSE {
                 g.play(guard);
             }
             g.next_turn();
             g.arrange(P0, &[id::ENCHANTRESS], &[id::COPPER; 12], &[], &[]);
+            g.action_phase();
             g.play(id::ENCHANTRESS);
             g.step(if guard == id::MOAT { card(guard) } else { Choice::Stop });
             g.close(id::MOAT);
             g.next_turn();
             g.arrange(P1, &[id::FESTIVAL], &[id::COPPER; 10], &[], &[]);
+            g.action_phase();
             let coins = g.coins();
             g.play(id::FESTIVAL);
             assert_eq!((g.actions(), g.coins() - coins), (2, 2), "{}", guard.name());
@@ -237,13 +243,16 @@ mod tests {
     fn a_replaced_estate_plays_no_inherited_card() {
         let mut g = Game::traits(&["Enchantress", "Village"], &["Inheritance"], &[]);
         g.buy_phase(P1, &[id::GOLD, id::GOLD, id::SILVER]);
+        g.set_buys(2);
+        // The Village is the only card it may set aside.
         g.step(card(id::INHERITANCE));
-        g.step(card(id::VILLAGE));
         g.next_turn();
         g.arrange(P0, &[id::ENCHANTRESS], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
         g.play(id::ENCHANTRESS);
         g.next_turn();
         g.arrange(P1, &[id::ESTATE, id::ESTATE], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
         g.play(id::ESTATE);
         assert_eq!((has(&g), g.played(id::VILLAGE)), ((1, 0, 2), 0));
         g.play(id::ESTATE);

@@ -97,7 +97,7 @@ const MAY_DRAW_ONE: [CardId; 17] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 79] = [
+const GIVES_COINS: [CardId; 80] = [
     id::EMPORIUM,
     id::HUMBLE_CASTLE,
     id::OPULENT_CASTLE,
@@ -141,6 +141,7 @@ const GIVES_COINS: [CardId; 79] = [
     id::JESTER,
     id::JUNK_DEALER,
     id::LEGIONARY,
+    id::LIGHTHOUSE,
     id::MARKET,
     id::MERCHANT_SHIP,
     id::MILITIA,
@@ -181,7 +182,8 @@ const GIVES_COINS: [CardId; 79] = [
 
 /// The Durations whose later effect draws one card, and those whose later effect gives coins.
 const DRAWS_ONE_LATER: [CardId; 2] = [id::CARAVAN, id::ROPE];
-const GIVES_COINS_LATER: [CardId; 5] = [id::RAIDER, id::AMULET, id::ASTROLABE, id::FISHING_VILLAGE, id::MERCHANT_SHIP];
+const GIVES_COINS_LATER: [CardId; 7] =
+    [id::RAIDER, id::AMULET, id::ASTROLABE, id::FISHING_VILLAGE, id::MERCHANT_SHIP, id::LIGHTHOUSE, id::SWAMP_HAG];
 
 /// Whether a one-less token lies before its player, as far as the choices and the log tell.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -368,6 +370,10 @@ impl TokenRecord {
                         _ => card,
                     };
                     self.played(before.may_replace(), player, card);
+                    // What replaces a play draws one card.
+                    if before.slot_of(id::ENCHANTRESS).is_some() {
+                        self.card[player.index()].may_go();
+                    }
                     if card == id::RELIC {
                         let victim = player.other();
                         if asked(victim) {
@@ -743,14 +749,14 @@ mod tests {
         .concat();
         // Lost City when gained, Sea Trade when bought, the Way at its choice, The Sea's Gift when
         // received, The River's Gift after a next hand that took the token; the last three draw
-        // two or more, or none.
+        // two or more, or none. Enchantress in place of another card's play (`TokenRecord::read`).
         let draws = [
             &DRAWS_ONE[..],
             &MAY_DRAW_ONE,
             &OTHER_DRAWS_ONE,
             &DRAWS_ONE_LATER,
             &[id::LOST_CITY, id::SEA_TRADE, id::WAY_OF_THE_PIG, id::THE_SEAS_GIFT, id::THE_RIVERS_GIFT],
-            &[id::CATACOMBS, id::MAROON, id::SHEPHERD],
+            &[id::CATACOMBS, id::MAROON, id::SHEPHERD, id::ENCHANTRESS],
         ]
         .concat();
         let sets = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cards")).expect("the cards");

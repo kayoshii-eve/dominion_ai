@@ -88,6 +88,12 @@ mod tests {
         g
     }
 
+    /// `p` is at its Buy decision with two Buys: one purchase does not end the turn.
+    fn shop(g: &mut Game, p: Player, treasures: &[CardId]) {
+        g.buy_phase(p, treasures);
+        g.set_buys(2);
+    }
+
     fn curses(g: &Game, p: Player) -> u8 {
         g.count(Loc::Discard(p), id::CURSE)
     }
@@ -103,12 +109,12 @@ mod tests {
         assert_eq!((curses(&g, P1), g.count(Loc::InPlay(P0), id::SWAMP_HAG)), (2, 1));
         g.next_turn();
         assert_eq!((g.turn().0, g.coins(), g.pending()), (P0, 3, 0));
-        g.buy_phase(P0, &[]);
+        shop(&mut g, P0, &[id::COPPER]);
         g.step(card(id::COPPER));
         assert_eq!((curses(&g, P0), curses(&g, P1)), (0, 2), "the owner's own purchase");
         g.next_turn();
         assert_eq!(g.count(Loc::InPlay(P0), id::SWAMP_HAG), 0);
-        g.buy_phase(P1, &[id::GOLD]);
+        shop(&mut g, P1, &[id::GOLD]);
         let before = g.count(Loc::Supply, id::CURSE);
         g.step(card(id::SILVER));
         assert_eq!(g.count(Loc::Supply, id::CURSE), before, "its effect is over");
@@ -142,10 +148,12 @@ mod tests {
             g.play(id::SWAMP_HAG);
             g.next_turn();
             g.arrange(P1, &[id::HAGGLER, id::GOLD, id::GOLD], &[id::COPPER; 5], &[], &[]);
+            g.action_phase();
             g.play(id::HAGGLER);
             g.until(P1, Phase::Treasure);
             g.step(Choice::Mode(0));
             g.until(P1, Phase::Buy);
+            g.set_buys(2);
             g.step(card(id::GOLD));
             assert_eq!(g.asks(), WINDOW);
             g.accepted(&[id::SWAMP_HAG, id::HAGGLER].map(card));
@@ -170,7 +178,7 @@ mod tests {
             g.play(id::SWAMP_HAG);
             g.step(if shown { card(id::MOAT) } else { Choice::Stop });
             g.close(id::MOAT);
-            g.buy_phase(P1, &[id::GOLD]);
+            shop(&mut g, P1, &[id::GOLD]);
             g.step(card(id::SILVER));
             assert_eq!(curses(&g, P1), u8::from(!shown));
             g.next_turn();
@@ -191,7 +199,7 @@ mod tests {
         for (kind, n) in [(TurnKind::Possessed, 0), (TurnKind::Normal, 1)] {
             g.next_turn();
             assert_eq!((g.turn().0, g.turn().1), (P1, kind));
-            g.buy_phase(P1, &[id::GOLD]);
+            shop(&mut g, P1, &[id::GOLD]);
             g.step(card(id::SILVER));
             assert_eq!([P0, P1].map(|p| curses(&g, p)), [0, n], "{kind:?}");
         }
@@ -205,18 +213,18 @@ mod tests {
         let mut g = hags(&piles, &[id::SWAMP_HAG]);
         g.step(card(id::OUTPOST));
         g.next_turn();
-        g.next_turn();
-        assert_eq!((g.turn().0, g.pending()), (P1, 0));
+        assert_eq!((g.turn().0, g.pending()), (P0, 0));
         let mut g = Game::new(&piles);
         g.arrange(P0, &[id::SWAMP_HAG], &[id::COPPER; 10], &[], &[]);
         g.action_phase();
         g.play(id::SWAMP_HAG);
         g.next_turn();
         g.arrange(P1, &[id::OUTPOST], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
         g.play(id::OUTPOST);
         g.next_turn();
         assert_eq!((g.turn().0, g.turn().1), (P1, TurnKind::Outpost));
-        g.buy_phase(P1, &[id::GOLD]);
+        shop(&mut g, P1, &[id::GOLD]);
         g.step(card(id::SILVER));
         assert_eq!(curses(&g, P1), 1);
 
@@ -228,7 +236,7 @@ mod tests {
         g.play(id::OUTPOST);
         g.next_turn();
         assert_eq!((g.turn().0, g.turn().1, g.coins(), g.pending()), (P0, TurnKind::Outpost, 3, 0));
-        g.buy_phase(P1, &[id::GOLD]);
+        shop(&mut g, P1, &[id::GOLD]);
         g.step(card(id::SILVER));
         assert_eq!(curses(&g, P1), 0);
     }
@@ -238,7 +246,7 @@ mod tests {
     /// Curse comes first. Only P0's effect stands there: P0's Moat and P1's own Haggler do not.
     #[test]
     fn a_player_who_watches_the_others_is_asked_in_their_turn() {
-        let piles = ["Swamp Hag", "Haggler", "Village", "Moat", "Watchtower"];
+        let piles = ["Swamp Hag", "Haggler", "Moat", "Watchtower"];
         let mut of = Game::new(&piles);
         of.arrange(P0, &[id::HAGGLER], &[], &[], &[]);
         of.action_phase();
@@ -247,7 +255,7 @@ mod tests {
         g.arrange(P0, &[id::MOAT, id::WATCHTOWER], &COPPERS, &[], &[]);
         let asked = Some((P0, Asker::Card(id::HAGGLER), 1));
         g.listen_as(&of, id::HAGGLER, (P0, When::Gain, Policy::WATCH_OTHERS));
-        g.step(card(id::VILLAGE));
+        g.step(card(id::GOLD));
         assert_eq!((g.asks(), g.actor(), curses(&g, P1)), (asked, Some(P0), 1));
         for p in [P0, P1] {
             let o = g.s.observe(p);

@@ -65,8 +65,8 @@ use beside::{Added, Beside};
 use columns::ColumnRecord;
 use groups::GroupRecord;
 pub use landmarks::Landmarks;
-use lasting::LastingRecord;
 pub use lasting::Lasting;
+use lasting::LastingRecord;
 use listeners::ListenerRecord;
 pub use listeners::Listeners;
 #[path = "selfcheck/moved.rs"]
@@ -409,13 +409,19 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 273] = joined(
-    &joined::<270>(
-        &joined::<263>(&joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED), &COLUMNS),
-        &VILLAGES,
+pub const EVERY_CARD: [&str; 276] = joined(
+    &joined::<273>(
+        &joined::<270>(
+            &joined::<263>(&joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED), &COLUMNS),
+            &VILLAGES,
+        ),
+        &MOVED,
     ),
-    &MOVED,
+    &LASTING,
 );
+
+/// The cards whose effect lasts through the other player's turn, until their player's next one.
+const LASTING: [&str; 3] = ["Swamp Hag", "Lighthouse", "Enchantress"];
 
 /// The cards that move the card just gained, that name their own place of gain, and that act when
 /// discarded.
@@ -1350,11 +1356,11 @@ impl HexRecord {
             Entry::Played { player, card, .. } => {
                 self.last = Some((player, card));
                 if night && card == id::WEREWOLF {
-                    self.protected = false;
+                    self.protected = shielded(before, player.other());
                     self.owed += HexRecord::times(before);
                 }
                 if card == id::SKULK {
-                    self.protected = false;
+                    self.protected = shielded(before, player.other());
                     self.owed += 1 + u8::from(reckless_pile(before) == Some(id::SKULK));
                 }
                 let called = card == id::COIN_OF_THE_REALM && std::mem::take(&mut self.called);
@@ -3092,10 +3098,10 @@ impl EmpiresRecord {
                 }
             }
             match e {
-                Entry::Played { card, .. } => {
+                Entry::Played { player, card, .. } => {
                     self.latest = Some(*card);
                     self.mine = None;
-                    self.immune = false;
+                    self.immune = shielded(before, player.other());
                 }
                 Entry::Moved { player, verb, count, cards, .. } => match (verb, self.latest) {
                     (Verb::Draw, _) => drawn += i64::from(*count),
@@ -5419,6 +5425,12 @@ fn played(s: &State, p: Player, card: CardId, n: u64, out: &mut BTreeMap<CardId,
     }
 }
 
+/// Whether a Lighthouse keeps the other player's Attacks off `p`: read from the engine's table, which
+/// `LastingRecord` judges by the plays.
+fn shielded(s: &State, p: Player) -> bool {
+    s.pending.unaffected_by(p.other(), p)
+}
+
 /// Whether `p`'s next Action play asks the Way choice: always with a Way, and for the turn's first
 /// under an Enchantress, whose answer says that the card's own instructions do not run.
 fn asks_way(s: &State, p: Player) -> bool {
@@ -6238,10 +6250,9 @@ impl Game {
             self.failure = self.villages.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
         }
         let lasting = self.lasting.as_mut().and_then(|r| {
-            let owed = r.curses();
             let wrong = r.differs(&before, s, (d, c), (&log, own), &turns, &hits);
             if let Some(l) = &mut self.listeners {
-                l.curses = owed.max(r.curses());
+                l.curses = r.curses();
             }
             wrong
         });
@@ -10379,30 +10390,30 @@ mod tests {
         let called = [id::RATCATCHER];
         let all = OWING.map(|(c, _)| (c, 1));
         let full = Counters { hand: 8, ..at };
-        // Two coins of the seven pay Debt, and one Ratcatcher is called: 8 + 20 - 6 - 1 cards.
+        // Two coins of the eleven pay Debt, and one Ratcatcher is called: 8 + 22 - 6 - 1 cards.
         let now = Counters {
             actions: 4,
             buys: 6,
-            coins: 5,
+            coins: 9,
             debt: 1,
             coffers: 0,
             villagers: 0,
             minus_card: false,
             minus_coin: false,
-            hand: 21,
+            hand: 23,
             to_draw: 3,
             tavern: 1,
         };
-        assert_eq!(opened(&all, &called, Counters { to_draw: 20, ..full }, now), None);
+        assert_eq!(opened(&all, &called, Counters { to_draw: 22, ..full }, now), None);
         let wrong = [
             Counters { actions: 3, ..now },
             Counters { buys: 5, ..now },
-            Counters { coins: 7, ..now },
-            Counters { hand: 23, ..now },
+            Counters { coins: 11, ..now },
+            Counters { hand: 25, ..now },
             Counters { tavern: 2, ..now },
         ];
         for now in wrong {
-            assert!(opened(&all, &called, Counters { to_draw: 20, ..full }, now).is_some(), "{now:?}");
+            assert!(opened(&all, &called, Counters { to_draw: 22, ..full }, now).is_some(), "{now:?}");
         }
         let pools = [(id::TIDE_POOLS, 2)];
         assert_eq!(opened(&pools, &[], at, Counters { hand: 1, ..at }), None);

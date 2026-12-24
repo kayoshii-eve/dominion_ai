@@ -17,8 +17,7 @@ use super::{is_landscape, reckless_pile};
 
 /// Attacks whose every play that follows its instructions reaches the other player, unless a Moat
 /// or a Lighthouse keeps it off.
-const REACHES: [CardId; 6] =
-    [id::WITCH, id::MILITIA, id::BUREAUCRAT, id::SEA_WITCH, id::SWAMP_HAG, id::ENCHANTRESS];
+const REACHES: [CardId; 6] = [id::WITCH, id::MILITIA, id::BUREAUCRAT, id::SEA_WITCH, id::SWAMP_HAG, id::ENCHANTRESS];
 
 /// Games with one of the cards, and what they did. Printed only when a game had one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,10 +75,13 @@ pub(super) struct LastingRecord {
     owed: u64,
     picked: u64,
     gained: u64,
+    /// What the latest purchase owed, once it is settled.
+    brought: u64,
     /// The Attacks of `REACHES` that must reach the other player, and those that did.
     due: Vec<CardId>,
     reached: Vec<CardId>,
-    /// Plays to come whose lasting part is lost: repeated by a Throne Room that is not in play.
+    /// Plays to come, repeated by a Throne Room that is not in play: the lasting part of one of the
+    /// three cards is lost, another Attack is made as ever.
     lost: Option<(CardId, u8)>,
     wrong: Option<String>,
 }
@@ -93,9 +95,9 @@ impl LastingRecord {
             .then(|| LastingRecord { counts: Lasting { games: 1, ..Default::default() }, ..Default::default() })
     }
 
-    /// The Curses the purchase under way owes its player.
+    /// The Curses the latest purchase owes its player by Swamp Hag, once its gain has shown.
     pub(super) fn curses(&self) -> u64 {
-        self.owed
+        self.owed.max(self.brought)
     }
 
     /// A choice, the run loop's own too, `play` the play whose card asked it.
@@ -107,7 +109,9 @@ impl LastingRecord {
             return;
         };
         match (d.kind.asker, d.kind.step) {
-            (Asker::Turn(Phase::Buy), 0) if !is_landscape(card) => (self.paid, self.buying) = (Some(card), true),
+            (Asker::Turn(Phase::Buy), 0) if !is_landscape(card) => {
+                (self.paid, self.buying, self.brought) = (Some(card), true, 0);
+            }
             (Asker::Turn(_), 1) if card == id::MOAT => self.undo(d.subject.other()),
             (Asker::Turn(_), 2) => {
                 self.first_answer.get_or_insert(c);
@@ -142,7 +146,9 @@ impl LastingRecord {
         }
         if let Some((_, n)) = self.lost.as_mut().filter(|l| l.0 == card && how == Play::Again && l.1 > 0) {
             *n -= 1;
-            return;
+            if [id::SWAMP_HAG, id::LIGHTHOUSE, id::ENCHANTRESS].contains(&card) {
+                return;
+            }
         }
         self.latest = Some((p, self.holds, self.due.len()));
         let times = 1 + u8::from(reckless_pile(s) == Some(card));
@@ -215,7 +221,8 @@ impl LastingRecord {
         };
         let over = !started.is_empty() || s.status().over().is_some();
         self.read(before, if started.is_empty() { log } else { &log[..own] }, called);
-        let settled = |s: &State| s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
+        let settled =
+            |s: &State| s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
         let mut wrong = self.wrong.take();
         if over || settled(s) {
             wrong = wrong.or_else(|| self.settle(before, s));
@@ -231,10 +238,16 @@ impl LastingRecord {
             self.read(s, &log[own..], None);
         }
         let same_turn = started.is_empty() && settled(s) && s.turn.phase == before.turn.phase;
-        let replaced = same_turn && d.kind.step == 2 && c == Choice::Card(id::ENCHANTRESS);
-        wrong
-            .or_else(|| if settled(s) { self.table_differs(s) } else { None })
-            .or_else(|| if replaced { gave_differs(before, s) } else { None })
+        // Asked by the turn: a card can offer Enchantress in a step of the same number (Swindler).
+        let answered = matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 2));
+        let replaced = same_turn && answered && c == Choice::Card(id::ENCHANTRESS);
+        wrong.or_else(|| if settled(s) { self.table_differs(s) } else { None }).or_else(|| {
+            if replaced {
+                gave_differs(before, s)
+            } else {
+                None
+            }
+        })
     }
 
     /// Everything the plays and the purchase so far started is done.
@@ -245,6 +258,7 @@ impl LastingRecord {
         let (owed, picked, gained) =
             (std::mem::take(&mut self.owed), std::mem::take(&mut self.picked), std::mem::take(&mut self.gained));
         (self.paid, self.buying, self.latest) = (None, false, None);
+        self.brought = self.brought.max(owed);
         self.counts.curses += owed.min(gained);
         self.counts.most = self.counts.most.max(owed.min(gained));
         let names = |v: &[CardId]| v.iter().map(|c| c.name()).collect::<Vec<_>>().join(", ");
@@ -292,4 +306,135 @@ fn gave_differs(before: &State, s: &State) -> Option<String> {
     let want = (before.turn.actions + 1, before.turn.coins, before.size(Loc::Hand(p)) + u16::from(there));
     let has = (s.turn.actions, s.turn.coins, s.size(Loc::Hand(p)));
     (has != want).then(|| format!("a play replaced by Enchantress left {has:?} Actions, coins and cards, {want:?} due"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::kit::*;
+    use super::super::{run, Agent, Config, Watched};
+    use super::*;
+    use crate::frame::Steps;
+    use crate::state::State;
+    use crate::view::Journal;
+
+    /// One step of `g`, judged; `after` changes the state it ended in, as an engine that is wrong would.
+    fn judged(g: &mut Game, r: &mut LastingRecord, c: Choice, after: impl FnOnce(&mut State)) -> Option<String> {
+        let (before, d) = (g.s, g.s.decision().expect("a decision"));
+        let mut steps = Steps::measuring();
+        let mut watched = Watched { inner: g.rng, journal: Journal::default() };
+        r.see(before.deciding_play(), d, c);
+        g.s.step_with(c, &mut watched, &mut steps).expect("a legal choice");
+        g.rng = watched.inner;
+        after(&mut g.s);
+        for a in steps.take_auto() {
+            r.see(a.play, a.decision, a.choice);
+        }
+        let log = watched.journal.in_order_seen_by(P0);
+        let started = steps.take_started();
+        let own = log.len() - if started.is_empty() { 0 } else { watched.journal.latest_turn_seen_by(P0).len() };
+        r.differs(&before, &g.s, (d, c), (&log, own), &started, &steps.take_hits())
+    }
+
+    /// Plays `c` and stops until the next turn, with nothing to report.
+    fn turn(g: &mut Game, r: &mut LastingRecord, cards: &[CardId]) {
+        let number = g.turn().2;
+        for &c in cards {
+            assert_eq!(judged(g, r, card(c), |_| ()), None, "{}", c.name());
+        }
+        while g.turn().2 == number {
+            assert_eq!(judged(g, r, Choice::Stop, |_| ()), None);
+        }
+    }
+
+    fn game(theirs: &[CardId]) -> (Game, LastingRecord) {
+        let mut g = Game::new(&["Swamp Hag", "Lighthouse", "Enchantress", "Witch", "Festival"]);
+        g.arrange(P0, theirs, &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
+        g.set_actions(theirs.len() as u8);
+        let r = LastingRecord::of(&g.s).expect("a game with the cards");
+        (g, r)
+    }
+
+    fn says(found: Option<String>, what: &str) {
+        assert!(found.as_ref().is_some_and(|f| f.contains(what)), "{found:?}, not {what}");
+    }
+
+    /// A Curse that does not come, one that comes twice; an Attack that reaches a player under a
+    /// Lighthouse, and one that reaches nobody; a first Action that is not replaced, and a second that
+    /// is. Each is an engine whose table has lost an entry, or holds one no play made.
+    #[test]
+    fn the_record_reports_an_effect_that_does_not_happen_and_one_that_happens_twice() {
+        type Plant = fn(&mut State);
+        let lose: Plant = |s| s.pending.retain(|e| e.when == When::StartOfTurn);
+        let twice: Plant = |s| {
+            let e = *s.pending.entries().iter().find(|e| e.when == When::Gain).expect("a Swamp Hag's");
+            s.pending.add(e.player, e.when, e.policy, None, e.frame);
+        };
+        let nothing: Plant = |_| ();
+        let cases: [(CardId, Plant, Plant, &[CardId], &str); 6] = [
+            (id::SWAMP_HAG, nothing, nothing, &[id::COPPER], ""),
+            (id::SWAMP_HAG, lose, nothing, &[id::COPPER], "0 Curses, 1 owed"),
+            (id::SWAMP_HAG, twice, nothing, &[id::COPPER], "2 Curses, 1 owed"),
+            (id::LIGHTHOUSE, lose, nothing, &[id::WITCH], "Witch reached Player(0) under"),
+            (id::ENCHANTRESS, lose, nothing, &[id::FESTIVAL], "replaced 0 plays"),
+            (id::ENCHANTRESS, nothing, |s| s.turn.flags = 0, &[id::FESTIVAL, id::FESTIVAL], "replaced 2 plays"),
+        ];
+        for (theirs, plant, between, mine, what) in cases {
+            let (mut g, mut r) = game(&[theirs]);
+            turn(&mut g, &mut r, &[theirs]);
+            let hand = [mine, &[id::GOLD]].concat();
+            g.arrange(P1, &hand, &[id::COPPER; 10], &[], &[]);
+            g.action_phase();
+            plant(&mut g.s);
+            let mut found = None;
+            if mine[0] == id::COPPER {
+                g.until(P1, Phase::Buy);
+            }
+            for &c in mine {
+                found = found.or(judged(&mut g, &mut r, card(c), between));
+            }
+            if what.is_empty() {
+                assert_eq!(found, None);
+            } else {
+                says(found, what);
+            }
+        }
+        // The table alone, at once.
+        let (mut g, mut r) = game(&[id::SWAMP_HAG]);
+        says(judged(&mut g, &mut r, card(id::SWAMP_HAG), lose), "last for the players");
+        let (mut g, mut r) = game(&[id::WITCH]);
+        assert_eq!(judged(&mut g, &mut r, card(id::WITCH), nothing), None);
+        r.due.push(id::WITCH);
+        says(judged(&mut g, &mut r, Choice::Stop, nothing), "Attacks  reached the other player, Witch due");
+    }
+
+    /// Games of a small pool with the three cards and what meets them.
+    #[test]
+    fn selfcheck_runs_clean_with_the_lasting_effects() {
+        const POOL: [&str; 14] = [
+            "Swamp Hag",
+            "Lighthouse",
+            "Enchantress",
+            "Witch",
+            "Militia",
+            "Moat",
+            "Throne Room",
+            "Royal Carriage",
+            "Band of Misfits",
+            "Possession",
+            "Outpost",
+            "Haggler",
+            "Village",
+            "Festival",
+        ];
+        let mut all = Lasting::default();
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 300, seed: 70, agent, turn_cap: 400, pool: &POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            all.absorb(&r.lasting);
+        }
+        let Lasting { curses, most, kept_off, replaced, .. } = all;
+        assert!(curses > 50 && most > 1 && kept_off > 20 && replaced > 50, "{all:?}");
+    }
 }

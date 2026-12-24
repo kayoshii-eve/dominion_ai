@@ -47,6 +47,7 @@ mod tests {
         assert_eq!((g.actions(), g.coins()), (1, 1));
         g.next_turn();
         g.arrange(P1, theirs, &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
         g
     }
 
@@ -68,6 +69,7 @@ mod tests {
         g.next_turn();
         assert_eq!(g.count(Loc::InPlay(P0), id::LIGHTHOUSE), 0);
         g.arrange(P1, &[id::WITCH], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
         g.play(id::WITCH);
         assert_eq!(curses(&g, P0), 1);
     }
@@ -116,6 +118,7 @@ mod tests {
         assert_eq!((g.turn().0, g.turn().1, g.coins()), (P1, TurnKind::Normal, 1), "its owner's next turn");
         g.next_turn();
         g.arrange(P0, &[id::WITCH], &[id::COPPER; 10], &[], &[]);
+        g.action_phase();
         g.play(id::WITCH);
         assert_eq!([P0, P1].map(|p| curses(&g, p)), [0, 1]);
     }

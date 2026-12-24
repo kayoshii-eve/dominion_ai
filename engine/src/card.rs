@@ -1245,7 +1245,10 @@ impl<'a, C> Plan<'a, C> {
     where
         L: Later<C> + EachTime + Into<CardFrame>,
     {
-        debug_assert!(matches!(when, When::Gain | When::Trash | When::Discard), "the stack bound counts no marks at {when:?}");
+        debug_assert!(
+            matches!(when, When::Gain | When::Trash | When::Discard),
+            "the stack bound counts no marks at {when:?}"
+        );
         self.steps.defer(owner, None, when, Policy::EACH_TIME, Some(t.into()));
     }
 }

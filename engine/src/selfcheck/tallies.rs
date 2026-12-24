@@ -269,7 +269,7 @@ impl Tallies {
                         victory: false,
                         triggers: false,
                         cursed: false,
-                        moat: false,
+                        moat: super::shielded(before, p.other()),
                         holds: their_curses > 0,
                         asked: false,
                     });

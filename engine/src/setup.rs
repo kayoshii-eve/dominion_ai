@@ -255,8 +255,8 @@ const RUNS: [Runs; 328] = [
     // in play until its owner's next turn starts.
     row(id::OUTPOST, 3, 0, 0).pins(1).holds(),
     row(id::LIGHTHOUSE, 2, 0, 0).starts(2).pins(1).holds(),
-    // The play that Enchantress replaces runs its two steps as a play does.
-    row(id::ENCHANTRESS, 2, 1, 0).starts(2).pins(1),
+    // Above the play it replaces: the draw and the Action.
+    row(id::ENCHANTRESS, 1, 2, 0).starts(2).pins(1),
     // The Curse of a purchase, over the gain window: the window again, and the gain.
     row(id::SWAMP_HAG, 1, 1, 0).on_gain(2).starts(2).pins(1),
     // As Band of Misfits: the ask, whose answer is the play in place, a level of its own.
@@ -2338,7 +2338,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 273, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 276, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2600,6 +2600,14 @@ mod tests {
             "Moneylender trashes",
             "Moneylender plan",
             "Moneylender cont",
+            "Lighthouse plan",
+            "Lighthouse starts",
+            "Enchantress plan",
+            "Enchantress cont",
+            "Enchantress starts",
+            "Swamp Hag plan",
+            "Swamp Hag cont",
+            "Swamp Hag starts",
             "Overlord plan",
             "Overlord cont",
             "Poacher cont",
@@ -3933,8 +3941,17 @@ mod tests {
     fn nothing_that_hears_a_gold_draws_or_discards() {
         // Watchtower moves the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
         // card, Collection an Action. Sewers draws nothing itself, but the Rats it trashes from the
-        // hand does, which `moved_bound` counts a level each.
-        let known = [id::MARKET_SQUARE, id::WATCHTOWER, id::TOMB, id::HAGGLER, id::HOARD, id::COLLECTION, id::SEWERS];
+        // hand does, which `moved_bound` counts a level each. Swamp Hag gives a Curse for a card bought.
+        let known = [
+            id::MARKET_SQUARE,
+            id::WATCHTOWER,
+            id::TOMB,
+            id::HAGGLER,
+            id::HOARD,
+            id::COLLECTION,
+            id::SEWERS,
+            id::SWAMP_HAG,
+        ];
         let moves = [When::Gain, When::Trash, When::Discard];
         let hears = |c: CardId| {
             let others = |imp: Impl| {
