@@ -6,6 +6,9 @@
 //!   play of a Liaison by that player is left that no answer closed (a Royal Carriage replays the
 //!   Liaison before the first play's answer), Trappers' Lodge once the player gained a card in the
 //!   turn, the other two to the turn's player, once.
+//! - An Ally that hears each play opens windows of its own, which ask nothing about the Tavern mat: a
+//!   Royal Carriage or a Coin of the Realm is offered once after each Action, and the play a Royal
+//!   Carriage makes again brings no second offer.
 //! - Cave Dwellers: each Favor discards the card named and draws one card, once.
 //! - Circle of Witches: a Liaison played from the Action phase by a player with three Favors offers
 //!   it; taken up, the other player gains one Curse while there is one.
@@ -73,7 +76,13 @@ pub(super) struct FavorRecord {
     /// The plays of a Liaison by each player since the last decision of a phase, less those at which
     /// Circle of Witches was offered and the player took it or closed the window.
     unanswered: [i64; Player::COUNT],
+    /// The Actions each player played since the last decision of a phase, those a Royal Carriage made
+    /// again apart, less the windows closed that offered a card of `AFTER_AN_ACTION`.
+    uncalled: [i64; Player::COUNT],
 }
+
+/// The cards on the Tavern mat called right after an Action.
+const AFTER_AN_ACTION: [CardId; 2] = [id::ROYAL_CARRIAGE, id::COIN_OF_THE_REALM];
 
 fn gain_of(e: &Entry) -> Option<(Player, CardId)> {
     match e {
@@ -101,6 +110,12 @@ fn ones(log: &[Entry], p: Player, of: Verb) -> usize {
     log.iter().filter(one).count()
 }
 
+/// Whether a window asks in `s` and offers `c`.
+fn offered(s: &State, c: CardId) -> bool {
+    let window = |d: Decision| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1));
+    s.decision().is_some_and(window) && s.legal().contains(Choice::Card(c))
+}
+
 impl FavorRecord {
     pub(super) fn of(s: &State) -> Option<FavorRecord> {
         let ally = s.landscapes.ids.as_slice().iter().find(|&&c| info(c).types.has(Types::ALLY));
@@ -111,6 +126,7 @@ impl FavorRecord {
             kept: Vec::new(),
             shuffled: false,
             unanswered: [0; Player::COUNT],
+            uncalled: [0; Player::COUNT],
         })
     }
 
@@ -147,15 +163,20 @@ impl FavorRecord {
         log: &[Entry],
         own: usize,
     ) -> Option<String> {
-        let liaison = |c: CardId| before.slot_of(c).is_some_and(|k| before.types_of(k).has(Types::LIAISON));
+        let of = |c: CardId, t| i64::from(before.slot_of(c).is_some_and(|k| before.types_of(k).has(t)));
         for e in log {
             match *e {
-                Entry::Played { player, card, .. } if liaison(card) => self.unanswered[player.index()] += 1,
+                Entry::Played { player, card, .. } => {
+                    self.unanswered[player.index()] += of(card, Types::LIAISON);
+                    self.uncalled[player.index()] += of(card, Types::ACTION);
+                }
                 _ => {}
             }
         }
         let answers = c == Choice::Stop || c == Choice::Card(self.ally);
         self.unanswered[d.subject.index()] -= i64::from(answers && self.offers(before));
+        let closes = c == Choice::Stop || c == Choice::Card(id::ROYAL_CARRIAGE);
+        self.uncalled[d.subject.index()] -= i64::from(closes && AFTER_AN_ACTION.iter().any(|&c| offered(before, c)));
         let wrong = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(card)) if card == self.ally => {
                 self.offered_twice(before, s, d).or_else(|| self.bought(before, s, d.subject, log))
@@ -173,7 +194,7 @@ impl FavorRecord {
         let wrong = wrong.or_else(|| self.not_kept(before, s, log, own)).or_else(|| self.not_due(s));
         self.shuffled = false;
         if s.decision().is_none_or(|d| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 0))) {
-            self.unanswered = [0; Player::COUNT];
+            (self.unanswered, self.uncalled) = Default::default();
         }
         if s.turn.number != before.turn.number || s.result.is_some() {
             self.kept.clear();
@@ -182,13 +203,16 @@ impl FavorRecord {
     }
 
     fn offers(&self, s: &State) -> bool {
-        let window = |d: Decision| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1));
-        s.decision().is_some_and(window) && s.legal().contains(Choice::Card(self.ally))
+        offered(s, self.ally)
     }
 
     /// The Ally offered to a player who has no moment of it.
     fn not_due(&self, s: &State) -> Option<String> {
         let p = s.decision()?.subject;
+        let called = AFTER_AN_ACTION.into_iter().find(|&c| offered(s, c));
+        if let Some(c) = called.filter(|_| self.uncalled[p.index()] <= 0) {
+            return Some(format!("{p:?} is offered {} with no Action left to call it after", c.name()));
+        }
         let due = match self.ally {
             id::CIRCLE_OF_WITCHES => self.unanswered[p.index()] > 0,
             id::TRAPPERS_LODGE => !self.gained[p.index()].is_empty(),
@@ -393,6 +417,21 @@ mod tests {
                 ("was not offered", |g, _| g.step(Choice::Stop)),
                 ("with nothing to take it up at", |_, log| log.clear()),
             ],
+        );
+
+        // With one Royal Carriage called, the other is offered after the Underling alone, and not
+        // after the play the first makes again.
+        let k = Kingdom::from_names(&["Underling", "Royal Carriage"], &["Circle of Witches"]).expect("runs");
+        let mut g = Game::of(k, Rules::default(), 43);
+        g.set_favors(P0, 0);
+        (0..2).for_each(|_| g.to_mat(P0, id::ROYAL_CARRIAGE));
+        g.arrange(P0, &[id::UNDERLING, id::UNDERLING], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        finds(
+            "a Royal Carriage",
+            g,
+            &[card(id::UNDERLING), card(id::ROYAL_CARRIAGE)],
+            &[("with no Action left", |_, log| log.clear())],
         );
 
         let mut g = game("Trappers' Lodge");

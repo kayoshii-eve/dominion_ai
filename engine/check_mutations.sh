@@ -3384,7 +3384,7 @@ expect favor_record_passes_a_second_curse "test result: FAILED" \
   "edit src/selfcheck/favors.rs 's/ \|\| second\)/)/; s/let second = /let _second = /'" \
   "the_favor_record_reports_an_effect_that_does_not_happen"
 expect favor_record_forgets_the_plays_of_a_liaison "test result: FAILED" \
-  "edit src/selfcheck/favors.rs 's/self\.unanswered\[player\.index\(\)\] \+= 1/self.unanswered[player.index()] = 1/'" \
+  "edit src/selfcheck/favors.rs 's/self\.unanswered\[player\.index\(\)\] \+= of/self.unanswered[player.index()] = of/'" \
   "circle_of_witches_is_offered_for_each_play_of_a_replayed_liaison"
 expect favor_record_takes_any_offer_of_the_ally "test result: FAILED" \
   "edit src/selfcheck/favors.rs 's/\(!due && self\.offers\(s\)\)/(!due \&\& false \&\& self.offers(s))/'" \
@@ -3392,6 +3392,9 @@ expect favor_record_takes_any_offer_of_the_ally "test result: FAILED" \
 expect a_boon_stays_open_under_cave_dwellers "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/self\.unended = self\.close\(s, false\)\.err\(\);//'" \
   "cave_dwellers_after_a_boon_at_the_start_of_a_turn_has_its_own_discard"
+expect favor_record_takes_any_call_from_the_mat "test result: FAILED" \
+  "edit src/selfcheck/favors.rs 's/called\.filter\(\|_\| self\.uncalled/called.filter(|_| false \&\& self.uncalled/'" \
+  "the_favor_record_reports_an_effect_that_does_not_happen"
 
 if [[ $list == yes ]]; then
   exit 0
