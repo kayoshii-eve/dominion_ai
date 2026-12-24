@@ -117,7 +117,8 @@ mod tests {
     const AGAIN: Option<(Player, Asker, u8)> = Some((P0, Asker::Card(id::CAVE_DWELLERS), 1));
 
     fn game(piles: &[&str]) -> Game {
-        let k = Kingdom::from_names(&[&["Underling"], piles].concat(), &["Cave Dwellers"]).expect("cards the loop runs");
+        let k =
+            Kingdom::from_names(&[&["Underling"], piles].concat(), &["Cave Dwellers"]).expect("cards the loop runs");
         let mut g = Game::of(k, Rules::default(), 19);
         g.set_favors(P1, 0);
         g

@@ -66,7 +66,8 @@ mod tests {
     fn a_game_has_one_ally_exactly_when_it_has_a_liaison() {
         let start = |k: &Kingdom| k.start(Rules::default(), &mut crate::chance::Rng::new(3));
         let made = |piles: &[&str], l: &[&str]| Kingdom::from_names(piles, l).expect("a kingdom that can be completed");
-        let refused = |k: &Kingdom, c: CardId| assert!(matches!(start(k), Err(SetupError::Ally { card, .. }) if card == c));
+        let refused =
+            |k: &Kingdom, c: CardId| assert!(matches!(start(k), Err(SetupError::Ally { card, .. }) if card == c));
         refused(&made(&["Underling"], &[]), id::UNDERLING);
         refused(&made(&["Village"], &["Cave Dwellers"]), id::CAVE_DWELLERS);
         let two = Kingdom::from_names(&["Underling"], &["Cave Dwellers", "Coastal Haven"]);

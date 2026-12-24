@@ -7,8 +7,7 @@ pub(crate) struct TrappersLodge;
 
 impl Behavior for TrappersLodge {
     const ID: CardId = id::TRAPPERS_LODGE;
-    const TRIGGERS: &'static [Trigger<Self>] =
-        &[Trigger { when: When::Gain, live: Live::Table, optional: true, fire }];
+    const TRIGGERS: &'static [Trigger<Self>] = &[Trigger { when: When::Gain, live: Live::Table, optional: true, fire }];
     const WANTS: Option<WantsFn> = Some(|s, f| f.lies && s.favors(f.player) > 0);
 }
 
@@ -28,7 +27,8 @@ mod tests {
     const LODGE: Choice = Choice::Card(id::TRAPPERS_LODGE);
 
     fn game(piles: &[&str]) -> Game {
-        let k = Kingdom::from_names(&[&["Underling"], piles].concat(), &["Trappers' Lodge"]).expect("cards the loop runs");
+        let k =
+            Kingdom::from_names(&[&["Underling"], piles].concat(), &["Trappers' Lodge"]).expect("cards the loop runs");
         Game::of(k, Rules::default(), 29)
     }
 

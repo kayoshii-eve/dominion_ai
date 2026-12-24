@@ -57,7 +57,8 @@ mod tests {
     const HAVEN: Choice = Choice::Card(id::COASTAL_HAVEN);
 
     fn game(piles: &[&str]) -> Game {
-        let k = Kingdom::from_names(&[&["Underling"], piles].concat(), &["Coastal Haven"]).expect("cards the loop runs");
+        let k =
+            Kingdom::from_names(&[&["Underling"], piles].concat(), &["Coastal Haven"]).expect("cards the loop runs");
         Game::of(k, Rules::default(), 37)
     }
 
