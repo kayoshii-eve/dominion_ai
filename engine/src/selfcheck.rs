@@ -8154,18 +8154,81 @@ mod tests {
     /// What the self-check says of `turns` turns from `g` in which each card of `wanted` is chosen,
     /// in order, at the first decision that offers it, and `Mode(0)`, `Stop` or the first choice at the others.
     fn said(g: kit::Game, wanted: &[CardId], turns: u16) -> Option<String> {
+        let wanted: Vec<Choice> = wanted.iter().map(|&c| kit::card(c)).collect();
+        told(g, &wanted, turns)
+    }
+
+    /// `said`, with the wanted choices whatever they are. A failure of the self-check is told also
+    /// when the game it spoiled offered not all of them.
+    fn told(g: kit::Game, wanted: &[Choice], turns: u16) -> Option<String> {
         let (mut ahead, mut left, mut choices) = (g, wanted.iter().peekable(), Vec::new());
         while ahead.s.result.is_none() && ahead.s.turn.number < g.s.turn.number + turns {
             let legal = ahead.legal();
-            let next = left.next_if(|&&c| legal.contains(&kit::card(c))).map(|&c| kit::card(c));
+            let next = left.next_if(|&c| legal.contains(c)).copied();
             let others = [Choice::Mode(0), Choice::Stop, legal[0]];
             let c = next.or_else(|| others.into_iter().find(|c| legal.contains(c))).expect("a legal choice");
             choices.push(c);
             ahead.step(c);
         }
-        assert_eq!(left.next(), None, "{wanted:?}: every card is offered");
         let (game, _) = checked(g, &choices, turns);
-        game.failure.clone().map(|f| f.1).or_else(|| game.trash_differs(&ahead.s))
+        let failure = game.failure.clone().map(|f| f.1).or_else(|| game.trash_differs(&ahead.s));
+        if failure.is_none() {
+            assert_eq!(left.next(), None, "{wanted:?}: every choice is offered");
+        }
+        failure
+    }
+
+    /// A Forum's Buy is read when its gain window reaches it, whenever that is: at the start of a
+    /// turn, or a step after the gain. The other player's brings nobody one.
+    #[test]
+    fn a_forum_s_buy_is_counted_when_it_comes() {
+        let k = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("cards the loop runs");
+        let (transmogrify, smithy, forum, copper) = (id::TRANSMOGRIFY, id::SMITHY, id::FORUM, id::COPPER);
+        let mut g = fated(k(&["Transmogrify", "Forum", "Smithy"]), &[transmogrify], &[], &[]);
+        let deck = [&[smithy][..], &[copper; 11]].concat();
+        g.arrange(kit::P0, &[transmogrify], &deck, &[], &[]);
+        // With no money the other player buys nothing that P0 is to choose.
+        g.arrange(kit::P1, &[id::ESTATE; 5], &[id::CURSE; 8], &[], &[]);
+        assert_eq!(said(g, &[transmogrify, transmogrify, smithy, forum], 3), None, "gained as a turn starts");
+        let hand = [id::HIGHWAY, id::GROOM];
+        let mut g = fated(k(&["Highway", "Groom", "Forum"]), &hand, &[], &[]);
+        g.ask_everything();
+        assert_eq!(said(g, &[id::HIGHWAY, id::GROOM, forum], 1), None, "a window that asks");
+        let mut g = fated(k(&["Swindler", "Forum"]), &[id::SWINDLER], &[], &[]);
+        g.arrange(kit::P1, &[copper; 5], &[id::DUCHY; 6], &[], &[]);
+        assert_eq!(said(g, &[id::SWINDLER, forum], 1), None, "the other player's");
+    }
+
+    /// The Engineer a Throne Room played trashes itself while the Room goes on: it is no play a
+    /// Royal Carriage can call, so the Carriage called then plays the Throne Room.
+    #[test]
+    fn an_engineer_that_trashed_itself_is_no_play_to_call() {
+        let k = Kingdom::from_names(&["Engineer", "Throne Room", "Royal Carriage", "Village"], &[]);
+        let (engineer, village, throne) = (id::ENGINEER, id::VILLAGE, id::THRONE_ROOM);
+        let mut g = kit::Game::of(k.expect("cards the loop runs"), Rules::default(), 17);
+        g.arrange(kit::P0, &[village, engineer, engineer, throne], &[id::COPPER; 12], &[], &[]);
+        g.to_mat(kit::P0, id::ROYAL_CARRIAGE);
+        g.action_phase();
+        let (silver, keep, trash) = (kit::card(id::SILVER), Choice::Mode(0), Choice::Mode(1));
+        let first = [kit::card(village), Choice::Stop, kit::card(engineer), silver, keep, Choice::Stop];
+        let second = [kit::card(throne), kit::card(engineer), silver, trash, silver, silver];
+        let wanted = [&first[..], &second, &[kit::card(id::ROYAL_CARRIAGE)]].concat();
+        assert_eq!(told(g, &wanted, 1), None);
+    }
+
+    /// An Engineer offers no card that costs more than four, or Debt, or a Potion, and a trash of
+    /// itself brings a second gain, also inside a Throne Room.
+    #[test]
+    fn an_engineer_s_gains_are_judged() {
+        let (engineer, throne) = (id::ENGINEER, id::THRONE_ROOM);
+        let k = Kingdom::from_names(&["Engineer", "Throne Room", "Transmute"], &[]).expect("cards the loop runs");
+        let (silver, trash) = (kit::card(id::SILVER), Choice::Mode(1));
+        let alone = [kit::card(engineer), silver, trash, silver];
+        let thrown = [kit::card(throne), kit::card(engineer), silver, trash, silver, silver];
+        for (hand, wanted) in [(&[engineer][..], &alone[..]), (&[throne, engineer], &thrown)] {
+            let g = fated(k, hand, &[], &[]);
+            assert_eq!(told(g, wanted, 1), None, "{hand:?}");
+        }
     }
 
     /// `P0` with these cards over Coppers, and the Boons and Hexes to come.
