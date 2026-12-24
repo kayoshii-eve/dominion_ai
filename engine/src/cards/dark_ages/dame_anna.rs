@@ -320,8 +320,7 @@ mod tests {
         assert_eq!((g.count(Loc::Discard(P0), id::VILLAGE), g.size(Loc::Discard(P1))), (2, 4));
 
         let mut g = twice(id::SIR_MICHAEL, &[], &[id::GOLD, id::SILVER, id::COPPER, id::COPPER, id::COPPER]);
-        g.step(card(id::SILVER));
-        g.step(card(id::GOLD));
+        g.step(card(id::SILVER)); // the Gold is the one card left to pick after it
         assert_eq!((g.size(Loc::Hand(P1)), g.size(Loc::Discard(P1))), (3, 6), "the second finds three in hand");
     }
 
