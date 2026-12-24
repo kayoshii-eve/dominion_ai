@@ -67,10 +67,14 @@ use listeners::ListenerRecord;
 pub use listeners::Listeners;
 #[path = "selfcheck/moved.rs"]
 mod moved;
+#[path = "selfcheck/moved_b.rs"]
+mod moved_b;
 use mats::MatRecord;
 pub use mats::Mats;
 pub use moved::MovedOn;
 use moved::MovedRecord;
+pub use moved_b::MovedB;
+use moved_b::MovedBRecord;
 use names::NameRecord;
 pub use owned::Owned;
 use owned::OwnedRecord;
@@ -405,7 +409,9 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 279] = joined(
+pub const EVERY_CARD: [&str; 285] = joined(&EVERY_CARD_BUT_MOVED_B, &MOVED_B);
+
+const EVERY_CARD_BUT_MOVED_B: [&str; 279] = joined(
     &joined::<273>(
         &joined::<270>(
             &joined::<263>(&joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED), &COLUMNS),
@@ -711,6 +717,13 @@ const VILLAGES: [&str; 7] = ["Bridge", "Mining Village", "Nomads", "Border Villa
 /// the deck beside every listener on a gain and those that act on the moved card itself.
 pub const MOVED_POOL: [&str; 93] = joined(&joined::<90>(&LISTENER_POOL, &["Groom"]), &MOVED);
 
+/// `INTRIGUE_POOL`, the cards of `MOVED_B` and those they act beside that it lacks: pool 75.
+pub const MOVED_B_POOL: [&str; 89] = joined(&joined::<83>(&INTRIGUE_POOL, &MOVED_B), &MOVED_B_PARTNERS);
+
+/// Cards that use the card just gained.
+const MOVED_B: [&str; 6] = ["Ghost Town", "Night Watchman", "Tracker", "Way of the Seal", "Travelling Fair", "Tiara"];
+const MOVED_B_PARTNERS: [&str; 6] = ["Watchtower", "Den of Sin", "Tunnel", "Haggler", "Highway", "Hoard"];
+
 /// The pool numbered `n`, which up to 35 is its size: the base set alone (26), the first `n` of
 /// `KINGDOM_CARDS`, from the 29 of the probe unit that ran Caravan, Outpost and Possession, all of
 /// them and Way of the Mouse (34, `WAY_POOL`), those and Inheritance (35, `EVENT_POOL`), those and
@@ -774,6 +787,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         62 => Some(&WAYS_B_POOL),
         63 => Some(&VILLAGE_POOL),
         64 => Some(&MOVED_POOL),
+        75 => Some(&MOVED_B_POOL),
         65 => Some(&COLUMN_POOL),
         66 => Some(&OWNED_POOL),
         67 => Some(&DEBT_POOL),
@@ -882,6 +896,7 @@ pub struct Report {
     pub landmarks: Landmarks,
     pub listeners: Listeners,
     pub moved: MovedOn,
+    pub moved_b: MovedB,
     pub owned: Owned,
 }
 
@@ -1003,7 +1018,7 @@ impl DruidRecord {
             due: 0,
             wrong: None,
             deck_swamps: 0,
-            deck_used: [id::BARD, id::IDOL, id::PIXIE, id::FOOL].iter().any(|&c| s.slot_of(c).is_some()),
+            deck_used: [id::BARD, id::IDOL, id::PIXIE, id::FOOL, id::TRACKER].iter().any(|&c| s.slot_of(c).is_some()),
         })
     }
 
@@ -2050,7 +2065,7 @@ impl TurnCounts {
 /// (`docs/rules/cards/menagerie.md`), and Outpost owes none. Haven is not here: it owes one card
 /// back to the hand for each card it sets aside. Amulet
 /// owes a choice (`docs/rules/cards/adventures.md`).
-const OWING: [(CardId, [i64; 5]); 19] = [
+const OWING: [(CardId, [i64; 5]); 20] = [
     // Cobbler owes a gain to the hand, counted as its choice is made (`OwedRecord::see`).
     (id::COBBLER, [0, 0, 0, 0, 0]),
     (id::RAIDER, [0, 0, 3, 0, 0]),
@@ -2071,6 +2086,7 @@ const OWING: [(CardId, [i64; 5]); 19] = [
     // Its effect is a choice, counted as the window takes it (`OwedRecord::see`).
     (id::AMULET, [0, 0, 0, 0, 0]),
     (id::DEN_OF_SIN, [0, 0, 0, 2, 0]),
+    (id::GHOST_TOWN, [1, 0, 0, 1, 0]),
     // Projects: each owes this at every start of its owner's turn after the one that bought it
     // (`docs/rules/cards/renaissance.md`).
     (id::BARRACKS, [1, 0, 0, 0, 0]),
@@ -2194,12 +2210,12 @@ impl OwedRecord {
     /// possessed turn goes to the possessor, so it changes neither hand nor discard pile of the
     /// player of the turn.
     fn see(&mut self, s: &State, (kind, number): (TurnKind, u16), play: Option<Me>, d: Decision, c: Choice) {
-        if let (Asker::Card(by @ (id::THRONE_ROOM | id::KINGS_COURT | id::KINGS_CACHE)), 0, Choice::Card(card)) =
-            (d.kind.asker, d.kind.step, c)
+        if let (Asker::Card(by @ (id::THRONE_ROOM | id::KINGS_COURT | id::KINGS_CACHE)), 0, Choice::Card(card))
+        | (Asker::Card(by @ id::TIARA), 2, Choice::Card(card)) = (d.kind.asker, d.kind.step, c)
         {
-            let times = if by == id::THRONE_ROOM { 2 } else { 3 };
+            let times = if matches!(by, id::THRONE_ROOM | id::TIARA) { 2 } else { 3 };
             let in_place = play.is_some_and(|me| !matches!(me.this, This::InPlay(_)));
-            if by != id::KINGS_CACHE {
+            if !matches!(by, id::KINGS_CACHE | id::TIARA) {
                 self.picks.push((card, in_place, times - 1));
             }
             // Tactician is left out: whether a play of it owes is read from the next act.
@@ -2282,7 +2298,7 @@ impl OwedRecord {
                 Act::ToDiscard(gained(card))
             }
             (Asker::Card(id::ENLARGE | id::CATACOMBS | id::SQUIRE), 1, Choice::Card(card)) if own => {
-                if card == id::DEN_OF_SIN {
+                if matches!(card, id::DEN_OF_SIN | id::GHOST_TOWN | id::NIGHT_WATCHMAN) {
                     Act::ToHand
                 } else {
                     Act::ToDiscard(gained(card))
@@ -3350,8 +3366,13 @@ fn has_landscape(s: &State, c: CardId) -> bool {
 
 /// The Heirloom each kingdom card brings (Dominion-Nocturne-Rules p.2, p.7), written out here
 /// apart from the cards' own declarations, which setup reads.
-const HEIRLOOMS: [(CardId, CardId); 4] =
-    [(id::POOKA, id::CURSED_GOLD), (id::SHEPHERD, id::PASTURE), (id::PIXIE, id::GOAT), (id::FOOL, id::LUCKY_COIN)];
+const HEIRLOOMS: [(CardId, CardId); 5] = [
+    (id::POOKA, id::CURSED_GOLD),
+    (id::SHEPHERD, id::PASTURE),
+    (id::PIXIE, id::GOAT),
+    (id::FOOL, id::LUCKY_COIN),
+    (id::TRACKER, id::POUCH),
+];
 
 /// The cards a game starts with: each player 3 Estates and 7 Coppers, a Copper replaced by each
 /// Heirloom of the kingdom; the other Coppers of the 60 in the pile; no Heirloom in the Supply,
@@ -3814,6 +3835,7 @@ pub(crate) fn plays_picked(by: CardId, step: u8) -> Option<u8> {
         // Events: Toil from the hand, March from the discard pile, Gamble the card just put there.
         (id::TOIL | id::MARCH, 0) | (id::GAMBLE, 1) => Some(1),
         (id::KINGS_CACHE | id::KINGS_COURT, 0) => Some(3),
+        (id::TIARA, 2) => Some(2),
         _ => None,
     }
 }
@@ -4698,6 +4720,7 @@ impl Report {
             landmarks,
             listeners,
             moved,
+            moved_b,
             owned,
         } = later;
         self.games += games;
@@ -4745,6 +4768,7 @@ impl Report {
         self.landmarks.absorb(&landmarks);
         self.listeners.absorb(&listeners);
         self.moved.absorb(&moved);
+        self.moved_b.absorb(&moved_b);
         self.owned.absorb(&owned);
     }
 
@@ -4972,6 +4996,10 @@ impl fmt::Display for Report {
                 "moved games={} trashed={} onto_deck={} on_deck_already={} tunnels={} shown={} dens={}",
                 on.games, on.trashed, on.decked, on.stayed, on.tunnels, on.shown, on.dens
             )?;
+        }
+        let on = &self.moved_b;
+        if on.games > 0 {
+            writeln!(f, "moved_b games={} asked={} onto_deck={} again={}", on.games, on.asked, on.decked, on.again)?;
         }
         let o = &self.overlords;
         if o.played_games > 0 || o.bought > 0 {
@@ -5800,6 +5828,7 @@ struct Game {
     triggers: Option<TriggerRecord>,
     listeners: Option<ListenerRecord>,
     moved: Option<MovedRecord>,
+    moved_b: Option<MovedBRecord>,
     owned: Option<OwnedRecord>,
     villages: villages::VillageRecord,
     allies: Option<AlliesRecord>,
@@ -5993,6 +6022,7 @@ impl Game {
             triggers: TriggerRecord::of(s),
             listeners: ListenerRecord::of(s),
             moved: MovedRecord::of(s),
+            moved_b: MovedBRecord::of(s),
             owned: OwnedRecord::of(s),
             villages: Default::default(),
             allies: AlliesRecord::of(s),
@@ -6081,6 +6111,9 @@ impl Game {
             if let Some(r) = &mut self.moved {
                 r.see(s, d, c);
             }
+            if let Some(r) = &mut self.moved_b {
+                r.see(s, d, c);
+            }
             if let Some(r) = &mut self.owned {
                 r.see(d, c);
             }
@@ -6113,6 +6146,7 @@ impl Game {
             || self.triggers.is_some()
             || self.listeners.is_some()
             || self.moved.is_some()
+            || self.moved_b.is_some()
             || self.owned.is_some()
             || self.allies.is_some()
             || villages::VillageRecord::reads_moves(s);
@@ -6351,6 +6385,9 @@ impl Game {
             let logs = [log.clone(), watched.journal.in_order_seen_by(Player::P1)];
             self.failure = r.differs(&before, s, d, &logs).map(|e| (Failure::Invariant, e));
         }
+        if let (None, Some(r)) = (&self.failure, &mut self.moved_b) {
+            self.failure = r.differs(&before, s, &log).map(|e| (Failure::Invariant, e));
+        }
         if let (None, Some(r)) = (&self.failure, &mut self.owned) {
             let token = self.tokens.at_cleanup;
             let step = owned::Step { before: &before, s, d, c, log: &log, own, token, gifts };
@@ -6543,6 +6580,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(t) = &game.moved {
             r.moved.absorb(&t.counts);
+        }
+        if let Some(t) = &game.moved_b {
+            r.moved_b.absorb(&t.counts);
         }
         for (c, n) in game.plays {
             *r.plays.entry(c).or_default() += n;
@@ -10539,9 +10579,9 @@ mod tests {
         let called = [id::RATCATCHER];
         let all = OWING.map(|(c, _)| (c, 1));
         let full = Counters { hand: 8, ..at };
-        // Two coins of the seven pay Debt, and one Ratcatcher is called: 8 + 20 - 6 - 1 cards.
+        // Two coins of the seven pay Debt, and one Ratcatcher is called: 8 + 21 - 6 - 1 cards.
         let now = Counters {
-            actions: 4,
+            actions: 5,
             buys: 6,
             coins: 5,
             debt: 1,
@@ -10549,8 +10589,8 @@ mod tests {
             villagers: 0,
             minus_card: false,
             minus_coin: false,
-            hand: 21,
-            to_draw: 3,
+            hand: 22,
+            to_draw: 2,
             tavern: 1,
         };
         assert_eq!(opened(&all, &called, Counters { to_draw: 20, ..full }, now), None);

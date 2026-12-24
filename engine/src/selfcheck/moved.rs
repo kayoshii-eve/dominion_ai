@@ -103,6 +103,11 @@ impl MovedRecord {
                 let Some(card) = about(s) else { return };
                 self.answer = Some(if to == 0 { Answer::Trash(p, card) } else { Answer::Deck(p, card) });
             }
+            // The yes of the other cards that put a gained card on the deck (`MovedBRecord`).
+            (Asker::Card(id::TRACKER | id::WAY_OF_THE_SEAL | id::TRAVELLING_FAIR | id::TIARA), _, Choice::Mode(1)) => {
+                let Some(card) = about(s) else { return };
+                self.answer = Some(Answer::Deck(p, card));
+            }
             (Asker::Turn(_), 1, _) if s.legal().contains(Choice::Card(id::TUNNEL)) => {
                 self.unasked[p.index()] -= 1;
                 self.counts.tunnels += 1;

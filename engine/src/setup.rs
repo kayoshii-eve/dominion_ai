@@ -206,7 +206,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 331] = [
+const RUNS: [Runs; 338] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -849,6 +849,19 @@ const RUNS: [Runs; 331] = [
     row(id::ACTING_TROUPE, 2, 0, 0).trashes(1),
     // An Event: the gain over the second ask.
     row(id::BALL, 0, 0, 0),
+    // The cards that use the card just gained. Over a gain window: the ask, whose answer is the
+    // move.
+    row(id::GHOST_TOWN, 0, 0, 0).starts(3).pins(1),
+    // The look, its closing frame and the pick; the discard over `Arrange`, then the ask.
+    row(id::NIGHT_WATCHMAN, 3, 3, 0),
+    row(id::POUCH, 2, 0, 0),
+    // The coin and the receipt; the Boon's frames as Bard's.
+    row(id::TRACKER, 2, 4, 0).trashes(1).on_gain(2),
+    row(id::WAY_OF_THE_SEAL, 1, 0, 0).on_gain(2),
+    // An Event: the Buys.
+    row(id::TRAVELLING_FAIR, 1, 0, 0).on_gain(2),
+    // The Buy and the ask; the answer is the play.
+    row(id::TIARA, 2, 1, 0).pins(1).on_gain(2),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -2307,6 +2320,7 @@ mod tests {
             id::CONCLAVE,
             id::ESTATE,
             id::WAY_OF_THE_MOUSE,
+            id::TIARA,
         ];
         for c in (0..crate::CARD_COUNT as u16).map(CardId) {
             if Impl::of(c).is_some_and(Impl::plays_cards) {
@@ -2371,7 +2385,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 279, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 285, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2399,6 +2413,11 @@ mod tests {
         use crate::selfcheck::kit::{card, Game};
         for r in RUNS.iter().filter(|r| Impl::of(r.card).is_some_and(|i| i.each_frames() > 0)) {
             let name = r.card.name();
+            if info(r.card).types.has(Types::WAY) || info(r.card).types.has(Types::EVENT) {
+                // A landscape that registers on the gains: its scenes are in `selfcheck/moved_b.rs`.
+                assert!(r.on_gain > 0, "{name}: no on_gain");
+                continue;
+            }
             let mut g = Game::new(&[name]);
             g.arrange(P0, &[r.card, id::COPPER], &[id::COPPER; 5], &[], &[]);
             g.action_phase();
@@ -2486,6 +2505,7 @@ mod tests {
                 _ if r.card == id::POTION => vec!["Possession"],
                 _ if r.card == id::ESTATE => vec!["Village"],
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
+                _ if r.card == id::POUCH => vec!["Tracker"],
                 _ if r.card == id::GOAT => vec!["Pixie"],
                 _ if r.card == id::LUCKY_COIN => vec!["Fool"],
                 _ if r.card == id::PASTURE => vec!["Shepherd"],
@@ -2555,6 +2575,7 @@ mod tests {
                 Class::Kingdom => vec![r.card.name()],
                 _ if r.card == id::POTION => vec!["Possession"],
                 _ if r.card == id::CURSED_GOLD => vec!["Pooka"],
+                _ if r.card == id::POUCH => vec!["Tracker"],
                 _ if r.card == id::GOAT => vec!["Pixie"],
                 _ if r.card == id::LUCKY_COIN => vec!["Fool"],
                 _ if r.card == id::PASTURE => vec!["Shepherd"],
@@ -3029,6 +3050,16 @@ mod tests {
             "Sewers trashes",
             "Acting Troupe trashes",
             "Acting Troupe plan",
+            "Night Watchman cont",
+            "Pouch plan",
+            "Tracker trashes",
+            "Tracker plan",
+            "Tracker cont",
+            "Way of the Seal on_gain",
+            "Way of the Seal plan",
+            "Travelling Fair on_gain",
+            "Travelling Fair plan",
+            "Tiara cont",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -3168,7 +3199,7 @@ mod tests {
     }
 
     /// The ceiling under the conservative rule, run through the bound functions, is what
-    /// `capacity.py` reports (471 records, 477 frames). `STACK_CAP` holds the frames.
+    /// `capacity.py` reports (471 records, 478 frames). `STACK_CAP` holds the frames.
     /// `IN_PLAY_CAP` is below the records by decision: a game of the real rows needs far fewer
     /// (`no_legal_kingdom_of_the_accepted_cards_passes_a_capacity`).
     #[test]
@@ -3178,7 +3209,7 @@ mod tests {
         let records = k.pinned_bound_in(&table) + BEYOND.0;
         let frames = k.stack_bound_in(&table, |c| cards.contains(&c)) + BEYOND.1;
         println!("ceiling: {records} records, {frames} frames (caps {IN_PLAY_CAP}, {STACK_CAP})");
-        assert_eq!((records, frames), (471, 477), "capacity.py's full-game need");
+        assert_eq!((records, frames), (471, 478), "capacity.py's full-game need");
         assert!(frames <= STACK_CAP, "{frames} frames pass STACK_CAP {STACK_CAP}");
     }
 
@@ -3224,7 +3255,7 @@ mod tests {
             RUNS.iter().filter(|r| is_pile(r.card) && !acts_each_time(r.card)).max_by_key(|r| f(r)).expect("rows").card
         };
         let mut listeners = vec![deepest_own(|r| r.on_trash), deepest_own(|r| r.on_gain)];
-        listeners.extend(RUNS.iter().map(|r| r.card).filter(|&c| acts_each_time(c)));
+        listeners.extend(RUNS.iter().map(|r| r.card).filter(|&c| is_pile(c) && acts_each_time(c)));
         // The widest trash of a hand: the listeners and the piles whose copies have own triggers,
         // then any others; outside the piles, the Way's card, Cursed Gold and Will-o'-Wisp.
         let mut widest: Vec<CardId> = RUNS.iter().filter(|r| is_pile(r.card)).map(|r| r.card).collect();
@@ -3236,7 +3267,9 @@ mod tests {
             let in_piles = widest.trash_bound(&RUNS, r);
             in_piles + if r.trashes == HAND { outside_piles } else { 0 }
         };
-        let gain = accepted(&listeners).gain_bound(&RUNS);
+        // A landscape that listens adds its frames to those of the piles.
+        let beside = RUNS.iter().filter(|r| !is_pile(r.card) && acts_each_time(r.card)).map(|r| r.on_gain);
+        let gain = accepted(&listeners).gain_bound(&RUNS) + beside.sum::<usize>();
 
         let mut piles: Vec<(usize, CardId)> =
             RUNS.iter().filter(|r| is_pile(r.card)).map(|r| (r.pins * size(r.card), r.card)).collect();
@@ -3445,6 +3478,7 @@ mod tests {
             (58, &crate::selfcheck::LISTENER_POOL[..]),
             (63, &crate::selfcheck::VILLAGE_POOL),
             (64, &crate::selfcheck::MOVED_POOL),
+            (75, &crate::selfcheck::MOVED_B_POOL),
             (0, &crate::selfcheck::EVERY_CARD),
         ];
         for (n, pool) in pools {
@@ -3960,6 +3994,8 @@ mod tests {
         // card, Collection an Action. Sewers draws nothing itself, but the Rats it trashes from the
         // hand does, which `moved_bound` counts a level each.
         let known = [id::MARKET_SQUARE, id::WATCHTOWER, id::TOMB, id::HAGGLER, id::HOARD, id::COLLECTION, id::SEWERS];
+        // These four only put the gained card on the deck.
+        let onto = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA];
         let moves = [When::Gain, When::Trash, When::Discard];
         let hears = |c: CardId| {
             let others = |imp: Impl| {
@@ -3973,7 +4009,7 @@ mod tests {
             names
         };
         let found = (0..crate::CARD_COUNT as u16).map(CardId).filter(|&c| hears(c)).collect();
-        assert_eq!(sorted(found), sorted(known.to_vec()));
+        assert_eq!(sorted(found), sorted([&known[..], &onto].concat()));
         for when in moves {
             assert!(!has_own_trigger(id::GOLD, when));
         }

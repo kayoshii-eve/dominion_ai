@@ -99,8 +99,17 @@ pub(super) struct NocturneRecord {
     pub(super) reckless_gone: u64,
 }
 
-const CARDS: [CardId; 8] =
-    [id::BARD, id::IDOL, id::PIXIE, id::FOOL, id::CURSED_VILLAGE, id::TRAGIC_HERO, id::SHEPHERD, id::LOST_IN_THE_WOODS];
+const CARDS: [CardId; 9] = [
+    id::BARD,
+    id::IDOL,
+    id::PIXIE,
+    id::FOOL,
+    id::CURSED_VILLAGE,
+    id::TRAGIC_HERO,
+    id::SHEPHERD,
+    id::LOST_IN_THE_WOODS,
+    id::TRACKER,
+];
 
 impl NocturneRecord {
     pub(super) fn of(s: &State) -> Option<NocturneRecord> {
@@ -221,7 +230,7 @@ impl NocturneRecord {
                     let of_pick = std::mem::take(&mut first) && *how == Play::Entered && picked == Some(*card);
                     let times = 1 + u32::from(reckless_pile(before) == Some(*card));
                     let (turned, received) = match *card {
-                        id::BARD => (times, times),
+                        id::BARD | id::TRACKER => (times, times),
                         id::PIXIE => (times, 0),
                         id::FOOL if self.lost != Some(*player) => (3, 3),
                         // One played again is the same Idol in play.

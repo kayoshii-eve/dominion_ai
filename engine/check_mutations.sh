@@ -3129,6 +3129,32 @@ expect engineer_gains_debt_and_potion_costs "test result: FAILED" \
   "an_engineer_s_gains_are_judged"
 
 # Unit T: where a moved card goes.
+# Unit m2-moved-b: the cards that use the card just gained.
+expect a_gain_offered_to_the_deck_once_the_card_has_left "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_seal.rs 's/f\.lies$/true/m'" \
+  "selfcheck::moved_b::"
+expect the_yes_to_the_deck_moves_nothing "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_seal.rs 's/h\.plan\(\)\.take_moved\(TakeTo::DeckTop\);//'" \
+  "selfcheck::moved_b::"
+expect tracker_hears_only_after_its_boon "test result: FAILED" \
+  "edit src/cards/nocturne/tracker.rs 's/p\.each_time\(me\.owner\(\), When::Gain, Gained\);/p.add_coins(0);/'" \
+  "selfcheck::moved_b::"
+expect pouch_without_its_buy "test result: FAILED" \
+  "edit src/cards/nocturne/pouch.rs 's/p\.add_buys\(1\);//'" \
+  "selfcheck::moved_b::"
+expect travelling_fair_with_one_buy "test result: FAILED" \
+  "edit src/cards/adventures/travelling_fair.rs 's/add_buys\(2\)/add_buys(1)/'" \
+  "selfcheck::moved_b::"
+expect tiara_plays_its_treasure_three_times "test result: FAILED" \
+  "edit src/cards/prosperity/tiara.rs 's/Some\(self\.me\), 2\)/Some(self.me), 3)/'" \
+  "selfcheck::moved_b::"
+expect ghost_town_draws_two "test result: FAILED" \
+  "edit src/cards/nocturne/ghost_town.rs 's/draw\(f\.player, 1\)/draw(f.player, 2)/'" \
+  "selfcheck::moved_b::"
+expect night_watchman_looks_at_four "test result: FAILED" \
+  "edit src/cards/nocturne/night_watchman.rs 's/look_top\(me\.owner\(\), 5\)/look_top(me.owner(), 4)/'" \
+  "selfcheck::moved_b::"
+
 expect watchtower_puts_on_the_deck_what_it_should_trash "test result: FAILED" \
   "edit src/cards/prosperity/watchtower.rs 's/Where::Trash => TakeTo::Trash,/Where::Trash => TakeTo::DeckTop,/'" \
   "cards::prosperity::watchtower::"

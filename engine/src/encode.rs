@@ -562,7 +562,7 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 14] = [
+const NO_FIELD: [(CardId, &str); 16] = [
     (id::ISLAND, "encoding version 7 has no field for the Island mats"),
     (id::HAVEN, "encoding version 7 has no field for cards that wait set aside"),
     (id::ARCHIVE, "encoding version 7 has no field for cards that wait set aside"),
@@ -577,6 +577,8 @@ const NO_FIELD: [(CardId, &str); 14] = [
     (id::WATCHTOWER, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
     (id::TUNNEL, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
     (id::DEN_OF_SIN, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
+    (id::TRACKER, "encoding version 7 has no field for the effects that act on each gain of the turn"),
+    (id::TIARA, "encoding version 7 has no field for the effects that act on each gain of the turn"),
 ];
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
@@ -624,6 +626,12 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         return Err(SetupError::NotEncoded {
             card: id::DESPERATION,
             why: "encoding version 7 has no field for the Events bought this turn",
+        });
+    }
+    if let Some(&card) = [id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR].iter().find(|c| obs.landscapes().contains(c)) {
+        return Err(SetupError::NotEncoded {
+            card,
+            why: "encoding version 7 has no field for the effects that act on each gain of the turn",
         });
     }
     if obs.has_hexes() {
