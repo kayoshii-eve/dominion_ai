@@ -562,7 +562,7 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 17] = [
+const NO_FIELD: [(CardId, &str); 21] = [
     (id::ISLAND, "encoding version 7 has no field for the Island mats"),
     (id::HAVEN, "encoding version 7 has no field for cards that wait set aside"),
     (id::ARCHIVE, "encoding version 7 has no field for cards that wait set aside"),
@@ -577,6 +577,10 @@ const NO_FIELD: [(CardId, &str); 17] = [
     (id::LIGHTHOUSE, "encoding version 7 has no field for the effects that last until a player's next turn"),
     (id::SWAMP_HAG, "encoding version 7 has no field for the effects that last until a player's next turn"),
     (id::HOARD, "encoding version 7 has no field for the effects that act on each gain of the turn"),
+    (id::PROCESSION, "encoding version 7 has no field for the trash and the gain that wait for a play to end"),
+    (id::SPECIALIST, "encoding version 7 has no field for the card a question is about"),
+    (id::CROWN, "encoding version 7 is not checked with an Action played in the Buy phase"),
+    (id::CRYSTAL_BALL, "encoding version 7 is not checked with an Action played in the Buy phase"),
     (id::WATCHTOWER, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
     (id::TUNNEL, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
     (id::DEN_OF_SIN, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
@@ -596,7 +600,9 @@ const NO_FIELD: [(CardId, &str); 17] = [
 /// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler and
 /// Hoard are refused, and Collection by its tokens: no field holds how many effects of theirs act
 /// on a gain of the turn. Desperation is refused: no field says
-/// it was bought this turn. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
+/// it was bought this turn. Procession and Specialist are refused: no field
+/// says what waits below a play of theirs, or which card a Specialist asks about. Crown and Crystal
+/// Ball are refused until rows of a Buy phase with Actions in it are checked. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
 pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {

@@ -706,15 +706,15 @@ const RUNS: [Runs; 338] = [
     // Plays again and from other places. The ask; its answer is the play, the nested play's own
     // level.
     row(id::CROWN, 1, 1, 0).pins(1),
-    // The ask. Its answer's play stays over `Deliver` and `PlayedTwice`; then the trash, `Deliver`
-    // gone, and its window over the gain ask.
-    row(id::PROCESSION, 1, 3, 0).pins(1).under(2).trashes(1),
+    // The ask. Its answer's play stays over `Deliver` and `PlayedTwice`; then the trash's window
+    // over the gain ask.
+    row(id::PROCESSION, 1, 2, 0).pins(1).under(2).trashes(1),
     // The coin, the look, the ask, the look's end; over that the trash, or the play with the look's
     // end below it.
     row(id::CRYSTAL_BALL, 4, 2, 0).pins(1).under(1).trashes(1),
     // The ask. Its answer's play stays over `Deliver` and `Played`; then the ask, whose answer is
     // the second play, a level of its own, or a gain and its window.
-    row(id::SPECIALIST, 1, 3, 0).pins(1).under(2),
+    row(id::SPECIALIST, 1, 2, 0).pins(1).under(2),
     // Prosperity.
     row(id::WORKERS_VILLAGE, 3, 0, 0),
     row(id::MONUMENT, 2, 0, 0),
@@ -1273,9 +1273,10 @@ impl Kingdom {
 
     /// The most plays of the kingdom pile of `c` whose effects can wait at once, both players'
     /// together, without the replays of Royal Carriage, which are counted once for all cards
-    /// (`replays`): each card in play was played once from where it lay, twice by a Throne Room
-    /// or three times by a King's Court, and Reckless follows the instructions twice in each. No
-    /// card plays a Duration where it lies, and only an Action is played more than once.
+    /// (`replays`): each card in play was played once from where it lay, or as often as the one card
+    /// that played it repeats it (three times by a King's Court), and Reckless follows the
+    /// instructions twice in each. No card plays a Duration where it lies, and of these cards only
+    /// the Actions are played more than once: Crypt is no Treasure either.
     fn waiting_plays(&self, c: CardId) -> usize {
         let has = |c: CardId| self.has(c);
         if !has(c) {
@@ -1285,7 +1286,7 @@ impl Kingdom {
             1
         } else if has(id::KINGS_COURT) {
             3
-        } else if has(id::THRONE_ROOM) {
+        } else if [id::THRONE_ROOM, id::CROWN, id::SPECIALIST].into_iter().any(has) {
             2
         } else {
             1
@@ -2034,7 +2035,8 @@ impl Kingdom {
             Some(m) if plays(m) => {
                 let action = |c: CardId| info(c).types.has(Types::ACTION);
                 let copies: usize = piles.iter().filter(|&&c| action(c)).map(|&c| kingdom_pile_size(c) as usize).sum();
-                card_players(piles, table, action) + copies
+                // A Treasure that plays an Action (Crystal Ball) is a level of the chain too.
+                card_players(piles, table, |c| action(c) || plays(c)) + copies
             }
             Some(_) => card_players(piles, table, &plays) + 1,
         };
@@ -2401,7 +2403,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 282, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 286, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2979,6 +2981,15 @@ mod tests {
             "Legionary cont",
             "Chariot Race plan",
             "Sacrifice plan",
+            "Crown plan",
+            "Crown cont",
+            "Procession trashes",
+            "Procession plan",
+            "Procession cont",
+            "Crystal Ball trashes",
+            "Crystal Ball cont",
+            "Specialist plan",
+            "Specialist cont",
             "Monument plan",
             "Bank plan",
             "Hoard plan",
@@ -3981,6 +3992,12 @@ mod tests {
             Kingdom::from_names(&piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", r)).expect("runs")
         };
         assert_eq!(["Gear", "Archive"].map(|r| worst(r).groups_bound()), [GROUPS_CAP; 2]);
+        for by in ["Throne Room", "Crown", "Specialist"] {
+            assert_eq!(k(&["Gear", by]).groups_bound(), 20, "{by}");
+        }
+        for by in ["King's Cache", "Crown", "Specialist"] {
+            assert_eq!(k(&["Crypt", by]).groups_bound(), 10, "a Night card is not repeated by {by}");
+        }
         // The most cards a search found: the largest piles, Potion costs, the Horses, the Wisps,
         // the Goats and the Cursed Gold beside them.
         let piles =

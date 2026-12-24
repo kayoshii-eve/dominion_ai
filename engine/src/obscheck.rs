@@ -1285,9 +1285,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let entered = before.zones.size(from) > after.zones.size(from);
             (PLAY, owner, if entered { one(card) } else { Counts::default() })
         }
-        Step::Replay { target, .. } => {
-            (PLAY_AGAIN, target.owner(), played_in_place(before, after))
-        }
+        Step::Replay { target, .. } => (PLAY_AGAIN, target.owner(), played_in_place(before, after)),
         Step::PlaySupply { me, .. } => (PLAY_SUPPLY, me.owner(), played_in_place(before, after)),
         Step::PlayAside { me, card: _ } => (PLAY_ASIDE, me.owner(), played_in_place(before, after)),
         Step::Inherit { player, card: Some(k) } => {

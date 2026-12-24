@@ -1111,7 +1111,7 @@ fn did(moved: u16, card: Option<Slot>) -> Done {
 }
 
 #[cfg(test)]
-const NOTHING: Outcome = Outcome { moved: 0, card: None, by: crate::turn::By::effect(Player::P0) };
+const NOTHING: Outcome = Outcome { moved: 0, card: None, by: crate::turn::By::effect(Player::P0), play: None };
 
 #[cfg(test)]
 fn outcome(moved: u16, card: Option<Slot>) -> Outcome {
@@ -3752,20 +3752,40 @@ mod tests {
         assert_eq!(stay & bit(loose), 0);
     }
 
-    /// What `keep` refuses: a record that replays two records which each have a keeper. The
-    /// cards on the tree never make this call (the comment on `keep`); a unit that could widens
+    /// A record that plays two records again after others did (Specialist's two, each replayed by a
+    /// Royal Carriage first): the first keeper of the second gives up its `by`, and all stay.
+    #[test]
+    fn a_record_that_replays_two_records_with_keepers_stays_for_both() {
+        let mut fx = Fx::new();
+        let mut play =
+            |k: usize| fx.z.enter_play(&fx.k, P0, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
+        let (first, second, one, other, twice) = (play(8), play(9), play(15), play(11), play(10));
+        fx.z.keep(first, one);
+        fx.z.keep(first, twice);
+        fx.z.keep(second, other);
+        fx.z.keep(second, twice);
+        let bit = |r: PlayRef| 1u64 << r.ix();
+        let stay = |r: PlayRef| fx.z.staying(HostSet::of(Some(r))).bits();
+        assert_eq!(stay(first), bit(first) | bit(one) | bit(twice));
+        assert_eq!(stay(second), bit(second) | bit(other) | bit(twice));
+    }
+
+    /// What `keep` refuses: two records that both play again two records or more of the same ones.
+    /// The cards on the tree never make this call (the comment on `keep`); a unit that could widens
     /// `Played::kept`.
     #[test]
-    #[should_panic(expected = "each have a keeper")]
+    #[should_panic(expected = "each keep two that have a keeper")]
     fn a_record_that_replays_two_records_with_keepers_stops_the_game() {
         let mut fx = Fx::new();
         let mut play =
             |k: usize| fx.z.enter_play(&fx.k, P0, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
-        let (throne, first, second, replayer) = (play(15), play(8), play(9), play(10));
-        fx.z.keep(first, throne);
-        fx.z.keep(second, throne);
-        fx.z.keep(first, replayer);
-        fx.z.keep(second, replayer);
+        let (throne, first, second, third, replayer) = (play(15), play(8), play(9), play(11), play(10));
+        for r in [first, second, third] {
+            fx.z.keep(r, throne);
+        }
+        for r in [first, second, third] {
+            fx.z.keep(r, replayer);
+        }
     }
 
     /// A source that answers every draw with a kind the set lacks.

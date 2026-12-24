@@ -378,7 +378,23 @@ impl Me {
     pub(crate) fn in_play(self) -> Option<PlayRef> {
         match self.this {
             This::InPlay => Some(self.host),
+            This::Gone { .. } | This::Supply | This::Aside => None,
+        }
+    }
+
+    /// The record the played card had or has: `None` for a card played where it lies.
+    pub(in crate::kernel) fn record(self) -> Option<PlayRef> {
+        match self.this {
+            This::InPlay | This::Gone { .. } => Some(self.host),
             This::Supply | This::Aside => None,
+        }
+    }
+
+    /// Whether this play of an Attack leaves `p` unaffected (Moat, Lighthouse).
+    pub(in crate::kernel) fn spares(self, s: &State, p: Player) -> bool {
+        match self.this {
+            This::Gone { spares } => spares && p == self.owner.other(),
+            This::InPlay | This::Supply | This::Aside => s.zones.find(self.host).is_some_and(|r| r.unaffected(p)),
         }
     }
 }
@@ -388,6 +404,10 @@ impl Me {
 pub(crate) enum This {
     /// The card in play: `Me::host`.
     InPlay,
+    /// The card had left play before this play of it began (a Mining Village trashed in its first
+    /// play by a Throne Room, a Specialist's Horse): moving "this" fails, and `Me::host` finds
+    /// nothing. So the play itself holds whether the other player is unaffected by it.
+    Gone { spares: bool },
     /// A Supply pile's top card, of kind `Me::card`, that Band of Misfits plays and leaves in the
     /// pile: moving "this" fails, and it is not in play (Dominion-Rules-DarkAges p.5).
     Supply,
@@ -421,7 +441,6 @@ where
     fn resume(self, h: Hook<'_, C>) {
         let Hook { s, steps, .. } = h;
         let attacker = self.attacker.owner;
-        let unaffected = |p: Player| s.zones.find(self.attacker.host).is_some_and(|r| r.unaffected(p));
         let mut left = self.left;
         let mut victim = attacker;
         let next = loop {
@@ -433,7 +452,7 @@ where
                 continue;
             }
             left &= !(1 << victim.index());
-            if !unaffected(victim) {
+            if !self.attacker.spares(s, victim) {
                 break Some(victim);
             }
         };
@@ -1288,8 +1307,8 @@ impl<'a, C> Plan<'a, C> {
 
 /// What repeats a play, and whether the plays it adds keep what they set up for a later turn.
 ///
-/// A card that was itself played where it lies (a Supply Throne Room that Band of Misfits played)
-/// is not in play: no card in play repeated the plays, so nothing keeps the played card, the Band
+/// A card that was itself played where it lies (a Supply Throne Room that Band of Misfits played), or
+/// again after it had left play, is not in play: no card in play repeated the plays, so nothing keeps the played card, the Band
 /// of Misfits is discarded at that turn's Clean-up (Q-0020, answered B by the user), and the plays
 /// after the first lose what they set up for a later turn (the supplied page on the February 2025
 /// errata: a repeated Duration's later part is lost when the card that repeated it is not in play at
@@ -1298,7 +1317,7 @@ impl<'a, C> Plan<'a, C> {
 fn repeats(by: Option<Me>) -> (Option<PlayRef>, bool) {
     match by.map(|m| (m.host, m.this)) {
         Some((host, This::InPlay)) => (Some(host), true),
-        Some((_, This::Supply | This::Aside)) => (None, false),
+        Some((_, This::Gone { .. } | This::Supply | This::Aside)) => (None, false),
         None => (None, true),
     }
 }

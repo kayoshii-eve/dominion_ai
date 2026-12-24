@@ -361,7 +361,7 @@ expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
 # whether choosing its trigger calls the card; card code cannot aim its self-move at another card
 # by rebuilding its play, nor call a card itself.
 expect self_move_this_unhandled "error[E0004]" \
-  "edit src/turn.rs 's/\n            This::Supply \| This::Aside => none,//'"
+  "edit src/turn.rs 's/\n            This::Gone \{ \.\. \} \| This::Supply \| This::Aside => none,//'"
 expect call_zone_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Moved \| Live::Table \| Live::Owned \| Live::Held\(_\) => None,//'"
 expect card_reaims_its_self_move "error[E0451]" \
@@ -375,13 +375,13 @@ expect card_calls_a_card "error[E0603]" \
 expect in_place_window_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n        This::Supply \| This::Aside => About::InPlace\(played\),//'"
 expect in_place_keeper_unhandled "error[E0004]" \
-  "edit src/card.rs 's/\n            Some\(\(_, This::Supply \| This::Aside\)\) => \(None, false\),//'"
+  "edit src/card.rs 's/\n        Some\(\(_, This::Gone \{ \.\. \} \| This::Supply \| This::Aside\)\) => \(None, false\),//'"
 expect in_place_play_end_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n                This::Supply => \{\}//'"
 expect in_place_fired_unhandled "error[E0004]" \
-  "edit src/turn.rs 's/\n            About::InPlace\(card\) => \(None, Some\(PlayId \{ owner: self.player, card, host: None \}\)\),//'"
+  "edit src/turn.rs 's/\n            About::InPlace\(card\) => \(None, Some\(PlayId \{ owner: self.player, card, at: PlayAt::InPlace \}\)\),//'"
 expect card_reads_a_play_s_record "error[E0616]" \
-  "edit src/cards/dominion/merchant.rs 's/play.owner\(\) == f.player &&/play.host.is_some() \&\& play.owner() == f.player \&\&/'"
+  "edit src/cards/dominion/merchant.rs 's/play.owner\(\) == f.player &&/play.at == play.at \&\& play.owner() == f.player \&\&/'"
 
 # Debt (Q-0021, the user's answer B): the last mode is reserved for paying off Debt, which only
 # the turn's player is offered, at a decision with an answer of its own; paying asks the same
@@ -452,10 +452,10 @@ expect replay_keeps_nothing "test result: FAILED" \
   "edit src/turn.rs 's/\n *s\.zones\.keep\(r, by\);//'" \
   "a_carriage_that_replayed_caravan with_every_record_in_use"
 expect replay_drops_what_it_sets_up "test result: FAILED" \
-  "edit src/turn.rs 's/This::InPlay, card\), card, true\);/This::InPlay, card), card, false);/'" \
+  "edit src/turn.rs 's/plan_one\(s, steps, me, card, lasts\);/plan_one(s, steps, me, card, false);/'" \
   "a_carriage_that_replayed_caravan"
 expect replay_opens_its_own_window "test result: FAILED" \
-  "edit src/turn.rs 's/plan_one\(s, steps, Me::new\(owner, r, This::InPlay, card\), card, true\);/plan_play(s, steps, Me::new(owner, r, This::InPlay, card), card, 0, true, true);/'" \
+  "edit src/turn.rs 's/plan_one\(s, steps, me, card, lasts\);/plan_play(s, steps, me, card, 0, true, lasts);/'" \
   "a_chain_with_royal_carriage two_carriages_both"
 expect call_resolves_like_a_play "test result: FAILED" \
   "edit src/turn.rs 's/Some\(me\) => Some\(me\),/Some(me) => {\n                    steps.push(Frame::Engine(window(When::ActionResolved, w.player, About::Play(me.host))));\n                    Some(me)\n                }/'" \
@@ -1580,8 +1580,11 @@ expect single_hex_never_discarded "test result: FAILED" \
   "edit src/turn.rs 's/if turned\.is_none\(\) \{/if turned.is_none() \&\& false {/'" \
   "one_player_receives_the_next_hex_and_it_is_discarded"
 expect protected_player_follows_the_hex "test result: FAILED" \
-  "edit src/turn.rs 's/if !s\.zones\.find\(me\.host\)\.is_some_and\(\|r\| r\.unaffected\(victim\)\) \{/if s.zones.find(me.host).is_some() {/'" \
+  "edit src/turn.rs 's/if !me\.spares\(s, victim\) \{/if s.zones.find(me.host).is_some() {/'" \
   "moat_comes_before_the_hex_which_is_turned_over_for_nobody throne_room_and_reckless_do_it_twice"
+expect an_attack_whose_card_is_gone_forgets_the_moat "test result: FAILED" \
+  "edit src/turn.rs 's/\*spares \|= \*host == attack;/let _ = (spares, host);/'" \
+  "a_moat_answers_an_attack_whose_card_left_play"
 expect states_left_out_of_the_buy_window "test result: FAILED" \
   "edit src/cards/nocturne/envious_deluded.rs 's/p\.set_flag\(Flag::NoActionBuys\);//'" \
   "deluded_keeps_actions_out_of_one_buy_phase deluded_keeps_an_inherited_estate_out"
@@ -3174,7 +3177,7 @@ expect a_window_keeps_sight_of_a_card_that_left "test result: FAILED" \
   "edit src/turn.rs 's/ \|\| lies\(s, card, by\)\.is_none\(\) \{/ {/; s/\n    set_by\(s, i, By::gone\);//'" \
   "cards::prosperity::watchtower::"
 expect a_window_keeps_sight_of_a_card_that_was_played "test result: FAILED" \
-  "edit src/turn.rs 's/moving\(s, None, \|s\| (s\.zones\.enter_play\(.*?, chance\))\)/\$1/'" \
+  "edit src/turn.rs 's/(fn enter_play\(.*?)moving\(s, None, \|s\| (\{.*?\n    \})\)/\$1\$2/s'" \
   "a_card_played_from_where_it_was_gained"
 expect replace_moves_an_older_copy "test result: FAILED" \
   "edit src/cards/intrigue/replace.rs 's/did\.lies\(\) \&\&/did.moved > 0 \&\&/'" \

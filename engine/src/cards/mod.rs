@@ -6,3 +6,5 @@
 use crate::card::{registry, Behavior};
 
 include!(concat!(env!("OUT_DIR"), "/cards.rs"));
+
+pub(crate) use allies::specialist::asked_about;
