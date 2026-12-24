@@ -10,7 +10,7 @@ does depend on them.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -103,6 +103,15 @@ class _Held:
         self.free.extend(slots)
         return out
 
+    def answers(self, slots: list[int]) -> Answer:
+        """What was answered in ``slots``, which stay held."""
+        n = len(slots)
+        out = Answer(np.empty(n, np.int64), np.empty((n, self.width), np.float32), np.empty(n, np.float32))
+        for block, at, j in self._by_block(slots):
+            for to, held in zip(out, (block.column, block.policy, block.value)):
+                to[j] = held[at]
+        return out
+
     def _by_block(self, slots: list[int]) -> Iterator[tuple[_Block, np.ndarray, np.ndarray]]:
         number, at = np.divmod(np.array(slots, np.intp), _BLOCK)
         for b in np.unique(number):
@@ -117,8 +126,8 @@ class Collector:
     (with no ``past``: all against itself). The decisions of ``past`` are not recorded. ``starts``
     chooses where games start; without it every game is new, on a training kingdom of ``kingdoms``.
 
-    ``played`` holds the finished games of the last ``collect``, ``stopped`` every game ever stopped
-    at ``turn_decisions``, and ``longest_turn`` the most decisions any turn has had.
+    ``played`` holds the finished games of the last ``collect``, ``stopped`` every game this
+    collector has stopped at ``turn_decisions``, and ``longest_turn`` the most decisions any turn has had.
     """
 
     def __init__(
@@ -201,9 +210,7 @@ class Collector:
         self._in_turn += 1
         self.longest_turn = max(self.longest_turn, int(self._in_turn.max()))
         stop = ~batch.done & (self._in_turn >= self.turn_decisions)
-        turn = layout.get(batch.obs, "turn_number").astype(np.int64)
-        self._in_turn[turn != self._turn] = 0
-        self._turn = turn
+        self._see_turn(batch)
         for i in np.flatnonzero(batch.done):
             self._finish(int(i), batch)
         for i in np.flatnonzero(stop):
@@ -213,6 +220,11 @@ class Collector:
         free = np.flatnonzero(batch.done | stop)
         if len(free):
             self._deal(free, batch)
+
+    def _see_turn(self, batch: Batch) -> None:
+        turn = layout.get(batch.obs, "turn_number").astype(np.int64)
+        self._in_turn[turn != self._turn] = 0
+        self._turn = turn
 
     def _finish(self, i: int, batch: Batch) -> None:
         outcome, score = batch.outcome[i].tolist(), batch.score[i].tolist()
@@ -231,30 +243,90 @@ class Collector:
 
     def _deal(self, rows: np.ndarray, batch: Batch) -> None:
         """A new game in each of ``rows``."""
-        positions, seeds = [], []
         for i in rows.tolist():
-            game = i + self.n * int(self._k[i])
+            self._games[i] = self._new(i + self.n * int(self._k[i]))
             self._k[i] += 1
-            rng = np.random.default_rng([self.seed, game])
-            if self.starts is None:
-                start = Start(self.kingdoms.draw(rng))
-            else:
-                start = self.starts.next()
-                k = tuple(sorted(start.kingdom))
-                if not set(k) <= set(self.kingdoms.train) or k in self.kingdoms.new_sets:
-                    raise ValueError(f"a start on a kingdom kept out of training: {k}")
-            setup, seed = (int(x) for x in rng.integers(2**63, size=2))
-            position = start.position or Game(list(start.kingdom), setup, turn_limit=self.turn_cap)
-            past = int(rng.integers(2)) if rng.random() < self.opponents.past else -1
-            self._past_seat[i] = past
-            self._games[i] = (game, start, position, seed, tuple(s for s in (0, 1) if s != past))
             self._acts[i] = []
             self._slots[i] = ([], [])
-            positions.append(position)
-            seeds.append(seed)
-        self._env.place(rows, positions, seeds, batch)
+        self._place(rows, batch)
+
+    def _new(self, game: int) -> tuple[int, Start, Game, int, tuple[int, ...]]:
+        rng = np.random.default_rng([self.seed, game])
+        if self.starts is None:
+            start = Start(self.kingdoms.draw(rng))
+        else:
+            start = self.starts.next()
+            k = tuple(sorted(start.kingdom))
+            if not set(k) <= set(self.kingdoms.train) or k in self.kingdoms.new_sets:
+                raise ValueError(f"a start on a kingdom kept out of training: {k}")
+        setup, seed = (int(x) for x in rng.integers(2**63, size=2))
+        position = start.position or Game(list(start.kingdom), setup, turn_limit=self.turn_cap)
+        past = int(rng.integers(2)) if rng.random() < self.opponents.past else -1
+        return game, start, position, seed, tuple(s for s in (0, 1) if s != past)
+
+    def _place(self, rows: np.ndarray, batch: Batch) -> None:
+        """Puts the games of ``rows`` where they start."""
+        games = [self._games[i] for i in rows.tolist()]
+        self._env.place(rows, [g[2] for g in games], [g[3] for g in games], batch)
+        self._past_seat[rows] = [-1 if len(g[4]) == 2 else 1 - g[4][0] for g in games]
         self._turn[rows] = layout.get(batch.obs[rows], "turn_number")
         self._in_turn[rows] = 0
+
+    def state(self) -> dict[str, Any]:
+        """What a ``Collector`` made with the same arguments needs to go on where this one is, by
+        ``restore``: the actions of every unfinished game and what the learner answered in it."""
+        if self.starts is not None:
+            raise ValueError("where the games of a Starts began is not kept")
+        slots = [slot for seats in self._slots for one in seats for slot in one]
+        return {
+            "made": self._made(),
+            "games": self._k.copy(),
+            "acts": [np.array(acts, np.uint16) for acts in self._acts],
+            "answered": np.array([[len(one) for one in seats] for seats in self._slots]),
+            "answers": tuple(self._held.answers(slots)),
+            "longest_turn": self.longest_turn,
+        }
+
+    def restore(self, state: dict[str, Any]) -> None:
+        """Plays the unfinished games of ``state`` again, so the next ``collect`` returns what the
+        other's would have."""
+        if state["made"] != self._made() or self._batch is not None or self.starts is not None:
+            raise ValueError(f"the state of {state['made']} needs a new collector made the same, not {self._made()}")
+        self.longest_turn = state["longest_turn"]
+        self._k = state["games"].copy()
+        if not self._k.any():
+            return
+        self._games = [self._new(i + self.n * (int(k) - 1)) for i, k in enumerate(self._k)]
+        self._acts = [acts.tolist() for acts in state["acts"]]
+        answers = Answer(*state["answers"])
+        many = state["answered"]
+        at = (np.cumsum(many) - many.ravel()).reshape(many.shape)  # of each seat's next answer
+        lengths = np.array([len(acts) for acts in self._acts])
+        steps = int(lengths.max())
+        self._batch = batch = self._env.reset()
+        for t in range(-steps, 1):  # each game starts so late that all reach their places together
+            begin = np.flatnonzero(lengths == -t)
+            if len(begin):
+                self._place(begin, batch)
+            if t == 0:
+                break
+            rows = np.flatnonzero(lengths >= -t)
+            actions = batch.mask.argmax(1)  # a row whose game has not begun plays on unread
+            actions[rows] = [self._acts[i][t] for i in rows.tolist()]
+            seat = batch.seat.astype(np.intp)
+            rows = rows[seat[rows] != self._past_seat[rows]]
+            j = at[rows, seat[rows]]
+            at[rows, seat[rows]] += 1
+            if len(rows):
+                slots = self._held.put(batch.obs[rows], batch.mask[rows], Answer(*(x[j] for x in answers)))
+                for i, s, slot in zip(rows.tolist(), seat[rows].tolist(), slots):
+                    self._slots[i][s].append(slot)
+            self._env.step(actions, out=batch)
+            self._in_turn += 1
+            self._see_turn(batch)
+
+    def _made(self) -> tuple:
+        return self.n, self.seed, self.opponents, self.kingdoms, self.turn_cap, self.turn_decisions
 
     def _record(self) -> Decisions:
         slots, *shared = zip(*self._ready)

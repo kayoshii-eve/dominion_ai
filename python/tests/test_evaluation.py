@@ -117,7 +117,7 @@ class Noted:
     """Plays as ``bot`` and writes down the turns, the times it plays ``card`` and the turns of a first Province."""
 
     def __init__(self, bot, card):
-        self.bot, self.card, self.turns, self.plays, self.firsts = bot, choice_of(card), 0, 0, []
+        self.bot, self.card, self.turns, self.plays, self.firsts, self.provinces = bot, choice_of(card), 0, 0, [], 0
 
     def __call__(self, obs, mask):
         actions = self.bot(obs, mask)
@@ -125,6 +125,7 @@ class Noted:
         self.plays += int((turn & (asker == layout.PHASES.index("action")) & (actions == self.card)).sum())
         self.turns += int((turn & (asker == layout.PHASES.index("buy")) & (layout.get(obs, "turn_bought") == 0)).sum())
         first = (actions == choice_of("Province")) & (View(obs).own_count("Province") == 0)
+        self.provinces += int((turn & (asker == layout.PHASES.index("buy")) & (actions == choice_of("Province"))).sum())
         self.firsts += ((layout.get(obs, "turn_number")[first].astype(int) + 1) // 2).tolist()
         return actions
 
@@ -136,6 +137,7 @@ def test_habits_are_what_the_player_did(card):
     habits = versus(noted, MONEY, names, 3, 7).habits
     assert habits.actions_a_turn == pytest.approx(noted.plays / noted.turns) and noted.plays
     assert habits.first_province == pytest.approx(np.mean(noted.firsts))
+    assert habits.provinces == pytest.approx(noted.provinces / 36) and noted.provinces > len(noted.firsts)
 
 
 def test_habits_count_games_that_used_a_card_among_those_that_had_it():
