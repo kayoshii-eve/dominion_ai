@@ -181,7 +181,8 @@ mod tests {
         assert!(matches!(replay(&log), Err(crate::Mismatch::Length { .. })), "it fits up to where it was cut");
     }
 
-    /// The pile is one of the Action piles Obelisk can be on, and then every Ruins counts.
+    /// The Ruins are an Action pile that Obelisk can choose (Dominion-Empires-Rules p.13), and then
+    /// every Ruins counts.
     #[test]
     fn obelisk_can_be_on_the_ruins() {
         let k = Kingdom::from_names(&["Cultist"], &["Obelisk"]).expect("a kingdom");
