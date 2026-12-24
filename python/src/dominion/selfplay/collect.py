@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
 
 import numpy as np
 
@@ -88,6 +88,15 @@ class Decisions(NamedTuple):
     result: np.ndarray  # (n,) float32, 1 win, 0 tie, -1 loss of the deciding player at the end
     margin: np.ndarray  # (n,) float32, own points less the other's at the end
     capped: np.ndarray  # (n,) bool, the game was cut at the turn cap and scored there
+
+
+class Ending(NamedTuple):
+    """The end of the games of ``n`` decisions, for the deciding player: what came, in arrays, or what
+    the network says of it, in tensors."""
+
+    cards: Any  # (n, k, 2) float32, tens of each card row's card that this player and the other own at the end
+    provinces: Any  # (n,) float32, whether the Province pile is empty then: what came is 0 or 1, what is said a logit
+    turns: Any  # (n,) float32, tens of this player's own turns that come after the present one
 
 
 class Collector(Protocol):
