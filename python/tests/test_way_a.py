@@ -102,6 +102,16 @@ def test_the_estimate_of_the_loop_s_record_is_that_of_the_games_replayed_one_by_
     assert {1, -1} <= set(record.result.tolist()) and record.capped.any() == (cap == 30)
 
 
+def test_the_target_with_a_share_of_the_margin_written_out_by_hand():
+    """A fifth of the outcome is the margin, 5 points counting tanh(1): a win by 1, a tie, a loss by 20,
+    each counted 1, 0, -1 and tanh, then brought into 0..1. tanh(0.2) = 0.197375, tanh(4) = 0.999329."""
+    seats = ((0, 0, (0.5,), 1.0, False), (1, 0, (0.5,), 0.5, False), (2, 0, (0.5,), 0.0, False))
+    record = made(*seats)._replace(margin=np.array([1, 0, -20], np.float32))
+    mixed = (0.8 * 1 + 0.2 * 0.197375, 0.0, 0.8 * -1 + 0.2 * -0.999329)
+    np.testing.assert_allclose(estimate(record, 0.99, 0.2, 5.0).target, [(x + 1) / 2 for x in mixed], atol=1e-6)
+    np.testing.assert_allclose(estimate(record, 0.99).target, (1.0, 0.5, 0.0), atol=1e-6)
+
+
 def network(seed=1):
     torch.manual_seed(seed)
     net = EntityTransformer(SIZES["xxs"])
@@ -161,16 +171,17 @@ def test_an_update_is_ppo_under_its_settings(record):
     AdamW gives a weight with hardly any gradient a whole step whose direction rounding decides, so the
     two are held together as vectors: how far apart they end over how far the weights went.
     Measured: at most 2e-4 with other parts, threads or kernels, at least 0.05 with a planted fault."""
-    s = Settings(epochs=3, minibatch=256, part=100, clip=0.01, entropy=0.3, rate=3e-3, decay=0.5, norm=0.5)
+    s = Settings(epochs=3, minibatch=256, part=100, clip=0.01, entropy=0.3, rate=3e-3, decay=0.5, norm=0.5, win=0.5)
     learned, n = estimate(record, 0.99), len(record.column)
     net, plain = network(2), network(2)
-    Learner(net, s, np.random.default_rng(4)).learn(record, learned)
+    got_losses = Learner(net, s, np.random.default_rng(4)).learn(record, learned)
 
     rng, adam = np.random.default_rng(4), torch.optim.AdamW(plain.parameters(), s.rate, weight_decay=s.decay)
     gain = torch.from_numpy((learned.advantage - learned.advantage.mean()) / learned.advantage.std())
     target, column = torch.from_numpy(learned.target), torch.from_numpy(record.column)
     before = torch.from_numpy(record.policy[np.arange(n), record.column]).log()
     assert n % s.minibatch
+    norms, encoder = [], []  # of the whole gradient and of the first block's, before each step
     for _ in range(s.epochs):
         for rows in rng.permutation(n)[: n - n % s.minibatch].reshape(-1, s.minibatch):
             out = plain(to_torch(Tokens(*(x[rows] for x in record.tokens))))
@@ -179,10 +190,19 @@ def test_an_update_is_ppo_under_its_settings(record):
             win = torch.nn.functional.binary_cross_entropy_with_logits(out.win, target[rows], reduction="none")
             entropy = -(out.policy.exp() * torch.where(out.policy > -torch.inf, out.policy, 0)).sum(1)
             adam.zero_grad()
-            (policy + win - s.entropy * entropy).mean().backward()
-            torch.nn.utils.clip_grad_norm_(plain.parameters(), s.norm)
+            (policy + s.win * win - s.entropy * entropy).mean().backward()
+            encoder.append(float(torch.cat([p.grad.ravel() for p in plain.blocks[0].parameters()]).norm()))
+            norms.append(float(torch.nn.utils.clip_grad_norm_(plain.parameters(), s.norm)))
             adam.step()
 
+    assert got_losses.steps == len(norms)
+    watched = np.array_split(np.random.default_rng(4).permutation(n)[: s.minibatch], 3)[0]
+    was, now = (said(x, Tokens(*(t[watched] for t in record.tokens)))[0] for x in (network(2), plain))
+    kl = np.where(was > -np.inf, np.exp(was) * np.nan_to_num(was - now), 0).sum(1).mean()
+    np.testing.assert_allclose(got_losses.moved, kl, rtol=5e-2)
+    np.testing.assert_allclose(got_losses.norm, np.mean(norms), rtol=2e-2)
+    np.testing.assert_allclose(got_losses.blocks["blocks.0"], np.mean(encoder), rtol=2e-2)
+    assert got_losses.limited == np.mean(np.array(norms) > s.norm) > 0
     first, got, want = (torch.nn.utils.parameters_to_vector(x.parameters()).detach() for x in (network(2), net, plain))
     assert (got - want).norm() / (want - first).norm() < 5e-3
     logs = (said(x, record.tokens)[0] for x in (network(2), net))
@@ -311,7 +331,7 @@ def test_the_trace_of_the_command_line_is_the_one_a_run_estimates_with(tmp_path,
         run.update()
 
     monkeypatch.setattr(way_a, "go", one_update)
-    monkeypatch.setattr(way_a, "estimate", lambda played, trace: asked.append(trace) or estimate(played, trace))
+    monkeypatch.setattr(way_a, "estimate", lambda played, trace, *rest: asked.append(trace) or estimate(played, trace, *rest))
     monkeypatch.setattr(way_a.signal, "signal", lambda *_: None)
     monkeypatch.setattr(sys, "argv", ["run", str(tmp_path), "--size", "xxs", "--rows", "4", "--trace", "0.5"])
     way_a.main()

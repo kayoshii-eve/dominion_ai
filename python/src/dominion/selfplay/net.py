@@ -56,7 +56,7 @@ class Output(NamedTuple):
     """For ``n`` decisions, seen from the deciding player."""
 
     policy: torch.Tensor  # (n, a) log-probability of each of ``Tokens.action``; -inf past the last
-    win: torch.Tensor  # (n,) logit of the chance p to win, a tie as half
+    win: torch.Tensor  # (n,) logit of the chance p to win, a tie as half; learnt with ``ppo.Settings.margin``, of the mixed outcome
     ending: Ending | None = None
 
     def value(self) -> torch.Tensor:

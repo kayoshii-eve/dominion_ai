@@ -55,6 +55,7 @@ class _Block:
         self.mask = np.empty((_BLOCK, (ACTIONS + 7) // 8), np.uint8)
         self.column = np.empty(_BLOCK, np.int64)
         self.value = np.empty(_BLOCK, np.float32)
+        self.born = np.empty(_BLOCK, np.int64)  # the ``collect`` during which it was answered
         self.policy = np.empty((_BLOCK, width), np.float32)
 
 
@@ -67,7 +68,7 @@ class _Held:
         self.free: list[int] = []
         self.width = 0  # of the policy
 
-    def put(self, obs: np.ndarray, mask: np.ndarray, answer: Answer) -> list[int]:
+    def put(self, obs: np.ndarray, mask: np.ndarray, answer: Answer, born: int | np.ndarray) -> list[int]:
         n, a = answer.policy.shape
         if a > self.width:
             self.width = a
@@ -80,11 +81,13 @@ class _Held:
         slots = self.free[-n:]
         del self.free[-n:]
         bits = np.packbits(mask, axis=1)
+        born = np.broadcast_to(born, n)
         for block, at, j in self._by_block(slots):
             block.obs[at] = obs[j]
             block.mask[at] = bits[j]
             block.column[at] = answer.column[j]
             block.value[at] = answer.value[j]
+            block.born[at] = born[j]
             block.policy[at] = 0
             block.policy[at, :a] = answer.policy[j]
         return slots
@@ -114,6 +117,12 @@ class _Held:
                 to[j] = held[at]
         return out
 
+    def born(self, slots: list[int]) -> np.ndarray:
+        out = np.empty(len(slots), np.int64)
+        for block, at, j in self._by_block(slots):
+            out[j] = block.born[at]
+        return out
+
     def _by_block(self, slots: list[int]) -> Iterator[tuple[_Block, np.ndarray, np.ndarray]]:
         number, at = np.divmod(np.array(slots, np.intp), _BLOCK)
         for b in np.unique(number):
@@ -130,6 +139,8 @@ class Collector:
     new, but that the share ``backward`` of the rows plays ``explore.midway`` games, begun up to
     ``reach`` turns from the end.
 
+    ``ages`` says of each decision of the last ``collect``, in its order, how many calls of ``collect``
+    before that one it was answered: with an update after each, how many updates old it is.
     ``played`` holds the finished games of the last ``collect``, ``stopped`` every game this
     collector has stopped at ``turn_decisions``, and ``longest_turn`` the most decisions any turn has had.
     """
@@ -162,6 +173,8 @@ class Collector:
         self.played: list[Played] = []
         self.stopped: list[Played] = []
         self.longest_turn = 0
+        self.collects = 0  # calls of ``collect`` so far
+        self.ages = np.empty(0, np.int64)
         # Every game is placed: the environment's own, of this one kingdom, are never asked about.
         self._env = VecEnv(n, seed, kingdom=self.kingdoms.train[:10], turn_limit=turn_cap)
         self._batch: Batch | None = None
@@ -185,6 +198,7 @@ class Collector:
             self._deal(np.arange(self.n), batch)
             self._batch = batch
         self.played = []
+        self.collects += 1
         while sum(len(ready[0]) for ready in self._ready) < decisions:
             self._step(player)
         return self._record()
@@ -211,7 +225,7 @@ class Collector:
         # Held only once every player has answered, so a player that raises leaves no decision twice.
         if kept is not None:
             rows, obs, mask, answer = kept
-            for i, s, slot in zip(rows.tolist(), seat[rows].tolist(), self._held.put(obs, mask, answer)):
+            for i, s, slot in zip(rows.tolist(), seat[rows].tolist(), self._held.put(obs, mask, answer, self.collects)):
                 self._slots[i][s].append(slot)
         self._env.step(actions, out=batch)
         for acts, action in zip(self._acts, actions.tolist()):
@@ -306,6 +320,8 @@ class Collector:
             "acts": [np.array(acts, np.uint16) for acts in self._acts],
             "answered": np.array([[len(one) for one in seats] for seats in self._slots]),
             "answers": tuple(self._held.answers(slots)),
+            "born": self._held.born(slots),
+            "collects": self.collects,
             "longest_turn": self.longest_turn,
             "reach": (self.reach, self._reach.copy()),
         }
@@ -316,13 +332,14 @@ class Collector:
         if state["made"] != self._made() or self._batch is not None or self.starts is not None:
             raise ValueError(f"the state of {state['made']} needs a new collector made the same, not {self._made()}")
         self.longest_turn = state["longest_turn"]
+        self.collects = state["collects"]
         self.reach, self._reach = state["reach"][0], state["reach"][1].copy()
         self._k = state["games"].copy()
         if not self._k.any():
             return
         self._games = [self._new(i + self.n * (int(k) - 1), int(self._reach[i])) for i, k in enumerate(self._k)]
         self._acts = [acts.tolist() for acts in state["acts"]]
-        answers = Answer(*state["answers"])
+        answers, born = Answer(*state["answers"]), state["born"]
         many = state["answered"]
         at = (np.cumsum(many) - many.ravel()).reshape(many.shape)  # of each seat's next answer
         lengths = np.array([len(acts) for acts in self._acts])
@@ -342,7 +359,7 @@ class Collector:
             j = at[rows, seat[rows]]
             at[rows, seat[rows]] += 1
             if len(rows):
-                slots = self._held.put(batch.obs[rows], batch.mask[rows], Answer(*(x[j] for x in answers)))
+                slots = self._held.put(batch.obs[rows], batch.mask[rows], Answer(*(x[j] for x in answers)), born[j])
                 for i, s, slot in zip(rows.tolist(), seat[rows].tolist(), slots):
                     self._slots[i][s].append(slot)
             self._env.step(actions, out=batch)
@@ -355,7 +372,9 @@ class Collector:
     def _record(self) -> Decisions:
         slots, *shared = zip(*self._ready)
         many = [len(x) for x in slots]
-        obs, bits, column, value, policy = self._held.take([slot for x in slots for slot in x])
+        every = [slot for x in slots for slot in x]
+        self.ages = self.collects - self._held.born(every)
+        obs, bits, column, value, policy = self._held.take(every)
         mask = np.unpackbits(bits, axis=1, count=ACTIONS).view(np.bool_)
         tokens = tokenize(obs, mask)
         kinds = (np.int64, np.uint8, np.float32, np.float32, np.bool_)

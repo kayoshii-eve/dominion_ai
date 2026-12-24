@@ -236,6 +236,7 @@ def test_a_collector_goes_on_from_its_state_as_if_it_had_never_stopped():
             a, b = whole.collect(Hashed(value=0.25), 100), parts.collect(Hashed(value=0.25), 100)
             assert [x.tobytes() for x in (*a.tokens, *a[1:])] == [x.tobytes() for x in (*b.tokens, *b[1:])]
             assert [(p.game, p.seats, p.acts.tolist()) for p in whole.played] == [(p.game, p.seats, p.acts.tolist()) for p in parts.played]
+            assert whole.ages.tolist() == parts.ages.tolist()
         for p, q in zip(whole.stopped[stops:], parts.stopped, strict=True):
             assert p.game == q.game and (p.replay().observe(0)[0] == q.replay().observe(0)[0]).all()
         stops = len(whole.stopped)
@@ -244,6 +245,20 @@ def test_a_collector_goes_on_from_its_state_as_if_it_had_never_stopped():
         parts.restore(state)
     assert whole.stopped and any(p.capped for p in whole.played)
     assert whole.longest_turn == parts.longest_turn
+
+
+def test_a_decision_s_age_is_the_calls_of_collect_since_the_one_it_was_answered_in():
+    """A player that writes the call in which it was asked into its value: few decisions a call, so
+    that games last many of them."""
+    collector, player = Collector(4, SEED, turn_cap=60), Hashed()
+    oldest = 0
+    for call in range(8):
+        player.value = call / 100
+        record = collector.collect(player, 100)
+        answered = np.rint(100 * record.value).astype(int)
+        assert collector.ages.tolist() == (call - answered).tolist()
+        oldest = max(oldest, collector.ages.max())
+    assert oldest > 1
 
 
 def test_the_state_of_another_collector_is_refused():

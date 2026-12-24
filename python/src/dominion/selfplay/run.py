@@ -36,7 +36,7 @@ from dominion.selfplay.kingdoms import Kingdom, Split, split
 from dominion.selfplay.loop import Collector
 from dominion.selfplay.net import SIZES, EntityTransformer
 from dominion.selfplay.opponents import ChapelMoney, DoubleWitch, VillageSmithy
-from dominion.selfplay.ppo import Estimate, Learner, Sampler, Settings, estimate
+from dominion.selfplay.ppo import Estimate, Learner, Sampler, Settings, estimate, outcomes
 from dominion.selfplay.tokens import CARD_NUMBERS
 
 RIVALS = {
@@ -117,21 +117,28 @@ class Run:
         stopped = len(self.collector.stopped)
         with _Awake() as clock:
             played = self.collector.collect(self.player, self.config.settings.decisions)
-            learned = estimate(played, self.config.settings.trace)
+            settings = self.config.settings
+            learned = estimate(played, settings.trace, settings.margin, settings.margin_scale)
             if self.config.foresee:
                 learned = learned._replace(ending=endings(played, self.collector.played))
             losses = self.learner.learn(played, learned)
         self.seconds += clock.seconds
         self.updates += 1
         self.decisions += len(played.column)
+        ages = self.collector.ages
         games = self.collector.played
-        result, said = (played.result + 1) / 2, (played.value + 1) / 2
+        result, said = outcomes(played, settings.margin, settings.margin_scale), (played.value + 1) / 2
         return {
             "decisions": self.decisions,
             "updates": self.updates,
+            "optimizer_steps": int(max(v["step"] for v in self.learner.optimizer.state.values())),
             "seconds": round(self.seconds, 1),
             "load": round(os.getloadavg()[0], 1),
-            **_rounded(losses._asdict()),
+            **_rounded({k: v for k, v in losses._asdict().items() if k not in ("steps", "blocks")}),
+            "steps": losses.steps,
+            "blocks": _rounded(losses.blocks),
+            "age": _rounded({"mean": ages.mean(), "most": ages.max(), "over_2": (ages > 2).mean()}),
+            "ties": round(float((played.result == 0).mean()), 4),
             "explained": round(float(1 - ((result - said) ** 2).mean() / result.var()), 4),
             "games": len(games),
             "game_decisions": round(len(played.column) / len(games), 1),
