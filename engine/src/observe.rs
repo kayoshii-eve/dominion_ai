@@ -729,7 +729,7 @@ impl Observation {
     }
 
     /// `p`'s Debt tokens: public to both players, as every token is.
-    pub fn debt(&self, p: Player) -> u8 {
+    pub fn debt(&self, p: Player) -> u32 {
         self.masked.tokens[p.index()].debt
     }
 

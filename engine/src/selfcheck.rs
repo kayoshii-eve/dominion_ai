@@ -401,9 +401,12 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 270] = joined(
-    &joined::<263>(&joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED), &COLUMNS),
-    &VILLAGES,
+pub const EVERY_CARD: [&str; 276] = joined(
+    &joined::<270>(
+        &joined::<263>(&joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED), &COLUMNS),
+        &VILLAGES,
+    ),
+    &AROUND_DEBT,
 );
 
 const EVERY_CARD_BUT_EVENTS: [&str; 240] = joined(&WITHOUT_RENAISSANCE, &RENAISSANCE_RISING);
@@ -598,6 +601,12 @@ pub(crate) const WAYS_B: [&str; 7] = [
     "Way of the Pig",
 ];
 
+/// The cards of Empires and Rising Sun around Debt.
+const AROUND_DEBT: [&str; 6] = ["Root Cellar", "Imperial Envoy", "Forum", "Craftsman", "Gold Mine", "Engineer"];
+
+/// `WAYS_B_POOL` and those six: pool 67.
+pub const DEBT_POOL: [&str; 102] = joined(&WAYS_B_POOL, &AROUND_DEBT);
+
 /// `LISTENER_POOL` and seven more plain Ways: pool 62. Setup refuses Way of the Horse or Way of
 /// the Butterfly beside an Action Duration that can be played again, so those kingdoms have no Way.
 pub const WAYS_B_POOL: [&str; 96] = joined(&LISTENER_POOL, &WAYS_B);
@@ -708,8 +717,9 @@ const VILLAGES: [&str; 7] = ["Bridge", "Mining Village", "Nomads", "Border Villa
 /// spent tokens (59, `TOKEN_POOL`), those of 52 and Archive, Gear and Crypt (60, `GROUP_POOL`),
 /// those of 52 and the Menagerie Events (61, `MENAGERIE_EVENTS_POOL`), those of 58 and seven
 /// more plain Ways (62, `WAYS_B_POOL`), those of 58 and seven cards of Hinterlands and Intrigue
-/// (63, `VILLAGE_POOL`), those of 58 and the piles of several kinds (65, `COLUMN_POOL`), or those of
-/// 52, the nine of 44, Ducat, the Projects and Flag Bearer (66, `OWNED_POOL`). Each draws, seed for seed,
+/// (63, `VILLAGE_POOL`), those of 58 and the piles of several kinds (65, `COLUMN_POOL`), those of
+/// 52, the nine of 44, Ducat, the Projects and Flag Bearer (66, `OWNED_POOL`), or those of 62 and
+/// the cards around Debt (67, `DEBT_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -750,6 +760,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         63 => Some(&VILLAGE_POOL),
         65 => Some(&COLUMN_POOL),
         66 => Some(&OWNED_POOL),
+        67 => Some(&DEBT_POOL),
         _ => None,
     }
 }
@@ -1792,8 +1803,9 @@ struct TrashRecord {
     /// its card once, however often it follows its instructions.
     horns: u64,
     horn_out: bool,
-    /// Mining Villages trashed by their own offer.
+    /// Mining Villages and Engineers trashed by their own offer.
     villages: u64,
+    engineers: u64,
 }
 
 /// Count's second choice (pause 3), mode 1: the hand goes to the trash.
@@ -1814,12 +1826,13 @@ impl TrashRecord {
         }
     }
 
-    /// The Reckless cards these trashes took out of play: Horns of Plenty or Mining Villages, when
-    /// theirs is the pile.
+    /// The Reckless cards these trashes took out of play: Horns of Plenty, Mining Villages or
+    /// Engineers, when theirs is the pile.
     fn reckless_gone(&self, s: &State) -> u64 {
         match reckless_pile(s) {
             Some(id::HORN_OF_PLENTY) => self.horns,
             Some(id::MINING_VILLAGE) => self.villages,
+            Some(id::ENGINEER) => self.engineers,
             _ => 0,
         }
     }
@@ -1844,6 +1857,10 @@ impl TrashRecord {
             Choice::Card(_) => TRASHING.contains(&(by, d.kind.step)),
             Choice::Mode(1) if by == id::MINING_VILLAGE => {
                 self.villages += 1;
+                true
+            }
+            Choice::Mode(1) if by == id::ENGINEER => {
+                self.engineers += 1;
                 true
             }
             // Sentry's fate, and Small Castle's own card.
@@ -2784,22 +2801,47 @@ impl Empires {
     }
 }
 
-/// Debt, from the purchases and payments alone (`docs/rules/cards/empires.md`, Debt): a purchase
-/// gives the turn's controller the printed Debt of what is bought and the other player none, a
-/// payment takes one from the turn's player, nothing is bought while the turn's player holds
-/// Debt, and nothing else changes anybody's Debt: no card here gives any.
+/// Debt, from the purchases, the payments and the instructions that give it (`docs/rules/cards/
+/// empires.md`, Debt; `rising_sun.md`). A purchase gives the turn's controller the printed Debt of
+/// what is bought, and nothing is bought while the turn's player holds Debt. Root Cellar gives 3,
+/// Imperial Envoy 2 and Craftsman 2 each time their instructions are followed: at each play, twice
+/// on a Reckless pile, not where a Way stood in. Gold Mine gives 4 each time they are taken. All of
+/// it goes to the turn's controller. A payment takes one from the turn's player, and nothing else
+/// changes anybody's Debt. What the engine still has planned has not arrived yet.
 #[derive(Clone, Copy, Debug, Default)]
 struct DebtRecord([i64; Player::COUNT]);
 
 impl DebtRecord {
+    /// The Debt a play of `card` gives before anyone chooses anything.
+    fn given(card: CardId) -> i64 {
+        match card {
+            id::ROOT_CELLAR => 3,
+            id::IMPERIAL_ENVOY | id::CRAFTSMAN => 2,
+            _ => 0,
+        }
+    }
+
     fn of(s: &State) -> DebtRecord {
         DebtRecord([Player::P0, Player::P1].map(|p| i64::from(s.tokens[p.index()].debt)))
     }
 
+    /// The Debt the stack of `s` has still to give, all of it to the turn's controller.
+    fn planned(s: &State) -> i64 {
+        let of_play = |me: &Me, times: u8| Self::given(s.id(me.card)) * i64::from(times);
+        let planned = s.stack.as_slice().iter().map(|f| match f {
+            Frame::Engine(EngineFrame::Step(TurnStep::Counter(crate::turn::Counter::Debt(n)))) => i64::from(*n),
+            Frame::Engine(EngineFrame::Playing { me, follow, .. }) => of_play(me, *follow),
+            Frame::Engine(EngineFrame::ChooseWay(w)) => of_play(&w.me, w.follow),
+            _ => 0,
+        });
+        planned.sum()
+    }
+
     /// The first difference after the choice `c` of `d`, made in `before`, led to `s`.
-    fn differs(&mut self, before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
+    fn differs(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
         let player = before.turn.player;
         let controller = if before.turn.kind == TurnKind::Possessed { player.other() } else { player };
+        let times = |card| 1 + i64::from(reckless_pile(s) == Some(card));
         let mut wrong = None;
         if c == Choice::PAY_DEBT {
             self.0[player.index()] -= 1;
@@ -2808,9 +2850,24 @@ impl DebtRecord {
                 wrong = Some(format!("{bought:?} bought by a player who holds Debt"));
             }
             self.0[controller.index()] += info(bought).cost.map_or(0, |c| i64::from(c.debt));
+        } else if d.kind.asker == Asker::Card(id::GOLD_MINE) && c == Choice::Mode(1) {
+            self.0[controller.index()] += 4;
+        } else if let Some(Frame::Engine(EngineFrame::ChooseWay(w))) = before.stack.as_slice().last() {
+            if matches!(c, Choice::Card(_)) {
+                let card = before.id(w.me.card);
+                self.0[controller.index()] -= Self::given(card) * times(card);
+            }
         }
+        for e in log {
+            if let Entry::Played { card, .. } = *e {
+                self.0[controller.index()] += Self::given(card) * times(card);
+            }
+        }
+        let mut due = self.0;
+        due[controller.index()] -= Self::planned(s);
+        // The controller of a turn that has just begun is not the one the step's plays were for.
         let held = DebtRecord::of(s).0;
-        wrong.or_else(|| (held != self.0).then(|| format!("{held:?} Debt, {:?} by the purchases and payments", self.0)))
+        wrong.or_else(|| (held != due).then(|| format!("{held:?} Debt, {due:?} by the purchases, payments and plays")))
     }
 }
 
@@ -5113,7 +5170,7 @@ pub struct Glance {
     pub actions: u8,
     pub buys: u8,
     pub coins: u16,
-    pub debt: [u8; Player::COUNT],
+    pub debt: [u32; Player::COUNT],
     /// What each player owns, a card and its count for each kind present, in slot order.
     pub owned: [Vec<(CardId, u8)>; Player::COUNT],
     /// The cards each player has in play, in the same form.
@@ -5371,6 +5428,38 @@ fn plays_match(s: &State, before: &State, plays: &BTreeMap<CardId, u64>) -> Opti
         (engine != counted)
             .then(|| (Failure::Invariant, format!("{} played {engine} times, counted {counted}", s.id(k).name())))
     })
+}
+
+/// The Forums the turn's player gained in the step, when the turn went on. One gained in the other
+/// player's turn gives a Buy nobody has.
+fn forum_gains(before: &State, s: &State, log: &[Entry]) -> u8 {
+    if s.turn.number != before.turn.number {
+        return 0;
+    }
+    let gained = |e: &Entry| match e {
+        Entry::Moved { player, verb: Verb::Gain, cards, .. } if *player == before.turn.player => {
+            cards.iter().filter(|&&c| c == id::FORUM).count() as u8
+        }
+        _ => 0,
+    };
+    log.iter().map(gained).sum()
+}
+
+/// Forum's Buy comes with its gain, once (`docs/rules/cards/empires.md`): a purchase uses one Buy
+/// and a Craftsman's pick none, so with the Forums of the step counted in `before` that is all that
+/// changes. Judged where the step ran every gain window out and the turn went on.
+fn forum_buys(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
+    let waiting = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain);
+    let used = match (d.kind.asker, d.kind.step, c) {
+        (Asker::Turn(Phase::Buy), 0, Choice::Card(card)) if !is_landscape(card) => 1,
+        (Asker::Card(id::CRAFTSMAN), 0, Choice::Card(_)) => 0,
+        _ => return None,
+    };
+    if s.slot_of(id::FORUM).is_none() || s.turn.number != before.turn.number || s.stack.as_slice().iter().any(waiting) {
+        return None;
+    }
+    let want = before.turn.buys - used;
+    (s.turn.buys != want).then(|| format!("{} Buys after {c:?}, {want} with Forum's", s.turn.buys))
 }
 
 /// Philosopher's Stone's coins, from the sizes of the deck and the discard pile, which both
@@ -5877,6 +5966,7 @@ impl Game {
             || TokenRecord::reads_moves(s)
             || Tallies::reads_moves(s, d)
             || events::reads_moves(s)
+            || s.slot_of(id::FORUM).is_some()
             || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
@@ -5900,11 +5990,16 @@ impl Game {
         let own = log.len() - if began { latest.len() } else { 0 };
         let (plain, plain_own) = rest.as_ref().map_or((&log[..], own), |(rest, own)| (&rest[..], *own));
         self.way_gifts.beside(s, &self.beside);
-        // The records from here on count a card's Actions: Conclave's, when it came in the step, is
-        // counted as there before it.
+        // The records from here on count a card's Actions and Buys: Conclave's Action and Forum's
+        // Buy, when they came in the step, are counted as there before it.
+        let forums = forum_gains(&before, s, &log);
+        if let Some(due) = &mut self.way_gifts.due {
+            due.has[4] += u16::from(forums);
+        }
         let before = {
             let mut raised = before;
             raised.turn.actions += self.beside.landed;
+            raised.turn.buys += forums;
             raised
         };
         let actions = actions.map(|n| n + self.beside.landed);
@@ -6018,12 +6113,13 @@ impl Game {
                     .or(counted)
                     .or(tallied)
                     .or_else(|| stone_coins(&before, s, d, c))
+                    .or_else(|| forum_buys(&before, s, d, c))
                     .or(potion);
                 let found = found.or_else(|| potion_money(&before, s, d, c));
                 let found = found.or_else(|| self.counted.differs(&before, s, d, c, plain, gave));
                 found.map(|e| (Failure::Invariant, e))
             });
-        let debt = self.debts.differs(&before, s, d, c);
+        let debt = self.debts.differs(&before, s, d, c, &log);
         if self.failure.is_none() {
             self.failure = debt.map(|e| (Failure::Invariant, e));
         }
@@ -6473,10 +6569,10 @@ mod tests {
         g.buy_phase(Player::P0, &[id::GOLD]);
         let d = g.s.decision().expect("the Buy decision");
         let bought = Choice::Card(id::CITY_QUARTER);
-        let unpaid = DebtRecord::of(&g.s).differs(&g.s, &g.s, d, bought);
+        let unpaid = DebtRecord::of(&g.s).differs(&g.s, &g.s, d, bought, &[]);
         assert!(unpaid.is_some_and(|w| w.contains("by the purchases")));
         g.set_debt(Player::P0, 1);
-        let indebted = DebtRecord::of(&g.s).differs(&g.s, &g.s, d, Choice::Card(id::COPPER));
+        let indebted = DebtRecord::of(&g.s).differs(&g.s, &g.s, d, Choice::Card(id::COPPER), &[]);
         assert!(indebted.is_some_and(|w| w.contains("holds Debt")));
     }
 
@@ -9248,7 +9344,7 @@ mod tests {
     /// player discard at the next turn's start are not read as Vault's.
     #[test]
     fn a_vault_that_discards_nothing_is_not_read_into_the_next_turn() {
-        for debt in [0u8, 1] {
+        for debt in [0, 1] {
             let e = id::ESTATE;
             let mut g = kit::Game::new(&["Vault", "Overlord", "Tide Pools"]);
             let (c, x) = (id::COPPER, id::CURSE);
@@ -12643,7 +12739,7 @@ pub(crate) mod kit {
         }
 
         /// The Debt tokens `p` holds.
-        pub(crate) fn debt(&self, p: Player) -> u8 {
+        pub(crate) fn debt(&self, p: Player) -> u32 {
             self.s.tokens[p.index()].debt
         }
 
@@ -12728,7 +12824,7 @@ pub(crate) mod kit {
         }
 
         /// Test setup, not a game move: `p` holds `n` Debt tokens.
-        pub(crate) fn set_debt(&mut self, p: Player, n: u8) {
+        pub(crate) fn set_debt(&mut self, p: Player, n: u32) {
             self.s.tokens[p.index()].debt = n;
         }
 

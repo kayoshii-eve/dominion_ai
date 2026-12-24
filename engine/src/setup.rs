@@ -199,7 +199,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 322] = [
+const RUNS: [Runs; 328] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -782,6 +782,17 @@ const RUNS: [Runs; 322] = [
     row(id::GATHER, 0, 2, 0),
     // The draw and the pick. Its trash of many cards is `Kingdom::sea_trade_bound`.
     row(id::SEA_TRADE, 0, 0, 0),
+    // Cards around Debt. A draw, a counter and the Debt.
+    row(id::ROOT_CELLAR, 3, 0, 0),
+    row(id::IMPERIAL_ENVOY, 3, 0, 0),
+    // The draw, the Action and the pick; its gain gives a Buy.
+    row(id::FORUM, 3, 1, 0).on_gain(1),
+    // The Debt and the ask; the answer's gain.
+    row(id::CRAFTSMAN, 2, 1, 0),
+    // The draw, the Action, the Buy and the ask; the answer's gain over its Debt.
+    row(id::GOLD_MINE, 4, 2, 0),
+    // Two asks; the trash keeps `Trashed`, `Deliver` and the window.
+    row(id::ENGINEER, 2, 3, 0).trashes(1),
     // Menagerie Events: `plan` counts the frames of the `BUY` hook (`bought_bound_of`).
     // A gain.
     row(id::RIDE, 1, 0, 0),
@@ -2236,7 +2247,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 270, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 276, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2857,6 +2868,11 @@ mod tests {
             "Artist plan",
             "Rice Broker plan",
             "Gather cont",
+            "Forum cont",
+            "Craftsman plan",
+            "Craftsman cont",
+            "Gold Mine cont",
+            "Engineer plan",
             // Events beside the base cards, at most the five frames of Copper's play from "play all".
             "Ride plan",
             "Bargain plan",
@@ -4043,6 +4059,15 @@ mod tests {
         g.arrange(P0, &[id::MINING_VILLAGE], &[id::COPPER; 3], &[], &[]);
         g.action_phase();
         g.step(card(id::MINING_VILLAGE));
+        g.step(crate::decision::Choice::Mode(1));
+        assert_eq!(g.max.stack, 2 + 3 + 1);
+        // Engineer gains before its trash, so the trash reaches the same.
+        let k = twice(&["Engineer"]);
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::ENGINEER], &[id::COPPER; 3], &[], &[]);
+        g.action_phase();
+        g.step(card(id::ENGINEER));
+        g.step(card(id::SILVER));
         g.step(crate::decision::Choice::Mode(1));
         assert_eq!(g.max.stack, 2 + 3 + 1);
     }
