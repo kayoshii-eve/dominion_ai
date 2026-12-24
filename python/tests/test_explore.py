@@ -23,9 +23,9 @@ POINTS = [SCENE_NUMBERS.index("my_points"), SCENE_NUMBERS.index("other_points")]
 KINGDOM = ("Cellar", "Chapel", "Market", "Merchant", "Mine", "Moat", "Smithy", "Village", "Witch", "Workshop")
 
 
-def zones(game, *names):
-    """The cards of the zones ``names`` together, by name, as the player on move sees them."""
-    obs = game.observe(game.decision[0])[0][None]
+def zones(game, *names, seat=None):
+    """The cards of the zones ``names`` together, by name, as ``seat`` sees them, or the player on move."""
+    obs = game.observe(game.decision[0] if seat is None else seat)[0][None]
     known = layout.get(obs, "known")[0][[layout.ZONES.index(z) for z in names]].sum(0)
     return {card_name(int(c)): int(n) for c, n in zip(layout.get(obs, "card")[0], known) if n}
 
@@ -90,7 +90,7 @@ def test_a_thinned_game_begins_like_a_new_one_without_the_same_starting_cards_of
     rng, gone = np.random.default_rng(1), set()
     for seed in range(300):
         game = ways.lean(rng, KINGDOM, seed, 200)
-        decks = [zones(game, f"hand{s}", f"deck{s}") for s in (0, 1)]
+        decks = [zones(game, f"hand{s}", f"deck{s}", seat=s) for s in (0, 1)]
         assert decks[0] == decks[1] and set(decks[0]) <= {"Copper", "Estate"}
         lost = 7 - decks[0]["Copper"], 3 - decks[0].get("Estate", 0)
         assert zones(game, "trash") == {c: 2 * n for c, n in zip(("Copper", "Estate"), lost) if n}
@@ -104,14 +104,14 @@ def test_a_thinned_game_begins_like_a_new_one_without_the_same_starting_cards_of
 def test_the_shares_of_the_rows_begin_as_told():
     def turn_and_cards(game):
         obs = game.observe(game.decision[0])[0][None]
-        return int(layout.get(obs, "turn_number")[0]), sum(zones(game, "hand0", "deck0", "hand1", "deck1").values())
+        return int(layout.get(obs, "turn_number")[0]), sum(zones(game, "hand0", "deck0", seat=0).values())
 
     collector = Collector(8, SEED, backward=0.25, thinned=0.5)
     collector.collect(Buyer(), 1)
     begun = [turn_and_cards(g[2]) for g in collector._games]
     assert all(turn > 1 for turn, _ in begun[:2])
-    assert all(turn == 1 and cards < 20 for turn, cards in begun[2:6])
-    assert begun[6:] == [(1, 20)] * 2
+    assert all(turn == 1 and cards < 10 for turn, cards in begun[2:6])
+    assert begun[6:] == [(1, 10)] * 2
     with pytest.raises(ValueError, match="shared out"):
         Collector(8, SEED, backward=0.75, thinned=0.5)
 
