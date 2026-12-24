@@ -129,7 +129,10 @@ impl LastingRecord {
                 self.lost = Some((card, if by == id::KINGS_COURT { 2 } else { 1 }));
             }
             (Asker::Card(id::SPECIALIST), 0) => self.once.push(card),
-            (Asker::Card(_), _) if card == id::CURSE => self.picked += u64::from(self.buying),
+            // The gains a purchase brings that may be a Curse: other questions name one to trash or discard.
+            (Asker::Card(id::HAGGLER | id::BORDER_VILLAGE), _) if card == id::CURSE => {
+                self.picked += u64::from(self.buying);
+            }
             _ => {}
         }
     }

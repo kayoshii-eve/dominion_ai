@@ -376,8 +376,10 @@ impl TokenRecord {
                     if other != Some(i) {
                         self.played(before.has_way(), player, card);
                     }
-                    if card == id::RELIC {
-                        let victim = player.other();
+                    let victim = player.other();
+                    // A Lighthouse stays in play for as long as it keeps Attacks off.
+                    let lit = before.slot_of(id::LIGHTHOUSE).is_some_and(|k| before.count(Loc::InPlay(victim), k) > 0);
+                    if card == id::RELIC && !lit {
                         if asked(victim) {
                             self.attacked = Some(victim);
                         } else {

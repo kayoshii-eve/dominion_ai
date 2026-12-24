@@ -3805,6 +3805,12 @@ impl WayRecord {
         }
     }
 
+    /// Procession trashed these cards once the plays, the Way's among them, were over: one that draws or
+    /// gains by itself ends the count.
+    fn trashed(&mut self, cards: &[(Player, CardId)]) {
+        self.due.take_if(|_| cards.iter().any(|(_, c)| TRIGGERS.contains(&c.name())));
+    }
+
     /// Adds to what a Way must have left what came beside it in the step.
     fn beside(&mut self, s: &State, beside: &Beside) {
         let Some(due) = &mut self.due else { return };
@@ -6514,10 +6520,11 @@ impl Game {
                 self.trashes.possessed += if possessed { n } else { 0 };
             }
         }
-        if let (Some(r), false) = (&mut self.again, c.is_token_move(d.kind)) {
+        if let Some(r) = &mut self.again {
             let wrong = again_offered.or_else(|| r.differs(&before, s, (d, c), (&log, own), other));
             self.failure = self.failure.take().or(wrong.map(|e| (Failure::Invariant, e)));
             self.trashes.see_procession(&before, &r.trashed);
+            self.way_gifts.trashed(&r.trashed);
         }
         if let Some(e) = self.nocturne.as_mut().and_then(|r| r.differs(&before, s, d, (&log, other))) {
             self.failure.get_or_insert((Failure::Invariant, e));

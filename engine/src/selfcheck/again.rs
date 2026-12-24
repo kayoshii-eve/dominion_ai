@@ -27,19 +27,22 @@ const REPEATS: [(CardId, u8); 6] = [
     (id::SPECIALIST, 1),
 ];
 
-/// The cards whose own instructions, or an offer they make, trash them from play. An Estate does what
-/// the card set aside for it does.
-const TRASH_THEMSELVES: [CardId; 9] = [
+/// The cards whose own instructions trash them from play, some without a question (Small Castle with no
+/// Castle in hand). An Estate does what the
+/// card set aside for it does.
+const TRASH_THEMSELVES: [CardId; 7] = [
     id::TREASURE_MAP,
     id::TRAGIC_HERO,
     id::PIXIE,
     id::ACTING_TROUPE,
     id::HORN_OF_PLENTY,
-    id::MINING_VILLAGE,
-    id::ENGINEER,
-    id::SMALL_CASTLE,
     id::ESTATE,
+    id::SMALL_CASTLE,
 ];
+
+/// The cards that offer to trash themselves from play, with the answer that does.
+const OFFERS_TRASH: [(CardId, Choice); 2] =
+    [(id::MINING_VILLAGE, Choice::Mode(1)), (id::ENGINEER, Choice::Mode(1))];
 
 /// Games with one of the cards, and what they did. Printed only when a game had one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -105,21 +108,21 @@ pub(super) struct AgainRecord {
     pub(super) trashed: Vec<(Player, CardId)>,
 }
 
-/// Whether `card`, played by `p`, finds a card it can ask about in `s`; `less` is one card of the hand
-/// that does not count.
-fn finds(s: &State, p: Player, card: CardId, less: Option<CardId>) -> bool {
+/// Whether `card`, played by `p` in `phase`, finds a card it can ask about in `s`; `less` is one card of
+/// the hand that does not count.
+fn finds(s: &State, phase: Phase, p: Player, card: CardId, less: Option<CardId>) -> bool {
     if card == id::CRYSTAL_BALL {
         return s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) > 0;
     }
     let held = |k: Slot| s.count(Loc::Hand(p), k) > u8::from(less == Some(s.id(k)));
-    s.kinds.slots().any(|k| held(k) && takes(s, card, k))
+    s.kinds.slots().any(|k| held(k) && takes(s, phase, card, k))
 }
 
-/// Whether `by` plays a card of kind `k` from the hand.
-fn takes(s: &State, by: CardId, k: Slot) -> bool {
+/// Whether `by`, played in `phase`, plays a card of kind `k` from the hand.
+fn takes(s: &State, phase: Phase, by: CardId, k: Slot) -> bool {
     let types = s.types_of(k);
     match by {
-        id::CROWN => match s.turn.phase {
+        id::CROWN => match phase {
             Phase::Action => types.has(Types::ACTION),
             Phase::Treasure | Phase::Buy => types.has(Types::TREASURE),
             Phase::Start | Phase::Night | Phase::Cleanup => false,
@@ -158,15 +161,17 @@ impl AgainRecord {
         let wrong = |k: Slot, due: bool| offered(Choice::Card(s.id(k))) != due;
         let of = match (by, d.kind.step) {
             (id::CROWN | id::PROCESSION | id::SPECIALIST, 0) => {
-                s.kinds.slots().find(|&k| wrong(k, s.count(Loc::Hand(p), k) > 0 && takes(s, by, k)))
+                s.kinds.slots().find(|&k| wrong(k, s.count(Loc::Hand(p), k) > 0 && takes(s, s.turn.phase, by, k)))
             }
+            // The pick it is about: an inner one that found nothing to gain may still lie above it.
             (id::PROCESSION, 2) => {
-                let picked = self.under.iter().rev().find_map(|u| match u {
-                    Under::Pick(x) if x.by == by && x.left == 0 && !x.done => Some(x.card),
+                let first = |card: CardId| s.kinds.slots().find(|&k| wrong(k, one_more(s, card, k)));
+                let picks = self.under.iter().rev().filter_map(|u| match u {
+                    Under::Pick(x) if x.waits_to_gain() => Some(first(x.card)),
                     _ => None,
                 });
-                let card = picked?;
-                s.kinds.slots().find(|&k| wrong(k, one_more(s, card, k)))
+                let picks: Vec<_> = picks.collect();
+                picks.first().copied().filter(|_| !picks.contains(&None)).flatten()
             }
             (id::CRYSTAL_BALL, 0) => {
                 let types = |k| s.types_of(k).has(Types::ACTION) || s.types_of(k).has(Types::TREASURE);
@@ -190,6 +195,11 @@ impl AgainRecord {
             wrong = wrong.or(found);
         }
         wrong
+    }
+
+    /// Whether a pick of Procession waits for its gain.
+    fn gains_next(&self) -> bool {
+        self.under.iter().any(|u| matches!(u, Under::Pick(x) if x.waits_to_gain()))
     }
 
     /// The place of the latest play or pick under way that passes `f`.
@@ -228,7 +238,16 @@ impl AgainRecord {
             return wrong;
         }
         if (by, d.kind.step) == (id::SPECIALIST, 2) || (by, d.kind.step) == (id::PROCESSION, 2) {
-            let at = self.latest(|u| matches!(u, Under::Pick(x) if x.by == by && x.left == 0 && !x.done));
+            // Of two picks that wait for a gain, the inner one found none.
+            let right = |x: &Pick| match c {
+                Choice::Card(card) if by == id::PROCESSION => {
+                    before.slot_of(card).is_some_and(|k| one_more(before, x.card, k))
+                }
+                _ => true,
+            };
+            let asks = |x: &Pick| x.by == by && x.left == 0 && !x.done;
+            let of = |f: &dyn Fn(&Pick) -> bool| self.latest(|u| matches!(u, Under::Pick(x) if asks(x) && f(x)));
+            let at = of(&|x| right(x) && x.waits_to_gain()).or_else(|| of(&|_| true));
             let Some(i) = at else { return Some(format!("{name} asked once more than its plays are due")) };
             let wrong = self.close(i + 1, before, s);
             let Under::Pick(x) = &mut self.under[i] else { unreachable!("a pick") };
@@ -283,24 +302,27 @@ impl AgainRecord {
         }
         let asks = REPEATS.iter().any(|r| r.0 == card) || card == id::CRYSTAL_BALL;
         let times = if replaced || !asks { 0 } else { 1 + u8::from(reckless_pile(before) == Some(card)) };
-        let less = (how == Play::Entered).then_some(card);
-        let owes = CARDS.contains(&card) && finds(before, p, card, less) && finds(s, p, card, None);
+        // The card itself, or the same card just picked, may have been in the hand before the step.
+        let phase = before.turn.phase;
+        let owes =
+            CARDS.contains(&card) && finds(before, phase, p, card, Some(card)) && finds(s, phase, p, card, None);
         self.under.push(Under::Play { card, asks: times, owes });
         wrong
     }
 
     /// A card left play for the trash. `offer`: it answered its own offer.
-    fn trash(&mut self, p: Player, card: CardId, offer: bool) -> Option<String> {
+    fn trash(&mut self, (before, s): (&State, &State), p: Player, card: CardId, offer: bool) -> Option<String> {
         let own = self.latest(|u| matches!(u, Under::Play { card: x, .. } if *x == card));
         let ready = |u: &Under| {
             matches!(u, Under::Pick(x) if x.by == id::PROCESSION && x.card == card && x.left == 0 && !x.trashed && !x.gone)
         };
         if let (false, Some(i)) = (offer, self.latest(ready)) {
+            let wrong = self.close(i + 1, before, s);
             let Under::Pick(x) = &mut self.under[i] else { unreachable!("a pick") };
             x.trashed = true;
             self.trashed.push((p, card));
             self.counts.trashed += 1;
-            return None;
+            return wrong;
         }
         self.left(own);
         let itself = offer || TRASH_THEMSELVES.contains(&card);
@@ -330,15 +352,15 @@ impl AgainRecord {
         self.trashed.clear();
         let autos = std::mem::take(&mut self.autos);
         let same_turn = s.turn.number == before.turn.number;
-        let mut wrong = self.chosen(before, s, d, c);
-        // An answer the run loop gave itself is read where the log shows what it did.
-        let forced = |step: u8| {
-            autos.iter().find_map(move |&(d, c)| match (d.kind.asker, c) {
-                (Asker::Card(id::PROCESSION), Choice::Card(card)) if d.kind.step == step => Some((d, c, card)),
-                _ => None,
-            })
+        // A token spent answers no question, but the step can go on after it.
+        let answers = !c.is_token_move(d.kind);
+        let mut wrong = if answers { self.chosen(before, s, d, c) } else { None };
+        // Gains the run loop chose itself are read where the log shows them.
+        let forced = |&(d, c): &(Decision, Choice)| match (d.kind.asker, d.kind.step, c) {
+            (Asker::Card(id::PROCESSION), 2, Choice::Card(card)) => Some((d, c, card)),
+            _ => None,
         };
-        let mut gains = forced(2);
+        let mut gains: std::collections::VecDeque<_> = autos.iter().filter_map(forced).collect();
         let mut called = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(k)) if s.slot_of(k).is_some_and(|k| s.types_of(k).has(Types::RESERVE)) => {
                 Some(k)
@@ -346,13 +368,18 @@ impl AgainRecord {
             (Asker::Turn(_), 1, Choice::Card(id::ESTATE)) => Some(id::ESTATE),
             _ => None,
         };
-        let mut call = called.is_some();
-        let mut offer = matches!(d.kind.asker, Asker::Card(by) if TRASH_THEMSELVES.contains(&by));
+        let mut call = called == Some(id::ROYAL_CARRIAGE);
+        let offered = match d.kind.asker {
+            Asker::Card(by) if OFFERS_TRASH.contains(&(by, c)) => Some(by),
+            _ => None,
+        };
+        let mut offer = offered.is_some();
         for (i, e) in log.iter().enumerate() {
             if i == own && own < log.len() {
                 wrong = wrong.or_else(|| self.close(0, before, before));
             }
             let state = if i < own { before } else { s };
+            let after = if same_turn { s } else { state };
             let found = match e {
                 // A card called from the Tavern mat shows as played and is not.
                 Entry::Played { card, .. } if called == Some(*card) => {
@@ -361,19 +388,21 @@ impl AgainRecord {
                 }
                 Entry::Played { player, card, how } => {
                     let of = (*player, *card, *how);
-                    let after = if same_turn { s } else { state };
                     self.played((state, after), of, std::mem::take(&mut call), replaced == Some(i))
                 }
                 Entry::Moved { player, verb: Verb::TrashThis, cards, .. } => cards
                     .iter()
                     .filter_map(|card| {
-                        let own = std::mem::take(&mut offer) && TRASH_THEMSELVES.contains(card);
-                        self.trash(*player, *card, own)
+                        let mine = *card == id::ESTATE || offered == Some(*card);
+                        let own = mine && std::mem::take(&mut offer);
+                        self.trash((state, after), *player, *card, own)
                     })
                     .next(),
-                Entry::Moved { verb: Verb::Gain, cards, .. } if gains.is_some_and(|g| cards.contains(&g.2)) => {
-                    let (d, c, _) = gains.take().expect("just seen");
-                    self.chosen(before, s, d, c)
+                Entry::Moved { verb: Verb::Gain, cards, .. }
+                    if gains.front().is_some_and(|g| cards.contains(&g.2)) && self.gains_next() =>
+                {
+                    let (d, c, _) = gains.pop_front().expect("just seen");
+                    self.chosen(state, after, d, c)
                 }
                 Entry::Moved {
                     verb: Verb::LeavePlay | Verb::ReturnFromPlay | Verb::SetAsidePlayed | Verb::ToTavern | Verb::ToMat,
@@ -395,10 +424,10 @@ impl AgainRecord {
             let after = if same_turn { s } else { before };
             wrong = wrong.or_else(|| self.close(0, before, after));
         }
-        if let Some((_, _, card)) = gains {
+        if let Some((_, _, card)) = gains.front() {
             wrong = wrong.or(Some(format!("Procession gained {} without an entry", card.name())));
         }
-        wrong.or_else(|| self.moved_differs(before, s, (d, c), &log[..own]))
+        wrong.or_else(|| if answers { self.moved_differs(before, s, (d, c), &log[..own]) } else { None })
     }
 
     /// What the choice itself moved: the card it names, from where the rule says, and no other.
@@ -449,7 +478,9 @@ impl AgainRecord {
                         let due = if m == 0 { Verb::TrashFromDeck } else { Verb::DiscardFromDeck };
                         m < 2 && *player == p && *verb == due && *cards == [top]
                     }
-                    (Choice::Stop, first) => first.is_none() || s.known_top(p, 0).is_none(),
+                    (Choice::Stop, first) => {
+                        !matches!(first, Some(Entry::Moved { verb: Verb::TrashFromDeck | Verb::DiscardFromDeck, .. }))
+                    }
                     _ => false,
                 };
                 if !does {
@@ -479,6 +510,11 @@ impl AgainRecord {
 }
 
 impl Pick {
+    /// Procession's plays are over and its card trashed or gone, and it has not gained.
+    fn waits_to_gain(&self) -> bool {
+        self.by == id::PROCESSION && self.left == 0 && !self.done && (self.trashed || self.gone)
+    }
+
     /// What the pick still owes, now that all it started is over.
     fn differs(&self, before: &State, s: &State) -> Option<String> {
         let (by, card) = (self.by.name(), self.card.name());
@@ -642,6 +678,11 @@ mod tests {
                     let last = i + 1 == choices.len();
                     found = found.or(judged(&mut g, &mut r, c, if last { plant } else { RIGHT }));
                     assert!(last || found.is_none(), "{hand:?} {c:?}: {found:?}");
+                }
+                // What a step leaves out can show only in the next one.
+                if found.is_none() && !std::ptr::fn_addr_eq(plant, RIGHT) {
+                    let next = g.legal()[0];
+                    found = judged(&mut g, &mut r, next, RIGHT);
                 }
                 let name = |f: &Option<String>| f.clone().unwrap_or_default();
                 if std::ptr::fn_addr_eq(plant, RIGHT) {
