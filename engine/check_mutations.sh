@@ -2814,13 +2814,13 @@ expect beside_without_the_tunnel "test result: FAILED" \
   "what_a_window_between_two_gains_brings_is_not_the_effect_s"
 expect a_gain_after_a_watchtower_s_answer_taken_for_its_own "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ if by != id::WATCHTOWER => / => /'" \
-  "what_a_window_between_two_gains_brings_is_not_the_effect_s"
+  "a_squire_s_attack_comes_with_a_watchtower_s_answer"
 expect beside_asks_for_a_third_port "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ if by\.is_some\(\) && !second_port / if by.is_some() \&\& (true || second_port) /'" \
   "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/ \+ further \+ given\)/ + further)/g'" \
-  "a_watchtower_trashes_the_castle_a_groom_gains"
+  "the_silver_of_a_castle_trashed_comes_after_sewers"
 expect beside_without_the_watchtower "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/Some\(\(id::WATCHTOWER, WATCHTOWER\)\)/None/'" \
   "the_silver_of_a_castle_trashed_comes_after_sewers"

@@ -10924,6 +10924,22 @@ mod tests {
         assert_eq!(held(&s, Loc::Discard(P0), id::SILVER), 2);
     }
 
+    /// Locusts trashes a Squire, a Market Square answers that with a Gold, and a Watchtower puts
+    /// the Gold on the deck: the one Attack the Squire gains comes unasked in the step of that
+    /// answer. A Watchtower's answer gains nothing, so the Attack is the Squire's.
+    #[test]
+    fn a_squire_s_attack_comes_with_a_watchtower_s_answer() {
+        // A kingdom with a card that hears gains has the record of what a purchase brings.
+        let names = ["Watchtower", "Cursed Village", "Market Square", "Squire", "Militia", "Hoard"];
+        let k = Kingdom::from_names(&names, &[]).expect("cards the loop runs");
+        let (gold, tower, square) = (id::GOLD, id::WATCHTOWER, id::MARKET_SQUARE);
+        let hand = [gold, gold, tower, square];
+        let mut g = fated(k, &hand, &[], &[id::LOCUSTS]);
+        g.arrange(kit::P0, &hand, &[&[id::SQUIRE][..], &[id::COPPER; 11]].concat(), &[], &[]);
+        let wanted = [kit::card(id::CURSED_VILLAGE), kit::card(square), kit::card(tower), Choice::Mode(1)];
+        assert_eq!(said_choosing(g, &wanted, 1), None);
+    }
+
     /// Sewers answers a Watchtower's trash, the Catacombs it trashes gains a card under the same
     /// Watchtower, and Sewers answers that trash too. A Market Square answers the Sewers' trash.
     #[test]
