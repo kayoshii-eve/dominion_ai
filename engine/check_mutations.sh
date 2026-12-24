@@ -3156,6 +3156,9 @@ expect shuffled_pile_keeps_the_hidden_count "test result: FAILED" \
 expect the_next_card_of_a_pile_is_known_too_early "test result: FAILED" \
   "edit src/zones.rs 's/if column\.cards\.len\(\) == 0 \&\& column\.hidden > 0 \{/if column.cards.len() < 2 \&\& column.hidden > 0 {/; s/(column\.cards\.push\(k\);)(\s+column\.hidden -= 1;)/\$1 column.cards.as_mut_slice().rotate_right(1);\$2/'" \
   "what_lies_under_the_top_of_a_shuffled_pile_tells_no_worlds_apart"
+expect obscheck_takes_a_pile_together_that_does_not_hold_the_cards "test result: FAILED" \
+  "edit src/obscheck.rs 's/lie \&\& cards\.iter\(\)\.all\(\|\(k, n\)\| marks\.get\(k\) >= n\)/lie \&\& marks.total() > 0/'" \
+  "a_top_of_several_and_a_card_shown_that_change_places_are_one_pile"
 expect cultist_gives_no_ruins "test result: FAILED" \
   "edit src/cards/dark_ages/cultist.rs 's/h\.plan\(\)\.gain\(victim, ruins, GainTo::Discard\);/let _ = (victim, ruins);/'" \
   "cards::dark_ages::cultist::"
@@ -3165,6 +3168,12 @@ expect cultist_draws_two_when_trashed "test result: FAILED" \
 expect survivors_swap_does_nothing "test result: FAILED" \
   "edit src/cards/dark_ages/survivors.rs 's/u8::from\(a == Both::BackSwapped\)/u8::from(false)/'" \
   "cards::dark_ages::survivors::"
+expect survivors_put_nothing_back_as_they_lie "test result: FAILED" \
+  "edit src/cards/dark_ages/survivors.rs 's/on_top\.filter\(\|_\| there == 2\)/on_top.filter(|_| there == 2 \&\& a == Both::BackSwapped)/'" \
+  "pile_scenes::survivors_hide_the_order_of_cards_already_known"
+expect the_card_turned_up_is_logged_to_one_player "test result: FAILED" \
+  "edit src/view.rs 's/(&Act::TurnedUp \{ card \}) => (Entry::TurnedUp \{ card \}),/\$1 if viewer == Player::P0 => \$2,\n        Act::TurnedUp { .. } => return None,/'" \
+  "pile_scenes::the_log_tells_both_players_the_card_turned_up"
 expect knight_stays_after_a_knight "test result: FAILED" \
   "edit src/card.rs 's/p\.trash_this\(self\.attacker\);/let _ = self.attacker;/'" \
   "cards::dark_ages::dame_anna::"
