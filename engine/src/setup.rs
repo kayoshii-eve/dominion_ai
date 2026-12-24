@@ -199,7 +199,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 328] = [
+const RUNS: [Runs; 330] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -793,6 +793,10 @@ const RUNS: [Runs; 328] = [
     row(id::GOLD_MINE, 4, 2, 0),
     // Two asks; the trash keeps `Trashed`, `Deliver` and the window.
     row(id::ENGINEER, 2, 3, 0).trashes(1),
+    // Renaissance and Adventures. The ask and the cut under it; the answer's gain over the cut.
+    row(id::INVENTOR, 2, 2, 0),
+    // An Event: the larger next hand.
+    row(id::EXPEDITION, 1, 0, 0),
     // Menagerie Events: `plan` counts the frames of the `BUY` hook (`bought_bound_of`).
     // A gain.
     row(id::RIDE, 1, 0, 0),
@@ -1340,8 +1344,9 @@ impl Kingdom {
     fn may_inherit(&self, c: CardId) -> bool {
         let on_c = self.traits.as_slice().iter().filter(|(_, pile)| kinds_in_pile(pile).contains(&c));
         let cheaper = on_c.filter_map(|&(t, _)| Impl::of(t).and_then(Impl::trait_rule)).map(|t| t.cheaper).sum::<u8>();
-        // Highway and Bridge take a coin off each time they are played, so they put no limit on the reach.
-        let highway = [id::HIGHWAY, id::BRIDGE].iter().any(|&c| self.has(c));
+        // Highway, Bridge and Inventor take a coin off each time they are played, so they put no limit on the
+        // reach.
+        let highway = [id::HIGHWAY, id::BRIDGE, id::INVENTOR].iter().any(|&c| self.has(c));
         lies_and_plays(c)
             && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (highway || cost.coins <= 4 + cheaper))
     }
@@ -2247,7 +2252,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 276, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 278, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2873,6 +2878,9 @@ mod tests {
             "Craftsman cont",
             "Gold Mine cont",
             "Engineer plan",
+            "Inventor plan",
+            "Inventor cont",
+            "Expedition plan",
             // Events beside the base cards, at most the five frames of Copper's play from "play all".
             "Ride plan",
             "Bargain plan",

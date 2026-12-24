@@ -15,7 +15,7 @@
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, Artifact, CardId, Player};
 use crate::state::{Heir, State};
-use crate::turn::{Phase, TurnKind};
+use crate::turn::{Flag, Phase, TurnKind};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
@@ -253,7 +253,8 @@ pub(super) fn next_hand(before: &State, token: Lies, gifts: u16) -> Vec<u16> {
 /// `next_hand` with nothing said of the Flag.
 pub(super) fn hand_sizes(before: &State, token: Lies, gifts: u16) -> Vec<u16> {
     let usual = u16::from(before.turn.cleanup_draw);
-    let outpost = before.slot_of(id::OUTPOST).map_or(usual, |_| 3);
+    let can_outpost = before.slot_of(id::OUTPOST).is_some() && !before.turn.has(Flag::OutpostPlayed);
+    let outpost = if can_outpost { usual - 2 } else { usual };
     [usual, outpost].iter().flat_map(|n| token.takes().iter().map(move |less| n - less + gifts)).collect()
 }
 

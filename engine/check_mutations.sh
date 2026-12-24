@@ -3080,6 +3080,15 @@ expect engineer_second_without_a_trash "test result: FAILED" \
 expect debt_past_the_row_wraps "test result: FAILED" \
   "edit src/encode.rs 's/obs\.debt\(p\)\.min\(i16::MAX as u32\) as i16/obs.debt(p) as i16/'" \
   "a_debt_past_the_row_reads_as_the_largest_number_it_holds"
+expect inventor_cuts_before_its_gain "test result: FAILED" \
+  "edit src/cards/renaissance/inventor.rs 's/(    p\.ask\(GainUpToFour \{ owner: me\.owner\(\) \}\);\n)(    p\.lower_costs\(1\);\n)/\$2\$1/'" \
+  each_way_of_playing_it_gains_then_cuts
+expect expedition_draws_one_more "test result: FAILED" \
+  "edit src/cards/adventures/expedition.rs 's/cleanup_draw\(2\)/cleanup_draw(1)/'" \
+  each_purchase_draws_two_more
+expect outpost_takes_two_off_each_time "test result: FAILED" \
+  "edit src/cards/seaside/outpost.rs 's/if first \{/if true {/'" \
+  "cards::seaside::outpost::"
 
 if [[ $list == yes ]]; then
   exit 0

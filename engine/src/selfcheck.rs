@@ -20,7 +20,7 @@ use crate::observe::{Position, Zone};
 use crate::par;
 use crate::setup::{Kingdom, LANDSCAPES};
 use crate::state::{Heir, Life, Rules, State};
-use crate::turn::{EngineFrame, Phase, Step as TurnStep, TreasureAnswer, TurnKind, When};
+use crate::turn::{EngineFrame, Flag, Phase, Step as TurnStep, TreasureAnswer, TurnKind, When};
 use crate::view::{Entry, Journal, Play, Verb, Watched};
 use crate::zones::{Counts, Loc, PlayRef, DECK_CAP};
 
@@ -301,22 +301,25 @@ const EMPIRES: [&str; 13] = [
 ];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 23] = joined(
-    &[
-        "Delve",
-        "Windfall",
-        "Dominate",
-        "Ritual",
-        "Wedding",
-        "Salt the Earth",
-        "Advance",
-        "Banquet",
-        "Amass",
-        "Gather",
-        "Sea Trade",
-        "Ball",
-    ],
-    &MENAGERIE_EVENTS,
+const EVENTS: [&str; 24] = joined(
+    &joined::<23>(
+        &[
+            "Delve",
+            "Windfall",
+            "Dominate",
+            "Ritual",
+            "Wedding",
+            "Salt the Earth",
+            "Advance",
+            "Banquet",
+            "Amass",
+            "Gather",
+            "Sea Trade",
+            "Ball",
+        ],
+        &MENAGERIE_EVENTS,
+    ),
+    &["Expedition"],
 );
 
 /// `INTRIGUE_POOL` and the Menagerie Events that needed next to nothing new of the kernel: pool
@@ -401,12 +404,15 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 276] = joined(
-    &joined::<270>(
-        &joined::<263>(&joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED), &COLUMNS),
-        &VILLAGES,
+pub const EVERY_CARD: [&str; 278] = joined(
+    &joined::<276>(
+        &joined::<270>(
+            &joined::<263>(&joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED), &COLUMNS),
+            &VILLAGES,
+        ),
+        &AROUND_DEBT,
     ),
-    &AROUND_DEBT,
+    &LOOKS_B,
 );
 
 const EVERY_CARD_BUT_EVENTS: [&str; 240] = joined(&WITHOUT_RENAISSANCE, &RENAISSANCE_RISING);
@@ -607,6 +613,12 @@ const AROUND_DEBT: [&str; 6] = ["Root Cellar", "Imperial Envoy", "Forum", "Craft
 /// `WAYS_B_POOL` and those six: pool 67.
 pub const DEBT_POOL: [&str; 102] = joined(&WAYS_B_POOL, &AROUND_DEBT);
 
+/// Cards and Events of Renaissance and Adventures that look, take and lower costs.
+const LOOKS_B: [&str; 2] = ["Inventor", "Expedition"];
+
+/// `DEBT_POOL` and those: pool 68.
+pub const LOOKS_B_POOL: [&str; 104] = joined(&DEBT_POOL, &LOOKS_B);
+
 /// `LISTENER_POOL` and seven more plain Ways: pool 62. Setup refuses Way of the Horse or Way of
 /// the Butterfly beside an Action Duration that can be played again, so those kingdoms have no Way.
 pub const WAYS_B_POOL: [&str; 96] = joined(&LISTENER_POOL, &WAYS_B);
@@ -719,7 +731,8 @@ const VILLAGES: [&str; 7] = ["Bridge", "Mining Village", "Nomads", "Border Villa
 /// more plain Ways (62, `WAYS_B_POOL`), those of 58 and seven cards of Hinterlands and Intrigue
 /// (63, `VILLAGE_POOL`), those of 58 and the piles of several kinds (65, `COLUMN_POOL`), those of
 /// 52, the nine of 44, Ducat, the Projects and Flag Bearer (66, `OWNED_POOL`), or those of 62 and
-/// the cards around Debt (67, `DEBT_POOL`). Each draws, seed for seed,
+/// the cards around Debt (67, `DEBT_POOL`), or those of 67 and cards and Events of Renaissance and
+/// Adventures (68, `LOOKS_B_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -761,6 +774,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         65 => Some(&COLUMN_POOL),
         66 => Some(&OWNED_POOL),
         67 => Some(&DEBT_POOL),
+        68 => Some(&LOOKS_B_POOL),
         _ => None,
     }
 }
@@ -1906,21 +1920,22 @@ impl TrashRecord {
 }
 
 /// What the Hinterlands cards count in a turn, read from the plays of the public log apart from
-/// the engine's counters: the Highways and Bridges played, which the turn's cost reduction must equal when
+/// the engine's counters: the Highways, Bridges and Inventors played, which the turn's cost reduction must equal when
 /// buying, as each kind's cost must be its printed cost less them and Cheap, and the Crossroads
 /// played, of which only the first gives three Actions
 /// (`docs/rules/cards/hinterlands.md`).
 #[derive(Clone, Copy, Debug, Default)]
 struct TurnCounts {
-    /// Plays of Highway and of Bridge.
+    /// Plays of Highway, Bridge and Inventor.
     cuts: u8,
     crossroads: u8,
-    /// The latest play of the log, if it was one of those two, which a Way may replace.
+    /// The latest play of the log, if it was one of those three, which a Way may replace.
     cut_last: Option<CardId>,
 }
 
 impl TurnCounts {
-    /// A Highway or a Bridge played by a Way lowers no cost: its instructions do not run.
+    /// A Highway, a Bridge or an Inventor played by a Way lowers no cost: its instructions do not
+    /// run.
     fn see(&mut self, s: &State, c: Choice) {
         if c != Choice::Stop && chooses_way(s).is_some() {
             if let Some(card) = self.cut_last {
@@ -1933,7 +1948,7 @@ impl TurnCounts {
         let times = |card| 1 + u8::from(reckless_pile(s) == Some(card));
         for e in log {
             let Entry::Played { card, .. } = *e else { continue };
-            self.cut_last = (card == id::HIGHWAY || card == id::BRIDGE).then_some(card);
+            self.cut_last = [id::HIGHWAY, id::BRIDGE, id::INVENTOR].contains(&card).then_some(card);
             if let Some(card) = self.cut_last {
                 self.cuts += times(card);
             }
@@ -1972,7 +1987,7 @@ impl TurnCounts {
         }
         let (has, want) = (s.turn.cheaper, self.cuts);
         if has != want {
-            return Some(format!("costs lowered by {has}, {want} plays of Highway and Bridge"));
+            return Some(format!("costs lowered by {has}, {want} plays of Highway, Bridge and Inventor"));
         }
         let cheap = s.landscapes.traits.as_slice().iter().find(|&&(_, i)| s.landscape_id(i) == id::CHEAP);
         s.kinds.slots().find_map(|k| {
@@ -5658,6 +5673,8 @@ struct Game {
     tallies: Tallies,
     /// Inheritance bought by each player, counted from the choices.
     inherited: [u64; Player::COUNT],
+    /// The last turn an Expedition was bought in, and how many were, from the choices.
+    expeditions: (u16, u8),
     /// `see_trash_to_gain`.
     trashed_potion: bool,
     end: Option<State>,
@@ -5845,6 +5862,7 @@ impl Game {
             allies: AlliesRecord::of(s),
             tallies: Tallies::default(),
             inherited: [0; Player::COUNT],
+            expeditions: (0, 0),
             trashed_potion: false,
             end: None,
             measure: Measure::default(),
@@ -5940,6 +5958,10 @@ impl Game {
         if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::INHERITANCE) {
             self.inherited[d.subject.index()] += 1;
         }
+        if d.kind.asker == Asker::Turn(Phase::Buy) && c == Choice::Card(id::EXPEDITION) {
+            let n = if self.expeditions.0 == s.turn.number { self.expeditions.1 } else { 0 };
+            self.expeditions = (s.turn.number, n + 1);
+        }
         let before = *s;
         let window = !self.owed.due.is_empty();
         let actions = self.counts.actions_after(s, d, c);
@@ -6000,6 +6022,12 @@ impl Game {
             let mut raised = before;
             raised.turn.actions += self.beside.landed;
             raised.turn.buys += forums;
+            // The next hand by the Outpost and the Expeditions of the turn, not by the engine's count.
+            if has_landscape(&raised, id::EXPEDITION) {
+                let usual = if raised.turn.has(Flag::OutpostPlayed) { 3 } else { 5 };
+                let (turn, n) = self.expeditions;
+                raised.turn.cleanup_draw = usual + if turn == raised.turn.number { 2 * n } else { 0 };
+            }
             raised
         };
         let actions = actions.map(|n| n + self.beside.landed);

@@ -11,6 +11,7 @@ Coin of the Realm	1	window:ActionResolved
 Craftsman	1	step:GainUpTo		
 Dungeon	1	step:Discard		
 Dungeon	2	step:Discard		
+Inventor	1	step:GainUpToFour		
 Engineer	1	step:GainUpTo		
 Engineer	2	step:Choose		
 Engineer	3	step:GainUpTo		

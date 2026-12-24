@@ -194,7 +194,7 @@ pub(crate) struct Turn {
     pub(crate) potions: u8,
     /// Something was bought: no more Treasures this turn.
     pub(crate) bought: bool,
-    /// Cards drawn in this turn's Clean-up. 5, or 3 after Outpost.
+    /// Cards drawn in this turn's Clean-up: 5, two fewer after Outpost, two more for each Expedition.
     pub(crate) cleanup_draw: u8,
     /// Coins off every card's cost for the rest of the turn (Highway).
     pub(crate) cheaper: u8,
@@ -646,7 +646,7 @@ pub(crate) enum Step {
         kind: TurnKind,
     },
     SetFlag(Flag),
-    CleanupDraw(u8),
+    CleanupDraw(i8),
     /// `player` receives a Boon: one named, which stays where it is, one of Druid's three
     /// (Dominion-Nocturne-Rules p.6) or one a card turned over and holds, or, with none named, the
     /// next Boon of the deck.
@@ -2060,7 +2060,7 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     }
     apply(s, p, Move::Cleanup(hosts), chance);
     // The Flag adds to whatever the hand is to be (Dominion-Renaissance-Rules p.5).
-    let left = s.turn.cleanup_draw + u8::from(s.holder(Artifact::Flag) == Some(p));
+    let left = s.turn.cleanup_draw.saturating_add(u8::from(s.holder(Artifact::Flag) == Some(p)));
     steps.push(step(Step::Draw { player: p, left, kind: Drawing::Cards }));
     steps.push(Frame::Engine(window(When::TurnEnd, p, About::Nothing)));
     steps.push(Frame::Engine(EngineFrame::EndTurn));
@@ -2570,8 +2570,8 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             s.turn.flags |= f.bit();
             none
         }
-        Step::CleanupDraw(n) => {
-            s.turn.cleanup_draw = n;
+        Step::CleanupDraw(by) => {
+            s.turn.cleanup_draw = s.turn.cleanup_draw.saturating_add_signed(by);
             none
         }
         Step::ToMat { player, card, mat } => apply(s, player, Move::ToMat(card, mat), chance),

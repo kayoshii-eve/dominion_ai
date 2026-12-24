@@ -978,9 +978,10 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::SetFlag(f))
     }
 
-    /// Cards drawn in this turn's Clean-up (Outpost: 3).
-    pub(crate) fn cleanup_draw(&mut self, n: u8) -> Did<'_, 'a, C> {
-        self.step(Step::CleanupDraw(n))
+    /// This turn's Clean-up draws `by` cards more, fewer when negative (Expedition: 2; Outpost,
+    /// whose hand is 3 and not 5: -2, once a turn). Each change adds to the others.
+    pub(crate) fn cleanup_draw(&mut self, by: i8) -> Did<'_, 'a, C> {
+        self.step(Step::CleanupDraw(by))
     }
 
     /// Druid: receives one of its set-aside Boons, which stays set aside.
