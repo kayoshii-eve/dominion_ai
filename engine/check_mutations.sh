@@ -3092,6 +3092,9 @@ expect outpost_takes_two_off_each_time "test result: FAILED" \
 expect mountain_village_draws_as_well "test result: FAILED" \
   "edit src/cards/renaissance/mountain_village.rs 's/p\.add_actions\(2\);/p.add_actions(1);/'" \
   "cards::renaissance::mountain_village::"
+expect mountain_village_shows_its_take "test result: FAILED" \
+  "edit src/cards/renaissance/mountain_village.rs 's/take_discard\(/discard_to_hand(/'" \
+  "cards::renaissance::mountain_village::"
 expect experiment_stays_in_play "test result: FAILED" \
   "edit src/cards/renaissance/experiment.rs 's/p\.to_pile\(me\);/let _ = me;/'" \
   "cards::renaissance::experiment::"
