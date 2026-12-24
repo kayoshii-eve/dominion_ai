@@ -1,5 +1,9 @@
 """The shared base of the two self-play ways (dominion.selfplay): kingdoms, tokens and network."""
 
+import importlib.util
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -274,3 +278,66 @@ def test_a_rule_that_joins_the_scene_row_and_the_card_rows_is_learned():
         out = m(test)
     assert (out.policy.argmax(1) == right).float().mean() > 0.9
     assert ((out.value() > 0) == ahead).float().mean() > 0.9
+
+
+@pytest.fixture(scope="module")
+def counts():
+    """bench/counts.py, the probe of how numbers of cards are given."""
+    spec = importlib.util.spec_from_file_location("counts", Path(__file__).parents[1] / "bench" / "counts.py")
+    module = sys.modules["counts"] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_probe_s_chance_is_that_of_trying_every_hand_and_purchase(counts):
+    choices = counts.choices
+    p = counts.Positions(np.random.default_rng(7), 300)
+    chance, ahead = p.chance(), p.ahead()
+    assert (chance[~ahead] == 0).all()
+    tried = np.flatnonzero(ahead)[:40]
+    for i in tried:
+        piles = {name: int(n) for name, n in zip(counts.NAMES, p.supply[i]) if n}
+        prices = {name: int(cost) for name, cost in zip(counts.NAMES, counts.COST)}
+
+        def ends(take):
+            for name, left in piles.items():
+                cost = prices[name]
+                bought = min(take.buys, take.coins // cost) if cost else take.buys
+                if left <= bought + (take.gains if cost <= 4 else 0):
+                    return True
+            return False
+
+        hands = choices.hands(tuple(int(x) for x in p.hidden()[i]), 5)
+        want = sum(q for hand, q in hands if any(ends(take) for take in choices.takes(hand)))
+        assert chance[i] == pytest.approx(want)
+    assert 0.05 < chance[tried].mean() < 0.95
+
+
+def test_a_purchase_of_the_probe_moves_one_card_to_the_discard_pile(counts):
+    rows = np.tile(counts.TEMPLATE, (1, 1))
+    estate = FIRST_CARD + dominion.card_number("Estate")
+    out, of, value = counts.after(rows, [{STOP: 0.25, estate: 0.75}])
+    assert of.tolist() == [0, 0] and value.tolist() == [0.25, 0.75]
+    nothing, bought = counts.stop_only(out).card_numbers
+    moved = (bought - nothing) * 10
+    at = counts.SLOT["Estate"]
+    assert moved[at, CARD("supply")] == pytest.approx(-1) and moved[at, CARD("me_discard")] == pytest.approx(1)
+    assert np.count_nonzero(moved.round(4)) == 2
+
+
+@pytest.mark.parametrize("form", ["units", "marks", "table", "waves"])
+def test_a_form_of_the_probe_reads_the_numbers_of_cards(rows, counts, form):
+    """With the network's own reading of the numbers silenced, what moves an answer is the form's."""
+    t = tokens.tokenize(*rows)
+    torch.manual_seed(1)
+    m = counts.network("xxs", form, "cpu").eval()
+    torch.nn.init.normal_(m.win.weight, std=0.3)
+    if form != "units":
+        torch.nn.init.zeros_(m.card_numbers.linear.weight)
+    before = answer(m, t).win
+    for name in ("supply", "me_hand", "other_unknown", "me_deck_0", "asks"):
+        more = t.card_numbers.copy()
+        more[:, 0, CARD(name)] += 0.1
+        moved = not torch.allclose(answer(m, t._replace(card_numbers=more)).win, before)
+        is_count = CARD(name) in counts.COUNT_COLUMNS
+        assert moved == (is_count or form == "units"), name

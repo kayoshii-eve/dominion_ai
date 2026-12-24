@@ -15,7 +15,7 @@ import json
 import os
 import signal
 import time
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +30,7 @@ from dominion.selfplay.collect import Decisions
 from dominion.selfplay.evaluation import versus
 from dominion.selfplay.kingdoms import Kingdom, Split, split
 from dominion.selfplay.loop import Collector
-from dominion.selfplay.net import COUNTS, SIZES, EntityTransformer
+from dominion.selfplay.net import SIZES, EntityTransformer
 from dominion.selfplay.opponents import ChapelMoney, DoubleWitch, VillageSmithy
 from dominion.selfplay.ppo import Estimate, Learner, Sampler, Settings, estimate
 from dominion.selfplay.tokens import CARD_NUMBERS
@@ -58,14 +58,13 @@ class Config:
     kingdom: Kingdom | None = None  # None: drawn anew for every game
     rows: int = 1024  # games side by side
     settings: Settings = Settings()
-    counts: str = "tenth"  # how the network is given a number of cards, one of net.COUNTS
 
 
 class Run:
     def __init__(self, config: Config, device: str):
         self.config = config
         torch.manual_seed(config.seed)
-        self.net = EntityTransformer(replace(SIZES[config.size], counts=config.counts)).to(device)
+        self.net = EntityTransformer(SIZES[config.size]).to(device)
         self.draws, self.orders = (np.random.default_rng([config.seed, i]) for i in (1, 2))
         self.player = Sampler(self.net, self.draws)
         self.learner = Learner(self.net, config.settings, self.orders)
@@ -216,7 +215,6 @@ def main() -> None:
     p.add_argument("--device", default="cpu")
     p.add_argument("--rows", type=int, default=Config.rows)
     p.add_argument("--trace", type=float, default=Settings.trace, help="the lambda of GAE")
-    p.add_argument("--counts", choices=COUNTS, default=Config.counts, help="how a number of cards is given")
     p.add_argument("--kingdom", help="ten cards with commas between: every game is on them")
     p.add_argument("--every", type=int, default=16, help="updates from one evaluation to the next")
     p.add_argument("--all-every", type=int, default=64, help="the same against every fixed player")
@@ -226,7 +224,7 @@ def main() -> None:
     stop: list[bool] = []
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.append(True))
-    run = Run(Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace), args.counts), args.device)
+    run = Run(Config(args.size, args.seed, kingdom, args.rows, Settings(trace=args.trace)), args.device)
     go(run, args.out, args.decisions, args.every, args.all_every, args.games, stop)
 
 

@@ -45,12 +45,6 @@ one at position ``d > LOOK`` from the top, so it also says where they are. ``pic
 already chosen in the decision in progress; ``hand_shown`` and ``discard_shown`` are the deciding
 player's own cards there that the other player knows of."""
 
-COUNT_COLUMNS: tuple[int, ...] = tuple(
-    i for i, n in enumerate(CARD_NUMBERS)
-    if not (n == "asks" or n.endswith("_discard_top") or n.startswith(("me_deck_", "other_deck_")))
-)
-"""The columns of ``Tokens.card_numbers`` that are numbers of cards; the others mark positions."""
-
 SCENE_NUMBERS: tuple[str, ...] = (
     "own_turn", "actions", "buys", "coins", "bought", "mine", "seat", "other_hand", "other_deck", "my_points",
     "other_points",
