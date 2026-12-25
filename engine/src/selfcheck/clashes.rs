@@ -405,9 +405,13 @@ mod tests {
         g.add_coins(9);
         let buy = card(id::TERRITORY);
         plain(&mut g.clone(), &mut r.clone(), buy);
-        let less = |log: &mut Vec<Entry>| drop(log.pop());
+        let gold = |log: &[Entry]| {
+            let gold = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::Gain, cards, .. } if cards == &[id::GOLD]);
+            log.iter().rposition(gold).expect("a Gold gained")
+        };
+        let less = |log: &mut Vec<Entry>| drop(log.remove(gold(log)));
         says(judged(&mut g.clone(), &mut r.clone(), buy, |_| (), less), "brought 1 Golds, 2 piles");
-        let more = |log: &mut Vec<Entry>| log.push(log[log.len() - 1].clone());
+        let more = |log: &mut Vec<Entry>| log.insert(gold(log), log[gold(log)].clone());
         says(judged(&mut g, &mut r, buy, |_| (), more), "brought 3 Golds, 2 piles");
     }
 }

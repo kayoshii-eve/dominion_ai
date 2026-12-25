@@ -11586,7 +11586,7 @@ mod tests {
         let called = [id::RATCATCHER];
         let all = OWING.map(|(c, _)| (c, 1));
         let full = Counters { hand: 8, ..at };
-        // Two coins of the eleven pay Debt, and one Ratcatcher is called: 8 + 23 - 6 - 1 cards.
+        // Two coins of the eleven pay Debt, and one Ratcatcher is called: 8 + 25 - 6 - 1 cards.
         let now = Counters {
             actions: 5,
             buys: 6,
@@ -11594,20 +11594,20 @@ mod tests {
             debt: 1,
             minus_card: false,
             minus_coin: false,
-            hand: 24,
+            hand: 26,
             to_draw: 2,
             tavern: 1,
         };
-        assert_eq!(opened(&all, &called, Counters { to_draw: 22, ..full }, now), None);
+        assert_eq!(opened(&all, &called, Counters { to_draw: 24, ..full }, now), None);
         let wrong = [
             Counters { actions: 3, ..now },
             Counters { buys: 5, ..now },
             Counters { coins: 11, ..now },
-            Counters { hand: 25, ..now },
+            Counters { hand: 27, ..now },
             Counters { tavern: 2, ..now },
         ];
         for now in wrong {
-            assert!(opened(&all, &called, Counters { to_draw: 22, ..full }, now).is_some(), "{now:?}");
+            assert!(opened(&all, &called, Counters { to_draw: 24, ..full }, now).is_some(), "{now:?}");
         }
         let pools = [(id::TIDE_POOLS, 2)];
         assert_eq!(opened(&pools, &[], at, Counters { hand: 1, ..at }), None);

@@ -5593,7 +5593,17 @@ mod tests {
                 let arg = (1 + choose.below(3) as u8, choose.below(1000) as usize, choose.below(3) as usize);
                 let Some(ma) = a.two_world_move(verb, None, arg) else { continue };
                 let shows = SHOWS_ITS_CARD.contains(&verb);
-                let Some(mb) = b.two_world_move(verb, shows.then_some(ma), arg) else {
+                // The hidden card that leaves the same cards to show, when there is one.
+                let lead = match ma {
+                    Move::RevealRest(k) => {
+                        let shown = a.fx.o(P0).hand.with(k, a.fx.o(P0).hand.get(k) - 1);
+                        let hand = b.fx.o(P0).hand;
+                        let alike = hand.iter().map(|(k, _)| k).find(|&k| hand.with(k, hand.get(k) - 1) == shown);
+                        alike.map(Move::RevealRest)
+                    }
+                    _ => shows.then_some(ma),
+                };
+                let Some(mb) = b.two_world_move(verb, lead, arg) else {
                     ended += 1;
                     break;
                 };
@@ -5603,10 +5613,15 @@ mod tests {
                 // The cards of a `DiscardFromTop`, which are all shown.
                 let came = |now: &Counts, was: &Counts| now.0.iter().zip(was.0).map(|(n, w)| n - w).collect::<Vec<_>>();
                 let several = matches!(ma, Move::DiscardFromTop(_));
+                let rest = |hand: &Counts, m: Move| match m {
+                    Move::RevealRest(k) => hand.with(k, hand.get(k) - 1),
+                    _ => *hand,
+                };
                 let told_apart = oa.moved != ob.moved
                     || (several && came(&pa.discard, &before[0]) != came(&pb.discard, &before[1]))
                     || (shows && oa.card != ob.card)
                     || (ma == Move::RevealHand && pa.hand != pb.hand)
+                    || (verb == "RevealRest" && rest(&pa.hand, ma) != rest(&pb.hand, mb))
                     || (ma == Move::RevealDiscard && pa.discard != pb.discard)
                     || visible_to_p1(&a.fx.z) != visible_to_p1(&b.fx.z);
                 if told_apart {

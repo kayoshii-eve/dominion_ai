@@ -86,7 +86,7 @@ mod tests {
 
     fn played(plays: usize, theirs: &[CardId]) -> Game {
         let mut g = Game::new(&["Skirmisher", "Militia", "Moat", "Village"]);
-        g.arrange(P0, &[S; 2], &[id::COPPER; 6], &[], &[]);
+        g.arrange(P0, &[S, S, id::VILLAGE], &[id::COPPER; 6], &[], &[]);
         g.arrange(P1, theirs, &[id::COPPER; 6], &[], &[]);
         g.action_phase();
         (0..plays).for_each(|_| g.play(S));
@@ -104,13 +104,13 @@ mod tests {
     fn each_attack_gained_cuts_the_other_hand_to_three() {
         for plays in [1, 2] {
             let mut g = played(plays, &[id::ESTATE, id::ESTATE, id::COPPER, id::GOLD, id::GOLD]);
-            assert_eq!((g.actions(), g.coins(), g.size(Loc::Hand(P0))), (1, plays as u16, 2));
+            assert_eq!((g.actions(), g.coins(), g.size(Loc::Hand(P0))), (1, plays as u16, 3));
             gain(&mut g, P0, id::VILLAGE);
             gain(&mut g, P1, id::MILITIA);
             assert_eq!(g.asks().map(|a| a.1), Some(Asker::Turn(Phase::Action)), "{plays}");
             gain(&mut g, P0, id::MILITIA);
             assert_eq!(g.asks().map(|a| (a.0, a.1)), Some((P1, Asker::Card(S))));
-            g.step(card(id::ESTATE));
+            // The second Estate is then the only card left to pick.
             g.step(card(id::ESTATE));
             assert_eq!((g.size(Loc::Hand(P1)), g.count(Loc::Discard(P1), id::ESTATE)), (3, 2));
             assert_eq!(g.asks().map(|a| a.1), Some(Asker::Turn(Phase::Action)), "{plays}");

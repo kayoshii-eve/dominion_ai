@@ -11,6 +11,7 @@ use crate::turn::Phase;
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
+use super::columns::{heading, left_in_pile};
 use super::{is_landscape, reckless_pile};
 
 /// The cards that listen, and the gains each hears, written out here apart from the cards: by the
@@ -245,6 +246,11 @@ impl ListenerRecord {
             match card {
                 id::CRUMBLING_CASTLE => self.castle.push(id::SILVER),
                 id::HAUNTED_CASTLE => self.castle.push(id::GOLD),
+                // A Gold for each empty pile, its own counted when it was the last (Allies-2023 p.8).
+                id::TERRITORY => {
+                    let last = left_in_pile(s, heading(card)) == 1;
+                    self.castle.extend((0..super::empty_piles(s) + usize::from(last)).map(|_| id::GOLD));
+                }
                 _ => {}
             }
         }
@@ -264,7 +270,7 @@ impl ListenerRecord {
 }
 
 /// What is wrong with the gains of the purchase of `bought`: that card, the card of each pick of
-/// Haggler's, of Border Village and Farmland and those a Castle brings (`picks`), a Gold for each
+/// Haggler's, of Border Village and Farmland and those a Castle or a Territory brings (`picks`), a Gold for each
 /// effect of Hoard's (`golds`), and a second Port or Experiment with each, each as far as its pile has them,
 /// all onto the discard pile; and what the cards trashed gained (`of_trash`). No other card run here
 /// moves a gain elsewhere or makes another on a purchase (Tomb acts on a trash, Lost City draws): a

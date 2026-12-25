@@ -123,7 +123,7 @@ mod tests {
         assert_eq!((g.size(hand), g.count(hand, id::MILITIA), g.count(hand, id::VILLAGE)), (3, 1, 1));
         assert_eq!((g.seen(P1, hand, id::MILITIA), g.known(P1, hand)), (1, 1));
         assert_eq!(g.asks(), Some((P0, Asker::Card(BP), 1)));
-        g.accepted(&[Choice::Stop, card(id::ARCHER)]);
+        g.accepted(&[Choice::Stop, card(BP)]);
     }
 
     /// Without an Attack, or with none shown, there is no second card; the pile can be turned still.
@@ -226,6 +226,38 @@ mod tests {
         g.step(card(id::MILITIA));
         g.step(card(BP));
         assert_eq!((g.size(Loc::Hand(P1)), pile(&g, BP)[0]), (3, id::ARCHER));
+    }
+
+    /// Played where it lies, under the Estate token, as Way of the Mouse's card and again by a Royal
+    /// Carriage it does the same.
+    #[test]
+    fn every_other_way_to_play_it_turns_a_pile_too() {
+        let mut lies = ready(&["Battle Plan", "Band of Misfits", "Settlers"], &[id::BAND_OF_MISFITS], &[id::COPPER]);
+        lies.play(id::BAND_OF_MISFITS);
+        lies.step(card(BP));
+        let k = Kingdom::from_names(&["Battle Plan", "Settlers"], &["Inheritance"]).expect("a kingdom");
+        let mut heir = Game::of(k, Rules::default(), 3);
+        let plan = heir.slot(BP);
+        heir.run_steps(&[crate::turn::Step::Inherit { player: P0, card: Some(plan) }]);
+        heir.arrange(P0, &[id::ESTATE], &[id::COPPER; 5], &[], &[]);
+        heir.action_phase();
+        heir.play(id::ESTATE);
+        let mut mouse = Game::mouse(&["Village", "Settlers"], "Battle Plan", Rules::default(), 17);
+        mouse.arrange(P0, &[id::VILLAGE], &[id::COPPER; 5], &[], &[]);
+        mouse.action_phase();
+        mouse.play(id::VILLAGE);
+        mouse.step(card(id::WAY_OF_THE_MOUSE));
+        for mut g in [lies, heir, mouse] {
+            assert_eq!((g.asks(), g.actions(), g.size(Loc::Hand(P0))), (Some((P0, Asker::Card(BP), 1)), 1, 1));
+            g.step(card(id::SETTLERS));
+            assert_eq!(pile(&g, id::SETTLERS)[0], id::BUSTLING_VILLAGE);
+        }
+        let mut g = Game::with_carriage("Battle Plan", &[BP], &[id::COPPER; 5]);
+        g.play(BP);
+        g.step(card(BP));
+        g.step(card(id::ROYAL_CARRIAGE));
+        assert_eq!((g.asks(), g.actions()), (Some((P0, Asker::Card(BP), 1)), 2));
+        g.accepted(&[Choice::Stop, card(id::ARCHER)]);
     }
 
     /// The engine forgets no card both players saw: beside the Ruins or the Knights the card is refused.

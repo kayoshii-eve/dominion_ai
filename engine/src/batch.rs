@@ -1899,6 +1899,7 @@ mod tests {
         let want = [
             "Archive",
             "Asceticism",
+            "Battle Plan",
             "Bishop",
             "Bridge",
             "Chariot Race",
@@ -1933,6 +1934,7 @@ mod tests {
             "Sacrifice",
             "Salt the Earth",
             "Settlers",
+            "Skirmisher",
             "Skulk",
             "Swamp Hag",
             "Tiara",

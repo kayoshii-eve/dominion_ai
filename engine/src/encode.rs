@@ -568,7 +568,8 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 22] = [
+const NO_FIELD: [(CardId, &str); 23] = [
+    (id::SKIRMISHER, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::ENCHANTRESS, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::LIGHTHOUSE, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::SWAMP_HAG, "encoding version 8 has no field for the effects that last until a player's next turn"),
@@ -608,7 +609,7 @@ const LOOTERS: [CardId; 1] = [id::CULTIST];
 /// cards on the players' mats, nor those that wait set aside. Highway, Bridge and Inventor are refused: no field holds how
 /// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. A pile of
 /// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler,
-/// Hoard, Galleria, Tracker, Tiara, Way of the Seal and Travelling Fair are refused, and Collection by its
+/// Hoard, Galleria, Skirmisher, Tracker, Tiara, Way of the Seal and Travelling Fair are refused, and Collection by its
 /// tokens: no field holds how many effects of theirs act on a gain of the turn. Desperation is refused: no field says
 /// it was bought this turn. Trappers' Lodge is refused for Watchtower's reason: its window asks about
 /// a card gained that the row does not name. The other Allies are accepted: `favors` holds what pays them.

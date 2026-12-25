@@ -423,6 +423,11 @@ Priest	1	step:TrashOne
 Recruiter	1	step:TrashOne		
 Sculptor	1	step:GainToHand		
 Villain	1	step:Discard		
+Archer	1	step:Hide		
+Archer	2	step:Pick		
+Battle Plan	1	step:ShowAttack		
+Battle Plan	2	step:Turn		
+Skirmisher	1	step:Discard		
 Night Watchman	1	step:DiscardLooked		
 Night Watchman	2	step:Place		
 Tracker	1	step:Put		

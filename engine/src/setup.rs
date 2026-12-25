@@ -2816,7 +2816,8 @@ mod tests {
             }
             s.behavior(k).play(&s, &mut steps, me);
             assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
-            assert_eq!(steps.holds() > 0, r.holds, "{}", r.card.name());
+            // A Warlord's entry is written for the player its attack reaches, after this hook.
+            assert_eq!(steps.holds() > 0 || r.card == id::WARLORD, r.holds, "{}", r.card.name());
         }
     }
 
@@ -2899,6 +2900,13 @@ mod tests {
         }
         println!("{}", lines.join("\n"));
         let expected = [
+            "Battle Plan cont",
+            "Archer plan",
+            "Archer cont",
+            "Warlord plan",
+            "Warlord cont",
+            "Warlord starts",
+            "Skirmisher cont",
             "Cultist plan",
             "Cultist cont",
             "Dame Anna trashes",
@@ -3628,10 +3636,19 @@ mod tests {
         };
         // A landscape that listens adds its frames to those of the piles.
         let beside = RUNS.iter().filter(|r| !is_pile(r.card) && acts_each_time(r.card)).map(|r| r.on_gain);
-        let gain = accepted(&listeners).gain_bound(&RUNS) + beside.sum::<usize>();
+        // More cards listen now than a kingdom has piles: those with the most frames.
+        let mut deepest = listeners.clone();
+        deepest.sort_by_key(|&c| std::cmp::Reverse(find(&RUNS, c).map_or(0, |r| r.on_gain)));
+        deepest.truncate(PILES);
+        let gain = accepted(&deepest).gain_bound(&RUNS) + beside.sum::<usize>();
 
-        let mut piles: Vec<(usize, CardId)> =
-            RUNS.iter().filter(|r| is_pile(r.card)).map(|r| (r.pins * size(r.card), r.card)).collect();
+        // A pile of several kinds adds the pins of each of them.
+        let pinned = |pile: CardId| {
+            let rows = RUNS.iter().filter(|r| heading(r.card) == pile);
+            rows.map(|r| r.pins * size(r.card)).sum::<usize>()
+        };
+        let headings = RUNS.iter().map(|r| r.card).filter(|&c| is_pile(c) && heading(c) == c);
+        let mut piles: Vec<(usize, CardId)> = headings.map(|c| (pinned(c), c)).collect();
         piles.sort_by_key(|&(term, c)| (std::cmp::Reverse(term), c));
         for &(term, c) in &piles {
             assert_eq!(accepted(&[c]).pinned_bound(), 1 + term, "{} adds its pins times its copies", c.name());
@@ -4369,7 +4386,9 @@ mod tests {
         // Watchtower and Trappers' Lodge move the card. Tomb gives a token. Haggler hears a card bought, Hoard and
         // Groundskeeper a Victory card, Collection an Action, Galleria a card of 3 or 4. Priest gives coins. Sewers draws nothing itself, but the Rats it trashes from the
         // hand does, which `moved_bound` counts a level each. Swamp Hag gives a Curse for a card bought.
+        // Skirmisher makes the other player discard, and hears an Attack.
         let known = [
+            id::SKIRMISHER,
             id::MARKET_SQUARE,
             id::WATCHTOWER,
             id::TOMB,
@@ -4593,16 +4612,19 @@ mod tests {
         assert_eq!(drawn, shuffled);
     }
 
-    /// The kingdoms of pools 65 and 71, as drawn and with the piles of several kinds put into each:
+    /// The kingdoms of pools 65, 71 and 96, as drawn and with the piles of several kinds put into each:
     /// setup refuses none, and the eight Castles, five Ruins and ten Knights leave the kinds under
     /// `MAX_KINDS`.
     #[test]
     fn column_bounds_and_the_kingdoms_setup_refuses() {
         let piles = [id::SETTLERS, id::PATRICIAN, id::HUMBLE_CASTLE, id::CULTIST, id::DAME_ANNA];
-        let pools: [(u64, &[&str], usize); 2] =
-            [(65, &crate::selfcheck::COLUMN_POOL, 3), (71, &crate::selfcheck::SHUFFLED_POOL, 5)];
+        let clashes = [id::BATTLE_PLAN, id::SKIRMISHER, id::SETTLERS, id::HUMBLE_CASTLE];
+        let pools: [(u64, &[&str], &[CardId]); 3] = [
+            (65, &crate::selfcheck::COLUMN_POOL, &piles[..3]),
+            (71, &crate::selfcheck::SHUFFLED_POOL, &piles),
+            (96, &crate::selfcheck::CLASH_POOL, &clashes),
+        ];
         for ((pool, names, several), forced) in pools.into_iter().flat_map(|p| [(p, false), (p, true)]) {
-            let several = &piles[..several];
             let mut rng = Rng::new(pool);
             let (mut refused, mut kinds, mut worst) = (0u32, 0, [0usize; 3]);
             for _ in 0..20_000 {

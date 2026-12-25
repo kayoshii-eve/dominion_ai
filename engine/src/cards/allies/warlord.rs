@@ -159,13 +159,13 @@ mod tests {
     /// A Night card that is an Action too is barred in the Night phase.
     #[test]
     fn a_werewolf_is_barred_at_night() {
-        let mut g = barred(&["Battle Plan", "Werewolf", "Village"], &[W], &[id::WEREWOLF; 3]);
-        g.until(P1, Phase::Night);
-        for left in [2, 1] {
+        for (mine, next) in [(W, P0), (id::VILLAGE, P1)] {
+            let mut g = barred(&["Battle Plan", "Werewolf", "Village"], &[mine], &[id::WEREWOLF; 3]);
+            g.until(P1, Phase::Night);
             g.play(id::WEREWOLF);
-            assert_eq!(g.count(Loc::Hand(P1), id::WEREWOLF), left);
+            g.play(id::WEREWOLF);
+            assert_eq!(g.actor(), Some(next), "with the third barred the night is over");
         }
-        assert!(!g.legal().contains(&card(id::WEREWOLF)));
     }
 
     /// Settled at the play: a Moat then keeps the next turn free.

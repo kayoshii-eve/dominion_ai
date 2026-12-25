@@ -110,6 +110,7 @@ mod tests {
             g.run_steps(&[crate::turn::Step::RevealHand { player: P1 }]);
         }
         g.action_phase();
+        g.set_actions(2);
         g.play(A);
         g
     }
@@ -180,9 +181,8 @@ mod tests {
         let mut g = shot(&["Battle Plan"], &HAND, false);
         g.step(card(id::GOLD));
         g.step(card(id::SILVER));
-        g.set_actions(1);
         g.play(A);
-        assert_eq!((g.asks(), g.coins()), (Some((P0, Asker::Turn(Phase::Action), 0)), 4));
+        assert_eq!((g.asks(), g.coins()), (Some((P0, Asker::Turn(Phase::Buy), 0)), 4));
         let mut g = shot(&["Battle Plan", "Moat"], &[id::MOAT, id::COPPER, id::COPPER, id::COPPER, id::GOLD], false);
         g.step(card(id::MOAT));
         g.close(id::MOAT);
