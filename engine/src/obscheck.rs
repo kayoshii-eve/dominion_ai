@@ -1903,6 +1903,13 @@ fn forgotten_by_famine(read: &Read) -> Read {
     Read { answer: read.answer, shown }
 }
 
+/// Both reads without their answer when `lasting` drops the answer of either: the worlds took the
+/// same decision, and one world's shuffle would leave that answer in the other read alone.
+fn answers_forgotten_together(reads: [&Read; 2]) -> [Read; 2] {
+    let forgotten = reads.iter().any(|r| r.answer.is_some() && lasting(r).answer.is_none());
+    reads.map(|r| Read { answer: r.answer.filter(|a| !(forgotten && a.plays_of.is_some())), ..r.clone() })
+}
+
 /// `read` with the cards that each player discarded face up, and those seen on top after a discard
 /// of cards at once, one or more, taken together as the cards of that pile. The pile keeps which
 /// cards are known to lie in it and not how each came there: a victim of Sir Michael discards from
@@ -2127,6 +2134,7 @@ fn known_card_left(worlds: [&State; 2], viewer: Player, reads: [&Read; 2]) -> bo
 /// something no state keeps, or the engine may have shown something during the step, or failed
 /// to record what it showed, that the equal states no longer carry.
 fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read) -> Result<Apart, &'static str> {
+    let [read_a, read_b] = &answers_forgotten_together([read_a, read_b]);
     let (va, vb) = (visible(a, viewer), visible(b, viewer));
     if a.observe(viewer) != b.observe(viewer) {
         let [ra, rb] = [read_a, read_b].map(|r| lasting(&forgotten_by_famine(r)));
@@ -3607,6 +3615,19 @@ mod tests {
         assert_eq!(forgotten_by_the_acts(&read(play(P0), shuffle(P1))).answer, play(P0));
         assert_eq!(forgotten_by_the_acts(&read(play(P0), vec![])).answer, play(P0));
         assert_eq!(forgotten_by_the_acts(&read(buy, shuffle(P0))).answer, buy);
+    }
+
+    /// A play's answer that the shuffle of one world forgets is forgotten in the other too.
+    #[test]
+    fn an_answer_forgotten_in_one_world_is_forgotten_in_both() {
+        use crate::selfcheck::kit::{Game, P0};
+        let g = Game::new(&["Village"]);
+        let play = Some(Answer { choice: Choice::Stop, plays_of: Some(P0) });
+        let shuffled = Read { answer: play, shown: vec![ev(SHUFFLE, P0, Counts::default())] };
+        let not = Read { answer: play, shown: vec![] };
+        for [a, b] in [[&shuffled, &not], [&not, &shuffled]] {
+            assert!(read_apart(&g.s, &g.s, P0, a, b).is_ok());
+        }
     }
 
     /// P1 follows Famine with the deck `a` in world A and `b`, the same cards, in world B; viewer P0.
