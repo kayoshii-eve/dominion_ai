@@ -1645,6 +1645,15 @@ expect the_mouse_s_attack_inherits_the_moat "test result: FAILED" \
 expect a_lighthouse_only_against_a_card_in_play "test result: FAILED" \
   "edit src/turn.rs 's/if s\.pending\.unaffected_by\(me\.owner, victim\) \{/if !gone \&\& s.pending.unaffected_by(me.owner, victim) {/'" \
   "a_lighthouse_keeps_off_a_play_whose_card_left_play"
+expect two_havens_with_one_card_are_one_share "test result: FAILED" \
+  "edit src/state.rs 's/let alone = one\.aside\(\)\.is_some\(\);/let alone = false;/'" \
+  "the_other_player_does_not_see_that_two_havens_hold_the_same_card"
+expect a_card_that_left_takes_every_repeat_of_the_name "test result: FAILED" \
+  "edit src/state.rs 's/for e in self\.shares\.as_mut_slice\(\)\.iter_mut\(\)\.filter\(\|e\| !e\.is_lost\(\) && gone\(e\.host, e\.by\)\) \{/let dead: Vec<usize> = self.shares.as_slice().iter().filter(|e| !e.is_lost() \&\& gone(e.host, e.by)).map(|e| e.entry()).collect();\n        for e in self.shares.as_mut_slice().iter_mut().filter(|e| !e.is_lost() \&\& (gone(e.host, e.by) || e.host != e.by \&\& dead.contains(\&e.entry()))) {/'" \
+  "of_two_throne_rooms_the_trashed_one_takes_its_own_caravan_s_repeat"
+expect the_records_forget_a_repeater_after_a_turn "test result: FAILED" \
+  "edit src/selfcheck/repeats.rs 's/self\.once\.clear\(\);/self.once.clear();\n        self.hosts.clear();/'" \
+  "the_records_agree_where_repeaters_often_leave"
 expect a_cursed_village_judged_after_a_specialist_s_copy "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/return if over \{ self\.village_stopped_short\(s\) \} else \{ None \};/return if over \&\& false { self.village_stopped_short(s) } else { None };/'" \
   "a_cursed_village_is_judged_before_the_copy_a_specialist_gains"
