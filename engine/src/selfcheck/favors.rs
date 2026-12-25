@@ -98,7 +98,7 @@ fn gain_of(e: &Entry) -> Option<(Player, CardId)> {
 }
 
 /// The cards `p` looks at, apart from the deck.
-fn apart(s: &State, p: Player) -> u8 {
+pub(super) fn apart(s: &State, p: Player) -> u8 {
     let looked = |f: &Frame| match *f {
         Frame::Engine(EngineFrame::Looked { player, n }) if player == p => n,
         _ => 0,

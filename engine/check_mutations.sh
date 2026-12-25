@@ -3446,6 +3446,12 @@ expect growth_s_bound_forgets_the_supply "test result: FAILED" \
 expect growth_s_bound_counts_a_hex_too_few "test result: FAILED" \
   "edit src/setup.rs 's/const LEADING_HEXES: usize = 4;/const LEADING_HEXES: usize = 3;/'" \
   "the_hexes_that_lead_to_a_gain"
+expect village_record_takes_a_gained_carriage_for_a_call "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/When::Gain \| When::Trash\) \|\| calls/When::Gain | When::Trash) || calls || c == Choice::Card(id::ROYAL_CARRIAGE)/'" \
+  "a_royal_carriage_gained_as_the_turn_starts_is_not_called"
+expect village_record_shuffles_the_cards_looked_at "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/let looked = super::favors::apart\(s, d\.subject\);/let looked = 0;/'" \
+  "an_inn_gained_under_a_lookout_leaves_the_cards_looked_at"
 expect prophecy_record_keeps_growth_due_with_nothing_left "test result: FAILED" \
   "edit src/selfcheck/prophecy.rs 's/\*surely &= supply_has\(/*surely \&= true || supply_has(/'" \
   "a_listener_that_takes_the_last_cheaper_card_leaves_growth_nothing"

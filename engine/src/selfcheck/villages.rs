@@ -164,8 +164,11 @@ fn inn_shuffles(s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<Stri
     let did = match (c, first) {
         (Choice::Card(card), Some((Verb::DiscardToDeckShown, cards))) => cards == [card],
         // The log has no entry for the shuffle: nobody knows a card of the deck, unless the step
-        // went on to move or show some.
-        (Choice::Stop, None) => (0..5).all(|i| s.known_top(d.subject, i).is_none()),
+        // went on to move or show some. The cards its player looks at lie apart, on top.
+        (Choice::Stop, None) => {
+            let looked = super::favors::apart(s, d.subject);
+            (looked..looked + 5).all(|i| s.known_top(d.subject, i).is_none())
+        }
         (Choice::Stop, Some(_)) => true,
         _ => false,
     };
@@ -235,6 +238,8 @@ fn play_gives(card: CardId) -> Option<[u16; 4]> {
 /// Whether no card around the decision of `s` gives coins once it goes on, and a window that asks
 /// is one of a gain, a trash or a call.
 fn no_coins_around(s: &State, c: Choice) -> bool {
+    let calls = c == Choice::Card(id::ROYAL_CARRIAGE)
+        && s.decision().is_some_and(|d| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1)));
     let coinless = |card: CardId| COINLESS.contains(&card) || card == id::MINING_VILLAGE;
     s.stack.as_slice().iter().all(|f| match f {
         Frame::Card(f) => coinless(f.card_id()),
@@ -242,9 +247,7 @@ fn no_coins_around(s: &State, c: Choice) -> bool {
         Frame::Engine(EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. }) => {
             *plays_left == 0 || coinless(s.id(me.card()))
         }
-        Frame::Engine(EngineFrame::Window(w)) => {
-            matches!(w.when, When::Gain | When::Trash) || c == Choice::Card(id::ROYAL_CARRIAGE)
-        }
+        Frame::Engine(EngineFrame::Window(w)) => matches!(w.when, When::Gain | When::Trash) || calls,
         Frame::Engine(EngineFrame::Step(Step::Counter(_))) => false,
         _ => true,
     })
@@ -414,6 +417,60 @@ mod tests {
             assert_eq!(counters(&before, &wrong, d, c, &log).is_some(), c != Choice::PAY_DEBT, "{c:?}");
         }
         assert_eq!(g.coins(), 4);
+    }
+
+    /// P0's Action phase with a Poet that takes the last Sun and `hand`.
+    fn omen(prophecy: &str, piles: &[&str], hand: &[CardId], top: &[CardId]) -> Game {
+        let k = crate::setup::Kingdom::from_names(&[&["Poet"], piles].concat(), &[prophecy]).expect("runs");
+        let mut g = Game::of(k, crate::state::Rules::default(), 17);
+        g.arrange(P0, &[&[id::POET], hand].concat(), &[&[id::COPPER, id::GOLD], top].concat(), &[], &[]);
+        g.action_phase();
+        g.set_sun(1);
+        g.play(id::POET);
+        g
+    }
+
+    /// A Royal Carriage that a Border Village gains at the start of a turn is no call: Fishing Village's
+    /// coin comes in the step that answers it.
+    #[test]
+    fn a_royal_carriage_gained_as_the_turn_starts_is_not_called() {
+        let mut g = omen(
+            "Kind Emperor",
+            &["Fishing Village", "Border Village", "Royal Carriage"],
+            &[id::FISHING_VILLAGE],
+            &[id::COPPER; 12],
+        );
+        g.step(card(id::POET));
+        g.play(id::FISHING_VILLAGE);
+        while !matches!(g.asks(), Some((P0, Asker::Turn(Phase::Start), _))) {
+            let legal = g.legal();
+            g.step(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+        }
+        for c in [id::KIND_EMPEROR, id::BORDER_VILLAGE, id::ROYAL_CARRIAGE].map(card) {
+            let (before, d) = (g.s, g.s.decision().expect("a decision"));
+            let log = g.logged(c);
+            assert_eq!(counters(&before, &g.s, d, c, &log), None, "{c:?}");
+        }
+        assert_eq!((g.turn().0, g.coins()), (P0, 1));
+    }
+
+    /// An Inn that Growth brings while a Lookout holds two cards apart shuffles the cards under them: its
+    /// player still knows the two, and no card below.
+    #[test]
+    fn an_inn_gained_under_a_lookout_leaves_the_cards_looked_at() {
+        let top = [&[id::COPPER; 2][..], &[id::ESTATE; 4]].concat();
+        let mut g = omen("Growth", &["Lookout", "Inn", "Market Square"], &[id::LOOKOUT, id::MARKET_SQUARE], &top);
+        g.play(id::LOOKOUT);
+        while !matches!(g.asks(), Some((P0, Asker::Card(id::INN), 1))) {
+            let legal = g.legal();
+            let next = [id::INN, id::GROWTH, id::MARKET_SQUARE, id::COPPER].map(card);
+            g.step(next.into_iter().find(|c| legal.contains(c)).expect("one of them"));
+        }
+        let d = g.s.decision().expect("a decision");
+        let log = g.logged(Choice::Stop);
+        assert_eq!(inn_shuffles(&g.s, d, Choice::Stop, &log), None);
+        g.show_top(P0, 3);
+        assert!(inn_shuffles(&g.s, d, Choice::Stop, &log).is_some(), "a card under the two is known");
     }
 
     /// A wrong coin of each kind of step is reported, and the engine's own step is not.
