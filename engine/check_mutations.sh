@@ -3526,7 +3526,7 @@ expect a_gain_judged_only_at_a_phase_s_question "test result: FAILED" \
   "edit src/selfcheck/moved_b.rs 's/asking \&\& windows\(s, g\.by\) == 0/asking \&\& g.by != g.by/'" \
   "the_record_reports_a_question_missing_once_the_window_is_gone"
 expect a_farmland_that_owes_nothing_once_costs_are_cut "test result: FAILED" \
-  "edit src/cards/hinterlands/farmland.rs 's/\.plus\(2\);/.plus(2 + 20 * u8::from(h.state().turn.cheaper > 0));/'" \
+  "edit src/cards/hinterlands/farmland.rs 's/s\.id\(card\) != id::FARMLAND$/s.id(card) != id::FARMLAND \&\& Some(s.cost_of(card)) == crate::ids::info(s.id(card)).cost/m'" \
   "a_farmland_under_a_highway_still_owes_its_gain"
 expect a_hideout_curses_for_a_catacombs "test result: FAILED" \
   "edit src/cards/renaissance/hideout.rs 's/s\.types_of\(card\)\.has\(Types::VICTORY\)\.then/(s.types_of(card).has(Types::VICTORY) || s.id(card) == id::CATACOMBS).then/'" \
