@@ -998,21 +998,38 @@ const LOOT_RUNS: [Runs; LOOTS.len() + 2] = [
     row(id::JEWELLED_EGG, 2, 0, 0).on_trash(1),
     // The gain.
     row(id::LOOTING, 1, 0, 0),
-    row(id::AMPHORA, 0, 0, 0),
-    row(id::DOUBLOONS, 0, 0, 0),
-    row(id::ENDLESS_CHALICE, 0, 0, 0),
-    row(id::FIGUREHEAD, 0, 0, 0),
-    row(id::HAMMER, 0, 0, 0),
-    row(id::INSIGNIA, 0, 0, 0),
-    row(id::JEWELS, 0, 0, 0),
-    row(id::ORB, 0, 0, 0),
-    row(id::PRIZE_GOAT, 0, 0, 0),
-    row(id::PUZZLE_BOX, 0, 0, 0),
-    row(id::SEXTANT, 0, 0, 0),
-    row(id::SHIELD, 0, 0, 0),
-    row(id::SPELL_SCROLL, 0, 0, 0),
-    row(id::STAFF, 0, 0, 0),
-    row(id::SWORD, 0, 0, 0),
+    // The ask; the answer's Buy and coins. The same two at the next start.
+    row(id::AMPHORA, 1, 2, 0).starts(2).pins(1),
+    // The coins; over its gain window: the Gold's window.
+    row(id::DOUBLOONS, 1, 0, 0).on_gain(1),
+    // The coin, the Buy, at each start too.
+    row(id::ENDLESS_CHALICE, 2, 0, 0).starts(2).pins(1),
+    // The coins; at the next start the draw, or the shuffle window over the draw again.
+    row(id::FIGUREHEAD, 1, 0, 0).starts(2).pins(1),
+    // The coins, the ask; the gain's window.
+    row(id::HAMMER, 2, 1, 0),
+    // The coins; over a gain window: its marks and the ask, or the move.
+    row(id::INSIGNIA, 1, 0, 0).on_gain(2),
+    // The coins, the Buy. Not all of the card: see its file.
+    row(id::JEWELS, 2, 0, 0),
+    // The look, the ask; the answer's ask, or the Buy and the coins. Its play is the nested play's own
+    // level.
+    row(id::ORB, 2, 2, 0).pins(1),
+    // The coins, the Buy, the ask; the trash's window.
+    row(id::PRIZE_GOAT, 3, 1, 0).trashes(1),
+    // The coins, the Buy. Not all of the card: see its file.
+    row(id::PUZZLE_BOX, 2, 0, 0),
+    // The coins, the Buy, the look, the pick; then the discard and its window over `Arrange`.
+    row(id::SEXTANT, 5, 3, 0),
+    // The coins, the Buy; in the window of an Attack: the reveal and the mark.
+    row(id::SHIELD, 2, 0, 2),
+    // The trash and its `Deliver`; then the gain likewise, with its window, over the ask. The
+    // play of the card gained is the nested play's own level.
+    row(id::SPELL_SCROLL, 2, 3, 0).trashes(1).pins(1),
+    // The coins, the Buy, the ask.
+    row(id::STAFF, 3, 1, 0).pins(1),
+    // The coins, the Buy, the attack; the victim's pick.
+    row(id::SWORD, 3, 1, 0),
 ];
 
 /// `RUNS` and `LOOT_RUNS`.
@@ -1301,6 +1318,10 @@ fn bought_bound_of(r: &Runs, trash: usize, gain: usize) -> usize {
 /// The frames under a later effect the start-of-turn window fires: the Action decision and
 /// `SetPhase` below the window, and the window again (`turn::start_turn`, `Window::resume`).
 const START: usize = 3;
+
+/// The cards that act at the start of each turn (`Plan::each_turn`): the start-of-turn window keeps
+/// marks for them below whatever it fires, one frame more than `START`.
+const MARKS_THE_START: [CardId; 1] = [id::ENDLESS_CHALICE];
 
 /// Whether the card registers a listener that acts each time (`Plan::each_time`).
 fn acts_each_time(c: CardId) -> bool {
@@ -2455,6 +2476,8 @@ impl Kingdom {
         let gain = self.gain_bound(table);
         let starts =
             rows().chain(landscapes()).filter(|r| r.starts > 0).map(|r| r.starts + trash(r)).max().unwrap_or(0);
+        let marked = rows().any(|r| MARKS_THE_START.contains(&r.card));
+        let starts = starts + usize::from(marked);
         // A Boon is received under the play of a Fate card, a Hex under that of a Doom card, which
         // may be the one followed twice.
         let twice = |r: &Runs| {
@@ -2787,6 +2810,9 @@ mod tests {
             id::ESTATE,
             id::WAY_OF_THE_MOUSE,
             id::TIARA,
+            id::ORB,
+            id::STAFF,
+            id::SPELL_SCROLL,
         ];
         for c in (0..crate::CARD_COUNT as u16).map(CardId) {
             if Impl::of(c).is_some_and(Impl::plays_cards) {
@@ -3029,6 +3055,21 @@ mod tests {
             assert_eq!(steps.planned(), r.plan, "{}", r.card.name());
             assert_eq!(steps.holds() > 0, r.holds, "{}", r.card.name());
         }
+    }
+
+    /// The same for the rows of `LOOT_RUNS`, each played from the hand in a game with the pile.
+    #[test]
+    fn each_loot_writes_the_frames_setup_counts() {
+        for r in LOOT_RUNS.iter().filter(|r| r.card != id::LOOTING) {
+            let mut g = crate::selfcheck::kit::Game::loots(&[], &[]);
+            let host = g.to_play(P0, r.card);
+            let k = slot(&g.s, r.card);
+            let mut steps = Steps::new();
+            g.s.behavior(k).play(&g.s, &mut steps, Me::new(P0, host, This::InPlay, k));
+            assert_eq!((steps.planned(), steps.holds()), (r.plan, 0), "{}", r.card.name());
+        }
+        let own = |c: CardId| Impl::of(c).is_some_and(|i| i.each_frames() > 0);
+        assert!(LOOT_RUNS.iter().all(|r| own(r.card) == [id::INSIGNIA, id::ENDLESS_CHALICE].contains(&r.card)));
     }
 
     /// `k` with what puts `c` in its games beside the piles named: the setting of a Shelter, or of
@@ -4611,7 +4652,7 @@ mod tests {
         // Watchtower and Trappers' Lodge move the card. Tomb gives a token. Haggler hears a card bought, Hoard and
         // Groundskeeper a Victory card, Collection an Action, Galleria a card of 3 or 4. Priest gives coins. Sewers draws nothing itself, but the Rats it trashes from the
         // hand does, which `moved_bound` counts a level each. Swamp Hag gives a Curse for a card bought.
-        // Hovel hears a Victory card, and is trashed.
+        // Hovel hears a Victory card, and is trashed. Endless Chalice hears the start of a turn.
         let known = [
             id::MARKET_SQUARE,
             id::WATCHTOWER,
@@ -4626,9 +4667,10 @@ mod tests {
             id::PRIEST,
             id::SWAMP_HAG,
             id::HOVEL,
+            id::ENDLESS_CHALICE,
         ];
-        // These four only put the gained card on the deck.
-        let onto = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA];
+        // These five only put the gained card on the deck.
+        let onto = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA, id::INSIGNIA];
         let moves = [When::Gain, When::Trash, When::Discard];
         let hears = |c: CardId| {
             let others = |imp: Impl| {
@@ -4877,6 +4919,52 @@ mod tests {
             assert_eq!(refused, 0);
             assert!(kinds <= MAX_KINDS);
         }
+    }
+
+    /// The fifteen kinds of Loot beside every card setup accepts, in 20,000 kingdoms of pool 0 with a
+    /// Jewelled Egg in place of a pile: `MAX_KINDS` holds them. The bounds of the effects that wait
+    /// grow by the Loots that register one, so setup refuses some; the count is printed. A kingdom
+    /// picked for its kinds is refused, not run.
+    #[test]
+    fn loot_bounds_and_the_kingdoms_setup_refuses() {
+        let mut rng = Rng::new(82);
+        let (mut refused, mut kinds, mut worst) = (std::collections::BTreeMap::new(), 0, [0usize; 4]);
+        for _ in 0..20_000 {
+            let mut k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::EVERY_CARD);
+            let free = |k: &Kingdom, c: CardId| {
+                !k.traits.as_slice().iter().any(|&(_, p)| p == c)
+                    && !k.added.as_slice().iter().any(|a| a.0 == c || a.1 == c)
+            };
+            let Some(i) = (0..k.piles.len()).find(|&i| free(&k, k.piles.as_slice()[i])) else { continue };
+            k.trial = true;
+            k.set_pile(i, id::JEWELLED_EGG);
+            kinds = kinds.max(k.kinds().len());
+            let bounds = [k.stack_bound(), k.pending_bound(), k.waiting_bound(), k.pinned_bound()];
+            worst = [0, 1, 2, 3].map(|i| worst[i].max(bounds[i]));
+            if let Err(SetupError::Capacity { what, .. }) = k.capacity() {
+                *refused.entry(what).or_insert(0u32) += 1;
+            }
+        }
+        println!("20,000 kingdoms with the Loots: most kinds {kinds} of {MAX_KINDS}; refused {refused:?}; worst stack, pending, waiting, pinned {worst:?}");
+        assert!(kinds <= MAX_KINDS);
+
+        let piles = [
+            "Jewelled Egg",
+            "Dame Anna",
+            "Humble Castle",
+            "Settlers",
+            "Patrician",
+            "Cultist",
+            "Bandit Camp",
+            "Pooka",
+            "Tracker",
+            "Young Witch",
+        ];
+        let k = Kingdom::on_trial(&piles, &["Bargain", "Way of the Mouse"]).expect("runs");
+        let k = k.with_added("Young Witch", "Pixie").and_then(|k| k.with_mouse("Druid"));
+        let k = k.and_then(Kingdom::with_colony).and_then(Kingdom::with_shelters).expect("runs");
+        let need = k.kinds().len();
+        assert_eq!(k.start(Rules::default(), &mut Rng::new(1)), Err(SetupError::TooManyKinds { need, max: MAX_KINDS }));
     }
 
     /// King's Court is ten more cards that play a card; the count of the kingdoms it makes setup

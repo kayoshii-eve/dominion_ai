@@ -58,6 +58,9 @@ mod lasting;
 mod lasting_scenes;
 #[path = "selfcheck/listeners.rs"]
 mod listeners;
+#[cfg(test)]
+#[path = "selfcheck/loot_scenes.rs"]
+mod loot_scenes;
 #[path = "selfcheck/mats.rs"]
 mod mats;
 #[path = "selfcheck/names.rs"]
@@ -15197,7 +15200,22 @@ pub(crate) mod kit {
         }
 
         pub(crate) fn with(piles: &[&str], rules: Rules, seed: u64) -> Game {
-            Game::of(Kingdom::from_names(piles, &[]).expect("cards the loop runs"), rules, seed)
+            Game::of(Kingdom::on_trial(piles, &[]).expect("cards the loop runs"), rules, seed)
+        }
+
+        /// The base piles, `piles` and the Loots, with `landscapes`: Jewelled Egg brings the pile.
+        pub(crate) fn loots(piles: &[&str], landscapes: &[&str]) -> Game {
+            let k = Kingdom::on_trial(&[&["Jewelled Egg"], piles].concat(), landscapes);
+            Game::of(k.expect("cards the loop runs"), Rules::default(), 17)
+        }
+
+        /// P0's Treasure decision with the Loots, `piles` and `hand` over `top`.
+        pub(crate) fn at_treasures(piles: &[&str], hand: &[CardId], top: &[CardId]) -> Game {
+            let mut g = Game::loots(piles, &[]);
+            g.arrange(P0, hand, top, &[], &[]);
+            g.action_phase();
+            g.until(P0, Phase::Treasure);
+            g
         }
 
         /// The base piles and `piles`, with Way of the Mouse and `mouse` set aside for it.
@@ -15362,7 +15380,8 @@ pub(crate) mod kit {
         pub(crate) fn show_on_pile(&mut self, c: CardId) {
             let k = self.slot(c);
             self.s.zones.bring_up(k);
-            assert!(self.s.in_supply(k), "a {} is left", c.name());
+            let top = self.s.zones.column(k).and_then(|cards| cards.last());
+            assert!(top == Some(&k), "a {} is left", c.name());
         }
 
         /// Victory points of each player now (`turn::score`).

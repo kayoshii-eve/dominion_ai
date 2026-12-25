@@ -1294,8 +1294,8 @@ impl<'a, C> Plan<'a, C> {
     }
 
     /// Run `t` at the start of each later turn of `me`'s owner, for the rest of the game; `me.host`
-    /// stays in play (Hireling, Samurai). List `t` as `each`.
-    #[expect(dead_code, reason = "Hireling's and Samurai's units; `setup::START` then counts the window's marks")]
+    /// stays in play (Endless Chalice, Hireling, Samurai). List `t` as `each`, and the card in
+    /// `setup::MARKS_THE_START`: the window keeps marks.
     pub(crate) fn each_turn<L>(&mut self, me: Me, t: L)
     where
         L: Later<C> + EachTime + Into<Frame>,

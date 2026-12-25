@@ -649,8 +649,10 @@ mod tests {
     fn every_trigger_at_a_trash_is_read_or_known() {
         // Market Square is read at the window it is chosen in (`see`); Tomb, Flag Bearer and Nomads
         // move no card, and Nomads' coins are `villages::gave`'s; Sewers trashes at a choice of its own;
-        // Silk Merchant moves no card, and `TokenRecord` reads its tokens.
+        // Silk Merchant moves no card, and `TokenRecord` reads its tokens. Jewelled Egg gains a Loot, which
+        // no record reads yet: no pool has it, and `Kingdom::from_names` refuses it until one does.
         let known = [id::MARKET_SQUARE, id::TOMB, id::NOMADS, id::FLAG_BEARER, id::SEWERS, id::SILK_MERCHANT];
+        let known = [&known[..], &[id::JEWELLED_EGG]].concat();
         for c in (0..crate::CARD_COUNT as u16).map(CardId) {
             let at_a_trash = |card: Impl| (0..).map_while(|i| card.trigger(i)).any(|t| t.when == When::Trash);
             if Impl::of(c).is_some_and(at_a_trash) {

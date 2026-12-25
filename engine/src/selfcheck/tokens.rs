@@ -108,7 +108,22 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 90] = [
+const GIVES_COINS: [CardId; 105] = [
+    id::JEWELLED_EGG,
+    id::AMPHORA,
+    id::DOUBLOONS,
+    id::ENDLESS_CHALICE,
+    id::FIGUREHEAD,
+    id::HAMMER,
+    id::INSIGNIA,
+    id::JEWELS,
+    id::ORB,
+    id::PRIZE_GOAT,
+    id::PUZZLE_BOX,
+    id::SEXTANT,
+    id::SHIELD,
+    id::STAFF,
+    id::SWORD,
     id::SPOILS,
     id::SPICES,
     id::PRIEST,
@@ -203,8 +218,17 @@ const GIVES_COINS: [CardId; 90] = [
 
 /// The Durations whose later effect draws one card, and those whose later effect gives coins.
 const DRAWS_ONE_LATER: [CardId; 3] = [id::CARAVAN, id::ROPE, id::GHOST_TOWN];
-const GIVES_COINS_LATER: [CardId; 7] =
-    [id::RAIDER, id::AMULET, id::ASTROLABE, id::FISHING_VILLAGE, id::MERCHANT_SHIP, id::LIGHTHOUSE, id::SWAMP_HAG];
+const GIVES_COINS_LATER: [CardId; 9] = [
+    id::AMPHORA,
+    id::ENDLESS_CHALICE,
+    id::RAIDER,
+    id::AMULET,
+    id::ASTROLABE,
+    id::FISHING_VILLAGE,
+    id::MERCHANT_SHIP,
+    id::LIGHTHOUSE,
+    id::SWAMP_HAG,
+];
 
 /// Whether a one-less token lies before its player, as far as the choices and the log tell.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

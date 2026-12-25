@@ -29,3 +29,40 @@ fn react(h: Hook<'_, Shield>, f: Fired) {
 }
 
 frames!(Shield => enum Frame {});
+
+#[cfg(test)]
+mod tests {
+    use crate::selfcheck::kit::*;
+
+    const C: CardId = id::COPPER;
+
+    /// DomPlunder p.10: shown from hand it answers each play of an Attack, a Sword's too, and stays.
+    #[test]
+    fn it_answers_an_attack_from_the_hand() {
+        for attack in [id::MILITIA, id::SWORD] {
+            let mut g = Game::loots(&["Militia"], &[]);
+            g.arrange(P0, &[attack], &[C; 6], &[], &[]);
+            g.arrange(P1, &[id::SHIELD, C, C, C, C], &[C; 6], &[], &[]);
+            g.action_phase();
+            if attack == id::SWORD {
+                g.until(P0, Phase::Treasure);
+            }
+            g.play(attack);
+            assert_eq!(g.legal(), [Choice::Stop, card(id::SHIELD)]);
+            let mut declined = g;
+            g.step(card(id::SHIELD));
+            assert_eq!((g.size(Loc::Hand(P1)), g.seen(P0, Loc::Hand(P1), id::SHIELD)), (5, 1));
+            assert_eq!(g.actor(), Some(P0), "the Attack did nothing to P1");
+            declined.step(Choice::Stop);
+            assert_eq!(declined.actor(), Some(P1), "{}: P1 discards", attack.name());
+        }
+    }
+
+    /// Three coins and a Buy.
+    #[test]
+    fn it_pays() {
+        let mut g = Game::at_treasures(&[], &[id::SHIELD], &[C; 5]);
+        g.step(Choice::Mode(0));
+        assert_eq!((g.coins(), g.buys()), (3, 2));
+    }
+}

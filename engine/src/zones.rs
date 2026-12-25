@@ -515,14 +515,14 @@ impl Supply {
     /// The next card of column `i` when none of it is known and it holds one, known from now on.
     fn turn_up_next(&mut self, i: usize, pick: &mut Picker<'_>) -> Option<Slot> {
         let column = self.columns.as_slice()[i];
-        if column.cards.len() > 0 || column.hidden == 0 {
-            return None;
+        if column.cards.len() == 0 && column.hidden > 0 {
+            let k = pick.peek(Player::P0, DrawKind::Pile, &self.face_down(&column))?;
+            let column = &mut self.columns.as_mut_slice()[i];
+            column.cards.push(k);
+            column.hidden -= 1;
+            return Some(k);
         }
-        let k = pick.peek(Player::P0, DrawKind::Pile, &self.face_down(&column))?;
-        let column = &mut self.columns.as_mut_slice()[i];
-        column.cards.push(k);
-        column.hidden -= 1;
-        Some(k)
+        None
     }
 }
 

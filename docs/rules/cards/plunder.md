@@ -56,7 +56,7 @@ Duration の残り方の一般の決まりは [seaside.md](seaside.md) の「共
 
 ### 財宝を出す
 
-- Plunder の財宝には、引く、廃棄する、選ぶ、順で結果が変わる、というものが多い。まとめて出す（Q-0006）候補は、出すだけで決定がなく損もない Abundance、Jewelled Egg、Rope、Doubloons、Figurehead、Endless Chalice である（読み）。
+- Plunder の財宝には、引く、廃棄する、選ぶ、順で結果が変わる、というものが多い。まとめて出す（Q-0006）候補は、出すだけで決定がなく損もない Abundance、Jewelled Egg、Rope、Doubloons、Figurehead、Endless Chalice、Shield である（読み。Shield は [未決の質問](../open-questions.md) Q-0680）。
 
 ### Loot
 
