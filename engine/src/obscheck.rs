@@ -1831,23 +1831,23 @@ fn forgotten_by_famine(read: &Read) -> Read {
     Read { answer: read.answer, shown }
 }
 
-/// `read` with the cards that each player discarded face up, and those seen on top of several
-/// discarded at once, taken together as the cards of that pile. The pile keeps which cards are
-/// known to lie in it and not how each came there: a victim of Sir Michael discards two cards from
-/// the hand, one of them on top, and then two shown from the deck, and the card on top can have
+/// `read` with the cards that each player discarded face up, and those seen on top after a discard
+/// of cards at once, one or more, taken together as the cards of that pile. The pile keeps which
+/// cards are known to lie in it and not how each came there: a victim of Sir Michael discards from
+/// the hand, one card of it on top, and then two shown from the deck, and the card on top can have
 /// changed places with one of those. Only when all of them still lie in the pile and its marks hold
 /// every one, counted; else the acts of that player stay as they are.
 fn in_one_pile(read: &Read, s: &State, viewer: Player) -> Read {
     let places = places(&read.shown);
     let mut rest: Vec<Option<Shown>> = read.shown.iter().copied().map(Some).collect();
     for p in [Player::P0, Player::P1] {
-        let of_several = |j: usize| {
+        let of_together = |j: usize| {
             let before = j.checked_sub(1).map(|i| read.shown[i]);
-            before.is_some_and(|e| e.verb == TOGETHER && e.player == p && e.moved > 1)
+            before.is_some_and(|e| e.verb == TOGETHER && e.player == p)
         };
         let its = |j: usize| match read.shown[j] {
             Shown { verb: FACE_UP, player, .. } => player == p,
-            Shown { verb: TOP, player, .. } => player == p && of_several(j),
+            Shown { verb: TOP, player, .. } => player == p && of_together(j),
             _ => false,
         };
         let its: Vec<usize> = (0..read.shown.len()).filter(|&j| its(j)).collect();
