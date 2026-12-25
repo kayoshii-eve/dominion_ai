@@ -6467,7 +6467,7 @@ impl Game {
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
         let looks = self.looks.stepped(&before, s, d, c, &autos, &log);
         let mut wrong = self.adventures.see(d, c, named);
-        for a in autos {
+        for a in &autos {
             self.counted.auto(a.decision, a.choice, a.card);
             plays_of(s, a.decision, a.choice, &mut plays);
             self.traits.see(s, a.decision, a.choice);
@@ -6528,7 +6528,7 @@ impl Game {
         let turns = steps.take_started();
         let owed = turns.iter().find_map(|t| self.owed.started(s, t));
         let owed = owed.or_else(|| self.groups.as_mut().and_then(|r| r.differs(s, &log, &turns)));
-        let owed = owed.or_else(|| self.columns.as_mut().and_then(|r| r.differs(&before, s, &log)));
+        let owed = owed.or_else(|| self.columns.as_mut().and_then(|r| r.differs(&before, s, &autos, &log)));
         let owed = owed.or_else(|| {
             steps.take_opened().iter().find_map(|(n, has)| {
                 // A step can close the window and end the turn, and run through the next one whole, in

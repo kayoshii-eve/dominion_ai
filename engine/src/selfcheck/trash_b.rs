@@ -327,3 +327,107 @@ fn a_possessor_gains_what_graverobber_and_rogue_take() {
     g.step(Choice::Mode(0));
     assert_eq!((g.count(Loc::Discard(P0), id::SILVER), g.count(Loc::Trash, id::SILVER)), (1, 0));
 }
+
+#[test]
+fn a_way_in_place_of_a_card_leaves_the_card_s_own_effect_out() {
+    let landscapes = ["Raid", "Way of the Sheep"];
+    for c in [id::GRAVEROBBER, id::ROGUE, id::LURKER, id::MINT] {
+        let mut g = Game::traits(&PILES, &landscapes, &[]);
+        g.arrange(P0, &[c, id::GOLD, id::MOAT], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        into_trash(&mut g, &[id::MARKET_SQUARE]);
+        g.play(c);
+        g.step(card(id::WAY_OF_THE_SHEEP));
+        assert!(matches!(g.asks(), Some((_, Asker::Turn(_), _))), "{}", c.name());
+        assert_eq!((g.coins(), g.count(Loc::InPlay(P0), c), g.count(Loc::Trash, id::MARKET_SQUARE)), (2, 1, 1));
+        assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Discard(P0))), (2, 0));
+        assert_eq!(g.tokens(P1).2, 0);
+    }
+}
+
+/// Debt is paid at a card's own question; the question stays and the card goes on.
+#[test]
+fn debt_is_paid_in_the_middle_of_each_card() {
+    let cases: [(CardId, &[Choice], CardId); 4] = [
+        (id::GRAVEROBBER, &[Choice::Mode(1), card(id::MOAT)], id::MARKET_SQUARE),
+        (id::ROGUE, &[], id::MARKET_SQUARE),
+        (id::LURKER, &[Choice::Mode(1)], id::MARKET_SQUARE),
+        (id::MINT, &[], id::GOLD),
+    ];
+    for (c, before, gained) in cases {
+        let mut g = game(&[c, id::GOLD, id::SILVER, id::MOAT]);
+        into_trash(&mut g, &[id::MARKET_SQUARE, id::FEODUM, id::MOAT]);
+        g.set_debt(P0, 1);
+        g.add_coins(3);
+        g.play(c);
+        for &x in before {
+            g.step(x);
+        }
+        let mut answers = g.legal();
+        assert!(answers.contains(&Choice::PAY_DEBT), "{}: {answers:?}", c.name());
+        let (asker, coins) = (g.asks(), g.coins());
+        g.step(Choice::PAY_DEBT);
+        answers.retain(|&a| a != Choice::PAY_DEBT);
+        assert_eq!((g.legal(), g.asks(), g.coins()), (answers, asker, coins - 1), "{}", c.name());
+        g.step(card(gained));
+        assert_eq!(g.count(Loc::Discard(P0), gained), 1, "{}", c.name());
+    }
+    let mut g = game(&[id::INVESTMENT, id::ESTATE, id::GOLD]);
+    g.set_debt(P0, 1);
+    g.add_coins(3);
+    g.until(P0, crate::turn::Phase::Treasure);
+    g.play(id::INVESTMENT);
+    g.step(Choice::PAY_DEBT);
+    g.step(card(id::ESTATE));
+    g.step(Choice::Mode(0));
+    assert_eq!((g.coins(), g.count(Loc::InPlay(P0), id::INVESTMENT)), (3, 1));
+}
+
+/// The other player sees what leaves the hand or the trash and nothing else: the worlds swap a
+/// card of the hand with one of the deck.
+#[test]
+fn graverobber_and_lurker_show_no_hidden_card() {
+    use crate::setup::Kingdom;
+    let piles = ["Graverobber", "Lurker", "Moat", "Market Square", "Village", "Feodum"];
+    let k = Kingdom::from_names(&piles, &[]).expect("a kingdom");
+    let cases: [(CardId, &[Choice]); 3] = [
+        (id::GRAVEROBBER, &[Choice::Mode(1), card(id::VILLAGE), card(id::MARKET_SQUARE)]),
+        (id::GRAVEROBBER, &[Choice::Mode(0), card(id::MARKET_SQUARE)]),
+        (id::LURKER, &[Choice::Mode(1), card(id::MARKET_SQUARE)]),
+    ];
+    for (c, script) in cases {
+        let w = [(id::ESTATE, id::PROVINCE), (id::PROVINCE, id::ESTATE)].map(|(x, y)| {
+            let mut g = Game::of(k, crate::state::Rules::default(), 17);
+            g.arrange(P0, &[c, id::VILLAGE, id::MOAT, x], &[id::COPPER, y, id::COPPER], &[], &[]);
+            g.action_phase();
+            into_trash(&mut g, &[id::MARKET_SQUARE, id::FEODUM, id::VILLAGE]);
+            g
+        });
+        unseen(P1, w, &[&[card(c)][..], script].concat());
+    }
+}
+
+/// The records over the cards with every plain Way that fits and a source of Debt.
+#[test]
+fn selfcheck_runs_clean_with_the_trash_cards_beside_ways_and_debt() {
+    use crate::selfcheck::{run, Agent, Config};
+    const POOL: [&str; 13] = [
+        "Graverobber",
+        "Rogue",
+        "Lurker",
+        "Mint",
+        "Investment",
+        "City Quarter",
+        "Engineer",
+        "Feodum",
+        "Way of the Sheep",
+        "Way of the Horse",
+        "Village",
+        "Market",
+        "Moat",
+    ];
+    for agent in [Agent::Uniform, Agent::Greedy] {
+        let r = run(&Config { games: 1000, seed: 3107, agent, turn_cap: 400, pool: &POOL });
+        assert_eq!(r.failures(), 0, "{r}");
+    }
+}

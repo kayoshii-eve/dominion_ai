@@ -3311,6 +3311,22 @@ expect mint_trashes_durations "test result: FAILED" \
 expect investment_gives_two_coins "test result: FAILED" \
   "edit src/cards/prosperity/investment.rs 's/p\.add_coins\(1\);/p.add_coins(2);/'" \
   "selfcheck::trash_b::"
+expect the_columns_record_misses_an_answered_lurker "test result: FAILED" \
+  "edit src/selfcheck/columns.rs 's/ \|\| autos\.iter\(\)\.any\(\|a\| supply_pick\(a\.decision\)\);/;/'" \
+  "the_columns_record_takes_a_pick_of_lurker_the_engine_answers"
+expect mint_reads_the_turns_player "test result: FAILED" \
+  "edit src/cards/prosperity/mint.rs 's/h\.plan\(\)\.pick\(Treasures \{ owner: f\.player \}\);/let owner = h.state().turn.player;\n    h.plan().pick(Treasures { owner });/'" \
+  "selfcheck::trash_b_rules::"
+expect mint_shows_the_whole_hand "test result: FAILED" \
+  "edit src/cards/prosperity/mint.rs 's/p\.reveal\(self\.owner, card\);/p.reveal_hand(self.owner);/'" \
+  "selfcheck::trash_b_rules::"
+expect graverobber_ignores_potion_and_debt "test result: FAILED" \
+  "edit src/cards/dark_ages/graverobber.rs 's/s\.cost_of\(card\)\.le\(s\.cost_of\(self\.this\)\.plus\(3\)\)/s.cost_of(card).coins <= s.cost_of(self.this).coins + 3/'" \
+  "selfcheck::trash_b_rules::"
+expect raid_stops_at_three_silvers "test result: FAILED" \
+  "edit src/cards/adventures/raid.rs 's/left: silvers \}/left: silvers.min(3) }/'" \
+  "selfcheck::trash_b_rules::"
+
 # Unit m2-moved-b: the cards that use the card just gained.
 expect a_gain_offered_to_the_deck_once_the_card_has_left "test result: FAILED" \
   "edit src/cards/menagerie/way_of_the_seal.rs 's/f\.lies$/true/m'" \
