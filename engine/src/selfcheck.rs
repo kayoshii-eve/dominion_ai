@@ -4348,7 +4348,7 @@ impl WayRecord {
     /// Procession trashed these cards once the plays, the Way's among them, were over: one that draws,
     /// gains or comes back by itself ends the count.
     fn trashed(&mut self, cards: &[(Player, CardId)]) {
-        self.due.take_if(|_| cards.iter().any(|&(_, c)| c == id::FORTRESS || TRIGGERS.contains(&c.name())));
+        self.due.take_if(|_| cards.iter().any(|&(_, c)| crate::setup::has_own_trigger(c, When::Trash)));
     }
 
     /// Adds to what a Way must have left what came beside it in the step.

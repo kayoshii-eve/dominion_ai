@@ -939,3 +939,14 @@ fn a_fortress_among_trashes_stays_within_the_bounds() {
         assert!(r.maxima.stack <= r.maxima.stack_bound, "{r}");
     }
 }
+
+/// The Cultist Procession trashes draws three once both plays are over: no card of the Way's.
+#[test]
+fn a_cultist_played_twice_by_way_of_the_mule_and_trashed() {
+    let k = kingdom(&["Procession", "Cultist"], &["Way of the Mule"]);
+    let mut t = table(k, &[id::PROCESSION, id::CULTIST], &[], 0, 1);
+    let mule = card(id::WAY_OF_THE_MULE);
+    t.all(&[card(id::PROCESSION), Choice::Stop, card(id::CULTIST), mule, mule]);
+    assert_eq!((t.g.count(Loc::Trash, id::CULTIST), t.g.size(Loc::Hand(P0))), (1, 3));
+    t.over();
+}

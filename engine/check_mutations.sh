@@ -3719,6 +3719,9 @@ expect a_later_window_taken_for_one_of_a_shepherd_s_discards "test result: FAILE
 expect the_hand_asked_about_before_clean_up_s_start "test result: FAILED" \
   "edit src/turn.rs 's/(steps\.push\(Frame::Engine\(window\(When::)CleanupStart(, p, About::Nothing\)\)\);)\n(\s*)(steps\.push\(Frame::Engine\(EngineFrame::CleanupDiscard\)\);)/\$3\$4\n\$3\$1CleanupStart\$2/'" \
   "a_card_drawn_as_clean_up_starts_can_be_kept"
+expect the_draws_of_a_cultist_procession_trashed_taken_for_the_ways "test result: FAILED" \
+  "edit src/selfcheck.rs 's/crate::setup::has_own_trigger\(c, When::Trash\)/c == id::FORTRESS || TRIGGERS.contains(\&c.name())/'" \
+  "a_cultist_played_twice_by_way_of_the_mule_and_trashed"
 expect an_answer_forgotten_in_one_world_alone "test result: FAILED" \
   "edit src/obscheck.rs 's/let \[read_a, read_b\] = \&answers_forgotten_together\(\[read_a, read_b\]\);//'" \
   "an_answer_forgotten_in_one_world_is_forgotten_in_both"

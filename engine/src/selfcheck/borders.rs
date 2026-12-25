@@ -205,16 +205,10 @@ impl Step<'_> {
         had.checked_sub(price).unwrap_or(had)
     }
 
-    /// Whether `p` begins the turn that began in the step with an empty deck and discard pile. A hand drawn
-    /// in the step is read off the log.
+    /// Whether `p`, whose turn began in the step and has done nothing yet, has every card in hand but those in
+    /// play and set aside.
     fn all_in_hand(&self, p: Player) -> bool {
-        let piles = |s: &State| s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
-        if p != self.before.turn.player {
-            return piles(self.before) == 0;
-        }
-        let drawn = |e: &&Entry| matches!(e, Entry::Moved { player, verb: Verb::Draw, .. } if *player == p);
-        let hand = self.log[..self.own].iter().rev().take_while(drawn).count();
-        hand == usize::from(piles(self.before) + self.before.size(Loc::Hand(p)) + self.before.size(Loc::InPlay(p)))
+        self.log[self.own..].is_empty() && self.s.size(Loc::Deck(p)) + self.s.size(Loc::Discard(p)) == 0
     }
 
     fn goes_on(&self) -> bool {
