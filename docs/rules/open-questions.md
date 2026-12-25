@@ -1840,7 +1840,10 @@
 - 分かっていること:
   - Prophecy は、最後の Sun を取った時点から働く。[確認: RisingSun-2024 の PDF 3 ページ目]
   - ターンの始めの途中で Kind Emperor が働き始める場合は Q-0229 で、エンジンは取った時の1回だけとする。
-  - 今エンジンが動かす札には、獲得した時に Omen を使わせるものがなく、この状態は対局では起きない。[確認: engine/src/cards/rising_sun/growth.rs の `a_treasure_gained_before_the_last_sun_brings_nothing` は、Sun を取る手順を直接入れて作る]
+  - 使用では、対局で起きる。Omen を使い終わった後の窓で Royal Carriage を呼び、使い直した Omen が最後の Sun を取った時、最初の使用に Great Leader が働くかがこの問いである。[確認: engine/src/cards/rising_sun/great_leader.rs の `a_play_resolved_before_the_last_sun_gives_nothing`]
+  - 獲得では、対局では起きない。今エンジンが動かす札には、獲得した時に Omen を使わせるものがない。[確認: engine/src/cards/rising_sun/growth.rs の `a_treasure_gained_before_the_last_sun_brings_nothing` は、Sun を取る手順を直接入れて作る]
+  - A を支えるもの: 出来事の後に作られた効果は、その窓がまだ開いていても、その出来事には働かない（[turn-structure.md](turn-structure.md) の W6）。Good Harvest は、働き始める前に使った分を後から得ない（[rising_sun.md](cards/rising_sun.md)）。
+  - B を支えるもの: 窓の候補は、窓が上に来るたびに数え直す（W3）。ターンの始めや Buy フェイズの始めの効果を解決している間に取った State は、その始めにも働く（[nocturne.md](cards/nocturne.md) の Lost in the Woods、Deluded と Envious）。
 - 選択肢:
   - A. 働かない（エンジンが採る読み）。Q-0229 と同じく、最後の Sun より前に起きた出来事には働かず、その後の出来事から働く。
   - B. 働く。まだ解決の途中なので、並んでいる効果に加わる。
