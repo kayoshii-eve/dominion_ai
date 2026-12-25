@@ -291,6 +291,8 @@ pub(crate) struct Turn {
     pub(crate) cleanup_draw: u8,
     /// Coins off every card's cost for the rest of the turn (Highway).
     pub(crate) cheaper: u8,
+    /// Coins off the cost of every card that is an Action when the cost is read (Quarry).
+    pub(crate) cheaper_actions: u8,
     pub(crate) flags: u8,
     pub(crate) previous_was_mine: bool,
     /// Plays this turn per kind (Merchant's first Silver), counted with `Counts::bump`. Cleared
@@ -430,6 +432,8 @@ pub(crate) enum Counter {
     Debt(u8),
     /// Coins off every cost this turn.
     Cheaper(u8),
+    /// Coins off the cost of every Action this turn.
+    CheaperActions(u8),
     /// Victory tokens for a player. In a possessed turn the possessed player keeps them: of the
     /// tokens that player would get, only Debt goes to the possessor (Dominion-Alchemy-Rules p.5,
     /// and the 2023 errata).
@@ -1076,7 +1080,7 @@ impl Answer for BuyAnswer {
     /// A card is offered while a Buy is left, no Debt is held, its Supply pile has a card, and
     /// the coins and Potions in hand cover its cost (Dominion2nd p.5, Dominion-Alchemy-Rules
     /// p.2, Dominion-Empires-Rules p.4); Deluded keeps Actions out (Dominion-Nocturne-Rules
-    /// p.10).
+    /// p.10), and a card can bar its own purchase (`Behavior::MAY_BUY`).
     fn each(_: (), s: &State, f: &mut dyn FnMut(BuyAnswer)) {
         let t = &s.turn;
         let tokens = &s.tokens[t.player.index()];
@@ -1087,7 +1091,8 @@ impl Answer for BuyAnswer {
         }
         s.zones.kinds_in(Loc::Supply, Slot::FIRST, &mut |k| {
             let action = s.types_of(k).has(Types::ACTION);
-            if s.zones.in_supply(k) && affords(s.cost_of(k)) && !(action && t.has(Flag::NoActionBuys)) {
+            let barred = || s.behavior(k).may_buy().is_some_and(|may| !may(s, t.player));
+            if s.zones.in_supply(k) && affords(s.cost_of(k)) && !(action && t.has(Flag::NoActionBuys)) && !barred() {
                 f(BuyAnswer::Card(k));
             }
         });
@@ -2155,6 +2160,7 @@ fn start_turn(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
         bought: false,
         cleanup_draw: 5,
         cheaper: 0,
+        cheaper_actions: 0,
         flags: 0,
         previous_was_mine: previous_was_mine(&prev, player),
         played: Counts::default(),
@@ -2655,6 +2661,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                     *debt = debt.saturating_add(n.into());
                 }
                 Counter::Cheaper(n) => t.cheaper = t.cheaper.saturating_add(n),
+                Counter::CheaperActions(n) => t.cheaper_actions = t.cheaper_actions.saturating_add(n),
                 Counter::VpTokens(p, n) => {
                     let vp = &mut s.tokens[p.index()].vp;
                     *vp = vp.saturating_add(n as i16);

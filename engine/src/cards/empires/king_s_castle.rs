@@ -10,7 +10,7 @@ impl Behavior for KingsCastle {
 }
 
 fn score(s: &State, p: Player) -> i16 {
-    2 * s.owned_printed(p, Types::CASTLE) as i16
+    2 * s.owned_typed(p, Types::CASTLE) as i16
 }
 
 frames!(KingsCastle => enum Frame {});

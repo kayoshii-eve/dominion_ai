@@ -123,18 +123,18 @@ impl State {
         Slot::new(i)
     }
 
-    /// Types right now of a card of kind `s`, wherever it is and whoever owns it: the printed
-    /// types, and during the turn of a player who bought Inheritance an Estate is also an Action
+    /// Types right now of a card of kind `s`, wherever it is and whoever owns it: the types it has in
+    /// this game (`KindTable::types`), and during the turn of a player who bought Inheritance an Estate is also an Action
     /// and a Command card (a possessed turn is the possessed player's). The one place that
-    /// answers for a card. A question about a Supply pile rather than its cards, or one asked at
-    /// the end of the game, which is nobody's turn, reads the printed types (`info`): the Estate
-    /// pile is never an Action pile (`docs/rules/cards/adventures.md`, Inheritance).
+    /// answers for a card. A question asked at the end of the game, which is nobody's turn, reads
+    /// `KindTable::types`; one about a Supply pile rather than its cards reads the printed types
+    /// (`pile_types`): the Estate pile is never an Action pile (`docs/rules/cards/adventures.md`, Inheritance).
     pub(crate) fn types_of(&self, s: Slot) -> Types {
-        let printed = info(self.id(s)).types;
+        let types = self.kinds.types(s);
         if self.id(s) == id::ESTATE && self.estates_are_actions() {
-            printed.with(Types::ACTION.with(Types::COMMAND))
+            types.with(Types::ACTION.with(Types::COMMAND))
         } else {
-            printed
+            types
         }
     }
 
@@ -143,13 +143,18 @@ impl State {
         self.result.is_none() && self.tokens[self.turn.player.index()].inherited != Heir::NotBought
     }
 
-    /// Cost right now: printed cost, then a Trait on its pile (Cheap) and the turn's reductions
-    /// (Highway), never below 0.
+    /// Cost right now: the printed cost or the card's own rule (`Behavior::COST`), then a Trait on its
+    /// pile (Cheap) and the turn's reductions, for every card (Highway) and for a card that is an
+    /// Action now (Quarry), never below 0. Debt and Potion stay.
     pub(crate) fn cost_of(&self, s: Slot) -> Cost {
         let printed = info(self.id(s)).cost.unwrap_or_default();
         let traits = self.traits_of(s).map(|t| t.cheaper).fold(0u8, u8::saturating_add);
-        let cheaper = traits.saturating_add(self.turn.cheaper);
-        Cost { coins: printed.coins.saturating_sub(cheaper), ..printed }
+        let own = if self.kinds.own_costs { self.behavior(s).cost() } else { None };
+        let cost = own.map_or(printed, |f| f(self, printed));
+        let for_actions = self.turn.cheaper_actions;
+        let as_action = if for_actions > 0 && self.types_of(s).has(Types::ACTION) { for_actions } else { 0 };
+        let cheaper = traits.saturating_add(self.turn.cheaper).saturating_add(as_action);
+        Cost { coins: cost.coins.saturating_sub(cheaper), ..cost }
     }
 
     /// Test setup: the `i`-th Trait goes onto pile `to`, past setup's checks.
@@ -281,11 +286,11 @@ impl State {
         self.zones.kinds_of_pile(pile).map(|k| self.owned_of(p, k)).sum()
     }
 
-    /// `owned`'s cards with type `t` as printed, whatever the turn in progress makes of them
+    /// `owned`'s cards with type `t` in this game, whatever the turn in progress makes of them
     /// (Vineyard: an Estate under Inheritance is no Action at the end of the game).
-    pub(crate) fn owned_printed(&self, p: Player, t: Types) -> u16 {
+    pub(crate) fn owned_typed(&self, p: Player, t: Types) -> u16 {
         let owned = self.zones.owned(p);
-        let of_type = owned.iter().filter(|&(k, _)| info(self.id(k)).types.has(t));
+        let of_type = owned.iter().filter(|&(k, _)| self.kinds.types(k).has(t));
         of_type.map(|(_, n)| u16::from(n)).sum()
     }
 
@@ -294,10 +299,10 @@ impl State {
         self.slot_of(c).map_or(0, |k| self.owned_of(p, k))
     }
 
-    /// Calls `f` once for each name among `p`'s cards, with its printed types and copies
-    /// (Keep, Orchard). Printed: no one's turn is in progress at the end of the game.
+    /// Calls `f` once for each name among `p`'s cards, with its types in this game and its copies
+    /// (Keep, Orchard): no one's turn is in progress at the end of the game.
     pub(crate) fn each_owned(&self, p: Player, f: &mut dyn FnMut(Slot, Types, u8)) {
-        self.zones.owned(p).iter().for_each(|(k, n)| f(k, info(self.id(k)).types, n));
+        self.zones.owned(p).iter().for_each(|(k, n)| f(k, self.kinds.types(k), n));
     }
 
     /// Whether kind `k` comes from a Supply pile that has no card left (Tower).
@@ -318,6 +323,11 @@ impl State {
 
     pub(crate) fn phase(&self) -> Phase {
         self.turn.phase
+    }
+
+    /// Whether the turn is in its player's Buy phase, which begins with the Treasures.
+    pub(crate) fn in_buy_phase(&self) -> bool {
+        matches!(self.turn.phase, Phase::Treasure | Phase::Buy)
     }
 
     pub(crate) fn turn_has(&self, f: Flag) -> bool {
@@ -490,6 +500,12 @@ pub(crate) struct KindTable {
     pub(in crate::kernel) triggers: bool,
     /// Some kind is a Night card, so the turn has a Night phase decision.
     pub(in crate::kernel) night: bool,
+    /// Some kind has a rule for its own cost (`Behavior::COST`). Without one, `State::cost_of` asks
+    /// no kind.
+    pub(in crate::kernel) own_costs: bool,
+    /// The kind that has more types in this game than its card shows, and those types
+    /// (`Behavior::MAKES`). One at most: Charlatan alone makes any.
+    made: Option<(Slot, Types)>,
 }
 
 impl KindTable {
@@ -506,14 +522,31 @@ impl KindTable {
             impls: [Impl::of(first)?; MAX_KINDS],
             triggers: false,
             night: false,
+            own_costs: false,
+            made: None,
         };
         for (i, &id) in ids.iter().enumerate() {
             t.ids[i] = id;
             t.impls[i] = Impl::of(id)?;
             t.triggers |= t.impls[i].trigger(0).is_some();
             t.night |= info(id).types.has(Types::NIGHT);
+            t.own_costs |= t.impls[i].cost().is_some();
+            if let Some((kind, types)) = t.impls[i].makes() {
+                assert!(t.made.is_none(), "one kind of the game makes types");
+                t.made = ids.iter().position(|&c| c == kind).and_then(Slot::new).map(|k| (k, types));
+            }
         }
         Some(t)
+    }
+
+    /// The types of kind `k` in this game, from setup to the scores: the printed ones and those
+    /// another kind gives it.
+    pub(in crate::kernel) fn types(&self, k: Slot) -> Types {
+        let printed = info(self.id_of(k)).types;
+        match self.made {
+            Some((made, types)) if made == k => printed.with(types),
+            _ => printed,
+        }
     }
 
     pub(in crate::kernel) fn len(&self) -> usize {

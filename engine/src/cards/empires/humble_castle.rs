@@ -17,7 +17,7 @@ fn play(h: Hook<'_, HumbleCastle>, _me: Me) {
 }
 
 fn score(s: &State, p: Player) -> i16 {
-    s.owned_printed(p, Types::CASTLE) as i16
+    s.owned_typed(p, Types::CASTLE) as i16
 }
 
 frames!(HumbleCastle => enum Frame {});

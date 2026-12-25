@@ -222,7 +222,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 348] = [
+const RUNS: [Runs; 352] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -231,7 +231,7 @@ const RUNS: [Runs; 348] = [
     row(id::ESTATE, 1, 0, 0),
     row(id::DUCHY, 0, 0, 0),
     row(id::PROVINCE, 0, 0, 0),
-    row(id::CURSE, 0, 0, 0),
+    row(id::CURSE, 1, 0, 0),
     row(id::POTION, 1, 0, 0),
     // Answer: the gain, then its window under the put-back ask; then the topdeck.
     row(id::ARTISAN, 2, 2, 0),
@@ -716,6 +716,13 @@ const RUNS: [Runs; 348] = [
     // Prosperity.
     row(id::WORKERS_VILLAGE, 3, 0, 0),
     row(id::MONUMENT, 2, 0, 0),
+    // The draw, the Action, the coin; Grand Market the Buy as well.
+    row(id::PEDDLER, 3, 0, 0),
+    row(id::GRAND_MARKET, 4, 0, 0),
+    // A Treasure: the coin and the reduction.
+    row(id::QUARRY, 2, 0, 0),
+    // The coins, then the attack; the victim's Curse and its window.
+    row(id::CHARLATAN, 2, 1, 0),
     // A Treasure: the coins.
     row(id::BANK, 1, 0, 0),
     // The coins and the Buy. Over a gain window: its marks and the token.
@@ -1380,9 +1387,17 @@ impl Kingdom {
         piles.sum::<usize>() + beside.sum::<usize>() + Player::COUNT * STARTING_ESTATE as usize
     }
 
-    /// At least as many as the Treasures of the game that are no Duration.
+    /// At least as many as the Treasures of the game that are no Duration, a kind that another makes a
+    /// Treasure among them (Charlatan's Curse).
     fn treasures(&self) -> usize {
-        let treasure = |c: &CardId| info(*c).types.has(Types::TREASURE) && !info(*c).types.has(Types::DURATION);
+        let made = |c: CardId| {
+            let by = self.kingdom_kinds().filter_map(|k| Impl::of(k).and_then(Impl::makes));
+            by.filter(|&(k, _)| k == c).fold(Types::default(), |t, (_, more)| t.with(more))
+        };
+        let treasure = |c: &CardId| {
+            let types = info(*c).types.with(made(*c));
+            types.has(Types::TREASURE) && !types.has(Types::DURATION)
+        };
         self.kinds().into_iter().filter(treasure).map(|c| pile_size(c) as usize).sum()
     }
 
@@ -1414,11 +1429,12 @@ impl Kingdom {
     fn may_inherit(&self, c: CardId) -> bool {
         let on_c = self.traits.as_slice().iter().filter(|(_, pile)| kinds_in_pile(pile).contains(&c));
         let cheaper = on_c.filter_map(|&(t, _)| Impl::of(t).and_then(Impl::trait_rule)).map(|t| t.cheaper).sum::<u8>();
-        // Highway, Bridge and Inventor take a coin off each time they are played, so they put no limit on the
-        // reach.
-        let highway = [id::HIGHWAY, id::BRIDGE, id::INVENTOR].iter().any(|&c| self.has(c));
+        // Highway, Bridge, Inventor and Quarry take coins off each time they are played, so they put no
+        // limit on the reach, and a card with a rule for its own cost (Peddler) puts none on its own.
+        let lowered = [id::HIGHWAY, id::BRIDGE, id::INVENTOR, id::QUARRY].iter().any(|&c| self.has(c))
+            || Impl::of(c).is_some_and(|i| i.cost().is_some());
         lies_and_plays(c)
-            && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (highway || cost.coins <= 4 + cheaper))
+            && info(c).cost.is_some_and(|cost| !cost.potion && cost.debt == 0 && (lowered || cost.coins <= 4 + cheaper))
     }
 
     /// The levels of a chain of plays that can be a play of `c`, a card that plays cards: each
