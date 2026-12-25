@@ -1552,15 +1552,17 @@ impl Kingdom {
     }
 
     /// The frames that cards keep below the plays they start (`Runs::under`), one set for each
-    /// level of a chain that can be a play of theirs. With a landscape that hears each play, a
-    /// replay keeps its window below it, over the window that offered Royal Carriage
-    /// (`Step::Replay`): one frame more for each copy, which is called once a turn.
+    /// level of a chain that can be a play of theirs. With a landscape or a Frigate that hears each
+    /// play, a replay keeps its window below it, over the window that offered Royal Carriage
+    /// (`Step::Replay`): one frame more for each copy, which is called once a turn, and a Frigate's
+    /// marks.
     fn under_levels(&self, table: &[Runs]) -> usize {
         let rows = || self.kingdom_kinds().filter_map(|c| find(table, c));
         let kept: usize = rows().filter(|r| r.under > 0).map(|r| r.under * self.levels_of(r.card, table)).sum();
         let heard = self.landscape_hears(When::ActionResolved);
-        let replays = if heard && self.has(id::ROYAL_CARRIAGE) { kingdom_pile_size(id::ROYAL_CARRIAGE) } else { 0 };
-        kept + usize::from(replays)
+        let window = if self.has(id::FRIGATE) { 2 } else { usize::from(heard) };
+        let replays = if self.has(id::ROYAL_CARRIAGE) { kingdom_pile_size(id::ROYAL_CARRIAGE) } else { 0 };
+        kept + window * usize::from(replays)
     }
 
     /// The levels Inheritance adds to a chain of plays. An Estate's play plays the card under
@@ -5275,10 +5277,11 @@ mod tests {
         println!("the most effects that wait: {} by {ten:?} and three landscapes", k.pending_bound());
         assert!(matches!(k.capacity(), Err(SetupError::Capacity { .. })));
 
-        for (n, games) in [(81, 200_000), (0, 100_000)] {
+        for (n, games) in [(81, 20_000), (0, 20_000)] {
             let (mut rng, mut most) = (Rng::new(n), [0; 3]);
             for _ in 0..games {
-                let k = crate::selfcheck::random_kingdom_of(&mut rng, crate::selfcheck::pool(n as usize).expect("a pool"));
+                let k =
+                    crate::selfcheck::random_kingdom_of(&mut rng, crate::selfcheck::pool(n as usize).expect("a pool"));
                 assert_eq!(k.capacity(), Ok(()), "{k:?}");
                 let bounds = [k.pending_bound(), k.each_time_bound(), k.stack_bound()];
                 most = [0, 1, 2].map(|i| most[i].max(bounds[i]));

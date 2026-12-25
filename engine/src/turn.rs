@@ -1404,8 +1404,8 @@ impl Window {
             .filter(|_| imp.wants(s, || self.fired(s, Source::Card(k), None)))
     }
 
-    /// A window after a play that only an Ally hears: the cards on the Tavern mat wait for the one
-    /// after an Action played from its owner's cards, which asks about them once.
+    /// A window after a play that only an Ally or a waiting effect (Frigate) hears: the cards on the
+    /// Tavern mat wait for the one after an Action played from its owner's cards, which asks about them once.
     fn for_an_ally(&self) -> bool {
         self.when == When::ActionResolved && matches!(self.about, About::InPlace(_))
     }
@@ -3066,11 +3066,12 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             // One play and no `Resolved`: the replay runs inside the target's `ActionResolved`
             // window, which opens again after it and offers the next call, and the target's own
             // `NextPlay`, below that window, keeps its record busy until its last play is done. An
-            // Ally that hears a play has acted in that window perhaps, and this is another play: it
-            // has a window of its own.
+            // Ally or a Frigate that hears a play has acted in that window perhaps, and this is another
+            // play: it has a window of its own.
             plan_one(s, steps, Me::new(owner, r, This::InPlay, card), card, true);
-            if landscape_hears(s, When::ActionResolved) {
-                open(s, steps, Window::new(When::ActionResolved, owner, About::InPlace(card)));
+            let window = Window::new(When::ActionResolved, owner, About::InPlace(card));
+            if landscape_hears(s, When::ActionResolved) || s.pending.marks(&window).is_some() {
+                open(s, steps, window);
             }
             none
         }
