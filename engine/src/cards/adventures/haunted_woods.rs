@@ -39,7 +39,9 @@ impl Later<HauntedWoods> for Bought {
     }
 
     fn resume(self, h: Hook<'_, HauntedWoods>, f: Fired) {
-        h.plan().ask(PutOnDeck { owner: f.subject });
+        let mut p = h.plan();
+        p.hand_leaves(f.subject);
+        p.ask(PutOnDeck { owner: f.subject });
     }
 }
 

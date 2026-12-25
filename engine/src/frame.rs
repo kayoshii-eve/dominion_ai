@@ -661,6 +661,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::TopToWaiting { player: _, group: _ }
         | Step::SetAsideSelected { from: _, group: _ }
         | Step::ReturnGroup { group: _ }
+        | Step::HandLeaves { player: _ }
         | Step::StrandGroup { group: _ } => {}
         Step::Replay { target, by } => {
             if let Some(t) = target {

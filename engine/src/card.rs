@@ -1153,6 +1153,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Inherit { player: p, card })
     }
 
+    /// Written before the first of the steps that take every card of `p`'s hand to a place only `p`
+    /// sees, in `p`'s order.
+    pub(crate) fn hand_leaves(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::HandLeaves { player: p })
+    }
+
     /// Marks `p` unaffected by the attack a reaction answers (Moat).
     pub(crate) fn unaffected(&mut self, p: Player, attack: AttackId) -> Did<'_, 'a, C> {
         self.step(Step::Unaffected { player: p, attack: attack.host })

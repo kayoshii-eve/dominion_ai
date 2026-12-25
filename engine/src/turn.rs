@@ -820,6 +820,12 @@ pub(crate) enum Step {
         player: Player,
         attack: PlayRef,
     },
+    /// The whole hand of `player` is about to leave it, one hidden card at a time (Haunted Woods). A card
+    /// just gained to it is lost sight of now: which of the moves takes it is not for the other player to
+    /// know, and the windows about it are in their sight.
+    HandLeaves {
+        player: Player,
+    },
 }
 
 /// The engine's frames.
@@ -3050,6 +3056,20 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::Unaffected { player, attack } => {
             s.zones.mark_unaffected(attack, player);
+            none
+        }
+        Step::HandLeaves { player } => {
+            for i in 0..s.stack.len() {
+                match &mut s.stack.as_mut_slice()[i] {
+                    Frame::Engine(EngineFrame::Window(Window { about: About::Moved(Moved { by, .. }), .. }))
+                    | Frame::Engine(EngineFrame::Deliver { outcome: Outcome { by, .. }, .. })
+                        if by.to_hand() && by.player() == player =>
+                    {
+                        *by = by.gone();
+                    }
+                    _ => {}
+                }
+            }
             none
         }
         Step::Replay { target, by } => {

@@ -299,7 +299,8 @@ const RUNS: [Runs; 398] = [
     // Its window of its own after the gainer's is counted by `gain_bound` for every level.
     row(id::MONKEY, 0, 0, 0).on_gain(1).starts(1).pins(1),
     row(id::GUARDIAN, 0, 0, 0).starts(1).pins(1).holds(),
-    // Over the gain window: the ask and the card it puts on the deck.
+    // Over the gain window: the ask, below the mark of the hand that leaves, and the card it puts on the
+    // deck.
     row(id::HAUNTED_WOODS, 1, 1, 0).on_gain(3).starts(1).pins(1),
     // Over the window of a Silver's play, a Treasure's: the window, its marks, the trash.
     row(id::CORSAIR, 2, 4, 1).trashes(1).starts(1).pins(1),
