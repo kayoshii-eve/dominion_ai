@@ -1594,9 +1594,57 @@ expect an_attack_whose_card_is_gone_forgets_the_moat "test result: FAILED" \
 expect a_repeated_attack_keeps_the_moat "test result: FAILED" \
   "edit src/turn.rs 's/plan_play\(s, steps, me, played, plays_left - 1, repeats_last, repeats_last\);/let mut me = me;\n                    me.spare_the_other();\n                    plan_play(s, steps, me, played, plays_left - 1, repeats_last, repeats_last);/; s/let me = Me::new\(me\.owner, me\.host, if gone \{ This::Gone \} else \{ me\.this\(\) \}, me\.card\);/let _ = gone;/'" \
   "a_moat_shown_to_one_of_two_plays_answers_that_one"
+expect a_trashed_card_keeps_what_it_repeated "test result: FAILED" \
+  "edit src/turn.rs 's/\n    lose_lasting\(s, chance\);//'" \
+  "a_trashed_throne_room_keeps_no_second_play_of_a_duration"
+expect a_play_again_forgets_who_repeats_it "test result: FAILED" \
+  "edit src/turn.rs 's/(plan_one\(s, steps, me, card, true\))\.repeated_by\(by\)/\$1/'" \
+  "the_middle_one_takes_with_it_what_it_repeated_in_all_its_plays"
+expect a_specialist_s_play_forgets_who_repeats_it "test result: FAILED" \
+  "edit src/turn.rs 's/(Me::new\(owner, r, This::InPlay, card\))\.repeated_by\(by\)/\$1/'" \
+  "a_replayer_that_left_play_keeps_no_second_play_of_a_treasure_duration"
+expect the_first_play_is_lost_with_the_repeats "test result: FAILED" \
+  "edit src/turn.rs 's/plan_one\(s, steps, me, card, true\)\.repeated_by\(by\)/plan_one(s, steps, me.repeated_by(by), card, true)/'" \
+  "a_trashed_throne_room_keeps_no_second_play_of_a_duration"
+expect a_duration_out_of_play_keeps_its_effect "test result: FAILED" \
+  "edit src/state.rs 's/!live\(host\.into\(\)\) \|\| //'" \
+  "a_duration_sent_back_in_its_second_play_loses_its_effect"
+expect a_treasure_under_a_crypt_keeps_its_repeats "test result: FAILED" \
+  "edit src/zones.rs 's/\n                \| Move::SelectedToWaiting\(Loc::InPlay\(_\), \.\.\)//'" \
+  "a_crypt_takes_the_repeats_of_the_treasure_it_takes"
+expect a_lost_haven_leaves_its_card_to_the_others "test result: FAILED" \
+  "edit src/turn.rs 's/Lost::Aside\(p, card\) => apply\(s, p, Move::StrandOne\(card, Group::haven\(p\)\), chance\),/Lost::Aside(..) => continue,/'" \
+  "a_haven_gives_back_the_card_of_the_play_that_stands"
+expect the_other_player_sees_which_play_set_a_card_aside "test result: FAILED" \
+  "edit src/observe.rs 's/masked\.pending\.hide_aside\(other\);//'" \
+  "the_other_player_does_not_learn_which_play_set_which_card_aside"
+expect a_sampled_haven_names_no_card "test result: FAILED" \
+  "edit src/state.rs 's/card\.map_or\(Share::NO_CARD, \|k\| k\.index\(\) as u8\);/Share::NO_CARD;\n            let _ = card;/'" \
+  "the_other_player_does_not_learn_which_play_set_which_card_aside"
+expect the_owed_record_keeps_what_a_card_that_left_repeated "test result: FAILED" \
+  "edit src/selfcheck.rs 's/-= k\.again;/-= 0 * k.again;/'" \
+  "the_records_judge_what_a_card_that_left_play_had_repeated"
+expect the_group_record_keeps_what_a_card_that_left_repeated "test result: FAILED" \
+  "edit src/selfcheck/groups.rs 's/for_each\(\|g\| g\.lost = true\)/for_each(|g| g.lost = false)/'" \
+  "the_records_judge_what_a_card_that_left_play_had_repeated"
+expect the_lasting_record_keeps_what_a_card_that_left_repeated "test result: FAILED" \
+  "edit src/selfcheck/lasting.rs 's/self\.gone\.extend\(hosts\);/drop(hosts);/'" \
+  "the_records_judge_what_a_card_that_left_play_had_repeated"
+expect the_mats_record_keeps_what_a_card_that_left_repeated "test result: FAILED" \
+  "edit src/selfcheck/mats.rs 's/self\.may_strand\[at\] \+= gone\.len\(\) as i32;//'" \
+  "the_records_judge_what_a_card_that_left_play_had_repeated"
+expect the_owed_record_asks_whose_turn_it_is_after_the_step "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if d\.subject == whose => Act::Trash/if d.subject == s.turn.player \&\& whose == whose => Act::Trash/'" \
+  "a_trash_the_run_loop_answers_belongs_to_the_turn_it_was_asked_in"
+expect the_mouse_s_attack_inherits_the_moat "test result: FAILED" \
+  "edit src/card.rs 's/Me \{ by: self\.by, \.\./Me { by: self.by, stand: this as u8 | self.stand \& Me::SPARES, ../'" \
+  "an_attack_played_by_the_mouse_for_an_attack_has_its_own_moat"
+expect a_lighthouse_only_against_a_card_in_play "test result: FAILED" \
+  "edit src/turn.rs 's/if s\.pending\.unaffected_by\(me\.owner, victim\) \{/if !gone \&\& s.pending.unaffected_by(me.owner, victim) {/'" \
+  "a_lighthouse_keeps_off_a_play_whose_card_left_play"
 expect a_duration_refusal_names_procession "test result: FAILED" \
   "edit src/setup.rs 's/id::ROYAL_CARRIAGE, id::CROWN, id::SPECIALIST\];/id::ROYAL_CARRIAGE, id::CROWN, id::PROCESSION];/'" \
-  "a_duration_sent_back_in_its_second_play_would_keep_its_effect"
+  "a_duration_sent_back_in_its_second_play_loses_its_effect"
 expect procession_s_gain_is_one_more_or_less "test result: FAILED" \
   "edit src/cards/dark_ages/procession.rs 's/s\.cost_of\(card\) == s\.cost_of\(self\.card\)\.plus\(1\)/s.cost_of(card).le(s.cost_of(self.card).plus(1))/'" \
   "keeps_the_potion_of_a_cost_and_gains_nothing_without_a_match"
@@ -2242,7 +2290,7 @@ expect the_known_card_back_from_one_kind_is_forgotten "test result: FAILED" \
   "edit src/zones.rs 's/let told = self\.waiting_in\(group\)\.all\(/let told = false \&\& self.waiting_in(group).all(/'" \
   "of_one_seen_kind_the_card_that_comes_back_stays_known"
 expect a_group_gives_twice_in_a_turn "test result: FAILED" \
-  "edit src/state.rs 's/e\.done = true;/e.done = false;/'" \
+  "edit src/state.rs 's/e\.marks \|= GroupEffect::DONE;/e.marks \&= !GroupEffect::DONE;/'" \
   "one_card_comes_at_once_and_one_at_each_of_the_next_two_turns"
 expect the_order_of_two_groups_unasked "test result: FAILED" \
   "edit src/turn.rs 's/if s\.pending\.another\(g\)\.is_none\(\) \{/if s.pending.another(g).is_some() {/'" \
@@ -2260,7 +2308,7 @@ expect a_copy_keeps_the_target_s_groups "test result: FAILED" \
   "edit src/state.rs 's/self\.groups\.copy_live\(groups\);/let _ = groups;/'" \
   "a_copy_over_longer_and_shorter_tables_is_equal"
 expect a_group_outlives_its_duration "test result: FAILED" \
-  "edit src/turn.rs 's/while let Some\(group\) = gone\(s\) \{/while let Some(group) = gone(s).filter(|_| s.turn.number == 0) {/'" \
+  "edit src/turn.rs 's/\n    lose_lasting\(s, chance\);//'" \
   "the_group_of_an_archive_that_left_play_stays_aside"
 expect a_group_from_the_deck_set_aside_face_up "test result: FAILED" \
   "edit src/zones.rs 's/\n            \| Move::TopToWaiting\(_\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::TopToWaiting(_) => Vis::Public,/'" \
@@ -2272,7 +2320,7 @@ expect the_waiting_cap_refuses_a_kingdom "test result: FAILED" \
   "edit src/zones.rs 's/WAITING_CAP: usize = 344;/WAITING_CAP: usize = 340;/'" \
   "group_bounds_and_the_worst_kingdom"
 expect a_lost_group_taken_for_a_haven_s "test result: FAILED" \
-  "edit src/selfcheck/mats.rs 's/add\(&mut self\.lost\[at\], c, n\);//'" \
+  "edit src/selfcheck/mats.rs 's/None => add\(&mut self\.lost\[at\], c, 1\),/None => {}/'" \
   "a_gear_played_again_by_a_throne_room_out_of_play_loses_one_group"
 expect haggler_gains_a_victory_card "test result: FAILED" \
   "edit src/cards/hinterlands/haggler.rs 's/ && !s\.types_of\(card\)\.has\(Types::VICTORY\)//'" \
@@ -3336,7 +3384,7 @@ expect enchantress_s_card_to_its_owner "test result: FAILED" \
   "edit src/cards/empires/enchantress.rs 's/p\.draw\(f\.subject, 1\)/p.draw(f.player, 1)/'" \
   "cards::empires::enchantress::"
 expect lasting_record_reads_no_lighthouse "test result: FAILED" \
-  "edit src/selfcheck/lasting.rs 's/if self\.holds\.shields\[victim\.index\(\)\] \{/if false \&\& self.holds.shields[victim.index()] {/'" \
+  "edit src/selfcheck/lasting.rs 's/if self\.holds\.any\(victim, id::LIGHTHOUSE\) \{/if false \&\& self.holds.any(victim, id::LIGHTHOUSE) {/'" \
   "the_record_reports_an_effect_that_does_not_happen_and_one_that_happens_twice"
 expect records_skip_every_action_under_enchantress "test result: FAILED" \
   "edit src/selfcheck.rs 's/let mut found = if asks_way\(before, p\) \{/let mut found = if before.slot_of(id::ENCHANTRESS).is_some() {/'" \
