@@ -1090,9 +1090,9 @@ impl Answer for BuyAnswer {
             return;
         }
         s.zones.kinds_in(Loc::Supply, Slot::FIRST, &mut |k| {
-            let action = s.types_of(k).has(Types::ACTION);
+            let deluded = || t.has(Flag::NoActionBuys) && s.types_of(k).has(Types::ACTION);
             let barred = || s.behavior(k).may_buy().is_some_and(|may| !may(s, t.player));
-            if s.zones.in_supply(k) && affords(s.cost_of(k)) && !(action && t.has(Flag::NoActionBuys)) && !barred() {
+            if s.zones.in_supply(k) && affords(s.cost_of(k)) && !deluded() && !barred() {
                 f(BuyAnswer::Card(k));
             }
         });

@@ -764,7 +764,7 @@ expect library_reads_printed_types "test result: FAILED" \
   "edit src/cards/dominion/library.rs 's/did\.card\.filter\(\|&c\| h\.state\(\)\.types_of\(c\)\.has\(Types::ACTION\)\)/did.card.filter(|\&c| crate::ids::info(h.state().id(c)).types.has(Types::ACTION))/'" \
   "library_may_set_aside_an_estate_only_in_the_buyer_s_turns"
 expect no_action_buys_reads_printed_types "test result: FAILED" \
-  "edit src/turn.rs 's/let action = s\.types_of\(k\)\.has\(Types::ACTION\);/let action = crate::ids::info(s.id(k)).types.has(Types::ACTION);/'" \
+  "edit src/turn.rs 's/t\.has\(Flag::NoActionBuys\) && s\.types_of\(k\)\.has/t.has(Flag::NoActionBuys) \&\& info(s.id(k)).types.has/'" \
   "no_action_buys_refuses_an_estate_only_in_the_buyer_s_turns"
 expect discard_aside_reads_printed_types "test result: FAILED" \
   "edit src/turn.rs 's/s\.types_of\(k\)\.has\(Types\(1 << a \| 1 << b\)\)/crate::ids::info(s.id(k)).types.has(Types(1 << a \| 1 << b))/'" \
@@ -1316,7 +1316,7 @@ expect stone_left_to_play_all "test result: FAILED" \
   "edit src/cards/alchemy/philosopher_s_stone.rs 's/Autoplay::Unsafe;/Autoplay::Safe;/'" \
   "cards::alchemy::philosopher_s_stone::"
 expect vineyard_counts_estates_under_inheritance "test result: FAILED" \
-  "edit src/state.rs 's/info\(self\.id\(k\)\)\.types\.has\(t\)\);/self.types_of(k).has(t));/'" \
+  "edit src/state.rs 's/self\.kinds\.types\(k\)\.has\(t\)\);/self.types_of(k).has(t));/'" \
   "cards::alchemy::vineyard::"
 expect vineyard_a_point_per_two "test result: FAILED" \
   "edit src/cards/alchemy/vineyard.rs 's/\/ 3\) as i16/\/ 2) as i16/'" \
@@ -2229,6 +2229,24 @@ expect haggler_gains_a_victory_card "test result: FAILED" \
 expect haggler_hears_every_gain "test result: FAILED" \
   "edit src/cards/hinterlands/haggler.rs 's/\n        f\.bought\n/\n        f.moved.is_some()\n/'" \
   "cards::hinterlands::haggler::"
+expect quarry_lowers_every_card "test result: FAILED" \
+  "edit src/cards/prosperity/quarry.rs 's/lower_action_costs\(2\)/lower_costs(2)/'" \
+  "cards::prosperity::quarry::"
+expect quarry_reads_the_printed_action "test result: FAILED" \
+  "edit src/state.rs 's/for_actions > 0 && self\.types_of\(s\)/for_actions > 0 \&\& self.kinds.types(s)/'" \
+  "cards::prosperity::quarry::"
+expect peddler_is_cheap_in_every_phase "test result: FAILED" \
+  "edit src/cards/prosperity/peddler.rs 's/if !s\.in_buy_phase\(\)/if false/'" \
+  "cards::prosperity::peddler::"
+expect the_buy_phase_begins_after_the_treasures "test result: FAILED" \
+  "edit src/state.rs 's/Phase::Treasure \| Phase::Buy\)/Phase::Buy)/'" \
+  "cards::prosperity::peddler::"
+expect grand_market_is_bought_with_a_copper_in_play "test result: FAILED" \
+  "edit src/turn.rs 's/ && !barred\(\)//'" \
+  "cards::prosperity::grand_market::"
+expect a_curse_is_no_treasure_with_a_charlatan "test result: FAILED" \
+  "edit src/cards/prosperity/charlatan.rs 's/Some\(\(id::CURSE, Types::TREASURE\)\)/None/'" \
+  "cards::prosperity::charlatan::"
 expect hoard_hears_every_purchase "test result: FAILED" \
   "edit src/cards/prosperity/hoard.rs 's/f\.bought && f\.moved\.is_some_and\(\|card\| s\.types_of\(card\)\.has\(Types::VICTORY\)\)/f.bought/'" \
   "cards::prosperity::hoard::"
