@@ -633,4 +633,18 @@ mod tests {
             })],
         );
     }
+    /// The card of the last Sun is the taker's: the record names a gain that the other player made.
+    #[test]
+    fn the_record_reports_the_last_sun_s_card_given_to_the_other_player() {
+        let g = game("Kind Emperor", &["Village"], &[], 1, &[id::POET]);
+        let other: Spoil = |_, log, a| {
+            a[0].d.subject = P1;
+            for e in log {
+                if let Entry::Moved { player, verb: Verb::Gain, .. } = e {
+                    *player = P1;
+                }
+            }
+        };
+        finds("the last Sun", g, &[card(id::POET), card(id::VILLAGE)], &[("Kind Emperor", other)]);
+    }
 }

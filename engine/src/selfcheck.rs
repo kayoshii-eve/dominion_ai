@@ -49,6 +49,9 @@ mod mats;
 mod names;
 #[path = "selfcheck/nocturne.rs"]
 mod nocturne;
+#[cfg(test)]
+#[path = "selfcheck/omen_scenes.rs"]
+mod omen_scenes;
 #[path = "selfcheck/owned.rs"]
 mod owned;
 #[path = "selfcheck/prophecy.rs"]
