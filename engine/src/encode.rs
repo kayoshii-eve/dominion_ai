@@ -621,6 +621,7 @@ const LOOT_GIVERS: [CardId; 2] = [id::JEWELLED_EGG, id::LOOTING];
 /// it was bought this turn. Procession and Specialist are refused: no field
 /// says what waits below a play of theirs, or which card a Specialist asks about. Crown and Crystal
 /// Ball are refused until rows of a Buy phase with Actions in it are checked.
+/// Trappers' Lodge is refused for Watchtower's reason: its window asks about
 /// a card gained that the row does not name. The other Allies are accepted: `favors` holds what pays them.
 /// Asceticism is refused: no field holds the number agreed to so far.
 /// Young Witch is refused: no field says which pile is the Bane. A game with Shelters is refused for
