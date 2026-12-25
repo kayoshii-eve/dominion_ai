@@ -11628,6 +11628,31 @@ mod tests {
         assert_eq!(g.size(Loc::Hand(P0)), 6);
     }
 
+    /// The window of a gained Nomads asks because of a Coffers. Once that is spent the two coins of the
+    /// Nomads come in the same step, and the next window, at the end of the play, asks at the same height.
+    #[test]
+    fn the_coins_after_a_coffers_in_the_window_of_a_nomads_are_the_nomads() {
+        use kit::*;
+        let mut g = Game::new(&["Workshop", "Nomads", "Royal Carriage", "Baker"]);
+        g.arrange(P0, &[id::WORKSHOP, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.set_tokens(P0, 1, 0, 0);
+        let g = stepped(g, &[card(id::WORKSHOP), card(id::NOMADS), Choice::SPEND_COFFERS]);
+        assert_eq!(g.coins(), 3);
+    }
+
+    /// Hideout trashes a Copper, Sewers answers with a Catacombs, and the Curse that gains is not the
+    /// Hideout's.
+    #[test]
+    fn a_curse_a_catacombs_gains_under_a_hideout_is_not_the_hideout_s() {
+        use kit::*;
+        let mut g = Game::traits(&["Hideout", "Catacombs"], &["Sewers"], &[]);
+        g.own(P0, id::SEWERS);
+        g.arrange(P0, &[id::HIDEOUT, id::CATACOMBS, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+        let s = scene(g, &[id::HIDEOUT, id::COPPER, id::SEWERS, id::CATACOMBS, id::CURSE].map(card));
+        assert_eq!(held(&s, Loc::Trash, id::CATACOMBS), 1);
+    }
+
     /// The second Experiment comes a step after the one Amass gains, in a game whose log no other record
     /// reads.
     #[test]
