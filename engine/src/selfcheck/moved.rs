@@ -132,13 +132,15 @@ impl MovedRecord {
         }
     }
 
-    /// The first difference after the step from `before` to `s`, whose acts each player's log holds.
+    /// The first difference after the step from `before` to `s`, whose acts each player's log holds, each
+    /// with its cause (`Beside::causes`).
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
         d: Decision,
         logs: &[Vec<Entry>; Player::COUNT],
+        causes: &[Option<CardId>],
     ) -> Option<String> {
         let answered = self.answered(before, s, logs);
         for p in [Player::P0, Player::P1] {
@@ -153,7 +155,7 @@ impl MovedRecord {
         if answered.is_some() {
             return answered;
         }
-        let offer = self.offered(before, s, logs);
+        let offer = self.offered(before, s, logs, causes);
         if offer.is_some() {
             return offer;
         }
@@ -172,7 +174,13 @@ impl MovedRecord {
     }
 
     /// The decision that follows the step offers what is due and nothing else.
-    fn offered(&self, before: &State, s: &State, logs: &[Vec<Entry>; Player::COUNT]) -> Option<String> {
+    fn offered(
+        &self,
+        before: &State,
+        s: &State,
+        logs: &[Vec<Entry>; Player::COUNT],
+        causes: &[Option<CardId>],
+    ) -> Option<String> {
         let asked = s.decision().filter(|d| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1)));
         let offers =
             |p: Player, c: CardId| asked.is_some_and(|d| d.subject == p && s.legal().contains(Choice::Card(c)));
@@ -183,8 +191,17 @@ impl MovedRecord {
             for (i, e) in log.iter().enumerate() {
                 match e {
                     Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } if *player == p => {
-                        // Nothing comes before the question but the next card of the pile.
-                        let next = log[i + 1..].iter().all(|e| matches!(e, Entry::TurnedUp { .. }));
+                        // Nothing comes before the question but the next card of the pile, and in the other
+                        // player's turn what theirs draw at the gain: their window is first (W2).
+                        let theirs = |j: usize| {
+                            let by = causes.get(j).copied().flatten();
+                            // A shuffle for the draw comes right before it.
+                            let shuffles = matches!(log[j], Entry::Moved { verb: Verb::Shuffle, .. });
+                            let by = by.or(causes.get(j + 1).copied().flatten().filter(|_| shuffles));
+                            before.turn.player != p && matches!(by, Some(id::MONKEY | id::ROAD_NETWORK))
+                        };
+                        let after = log.iter().enumerate().skip(i + 1);
+                        let next = after.into_iter().all(|(j, e)| matches!(e, Entry::TurnedUp { .. }) || theirs(j));
                         if held && !(next && offers(p, id::WATCHTOWER)) {
                             return Some(format!(
                                 "{p:?} gained {cards:?} and is not asked for the Watchtower held: {log:?}"

@@ -220,6 +220,31 @@ fn frigate_cuts_the_hand_after_each_action() {
     assert_eq!((g.turn().0, g.pending()), (P0, 0));
 }
 
+/// A replay by a Royal Carriage is a play as any other: the cards it draws are cut again.
+#[test]
+fn frigate_cuts_the_hand_after_a_replay_by_royal_carriage() {
+    let mut g = start(&["Frigate", "Smithy", "Royal Carriage"], &[id::FRIGATE], &[]);
+    g.play(id::FRIGATE);
+    g.next_turn();
+    let hand_of = [id::SMITHY, id::COPPER, id::COPPER, id::COPPER];
+    g.arrange(P1, &hand_of, &COPPERS, &[], &[]);
+    g.to_mat(P1, id::ROYAL_CARRIAGE);
+    g.ask_everything();
+    g.action_phase();
+    g.play(id::SMITHY);
+    let cut = |g: &mut Game| {
+        g.step(card(id::FRIGATE));
+        assert_eq!(hand(g, P1), if g.count(Loc::Tavern(P1), id::ROYAL_CARRIAGE) > 0 { 6 } else { 7 });
+        while hand(g, P1) > 4 {
+            g.step(card(id::COPPER));
+        }
+    };
+    cut(&mut g);
+    g.call_carriage();
+    cut(&mut g);
+    assert_eq!(hand(&g, P1), 4);
+}
+
 /// A card for each Victory card the other player gains, for good; none for its owner's.
 #[test]
 fn road_network_draws_at_the_other_player_s_victory_cards() {
@@ -555,7 +580,8 @@ fn a_lost_play_of_a_shrine_works_until_the_turn_ends() {
 #[test]
 fn a_hand_that_a_shrine_or_an_attack_asks_about_stays_hidden() {
     // The two cards change places between the hand and the middle of the deck.
-    let pairs = [(id::DUCHY, id::GOLD), (id::GOLD, id::DUCHY)];
+    // Both come before the Estate in the order a set is picked in.
+    let pairs = [(id::DUCHY, id::CURSE), (id::CURSE, id::DUCHY)];
     let deck = |other| [&COPPERS[..5], &[other], &COPPERS[..5]].concat();
     let worlds = pairs.map(|(hidden, other)| {
         let mut g = start(&["Secluded Shrine"], &[id::SECLUDED_SHRINE], &[]);
@@ -563,9 +589,11 @@ fn a_hand_that_a_shrine_or_an_attack_asks_about_stays_hidden() {
         g.buy_phase(P0, &[id::GOLD]);
         g.set_buys(2);
         g.arrange(P0, &[hidden, id::ESTATE, id::COPPER], &deck(other), &[], &[]);
+        g.ask_everything();
         g
     });
-    unseen(P1, worlds, &[card(id::SILVER), card(id::ESTATE), Choice::Stop]);
+    // The Copper comes first in the order a set is picked in: in both worlds there is more to pick.
+    unseen(P1, worlds, &[card(id::SILVER), card(id::SECLUDED_SHRINE), card(id::COPPER), Choice::Stop]);
 
     for by in [id::SAMURAI, id::FRIGATE] {
         let mut worlds = pairs.map(|(hidden, other)| {
@@ -699,6 +727,40 @@ mod records {
             script.extend([id::GOLD, id::ESTATE].map(card));
             scene_until(g, &script, 4);
         }
+    }
+
+    /// The Silver of a Boon is a gain that a Monkey and a Shrine hear.
+    #[test]
+    fn a_monkey_and_a_shrine_that_hear_the_silver_of_a_boon() {
+        let mut g = of(&["Monkey", "Bard", "Secluded Shrine", "Village"], &[id::MONKEY], &[]);
+        let hand = [id::VILLAGE, id::SECLUDED_SHRINE, id::BARD, id::ESTATE];
+        g.arrange(P1, &hand, &DEEP, &[], &[]);
+        g.set_boons(&[id::THE_MOUNTAINS_GIFT], &[]);
+        let script = [id::MONKEY, id::VILLAGE, id::SECLUDED_SHRINE, id::BARD, id::ESTATE].map(card);
+        scene_until(g, &script, 4);
+    }
+
+    /// In its owner's turn a Road Network draws before the gainer is asked for the Watchtower they hold.
+    #[test]
+    fn a_road_network_that_draws_before_a_watchtower_is_asked() {
+        let k = Kingdom::from_names(&["Swindler", "Watchtower"], &["Road Network"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 5);
+        g.arrange(P0, &[id::GOLD, id::GOLD], &[id::SWINDLER; 5], &[], &[]);
+        g.arrange(P1, &[], &[[id::WATCHTOWER; 5], [id::ESTATE; 5]].concat(), &[], &[]);
+        // The Estate is all that costs as much.
+        let script = [Choice::Mode(0), card(id::ROAD_NETWORK), card(id::SWINDLER)];
+        let before = g.count(Loc::Supply, id::ESTATE);
+        let s = scene_until(g, &script, 4);
+        let swindled = s.count(Loc::Supply, s.slot_of(id::ESTATE).expect("a pile"));
+        assert_eq!(swindled, before - 1, "the Estate came");
+    }
+
+    /// An Abundance pays in the purchase in which a Galleria counts the Buys.
+    #[test]
+    fn an_abundance_paid_beside_a_galleria() {
+        let mut g = of(&["Galleria", "Abundance", "Village"], &[id::GALLERIA, id::ABUNDANCE, id::GOLD], &[]);
+        g.set_buys(1);
+        scene_until(g, &[id::GALLERIA, id::ABUNDANCE, id::GOLD, id::VILLAGE, id::VILLAGE].map(card), 3);
     }
 
     /// The cut comes once a Cursed Village has drawn to six, in the same step when the hand leaves no

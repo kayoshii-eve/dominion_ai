@@ -179,6 +179,8 @@ pub(super) struct Beside {
     pub(super) under: Vec<u16>,
     /// The cards gained and trashed whose windows can still be open, each with the Hexes followed.
     windows: Vec<(CardId, u16)>,
+    /// The places in the step's log of the entries taken out of it.
+    pub(super) taken: Vec<usize>,
     /// The cards gained in the step, each with its cause.
     gains: Vec<(CardId, Option<CardId>)>,
     /// What the cards trashed added to each player's hand, and the cards they gained: left in the
@@ -228,7 +230,9 @@ impl Beside {
         };
         let started = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(id::MARKET_SQUARE)) => Some((id::MARKET_SQUARE, MARKET_SQUARE.to_vec())),
-            (Asker::Turn(_), 1, Choice::Card(by @ (id::MONKEY | id::ROAD_NETWORK))) if at.window == Some(When::Gain) => {
+            (Asker::Turn(_), 1, Choice::Card(by @ (id::MONKEY | id::ROAD_NETWORK)))
+                if at.window == Some(When::Gain) =>
+            {
                 // The -1 Card token takes the one card.
                 let there = s.size(Loc::Deck(d.subject)) + s.size(Loc::Discard(d.subject)) > 0;
                 let one = Moves { required: there, ..draw(1) };
@@ -283,9 +287,7 @@ impl Beside {
         let mut cuts = Vec::new();
         for p in [Player::P0, Player::P1] {
             let left = &mut self.cutting[p.index()];
-            let its = |n: u16, e: &Entry| {
-                matches!(*e, Entry::Moved { player, verb: Verb::DiscardTogether, count, .. } if player == p && count <= n)
-            };
+            let its = |n: u16, e: &Entry| matches!(*e, Entry::Moved { player, verb: Verb::DiscardTogether, count, .. } if player == p && count <= n);
             let first = self.cut_first.then(|| log.iter().position(|e| its(*left, e))).flatten();
             for i in first.into_iter().chain((0..log.len()).rev().filter(|&i| Some(i) != first)) {
                 if let Entry::Moved { count, .. } = log[i] {
@@ -424,7 +426,9 @@ impl Beside {
         let mut at = 0..;
         let mut rest = || log.iter().filter(|_| !taken.contains(&at.next().expect("endless"))).cloned().collect();
         let own = begins - taken.iter().filter(|&&i| i < begins).count();
-        Ok((!taken.is_empty()).then(|| (rest(), own)))
+        let rest = (!taken.is_empty()).then(|| (rest(), own));
+        self.taken = taken;
+        Ok(rest)
     }
 
     fn begin_turn(&mut self) {
@@ -641,7 +645,7 @@ impl Beside {
                 _ => {}
             }
         }
-        if verb == Verb::Gain {
+        if matches!(verb, Verb::Gain | Verb::GainFromTrash) {
             // Their question comes after the gain, and an answer the run loop gives itself tells no more
             // than that it came: `LastingRecord` counts the draws due.
             let its = |&(t, p, _): &(u16, Player, CardId)| t == turn && p != player;

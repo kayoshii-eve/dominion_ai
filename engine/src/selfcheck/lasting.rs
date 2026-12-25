@@ -31,15 +31,8 @@ const REACHES: [CardId; 10] = [
 
 /// The cards whose plays each leave an effect that waits for an event, and Road Network, whose
 /// purchase does.
-pub(super) const WAITING: [CardId; 7] = [
-    id::MONKEY,
-    id::HAUNTED_WOODS,
-    id::CORSAIR,
-    id::FRIGATE,
-    id::ABUNDANCE,
-    id::SECLUDED_SHRINE,
-    id::ROAD_NETWORK,
-];
+pub(super) const WAITING: [CardId; 7] =
+    [id::MONKEY, id::HAUNTED_WOODS, id::CORSAIR, id::FRIGATE, id::ABUNDANCE, id::SECLUDED_SHRINE, id::ROAD_NETWORK];
 const MONKEY: usize = 0;
 const WOODS: usize = 1;
 const CORSAIR: usize = 2;
@@ -267,8 +260,10 @@ impl LastingRecord {
         }
     }
 
-    fn read(&mut self, s: &State, log: &[Entry], mut called: Option<CardId>) {
-        for e in log {
+    /// The entries of the log. `beside`: the places among them of what came beside the card in play: the
+    /// Curse a Hex or a Boon gives in a purchase (Plague) is not the purchase's, and is a gain.
+    fn read(&mut self, s: &State, log: &[Entry], beside: impl Fn(usize) -> bool, mut called: Option<CardId>) {
+        for (i, e) in log.iter().enumerate() {
             match e {
                 // A card called from the Tavern mat shows as played and is not.
                 Entry::Played { card, .. } if called == Some(*card) => called = None,
@@ -278,10 +273,16 @@ impl LastingRecord {
                 }
                 // Cards drawn after the Haunted Woods are there again.
                 Entry::Moved { player, verb: Verb::Draw, .. } if *player == s.turn.player => self.haunted = false,
+                Entry::Moved { player, verb: Verb::GainFromTrash, cards, .. } => {
+                    cards.iter().for_each(|&card| self.gained_by(s, *player, card));
+                }
                 Entry::Moved { player, verb: Verb::Gain, cards, .. } => {
                     let mine = *player == s.turn.player;
                     for card in cards {
                         self.gained_by(s, *player, *card);
+                        if beside(i) {
+                            continue;
+                        }
                         self.haunted |=
                             mine && self.paid == Some(*card) && self.holds.waiting(player.other(), WOODS) > 0;
                         // What the possessor gains in the turn is not bought by its gainer (Q-0102).
@@ -327,7 +328,8 @@ impl LastingRecord {
         if std::mem::take(&mut self.haunted) && same_turn && hand > 0 {
             return Some(format!("{hand} cards in hand after a purchase under Haunted Woods"));
         }
-        let resolved = std::mem::take(&mut self.resolved) && same_turn && s.turn.phase == Phase::Action;
+        let resolved =
+            std::mem::take(&mut self.resolved) && same_turn && matches!(s.turn.phase, Phase::Action | Phase::Treasure);
         if resolved && self.holds.waiting(p.other(), FRIGATE) > 0 && hand > 4 {
             return Some(format!("{hand} cards in hand after an Action under Frigate"));
         }
@@ -335,13 +337,13 @@ impl LastingRecord {
     }
 
     /// The first difference after the step from `before` to `s`, whose acts are `log`, `own` of them
-    /// before the latest of the turns `started` in it. `hits`: the players Attacks reached.
+    /// before the latest of the turns `started` in it, those at `beside` taken out by `Beside`. `hits`: the players Attacks reached.
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
         (d, c): (Decision, Choice),
-        (log, own): (&[Entry], usize),
+        (log, own, beside): (&[Entry], usize, &[usize]),
         started: &[Started],
         hits: &[(CardId, Player, bool)],
     ) -> Option<String> {
@@ -361,7 +363,8 @@ impl LastingRecord {
             _ => None,
         };
         let over = !started.is_empty() || s.status().over().is_some();
-        self.read(before, if started.is_empty() { log } else { &log[..own] }, called);
+        let of_turn = if started.is_empty() { log } else { &log[..own] };
+        self.read(before, of_turn, |i| beside.contains(&i), called);
         let settled =
             |s: &State| s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
         let mut wrong = self.wrong.take();
@@ -381,7 +384,7 @@ impl LastingRecord {
             (self.first_answer, self.answers) = (None, 0);
             (self.latest, self.lost) = (None, None);
             (self.metal, self.haunted, self.resolved) = (false, false, false);
-            self.read(s, &log[own..], None);
+            self.read(s, &log[own..], |i| beside.contains(&(own + i)), None);
         }
         let same_turn = started.is_empty() && settled(s) && s.turn.phase == before.turn.phase;
         // Asked by the turn: a card can offer Enchantress in a step of the same number (Swindler).
@@ -392,13 +395,7 @@ impl LastingRecord {
         if settled(s) {
             wrong = wrong.or_else(|| self.table_differs(s)).or_else(|| self.waiting_differs(before, s));
         }
-        wrong.or_else(|| {
-            if replaced {
-                gave_differs(before, s)
-            } else {
-                None
-            }
-        })
+        wrong.or_else(|| if replaced { gave_differs(before, s) } else { None })
     }
 
     /// Everything the plays and the purchase so far started is done.
@@ -495,7 +492,7 @@ mod tests {
         let log = watched.journal.in_order_seen_by(P0);
         let started = steps.take_started();
         let own = log.len() - if started.is_empty() { 0 } else { watched.journal.latest_turn_seen_by(P0).len() };
-        r.differs(&before, &g.s, (d, c), (&log, own), &started, &steps.take_hits())
+        r.differs(&before, &g.s, (d, c), (&log, own, &[]), &started, &steps.take_hits())
     }
 
     /// Plays `c` and stops until the next turn, with nothing to report.
@@ -569,6 +566,70 @@ mod tests {
         assert_eq!(judged(&mut g, &mut r, card(id::WITCH), nothing), None);
         r.due.push(id::WITCH);
         says(judged(&mut g, &mut r, Choice::Stop, nothing), "Attacks  reached the other player, Witch due");
+    }
+
+    /// The effects that wait for an event, on an engine that has forgotten the entry as the event comes:
+    /// each is missed by what did not happen, the table being whole again after the step.
+    #[test]
+    fn the_record_reports_an_event_that_nothing_answers() {
+        let [silver, copper, estate] = [id::SILVER, id::COPPER, id::ESTATE];
+        let cases: [(CardId, &[CardId], &[CardId], &[CardId], &str); 7] = [
+            (id::MONKEY, &[], &[silver], &[silver, copper], "Monkey acted 0"),
+            (id::ROAD_NETWORK, &[id::GOLD, id::GOLD], &[silver], &[silver, estate], "Road Network acted 0"),
+            (id::CORSAIR, &[], &[silver], &[silver], "Corsair acted 0"),
+            (id::HAUNTED_WOODS, &[], &[silver, estate], &[silver, copper], "a purchase under Haunted Woods"),
+            (
+                id::FRIGATE,
+                &[],
+                &[id::FESTIVAL, copper, copper, copper, copper, copper],
+                &[id::FESTIVAL],
+                "under Frigate",
+            ),
+            (id::ABUNDANCE, &[id::GOLD], &[], &[id::GOLD, id::VILLAGE], "Abundance acted 0"),
+            (id::SECLUDED_SHRINE, &[id::GOLD, estate], &[], &[id::GOLD, silver], "Secluded Shrine acted 0"),
+        ];
+        for (card_of, more, theirs, script, what) in cases {
+            for forgets in [false, true] {
+                let piles = ["Monkey", "Corsair", "Haunted Woods", "Frigate", "Abundance", "Secluded Shrine"];
+                let mut g = Game::traits(&[&piles[..], &["Festival", "Village"]].concat(), &["Road Network"], &[]);
+                let bought = card_of == id::ROAD_NETWORK;
+                let own = if bought { more.to_vec() } else { [&[card_of], more].concat() };
+                g.arrange(P0, &own, &[id::COPPER; 10], &[], &[]);
+                g.arrange(P1, theirs, &[id::COPPER; 10], &[], &[]);
+                g.action_phase();
+                let mut r = LastingRecord::of(&g.s).expect("a game with the cards");
+                let mut left = [if bought { more } else { &[] }, &[card_of], script].concat();
+                left.reverse();
+                let mut found = None;
+                while let Some(c) = left.pop() {
+                    while !g.legal().contains(&card(c)) {
+                        found = found.or(judged(&mut g, &mut r, Choice::Stop, |_| ()));
+                    }
+                    if !left.is_empty() {
+                        found = found.or(judged(&mut g, &mut r, card(c), |_| ()));
+                        continue;
+                    }
+                    assert_eq!(found, None, "{what}: before the event");
+                    if g.asks().is_some_and(|a| a.1 == Asker::Turn(Phase::Buy)) {
+                        g.set_buys(2);
+                    }
+                    let whole = g.s.pending;
+                    if forgets {
+                        g.s.pending.retain(|e| e.when == When::StartOfTurn);
+                    }
+                    let used_up = [id::ABUNDANCE, id::SECLUDED_SHRINE].contains(&card_of);
+                    found = judged(&mut g, &mut r, card(c), |s| {
+                        if forgets && !used_up {
+                            s.pending = whole;
+                        }
+                    });
+                }
+                match forgets {
+                    true => says(found, what),
+                    false => assert_eq!(found, None, "{what}"),
+                }
+            }
+        }
     }
 
     /// `replaced`, which the other records go by: the first Action alone, only while she stands, and no

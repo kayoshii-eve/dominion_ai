@@ -2623,9 +2623,11 @@ impl OwedRecord {
         let act = match (d.kind.asker, d.kind.step, c) {
             // A gain's window can open while the turn starts, and an effect of a card in play that acts
             // there was not owed by the start of the turn.
-            (Asker::Turn(Phase::Start), 1, Choice::Card(card @ (id::MONKEY | id::ROAD_NETWORK | id::ABUNDANCE | id::SECLUDED_SHRINE)))
-                if taken_at_a_gain(&at, d, c).is_some() =>
-            {
+            (
+                Asker::Turn(Phase::Start),
+                1,
+                Choice::Card(card @ (id::MONKEY | id::ROAD_NETWORK | id::ABUNDANCE | id::SECLUDED_SHRINE)),
+            ) if taken_at_a_gain(&at, d, c).is_some() => {
                 match card {
                     _ if d.subject != at.player => return,
                     id::ABUNDANCE => Act::Paid,
@@ -6893,6 +6895,7 @@ impl Game {
         let mut rest = None;
         if let Some(r) = &mut self.rest {
             galleria = r.landed_buys(&before, s, &log);
+            r.paid = paid.into();
             rest = r.differs(&before, s, d, c, &log);
         }
         self.way_gifts.landed(&before, galleria);
@@ -7135,8 +7138,7 @@ impl Game {
             self.failure = self.villages.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
         }
         let lasting = self.lasting.as_mut().and_then(|r| {
-            // What a Hex or a Boon gives in a purchase (Plague's Curse) is not the purchase's.
-            let wrong = r.differs(&before, s, (d, c), (plain, plain_own), &turns, &hits);
+            let wrong = r.differs(&before, s, (d, c), (&log, own, &self.beside.taken), &turns, &hits);
             if let Some(l) = &mut self.listeners {
                 l.curses = r.curses();
             }
@@ -7148,7 +7150,7 @@ impl Game {
         }
         if let (None, Some(r)) = (&self.failure, &mut self.moved) {
             let logs = [log.clone(), watched.journal.in_order_seen_by(Player::P1)];
-            self.failure = r.differs(&before, s, d, &logs).map(|e| (Failure::Invariant, e));
+            self.failure = r.differs(&before, s, d, &logs, &self.beside.causes).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.moved_b) {
             self.failure = r.differs(&before, s, &log).map(|e| (Failure::Invariant, e));
@@ -8134,7 +8136,7 @@ mod tests {
             let mut r = MovedRecord::of(&s).expect("a game with the cards");
             r.gained[0].extend(gained.iter().map(|_| (id::SILVER, true)));
             r.see(&s, d, Choice::Mode(mode));
-            r.differs(&s, after, d, &[log.to_vec(), Vec::new()]).unwrap_or_default()
+            r.differs(&s, after, d, &[log.to_vec(), Vec::new()], &[]).unwrap_or_default()
         };
         let (trash, deck) = (moved(Verb::Trash, id::SILVER), moved(Verb::TakeMoved, id::SILVER));
         let gained = std::slice::from_ref(&gain);
@@ -8150,13 +8152,13 @@ mod tests {
         let twice = says(gained, 1, &decked, &[deck.clone(), deck.clone()]);
         assert!(twice.contains("without an answer"), "{twice}");
         let mut r = MovedRecord::of(&s).expect("a game with the cards");
-        let e = r.differs(&s, &s, d, &[vec![deck.clone()], Vec::new()]);
+        let e = r.differs(&s, &s, d, &[vec![deck.clone()], Vec::new()], &[]);
         assert!(e.expect("nobody chose").contains("without an answer"));
 
         let after_gain = |after: &State, more: &[Entry]| {
             let log = [std::slice::from_ref(&gain), more].concat();
             let mut r = MovedRecord::of(&s).expect("a game with the cards");
-            r.differs(&picks, after, d, &[log, Vec::new()]).unwrap_or_default()
+            r.differs(&picks, after, d, &[log, Vec::new()], &[]).unwrap_or_default()
         };
         assert_eq!(after_gain(&asks, &[]), "");
         assert!(after_gain(&decked, &[]).contains("not asked"), "the window did not open");
@@ -8164,14 +8166,14 @@ mod tests {
         let mut r = MovedRecord::of(&s).expect("a game with the cards");
         r.gained[0].push((id::SILVER, true));
         r.see(&s, d, Choice::Mode(0));
-        let e = r.differs(&s, &asks, d, &[vec![trash], Vec::new()]);
+        let e = r.differs(&s, &asks, d, &[vec![trash], Vec::new()], &[]);
         assert!(e.expect("offered again").contains("which has gone"));
 
         let shuffle = Entry::Moved { player: P0, verb: Verb::Shuffle, count: 1, cards: Vec::new(), top: None };
         for (piled, gone) in [(true, true), (false, false)] {
             let mut r = MovedRecord::of(&s).expect("a game with the cards");
             r.gained[0].push((id::SILVER, piled));
-            let e = r.differs(&asks, &asks, d, &[vec![shuffle.clone()], Vec::new()]).unwrap_or_default();
+            let e = r.differs(&asks, &asks, d, &[vec![shuffle.clone()], Vec::new()], &[]).unwrap_or_default();
             assert_eq!(e.contains("which has gone"), gone, "{e}");
         }
 
@@ -8188,13 +8190,13 @@ mod tests {
         let of = |verb, c| Entry::Moved { player: P1, verb, count: 1, cards: vec![c], top: None };
         let says = |discarded: &[Entry], asked: bool, c, log: &[Entry]| {
             let mut r = MovedRecord::of(&before).expect("a game with the cards");
-            if let Some(e) = r.differs(&before, &s, d, &[Vec::new(), discarded.to_vec()]) {
+            if let Some(e) = r.differs(&before, &s, d, &[Vec::new(), discarded.to_vec()], &[]) {
                 return e;
             }
             if asked {
                 r.see(&s, d, c);
             }
-            r.differs(&s, &over, d, &[Vec::new(), log.to_vec()]).unwrap_or_default()
+            r.differs(&s, &over, d, &[Vec::new(), log.to_vec()], &[]).unwrap_or_default()
         };
         let one = [of(Verb::Discard, id::TUNNEL)];
         let (show, gold) = (of(Verb::RevealDiscarded, id::TUNNEL), of(Verb::Gain, id::GOLD));
@@ -13594,7 +13596,7 @@ mod tests {
             let mut r = MovedRecord::of(&asks).expect("a game with the cards");
             r.gained[0].push((id::INN, true));
             r.see(&asks, d, Choice::Mode(1));
-            r.differs(&asks, after, d, &[vec![put.clone()], Vec::new()])
+            r.differs(&asks, after, d, &[vec![put.clone()], Vec::new()], &[])
         };
         assert_eq!(says(&g.s), None);
         assert!(says(&asks).expect("the Inn stayed").contains("not put on the deck"));

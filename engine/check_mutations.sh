@@ -3349,6 +3349,33 @@ expect scouting_party_looks_at_four "test result: FAILED" \
   "selfcheck_runs_clean_with_the_looks"
 
 # Unit L2: effects that outlive a turn or hear the other player.
+expect pending_bound_without_the_lost_plays "test result: FAILED" \
+  "edit src/setup.rs 's/ \* Player::COUNT \+ lost\n/ * Player::COUNT + 0 * lost\n/'" \
+  "pending_bounds_and_the_worst_kingdom"
+expect lost_shrine_forgotten_at_once "test result: FAILED" \
+  "edit src/card.rs 's/life: if self\.steps\.lasts\(\) \{ policy\.life \} else \{ Life::ThisTurn \}/life: policy.life/'" \
+  "a_lost_play_of_a_shrine_works_until_the_turn_ends"
+expect owed_record_takes_any_window_for_a_gain_s "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if at\.window == Some\(When::Gain\) => Some\(card\)/if at.window.is_some() => Some(card)/'" \
+  "selfcheck::lasting_b::records::"
+expect owed_record_reads_the_player_after_the_step "test result: FAILED" \
+  "edit src/selfcheck.rs 's/_ if d\.subject != at\.player => return,/_ if d.subject != s.turn.player => return,/'" \
+  "selfcheck::lasting_b::records::"
+expect lasting_record_blind_to_what_did_not_act "test result: FAILED" \
+  "edit src/selfcheck/lasting.rs 's/if taken != due \{/if taken > due {/'" \
+  "the_record_reports_an_event_that_nothing_answers"
+expect lasting_record_deaf_to_a_boon_s_gain "test result: FAILED" \
+  "edit src/selfcheck/lasting.rs 's/(                        )(self\.gained_by\(s, \*player, \*card\);\n)(\s+if beside\(i\) \{\n\s+continue;\n\s+\}\n)/\$3\$1\$2/'" \
+  "selfcheck::lasting_b::records::"
+expect watchtower_s_question_before_the_other_draw "test result: FAILED" \
+  "edit src/selfcheck/moved.rs 's/ \|\| theirs\(j\)\);/ || { theirs(j); false });/'" \
+  "a_road_network_that_draws_before_a_watchtower_is_asked"
+expect galleria_s_record_blind_to_abundance "test result: FAILED" \
+  "edit src/selfcheck/rest_of_turn.rs 's/\*had \+= paid;/*had += 0 * paid;/'" \
+  "an_abundance_paid_beside_a_galleria"
+expect frigate_s_cut_read_as_the_card_s "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/ \+ cut\[p\.index\(\)\] < 6/ + 0 * cut[p.index()] < 6/'" \
+  "selfcheck::lasting_b::records::"
 expect monkey_draws_at_its_owner_s_gain "test result: FAILED" \
   "edit src/cards/seaside/monkey.rs 's/p\.watch_others\(me, Gained\);/p.watch_others(me, Gained);\n    p.each_time(me.owner(), When::Gain, Gained);/'" \
   "selfcheck::lasting_b::monkey_draws_at_the_other"
@@ -3375,6 +3402,9 @@ expect haunted_woods_stops_at_one_card "test result: FAILED" \
   "selfcheck::lasting_b::haunted_woods_"
 expect frigate_leaves_five_cards "test result: FAILED" \
   "edit src/cards/plunder/frigate.rs 's/> 4\n/> 5\n/'" \
+  "selfcheck::lasting_b::frigate_"
+expect frigate_deaf_to_a_carriage_s_replay "test result: FAILED" \
+  "edit src/turn.rs 's/ \|\| s\.pending\.marks\(&window\)\.is_some\(\) \{/ {/'" \
   "selfcheck::lasting_b::frigate_"
 expect road_network_hears_treasures "test result: FAILED" \
   "edit src/cards/renaissance/road_network.rs 's/Types::VICTORY/Types::TREASURE/'" \
@@ -3642,7 +3672,7 @@ expect the_window_of_an_ally_offers_the_tavern_mat "test result: FAILED" \
   "edit src/turn.rs 's/!self\.for_an_ally\(\) && s\.count/s.count/'" \
   "cards::allies::circle_of_witches::"
 expect a_replay_opens_no_window_for_the_ally "test result: FAILED" \
-  "edit src/turn.rs 's/(plan_one\(s, steps, Me::new\(owner, r, This::InPlay, card\), card, true\);\n\s+if )landscape_hears\(s, When::ActionResolved\)/\${1}false/'" \
+  "edit src/turn.rs 's/(let window = Window::new\(When::ActionResolved, owner, About::InPlace\(card\)\);\n\s+if )landscape_hears\(s, When::ActionResolved\)/\${1}false/'" \
   "cards::allies::circle_of_witches::"
 expect a_second_ally_accepted "test result: FAILED" \
   "edit src/setup.rs 's/self\.allies\(\)\.nth\(1\)/self.allies().nth(2)/'" \
@@ -3651,7 +3681,7 @@ expect a_liaison_without_an_ally_accepted "test result: FAILED" \
   "edit src/setup.rs 's/\(Some\(card\), None\) => return Err\(SetupError::Ally \{ card, why: \"a Liaison[^\n]*/(Some(_), None) => {}/'" \
   "a_game_has_one_ally_exactly_when_it_has_a_liaison"
 expect the_ally_s_windows_under_replays_left_out_of_the_bound "test result: FAILED" \
-  "edit src/setup.rs 's/kept \+ usize::from\(replays\)/{ _ = replays; kept }/'" \
+  "edit src/setup.rs 's/kept \+ window \* usize::from\(replays\)/{ _ = (window, replays); kept }/'" \
   "an_ally_that_hears_each_play_adds_a_window_for_each_replay"
 expect a_row_swaps_the_favors "test result: FAILED" \
   "edit src/encode.rs 's/int\(obs\.favors\(p\), /int(obs.favors(p.other()), /'" \
