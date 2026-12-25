@@ -153,9 +153,13 @@ fn takes(s: &State, phase: Phase, by: CardId, k: Slot) -> bool {
 /// Whether Procession may gain a card of kind `k` for `card`: an Action of the Supply that costs one
 /// coin more, Potion and Debt alike. Every Estate is an Action in the turn of a player with Inheritance.
 fn one_more(s: &State, card: CardId, k: Slot) -> bool {
+    s.in_supply(k) && s.count(Loc::Supply, k) > 0 && one_dearer(s, card, k)
+}
+
+/// The same without the question whether the Supply has it.
+fn one_dearer(s: &State, card: CardId, k: Slot) -> bool {
     let of = s.slot_of(card).map_or(Cost::default(), |c| s.cost_of(c));
-    let there = s.in_supply(k) && s.count(Loc::Supply, k) > 0;
-    there && s.types_of(k).has(Types::ACTION) && s.cost_of(k) == of.plus(1)
+    s.types_of(k).has(Types::ACTION) && s.cost_of(k) == of.plus(1)
 }
 
 impl AgainRecord {
@@ -214,9 +218,11 @@ impl AgainRecord {
         wrong
     }
 
-    /// Whether a pick of Procession waits for its gain.
-    fn gains_next(&self) -> bool {
-        self.under.iter().any(|u| matches!(u, Under::Pick(x) if x.waits_to_gain()))
+    /// Whether a pick of Procession waits for a gain that `gained` can be, by the costs before the step or
+    /// after it. The card played last can gain the same card in the step (Engineer).
+    fn gains_next(&self, states: [&State; 2], gained: CardId) -> bool {
+        let fits = |card: CardId| states.iter().any(|s| s.slot_of(gained).is_some_and(|k| one_dearer(s, card, k)));
+        self.under.iter().any(|u| matches!(u, Under::Pick(x) if x.waits_to_gain() && fits(x.card)))
     }
 
     /// The place of the latest play or pick under way that passes `f`.
@@ -328,7 +334,8 @@ impl AgainRecord {
         let asks = REPEATS.iter().any(|r| r.0 == card) || card == id::CRYSTAL_BALL;
         let times = if replaced || !asks { 0 } else { 1 + u8::from(reckless_pile(before) == Some(card)) };
         // The card itself, or the same card just picked, may have been in the hand before the step, and so
-        // may the Estate or the Overlord that plays it where it lies. A turn that ended with the play leaves the next hand to read, which says nothing of this one.
+        // may the Estate or the Overlord that plays it where it lies. A turn that ended with the play leaves
+        // the next hand to read, which says nothing of this one.
         let phase = before.turn.phase;
         self.entered.push(card);
         let owes = CARDS.contains(&card)
@@ -441,7 +448,7 @@ impl AgainRecord {
                     None
                 }
                 Entry::Moved { verb: Verb::Gain, cards, .. }
-                    if gains.front().is_some_and(|g| cards.contains(&g.2)) && self.gains_next() =>
+                    if gains.front().is_some_and(|g| cards.contains(&g.2) && self.gains_next([state, after], g.2)) =>
                 {
                     let (d, c, _) = gains.pop_front().expect("just seen");
                     self.chosen(state, after, d, c)

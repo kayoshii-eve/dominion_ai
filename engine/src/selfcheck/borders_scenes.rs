@@ -873,3 +873,69 @@ fn a_rice_broker_trashes_a_fortress() {
     t.step(card(id::FORTRESS));
     assert_eq!((t.g.count(Loc::Hand(P0), id::FORTRESS), t.g.size(Loc::Hand(P0))), (1, 7));
 }
+
+/// Gained onto the deck, a Villa lies where Trappers' Lodge would put it, and its own ability then takes
+/// it to the hand: that move is the only one, and not the Lodge's.
+#[test]
+fn trappers_lodge_on_a_villa_an_armory_put_on_the_deck() {
+    let k = kingdom(&["Villa", "Armory", "Underling"], &["Trappers' Lodge"]);
+    let mut t = table(k, &[id::ARMORY], &[], 0, 1);
+    t.step(card(id::ARMORY));
+    t.step(card(id::VILLA));
+    assert!(t.hears(id::TRAPPERS_LODGE), "{:?} {:?}", t.g.asks(), t.g.legal());
+    t.step(card(id::TRAPPERS_LODGE));
+    assert_eq!((t.g.count(Loc::Hand(P0), id::VILLA), t.g.favors()[0], t.g.actions()), (1, 0, 1));
+    t.over();
+}
+
+/// The Engineer of an inner Procession trashes itself and gains the very card the outer one gains for the
+/// inner one in the same step: the first gain is the Engineer's, for which the inner one finds nothing.
+#[test]
+fn an_engineer_s_gain_is_no_procession_s() {
+    let k = kingdom(&["Procession", "Engineer", "Throne Room"], &["Cheap"]);
+    let k = k.with_trait("Cheap", "Procession").expect("a pile of the kingdom");
+    let mut t = table(k, &[id::PROCESSION, id::PROCESSION, id::ENGINEER], &[], 0, 1);
+    let room = card(id::THRONE_ROOM);
+    t.all(&[card(id::PROCESSION), card(id::PROCESSION), card(id::ENGINEER), room, Choice::Mode(0), room]);
+    t.all(&[Choice::Mode(1), room]);
+    assert_eq!((t.g.count(Loc::Discard(P0), id::THRONE_ROOM), t.g.size(Loc::Trash)), (4, 2));
+    t.over();
+}
+
+/// Shepherd's cards are drawn before the card Procession gains for it asks its question.
+#[test]
+fn a_souk_gained_for_a_shepherd_asks_after_its_draws() {
+    let mut t = plain(&["Procession", "Shepherd", "Souk"], &[id::PROCESSION, id::SHEPHERD, id::ESTATE], 0, 1);
+    t.all(&[card(id::PROCESSION), card(id::SHEPHERD), card(id::ESTATE)]);
+    assert_eq!((t.g.asks().map(|a| a.1), t.g.size(Loc::Hand(P0))), (Some(Asker::Card(id::SOUK)), 2));
+    t.step(Choice::Stop);
+    t.over();
+}
+
+/// A Fortress goes back to the hand from every trash and can be trashed again in the windows still open:
+/// cards that trash as they are gained, that gain when trashed, Sewers and a Watchtower over one another,
+/// and a Donate with every card in hand. Games of few cards bring them together often, within the bounds.
+#[test]
+fn a_fortress_among_trashes_stays_within_the_bounds() {
+    use super::{run, Agent, Config};
+    const LOOP: [&str; 12] = [
+        "Fortress",
+        "Forge",
+        "Catacombs",
+        "Ducat",
+        "Souk",
+        "Watchtower",
+        "Market Square",
+        "Villa",
+        "Shaman",
+        "Procession",
+        "Sewers",
+        "Donate",
+    ];
+    for agent in [Agent::Uniform, Agent::Greedy] {
+        let r = run(&Config { games: 600, seed: 9610, agent, turn_cap: 400, pool: &LOOP });
+        println!("{r}");
+        assert_eq!(r.failures(), 0, "{r}");
+        assert!(r.maxima.stack <= r.maxima.stack_bound, "{r}");
+    }
+}

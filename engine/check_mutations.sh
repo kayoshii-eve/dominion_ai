@@ -3119,7 +3119,7 @@ expect the_next_hand_counted_as_shepherd_s_draws "test result: FAILED" \
   "shepherd_s_draws_end_where_the_clean_up_begins"
 
 expect shepherd_s_draws_read_before_the_windows_of_its_discards "test result: FAILED" \
-  "edit src/selfcheck/nocturne.rs 's/if whens\.into_iter\(\)/if false \&\& whens.into_iter()/'" \
+  "edit src/selfcheck/nocturne.rs 's/if asks && wrong\.is_some\(\)/if false \&\& asks/'" \
   "shepherd_s_draws_come_after_the_windows_of_its_discards"
 expect shepherd_draws_no_card_that_a_window_brought "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/there \+ moved\(Verb::Gain\)/there/'" \
@@ -3707,6 +3707,18 @@ expect a_donate_among_the_effects_of_the_start_of_the_turn "test result: FAILED"
 expect the_rule_of_a_shaman_that_has_no_pile "test result: FAILED" \
   "edit src/turn.rs 's/Live::Pile => s\.zones\.has_pile\(k\) && self/Live::Pile => self/'" \
   "the_mouse_s_card_has_no_such_rule"
+expect any_gain_of_the_step_taken_for_processions "test result: FAILED" \
+  "edit src/selfcheck/again.rs 's/ && fits\(x\.card\)/ || fits(x.card)/'" \
+  "an_engineer_s_gain_is_no_procession_s"
+expect a_villa_s_own_move_taken_for_the_lodges "test result: FAILED" \
+  "edit src/selfcheck/favors.rs 's/c == id::VILLA && on_top/c != id::VILLA \&\& on_top/'" \
+  "trappers_lodge_on_a_villa_an_armory_put_on_the_deck"
+expect a_later_window_taken_for_one_of_a_shepherd_s_discards "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/if asks && wrong\.is_some\(\)/if asks/'" \
+  "a_souk_gained_for_a_shepherd_asks_after_its_draws"
+expect the_hand_asked_about_before_clean_up_s_start "test result: FAILED" \
+  "edit src/turn.rs 's/(steps\.push\(Frame::Engine\(window\(When::)CleanupStart(, p, About::Nothing\)\)\);)\n(\s*)(steps\.push\(Frame::Engine\(EngineFrame::CleanupDiscard\)\);)/\$3\$4\n\$3\$1CleanupStart\$2/'" \
+  "a_card_drawn_as_clean_up_starts_can_be_kept"
 expect an_answer_forgotten_in_one_world_alone "test result: FAILED" \
   "edit src/obscheck.rs 's/let \[read_a, read_b\] = \&answers_forgotten_together\(\[read_a, read_b\]\);//'" \
   "an_answer_forgotten_in_one_world_is_forgotten_in_both"
