@@ -749,7 +749,7 @@ expect event_offered_with_debt "test result: FAILED" \
   "edit src/turn.rs 's/if t\.buys == 0 \|\| tokens\.debt > 0 \{/if t.buys == 0 {/'" \
   "the_event_is_offered_only_when_it_can_be_bought"
 expect record_misses_the_heir_play "test result: FAILED" \
-  "edit src/selfcheck.rs 's/    if card == id::ESTATE && !s\.has_way\(\) \{\n        heir_play\(s, p, n, out\);\n    \}//'" \
+  "edit src/selfcheck.rs 's/    if card == id::ESTATE && !asks_way\(s, p\) \{\n        heir_play\(s, p, n, out\);\n    \}//'" \
   "selfcheck_runs_clean_with_the_event"
 expect heir_ask_takes_an_estate_whose_asks_were_seen "test result: FAILED" \
   "edit src/selfcheck.rs 's/if p\.open\.card == id::ESTATE && p\.hi > 0 && p\.asks_left\(\) \{/if p.open.card == id::ESTATE \&\& p.hi > 0 {/'" \
@@ -1610,7 +1610,7 @@ expect turn_s_start_missing_from_the_journal "test result: FAILED" \
   "edit src/turn.rs 's/j\.turn_began\(\);/let _ = j;/'" \
   "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
 expect replay_by_the_log_without_the_token_s_card "test result: FAILED" \
-  "edit src/selfcheck.rs 's/if card == id::ESTATE && !s\.has_way\(\) \{\n        heir_play\(s, p, n, out\)/if false \&\& !s.has_way() {\n        heir_play(s, p, n, out)/'" \
+  "edit src/selfcheck.rs 's/if card == id::ESTATE && !asks_way\(s, p\) \{\n        heir_play\(s, p, n, out\)/if false \&\& !asks_way(s, p) {\n        heir_play(s, p, n, out)/'" \
   "a_call_counted_from_the_log_counts_the_card_under_the_token"
 expect haunting_checked_in_a_later_step "test result: FAILED" \
   "edit src/selfcheck.rs 's/self\.haunted\.take\(\)/self.haunted/'" \
@@ -3300,6 +3300,47 @@ expect raze_takes_two "test result: FAILED" \
 expect scouting_party_looks_at_four "test result: FAILED" \
   "edit src/cards/adventures/scouting_party.rs 's/p\.look_top\(buyer, 5\);/p.look_top(buyer, 4);/'" \
   "selfcheck_runs_clean_with_the_looks"
+
+# Unit L2: effects that outlive a turn or hear the other player.
+expect swamp_hag_hears_a_gain_not_bought "test result: FAILED" \
+  "edit src/cards/adventures/swamp_hag.rs 's/        f\.bought\n/        f.bought || true\n/'" \
+  "cards::adventures::swamp_hag::"
+expect swamp_hag_curses_its_owner "test result: FAILED" \
+  "edit src/cards/adventures/swamp_hag.rs 's/gain\(f\.subject, curse/gain(f.player, curse/'" \
+  "cards::adventures::swamp_hag::"
+expect a_lasting_effect_outlives_its_player_s_next_turn "test result: FAILED" \
+  "edit src/state.rs 's/!\(e\.policy\.life == Life::UntilMyTurn && e\.player == p\)/true || e.player == p/'" \
+  "cards::seaside::lighthouse::"
+expect lighthouse_guards_against_its_owner_too "test result: FAILED" \
+  "edit src/state.rs 's/shields\(e\) && e\.player == p && e\.hears\(attacker\)/shields(e) \&\& (e.player == p || e.hears(p))/'" \
+  "cards::seaside::lighthouse::"
+expect enchantress_replaces_every_action "test result: FAILED" \
+  "edit src/state.rs 's/self\.turn\.player == p && !self\.turn\.has\(Flag::ActionPlayed\)/self.turn.player == p/'" \
+  "cards::empires::enchantress::"
+expect enchantress_s_card_to_its_owner "test result: FAILED" \
+  "edit src/cards/empires/enchantress.rs 's/p\.draw\(f\.subject, 1\)/p.draw(f.player, 1)/'" \
+  "cards::empires::enchantress::"
+expect lasting_record_reads_no_lighthouse "test result: FAILED" \
+  "edit src/selfcheck/lasting.rs 's/if self\.holds\.shields\[victim\.index\(\)\] \{/if false \&\& self.holds.shields[victim.index()] {/'" \
+  "the_record_reports_an_effect_that_does_not_happen_and_one_that_happens_twice"
+expect records_skip_every_action_under_enchantress "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let mut found = if asks_way\(before, p\) \{/let mut found = if before.slot_of(id::ENCHANTRESS).is_some() {/'" \
+  "only_the_first_action_of_a_charmed_turn_is_replaced"
+expect replayed_horse_of_an_enchantress_uncounted "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/how == Play::Again && kept/false \&\& kept/'" \
+  "a_horse_an_enchantress_kept_in_play_goes_back_when_played_again"
+expect horse_stays_under_an_enchantress "by the plays and choices" \
+  "edit src/cards/menagerie/horse.rs 's/let mut p = h\.plan\(\);/let keep = h.state().slot_of(id::ENCHANTRESS).is_some();\n    let mut p = h.plan();/; s/p\.to_pile\(me\);/if !keep { p.to_pile(me); }/'" \
+  "a_horse_an_enchantress_kept_in_play_goes_back_when_played_again"
+expect enchantress_waits_in_the_action_phase_only "test result: FAILED" \
+  "edit src/state.rs 's/self\.turn\.player == p && !self\.turn\.has\(Flag::ActionPlayed\)/self.turn.player == p \&\& self.turn.phase == crate::turn::Phase::Action \&\& !self.turn.has(Flag::ActionPlayed)/'" \
+  "the_first_action_may_come_in_the_buy_phase_or_at_night"
+expect a_lost_play_keeps_its_protection "test result: FAILED" \
+  "edit src/frame.rs 's/d\.policy\.life == Life::ThisTurn/d.policy.life != Life::NextStart/'" \
+  "a_lost_play_protects_no_longer_than_its_turn"
+expect records_take_a_called_card_for_the_first_action "test result: FAILED" \
+  "edit src/selfcheck.rs 's/!calls && player == p && before/player == p \&\& before/; s/let calls = called/let _ = called/'" \
+  "only_the_first_action_of_a_charmed_turn_is_replaced"
 
 # Unit m2-moved-b: the cards that use the card just gained.
 expect a_gain_offered_to_the_deck_once_the_card_has_left "test result: FAILED" \

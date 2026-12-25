@@ -99,7 +99,7 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 81] = [
+const GIVES_COINS: [CardId; 82] = [
     id::POUCH,
     id::TRACKER,
     id::EMPORIUM,
@@ -145,6 +145,7 @@ const GIVES_COINS: [CardId; 81] = [
     id::JESTER,
     id::JUNK_DEALER,
     id::LEGIONARY,
+    id::LIGHTHOUSE,
     id::MARKET,
     id::MERCHANT_SHIP,
     id::MILITIA,
@@ -185,7 +186,8 @@ const GIVES_COINS: [CardId; 81] = [
 
 /// The Durations whose later effect draws one card, and those whose later effect gives coins.
 const DRAWS_ONE_LATER: [CardId; 3] = [id::CARAVAN, id::ROPE, id::GHOST_TOWN];
-const GIVES_COINS_LATER: [CardId; 5] = [id::RAIDER, id::AMULET, id::ASTROLABE, id::FISHING_VILLAGE, id::MERCHANT_SHIP];
+const GIVES_COINS_LATER: [CardId; 7] =
+    [id::RAIDER, id::AMULET, id::ASTROLABE, id::FISHING_VILLAGE, id::MERCHANT_SHIP, id::LIGHTHOUSE, id::SWAMP_HAG];
 
 /// Whether a one-less token lies before its player, as far as the choices and the log tell.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -307,7 +309,8 @@ impl TokenRecord {
     }
 
     /// Follows the tokens through the step in which the choice `c` of `d` led from `before` to
-    /// `s`, before any other record counts it.
+    /// `s`, before any other record counts it. `other`: the place in `log` of a play whose
+    /// instructions do not run (`replaced`).
     pub(super) fn read(
         &mut self,
         before: &State,
@@ -315,6 +318,7 @@ impl TokenRecord {
         d: Decision,
         c: Choice,
         log: &[Entry],
+        other: Option<usize>,
         trashes: &mut TrashRecord,
         looked_taken: u16,
     ) {
@@ -336,7 +340,7 @@ impl TokenRecord {
             if [id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE, id::WAY_OF_THE_SEAL].contains(&way) {
                 self.coin[d.subject.index()] = Lies::No;
             }
-            if way == id::WAY_OF_THE_PIG {
+            if way == id::WAY_OF_THE_PIG || way == id::ENCHANTRESS {
                 self.card[d.subject.index()] = Lies::No;
             }
         }
@@ -361,7 +365,7 @@ impl TokenRecord {
             (Asker::Turn(_), 1, Choice::Card(card)) => Some(card),
             _ => None,
         };
-        for e in log {
+        for (i, e) in log.iter().enumerate() {
             match *e {
                 Entry::Played { card, .. } if called == Some(card) => called = None,
                 Entry::Played { player, card, how } => {
@@ -373,9 +377,11 @@ impl TokenRecord {
                         (id::ESTATE, Heir::Bought(Some(k))) => s.id(k),
                         _ => card,
                     };
-                    self.played(before.has_way(), player, card);
-                    if card == id::RELIC {
-                        let victim = player.other();
+                    if other != Some(i) {
+                        self.played(before.has_way(), player, card);
+                    }
+                    let victim = player.other();
+                    if card == id::RELIC && !super::shielded(before, victim) {
                         if asked(victim) {
                             self.attacked = Some(victim);
                         } else {
@@ -600,7 +606,7 @@ mod tests {
                 spoil(&mut g);
             }
             let log = watched.journal.in_order_seen_by(P0);
-            r.read(&before, &g.s, d, c, &log, &mut TrashRecord::default(), 0);
+            r.read(&before, &g.s, d, c, &log, None, &mut TrashRecord::default(), 0);
             if let Some(wrong) = r.differs(&before, &g.s, 0) {
                 return wrong;
             }
@@ -750,14 +756,14 @@ mod tests {
         .concat();
         // Lost City when gained, Sea Trade when bought, the Way at its choice, The Sea's Gift when
         // received, The River's Gift after a next hand that took the token; the last three draw
-        // two or more, or none.
+        // two or more, or none. Enchantress in place of another card's play (`TokenRecord::read`).
         let draws = [
             &DRAWS_ONE[..],
             &MAY_DRAW_ONE,
             &OTHER_DRAWS_ONE,
             &DRAWS_ONE_LATER,
             &[id::LOST_CITY, id::SEA_TRADE, id::WAY_OF_THE_PIG, id::THE_SEAS_GIFT, id::THE_RIVERS_GIFT],
-            &[id::CATACOMBS, id::MAROON, id::SHEPHERD],
+            &[id::CATACOMBS, id::MAROON, id::SHEPHERD, id::ENCHANTRESS],
         ]
         .concat();
         let sets = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cards")).expect("the cards");
@@ -831,8 +837,28 @@ mod tests {
             let mut watched = Watched { inner: g.rng, journal: Journal::default() };
             g.s.step_with(Choice::Stop, &mut watched, &mut Steps::measuring()).expect("legal");
             let log = watched.journal.in_order_seen_by(P0);
-            r.read(&before, &g.s, d, Choice::Stop, &log, &mut TrashRecord::default(), 0);
+            r.read(&before, &g.s, d, Choice::Stop, &log, None, &mut TrashRecord::default(), 0);
             assert_eq!((g.size(Loc::Hand(P0)), g.s.turn.phase, r.at_cleanup), (hand, Phase::Cleanup, at_cleanup));
+        }
+    }
+
+    /// Relic's Attack reaches a player unless a Lighthouse lies before them.
+    #[test]
+    fn a_lighthouse_keeps_relics_token_off() {
+        let cases: [(CardId, fn(&mut Game)); 2] =
+            [(id::LIGHTHOUSE, |g| marks(g, P0, CARD)), (id::FESTIVAL, |g| marks(g, P0, 0))];
+        for (theirs, spoil) in cases {
+            let start = || {
+                let mut g = Game::new(&["Relic", "Lighthouse", "Festival"]);
+                g.arrange(P0, &[theirs], &[id::COPPER; 12], &[], &[]);
+                g.arrange(P1, &[id::RELIC, id::COPPER], &[id::COPPER; 5], &[], &[]);
+                g.action_phase();
+                g.play(theirs);
+                g.until(P1, Phase::Treasure);
+                g
+            };
+            assert_eq!(says(start(), &[Choice::Card(id::RELIC)], |_| {}), "", "{}", theirs.name());
+            assert_ne!(says(start(), &[Choice::Card(id::RELIC)], spoil), "", "{}", theirs.name());
         }
     }
 

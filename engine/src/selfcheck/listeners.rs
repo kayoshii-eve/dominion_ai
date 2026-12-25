@@ -65,6 +65,8 @@ pub(super) struct ListenerRecord {
     picked: Vec<CardId>,
     /// Cards the Castle bought brings when gained (Dominion-Empires-Rules p.5, p.7).
     castle: Vec<CardId>,
+    /// The Curses the purchase brings by Swamp Hag (`LastingRecord`).
+    pub(super) curses: u64,
     /// Cards picked by the gain triggers of Border Village and Farmland.
     brought: Vec<CardId>,
     /// The turn's player's gains since the last settling, each with whether the card went onto
@@ -212,7 +214,8 @@ impl ListenerRecord {
             _ => None,
         });
         let castles: Vec<CardId> = std::mem::take(&mut self.castle).into_iter().chain(castles).collect();
-        let brought = [&picked[..], &castles, &of_gains].concat();
+        let mut brought = [&picked[..], &castles, &of_gains].concat();
+        brought.extend((0..std::mem::take(&mut self.curses)).map(|_| id::CURSE));
         self.counts.acts.iter_mut().zip(acted).for_each(|(n, x)| *n += x);
         if over {
             (self.made, self.latest) = ([0; 3], None);

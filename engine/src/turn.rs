@@ -16,7 +16,7 @@ use crate::decision::{
 };
 use crate::frame::{card_kind, Answered, Asking, Delivery, Frame, Paused, Steps};
 use crate::ids::{id, info, Artifact, Boon, CardId, Cost, Held, Hex, Player, Slot, StateCard, Types};
-use crate::state::{Heir, Inline, Marks, State, Tokens, Uses};
+use crate::state::{Heir, Inline, Listener, Marks, State, Tokens, Uses};
 use crate::view::Play;
 use crate::zones::{Counts, Group, Loc, Move, PlayRef, Vis};
 
@@ -64,6 +64,9 @@ pub(crate) enum When {
     /// After the Clean-up draw and before this turn's pending effects expire (The River's Gift,
     /// Dominion-Nocturne-Rules p.11).
     TurnEnd,
+    /// Not a window: a player is about to follow the instructions of a card just played. What a
+    /// standing listener puts in their place is an answer of `ChooseWay` (Enchantress).
+    Instructions,
 }
 
 /// Something that can put an effect into a window (B2). Each is named in a decision by its
@@ -258,6 +261,9 @@ pub(crate) enum Flag {
     /// Envious took hold at the start of this Buy phase: Silver's and Gold's coin output drops
     /// to one each.
     EnviousTreasure,
+    /// The turn's player has played an Action this turn. Not read from `Turn::played`, which counts
+    /// the plays of both players (`State::first_action`).
+    ActionPlayed,
 }
 
 impl Flag {
@@ -1478,7 +1484,10 @@ impl Window {
             waiting.set(true);
             f(src, optional);
         };
-        if s.kinds.triggers {
+        // In a window about another player's event only a listener acts: a trigger hears its own
+        // player's events.
+        let mine = self.happened_to() == p;
+        if s.kinds.triggers && mine {
             if let Some((k, _, t)) = self.own_trigger(s) {
                 f(Source::Moved(k), t.optional);
             }
@@ -1488,13 +1497,13 @@ impl Window {
                 }
             }
         }
-        let heard = s.landscapes.triggers & !self.used_landscapes;
+        let heard = if mine { s.landscapes.triggers & !self.used_landscapes } else { 0 };
         for i in (0..s.landscapes.ids.len() as u8).filter(|&i| heard >> i & 1 != 0) {
             if let Some((_, _, t)) = self.landscape_trigger(s, i) {
                 f(Source::Landscape(i), t.optional);
             }
         }
-        if s.holds_any(p) {
+        if mine && s.holds_any(p) {
             let artifact_used = self.used_landscapes & ARTIFACT_USED != 0;
             let state_used = self.used_landscapes & STAYING_STATE != 0;
             let used = |h: &Held| match h {
@@ -1516,7 +1525,7 @@ impl Window {
                     place += 1;
                     self.marks(s).is_some_and(|m| m.left(place - 1) > 0)
                 }
-                Uses::EachTime => false,
+                Uses::EachTime | Uses::Standing => false,
             };
             if owes && e.stands_in(self) && e.frame.is_some_and(|fr| fr.wants(s, &self.fired(s, src, None))) {
                 f(src, false);
@@ -1561,7 +1570,7 @@ impl Window {
             | Source::Held(_)
             | Source::PossessedTrash => self.player,
         };
-        Fired { player, source, attack, play, moved, bought, lies, me }
+        Fired { player, subject: self.happened_to(), source, attack, play, moved, bought, lies, me }
     }
 
     /// The play an `ActionResolved` window is about, once its card has left play and `host` names
@@ -1627,15 +1636,31 @@ fn set_by(s: &mut State, i: usize, by: impl FnOnce(By) -> By) {
     }
 }
 
-/// The card of the window at `i` is taken: no other effect of the window finds it, and the
-/// continuation of the step that moved it, whose `Deliver` waits right below the window and its
-/// marks, does not either.
+/// The card of the window at `i` is taken: no other effect of the window finds it, none of the other
+/// player's window about the same event (`open_both`), and neither does the continuation of the step
+/// that moved it, whose `Deliver` waits right below the windows and their marks.
 fn taken(s: &mut State, i: usize) {
+    let Frame::Engine(EngineFrame::Window(Window { player, about: About::Moved(m), .. })) = s.stack.as_slice()[i]
+    else {
+        unreachable!("the window at `i` is about a card moved")
+    };
     set_by(s, i, By::gone);
-    let below = s.stack.as_mut_slice()[..i].iter_mut().rev();
-    let mut next = below.skip_while(|f| matches!(f, Frame::Engine(EngineFrame::Marks(_))));
-    if let Some(Frame::Engine(EngineFrame::Deliver { outcome, .. })) = next.next() {
-        outcome.by = outcome.by.gone();
+    let mut second = false;
+    for f in s.stack.as_mut_slice()[..i].iter_mut().rev() {
+        match f {
+            Frame::Engine(EngineFrame::Marks(_)) => {}
+            Frame::Engine(EngineFrame::Window(Window { player: p, about: About::Moved(x), .. }))
+                if !second && *p != player && (x.card, x.by) == (m.card, m.by) =>
+            {
+                second = true;
+                x.by = x.by.gone();
+            }
+            Frame::Engine(EngineFrame::Deliver { outcome, .. }) => {
+                outcome.by = outcome.by.gone();
+                return;
+            }
+            _ => return,
+        }
     }
 }
 
@@ -1666,7 +1691,26 @@ fn enter_play(s: &mut State, owner: Player, card: Slot, from: Loc, chance: &mut 
     moving(s, None, |s| s.zones.enter_play(&s.kinds, owner, card, from, s.pending.hosts(), chance))
 }
 
-/// Plans the window of a card that moved, with what the `EachTime` listeners owe it.
+/// Plans the window `w` of its player's event, and the window of the other player about the same
+/// event when a listener of theirs hears it (`Acts::Owner`, `Hears::Others`). The one whose turn it
+/// is acts first (`docs/rules/turn-structure.md` W2). Only the move of one card has the second
+/// window: the windows of cards moved together are one player's (`Window::group`).
+fn open_both(s: &State, steps: &mut Steps, w: Window) {
+    let about = match w.about {
+        About::Moved(m) => About::Moved(Moved { own: false, ..m }),
+        about => about,
+    };
+    let other = Window::new(w.when, w.player.other(), about);
+    if !s.pending.entries().iter().any(|e| e.stands_in(&other)) {
+        return open(s, steps, w);
+    }
+    let first = s.turn.player == w.player;
+    for w in if first { [w, other] } else { [other, w] } {
+        open(s, steps, w);
+    }
+}
+
+/// Plans a window, with what the `EachTime` listeners owe its event.
 fn open(s: &State, steps: &mut Steps, w: Window) {
     steps.push(Frame::Engine(EngineFrame::Window(w)));
     if let Some(m) = s.pending.marks(&w) {
@@ -1685,27 +1729,40 @@ pub(crate) fn own_trigger(s: &State, card: Slot, when: When) -> Option<(usize, T
 /// Asked for each play of an Action card in a game with a Way, after the `Played` window (the
 /// "first" abilities), and never for the play of Way of the Mouse's card (Q-0019). Its subject
 /// is the card's owner; in a possessed turn the possessor answers (`State::actor`).
+///
+/// Where a standing effect replaces the instructions of this play (Enchantress), it stands here in
+/// place of Stop, named by its card: the player uses it or a Way, and without a Way it is the one
+/// answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct ChooseWay {
     pub(crate) me: Me,
+    /// The card whose standing effect replaces the instructions (`instead`): of two kinds that
+    /// would, the one that registered first. The rules leave the choice to the player, which a
+    /// second such card has to add.
+    pub(crate) instead: Option<Slot>,
     /// As `EngineFrame::Playing`, for the card's own instructions when no Way is used.
     pub(crate) follow: u8,
     pub(crate) lasts: bool,
 }
 
-/// The Way choice's answer: the card's own instructions (Stop), or the Way at this index of
-/// the landscapes, named by its card number (the action space's card part, no new number).
+/// The Way choice's answer: the card's own instructions (Stop), the effect of a card that replaces
+/// them, or the Way at this index of the landscapes. The last two are named by their card number
+/// (the action space's card part, no new number).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum WayAnswer {
     Own,
+    Instead(Slot),
     Way(u8),
 }
 
 impl Answer for WayAnswer {
-    type Among = ();
+    type Among = ChooseWay;
 
-    fn each(_: (), s: &State, f: &mut dyn FnMut(WayAnswer)) {
-        f(WayAnswer::Own);
+    fn each(d: ChooseWay, s: &State, f: &mut dyn FnMut(WayAnswer)) {
+        f(d.instead.map_or(WayAnswer::Own, WayAnswer::Instead));
+        if !offers_way(s, d.me, d.me.card) {
+            return;
+        }
         for (i, &l) in s.landscapes.ids.as_slice().iter().enumerate() {
             if info(l).types.has(Types::WAY) {
                 f(WayAnswer::Way(i as u8));
@@ -1716,12 +1773,13 @@ impl Answer for WayAnswer {
     fn choice(self, s: &State) -> Choice {
         match self {
             WayAnswer::Own => Choice::Stop,
+            WayAnswer::Instead(k) => Choice::Card(s.id(k)),
             WayAnswer::Way(i) => Choice::Card(s.landscape_id(i)),
         }
     }
 
-    fn parse(_: (), s: &State, c: Choice) -> Option<WayAnswer> {
-        find_answer((), s, c)
+    fn parse(d: ChooseWay, s: &State, c: Choice) -> Option<WayAnswer> {
+        find_answer(d, s, c)
     }
 }
 
@@ -1732,17 +1790,27 @@ impl Decide<Engine> for ChooseWay {
         self.me.owner()
     }
 
-    fn among(&self, _s: &State) {}
+    fn among(&self, _s: &State) -> ChooseWay {
+        *self
+    }
 
     /// A Way replaces the card's instructions for this play, so a Trait that follows the
     /// instructions twice does not run the Way twice (DomPlunder p.8). Nothing of the card's
     /// own instructions runs, so a Duration played by a Way registers nothing and leaves play
-    /// at Clean-up unless another of its plays followed them (Dominion-Menagerie-Rules p.3).
+    /// at Clean-up unless another of its plays followed them (Dominion-Menagerie-Rules p.3). What
+    /// stands in their place does the same.
     fn resume(self, h: Hook<'_, Engine>, a: WayAnswer) {
         match a {
             WayAnswer::Own => {
                 let mut p = h.plan();
                 p.engine(EngineFrame::Playing { me: self.me, follow: self.follow, lasts: self.lasts });
+            }
+            WayAnswer::Instead(k) => {
+                let by = h.state().id(k);
+                let of_card = |e: &Listener| e.frame.is_some_and(|f| f.card_id() == by);
+                let found = instead(h.state(), self.me).find(|(e, _)| of_card(e));
+                let (e, fired) = found.expect("an entry leaves only between two turns");
+                h.instead(e.frame.expect("asked right above"), fired);
             }
             WayAnswer::Way(i) => {
                 let way = h.state().landscape_id(i);
@@ -1856,7 +1924,7 @@ impl Paused for EngineFrame {
                 // right after it, with nothing between the two, and opens one (Q-0140).
                 if let Some(r) = me.in_play() {
                     if s.types_of(me.card).has(Types::ACTION) {
-                        steps.push(Frame::Engine(window(When::ActionResolved, me.owner, About::Play(r))));
+                        open(s, steps, Window::new(When::ActionResolved, me.owner, About::Play(r)));
                     }
                 }
                 steps.push(Frame::Engine(EngineFrame::NextPlay { me, plays_left, repeats_last }));
@@ -1973,6 +2041,7 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
                     m.take(place);
                     s.pending.entries()[i].frame
                 }
+                Uses::Standing => unreachable!("a standing fact is in no window"),
             };
             if let Some(f) = frame {
                 f.deliver(&*s, steps, Delivery::Fired(fired));
@@ -2077,8 +2146,8 @@ fn listens(s: &State, when: When) -> bool {
         || when == When::StartOfTurn && !s.pending.groups().is_empty()
 }
 
-/// Turn-structure 1 and 2: the next turn, its counters, the player's hold-only entries used
-/// up, the start-of-turn window, then the Action phase.
+/// Turn-structure 1 and 2: the next turn, its counters, what lasted until now for the player over,
+/// the start-of-turn window, then the Action phase.
 fn start_turn(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     let prev = s.turn;
     let normal = || {
@@ -2119,8 +2188,8 @@ fn start_turn(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     if kind == TurnKind::Possessed {
         look_face_down(s, player, chance);
     }
-    s.pending.retain(|e| !(e.frame.is_none() && e.player == player));
-    steps.push(Frame::Engine(window(When::StartOfTurn, player, About::Nothing)));
+    s.pending.start_turn(player);
+    open(s, steps, Window::new(When::StartOfTurn, player, About::Nothing));
     steps.push(Frame::Engine(EngineFrame::SetPhase(Phase::Action)));
     steps.push(Frame::Engine(EngineFrame::ActionPhase(ActionPhase { player })));
 }
@@ -2525,7 +2594,7 @@ fn moved_with_window_of(
     let o = apply(s, p, m, chance);
     if let (1.., Some(card)) = (o.moved, o.card) {
         let window = Window::new(w, p, About::Moved(Moved { card, own, more: false, by }));
-        open(s, steps, Window { used_landscapes, ..window });
+        open_both(s, steps, Window { used_landscapes, ..window });
         return Outcome { by, ..o };
     }
     o
@@ -3103,19 +3172,53 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
     // (inferred from Dominion2nd p.13 and p.14; assumption, Q-0013).
     s.zones.clear_unaffected(me.host);
     if s.types_of(played).has(Types::ATTACK) {
-        steps.push(Frame::Engine(window(When::AttackPlayed, me.owner.other(), About::Play(me.host))));
+        let victim = me.owner.other();
+        // Decided as the Attack is played, before a Reaction can answer it: a fact that begins in
+        // the window does not cover this Attack. The window opens all the same.
+        if s.pending.unaffected_by(me.owner, victim) {
+            s.zones.mark_unaffected(me.host, victim);
+        }
+        open(s, steps, Window::new(When::AttackPlayed, victim, About::Play(me.host)));
     }
     let about = match me.this {
         This::InPlay => About::Play(me.host),
         This::Supply | This::Aside => About::InPlace(played),
     };
-    steps.push(Frame::Engine(window(When::Played, me.owner, about)));
+    open(s, steps, Window::new(When::Played, me.owner, about));
     let follow = follow(s, played);
-    if offers_way(s, me, played) {
-        steps.push(Frame::Engine(EngineFrame::ChooseWay(ChooseWay { me, follow, lasts })));
+    let instead = instead(s, me).find(|(e, fired)| e.frame.is_some_and(|f| f.wants(s, fired)));
+    let instead = instead.map(|(e, _)| e.frame.expect("asked right above").card_id());
+    let instead = instead.map(|c| s.slot_of(c).expect("what replaces instructions is a card of the game"));
+    if me.owner == s.turn.player && s.types_of(played).has(Types::ACTION) {
+        s.turn.flags |= Flag::ActionPlayed.bit();
+    }
+    if instead.is_some() || offers_way(s, me, played) {
+        steps.push(Frame::Engine(EngineFrame::ChooseWay(ChooseWay { me, instead, follow, lasts })));
     } else {
         steps.push(Frame::Engine(EngineFrame::Playing { me, follow, lasts }));
     }
+}
+
+/// The standing listeners that hear the play `me` as its instructions are about to be followed
+/// (`Plan::instead_for_others`), each with what its frame receives. Which of them wants the play is
+/// decided once, as the card is played: what the windows between do does not change it.
+fn instead(s: &State, me: Me) -> impl Iterator<Item = (Listener, Fired)> + '_ {
+    let play = PlayId { owner: me.owner, card: me.card, host: me.in_play() };
+    let about = Fired {
+        player: me.owner,
+        subject: me.owner,
+        source: Source::Pending(0),
+        attack: None,
+        play: Some(play),
+        moved: None,
+        bought: false,
+        lies: false,
+        me: None,
+    };
+    let hears = move |e: &Listener| e.when == When::Instructions && e.hears(me.owner);
+    let all = s.pending.entries().iter().enumerate();
+    all.filter(move |(_, e)| hears(e))
+        .map(move |(i, &e)| (e, Fired { player: e.player, source: Source::Pending(i as u8), ..about }))
 }
 
 /// Whether a play of `played` asks the Way choice: in a game with a Way, a play of an Action

@@ -334,6 +334,13 @@ impl State {
         self.turn.played.get(card)
     }
 
+    /// Whether `p` is in their turn and has played no Action in it: asked of a card about to be
+    /// played, whether it is the turn's first. A play before an effect was registered counts too
+    /// (Q-0321).
+    pub(crate) fn first_action(&self, p: Player) -> bool {
+        self.turn.player == p && !self.turn.has(Flag::ActionPlayed)
+    }
+
     pub(crate) fn landscape_id(&self, i: u8) -> CardId {
         self.landscapes.ids.as_slice()[i as usize]
     }
@@ -649,14 +656,19 @@ pub(crate) enum Hears {
     /// Those of the player who registered it.
     #[default]
     Mine,
+    /// Those of every other player.
+    Others,
 }
 
 /// In whose window a listener stands, and so who picks its place among the others.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum Acts {
-    /// In a window of the player who registered it.
+    /// In a window of the player who registered it: for another player's event, a second window
+    /// about it (`turn::open_both`).
     #[default]
     Owner,
+    /// In the window of the player the event happened to, who picks its place.
+    Subject,
 }
 
 /// How long a listener lasts.
@@ -665,8 +677,15 @@ pub(crate) enum Life {
     /// Until the end of this turn, after the `TurnEnd` window.
     #[default]
     ThisTurn,
-    /// A Duration's half that waits for the start of its owner's next turn.
+    /// A Duration's half that waits for the start of its owner's next turn, and acts there.
     NextStart,
+    /// Until its player's next turn starts, whatever the kind of that turn: gone before the
+    /// start-of-turn window opens.
+    UntilMyTurn,
+    /// Nothing ends it but its use: for the rest of the game (Hireling), or until the event it
+    /// waits for (Secluded Shrine).
+    #[allow(dead_code, reason = "for the card units that wait for it (Hireling, Secluded Shrine)")]
+    Game,
 }
 
 /// How often each copy of a listener acts.
@@ -677,10 +696,14 @@ pub(crate) enum Uses {
     Once,
     /// Once for every event it wants that comes after its registration (`Marks`).
     EachTime,
+    /// It is no effect of a window but a fact that holds while the entry lasts, however many
+    /// copies there are. The engine reads it where the fact matters: `Pending::unaffected_by` (an
+    /// Attack), `turn::instead` (a play's instructions), and `Pending::hosts` (staying in play).
+    Standing,
 }
 
-/// What a listener hears, where it acts, how long it lasts and how often it acts. A value no
-/// card uses yet is not here; `card.rs` ("Later effects") says which are missing.
+/// What a listener hears, where it acts, how long it lasts and how often it acts. The verbs of
+/// `card.rs` ("Later effects") are the combinations a card can register.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Policy {
     pub(crate) hears: Hears,
@@ -694,14 +717,23 @@ impl Policy {
     pub(crate) const THIS_TURN: Policy = Policy::MINE;
     pub(crate) const NEXT_START: Policy = Policy { life: Life::NextStart, ..Policy::MINE };
     pub(crate) const EACH_TIME: Policy = Policy { uses: Uses::EachTime, ..Policy::MINE };
+    /// `Listener::frame` is `None`: the entry keeps its hosts in play and does nothing else.
+    pub(crate) const HOLD: Policy = Policy { life: Life::UntilMyTurn, uses: Uses::Standing, ..Policy::MINE };
+    pub(crate) const OTHERS_EACH_TIME: Policy =
+        Policy { hears: Hears::Others, acts: Acts::Subject, life: Life::UntilMyTurn, uses: Uses::EachTime };
+    pub(crate) const OTHERS_STANDING: Policy = Policy { uses: Uses::Standing, ..Policy::OTHERS_EACH_TIME };
+    pub(crate) const WATCH_OTHERS: Policy = Policy { acts: Acts::Owner, ..Policy::OTHERS_EACH_TIME };
+    pub(crate) const NEXT_TIME: Policy = Policy { life: Life::Game, ..Policy::MINE };
+    pub(crate) const EACH_TURN: Policy = Policy { life: Life::Game, uses: Uses::EachTime, ..Policy::MINE };
 }
 
 /// A later effect: run `frame` for `player` at `when`, as `policy` says, `count` times over. The
 /// cards in `hosts` stay in play while it waits (a Duration, and through `Zones::keep`, whatever
 /// played it).
 ///
-/// `frame: None` is an entry that only keeps its hosts in play (Outpost). It is never offered
-/// in a window, and the start of its player's next turn uses it up.
+/// `frame: None` is a standing entry that names no card: one that only keeps its hosts in play
+/// (Outpost, `Policy::HOLD`), or whose player no other player's Attack affects (Lighthouse,
+/// `Policy::OTHERS_STANDING` at `When::AttackPlayed`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Listener {
     pub(crate) player: Player,
@@ -718,16 +750,28 @@ impl Listener {
     /// Whether an event of `w`'s kind and player is one this entry may act on, before its frame's
     /// `wants` is asked.
     pub(in crate::kernel) fn stands_in(&self, w: &Window) -> bool {
-        let heard = match self.policy.hears {
-            Hears::Mine => w.happened_to() == self.player,
+        let placed = match self.policy.acts {
+            Acts::Owner => w.player == self.player,
+            Acts::Subject => w.player == w.happened_to(),
         };
-        self.when == w.when && self.frame.is_some() && heard && self.acts_for(w.player)
+        self.when == w.when && self.frame.is_some() && self.hears(w.happened_to()) && placed
     }
 
-    /// Whether this entry stands in windows of `p`.
+    /// Whether it hears the events of `p`.
+    pub(in crate::kernel) fn hears(&self, p: Player) -> bool {
+        match self.policy.hears {
+            Hears::Mine => p == self.player,
+            Hears::Others => p != self.player,
+        }
+    }
+
+    /// Whether this entry stands in windows of `p`: for the entry of one frame of one card, true of
+    /// one player only, so the entries of one player's windows are at most one a frame
+    /// (`Kingdom::each_time_bound`).
     pub(in crate::kernel) fn acts_for(&self, p: Player) -> bool {
         match self.policy.acts {
             Acts::Owner => p == self.player,
+            Acts::Subject => self.hears(p),
         }
     }
 
@@ -744,8 +788,9 @@ pub(crate) const EACH_TIME_CAP: usize = 11;
 /// For one event, the copies of each `EachTime` listener that have not acted on it, by the
 /// entry's place among those of the table that stand in windows of the same player. Taken when the event happens and
 /// kept in the frame right below its window: a listener registered later is not in it, and a
-/// gain inside the window has its own. `EachTime` entries leave the table only at the end of the
-/// turn, when no window is open, so a place names the same entry while a window is. A byte holds
+/// gain inside the window has its own. `EachTime` entries leave the table only between two turns
+/// (`Pending::end_turn`, `Pending::start_turn`), when no window is open, so a place names the same
+/// entry while a window is. A byte holds
 /// 255 copies: an event that would owe a listener more panics, and no accepted kingdom is known
 /// to get there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -846,10 +891,22 @@ impl Pending {
 
     /// The turn is over: its entries go, and every group's effect waits for a turn's start.
     pub(in crate::kernel) fn end_turn(&mut self) {
-        self.retain(|e| e.policy.life == Life::NextStart);
+        self.retain(|e| e.policy.life != Life::ThisTurn);
         for e in self.groups_mut() {
             e.done = false;
         }
+    }
+
+    /// A turn of `p` starts, before its first window: what lasted until then is over, and the
+    /// cards it kept in play stay only for what else waits.
+    pub(in crate::kernel) fn start_turn(&mut self, p: Player) {
+        self.retain(|e| !(e.policy.life == Life::UntilMyTurn && e.player == p));
+    }
+
+    /// Whether an Attack `attacker` plays now leaves `p` unaffected (`Plan::unaffected_until_next_turn`).
+    pub(in crate::kernel) fn unaffected_by(&self, attacker: Player, p: Player) -> bool {
+        let shields = |e: &Listener| e.when == When::AttackPlayed && e.policy.uses == Uses::Standing;
+        self.entries().iter().any(|e| shields(e) && e.player == p && e.hears(attacker))
     }
 
     /// Merges into the entry with equal (player, timing, policy, frame), or adds one. Setup's

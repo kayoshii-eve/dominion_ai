@@ -1235,7 +1235,7 @@ fn node_key(n: &Node, cfg: &Config) -> Key {
             .entries()
             .iter()
             .map(|e| {
-                [e.player.0 as i32, (e.policy.life == Life::NextStart) as i32, e.frame.is_some() as i32, e.count as i32]
+                [e.player.0 as i32, (e.policy.life != Life::ThisTurn) as i32, e.frame.is_some() as i32, e.count as i32]
             })
             .collect();
         pending.sort();

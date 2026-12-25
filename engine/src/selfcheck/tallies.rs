@@ -135,7 +135,7 @@ impl Tallies {
         let Choice::Card(card) = c else { return None };
         let judged = |card, times, spent, trashed| Some(Judged { card, times, spent, trashed });
         let again = |card| 1 + u8::from(reckless_pile(s) == Some(card));
-        let way = s.has_way();
+        let way = super::asks_way(s, s.turn.player);
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Action), 0) if !way && [id::ARISTOCRAT, id::ARTIST].contains(&card) => {
                 judged(card, again(card), 1, None)
@@ -169,10 +169,10 @@ impl Tallies {
         s: &State,
         d: Decision,
         c: Choice,
-        log: &[Entry],
+        (log, other): (&[Entry], Option<usize>),
         causes: &[Option<CardId>],
     ) -> Option<String> {
-        let followed = self.follow(before, s, d, c, log, causes);
+        let followed = self.follow(before, s, d, c, (log, other), causes);
         let gained = self.may_gain(before, d, c, log);
         let counted = self.counted(judged, before, s, d, c, log);
         followed.or(gained).or(counted)
@@ -206,14 +206,15 @@ impl Tallies {
     }
 
     /// Hideout, Scholar and Old Witch, from the log of the step and the state before it, so a
-    /// step that ends the turn is judged like any other.
+    /// step that ends the turn is judged like any other. `other`: the place of a play whose
+    /// instructions do not run (`replaced`).
     fn follow(
         &mut self,
         before: &State,
         s: &State,
         d: Decision,
         c: Choice,
-        log: &[Entry],
+        (log, other): (&[Entry], Option<usize>),
         causes: &[Option<CardId>],
     ) -> Option<String> {
         if s.has_way() {
@@ -253,6 +254,7 @@ impl Tallies {
                         left = left.saturating_sub(1);
                     }
                     let followed = *player == p
+                        && other != Some(i)
                         && [id::HIDEOUT, id::SCHOLAR, id::OLD_WITCH].contains(card)
                         && reckless_pile(s) != Some(*card);
                     hideouts += u8::from(followed && *card == id::HIDEOUT);
@@ -275,7 +277,7 @@ impl Tallies {
                         trashed: false,
                         victory: false,
                         cursed: false,
-                        moat: false,
+                        moat: super::shielded(before, p.other()),
                         holds: their_curses > 0,
                         asked: false,
                     });
@@ -365,7 +367,8 @@ impl Tallies {
         // Two Actions a play of Hideout, where the step holds no other play and ends in the turn.
         if hideouts > 0 && !others && s.turn.number == before.turn.number {
             let spent = u8::from(d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0);
-            let want = before.turn.actions - spent + 2 * hideouts;
+            let instead = u8::from((d.kind.step, c) == (2, Choice::Card(id::ENCHANTRESS)));
+            let want = before.turn.actions - spent + 2 * hideouts + instead;
             if s.turn.actions != want {
                 return Some(format!("Hideout: {} Actions, {want} by the count", s.turn.actions));
             }

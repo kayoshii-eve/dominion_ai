@@ -49,7 +49,7 @@
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,172 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 19,785 バイトである。上限は、今の大きさに、下の表のうちまだ作っていない分を足した値で、和は表の下に書く。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,220 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 19,833 バイトである。上限は、今の大きさに、下の表のうちまだ作っていない分を足した値で、和は表の下に書く。
 
 フレームの積みの上限は `STACK_CAP` = 800 である。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
 
@@ -65,7 +65,7 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
-| L 聞き手の表 | `Listener` の `Policy`。`Moved` に人と購入の印 | +48（実測） | 窓1つに `Marks` 1段。相手の窓で獲得1回に +1 段。項目は 24、そのうち `EachTime` は1人の窓に 11 まで |
+| L 聞き手の表 | `Listener` の `Policy`。`Moved` に人と購入の印 | +96（実測、L1 と L2 で 48 ずつ） | 窓1つに `Marks` 1段。相手の窓で獲得1回に +1 段。項目は 24、そのうち `EachTime` は1人の窓に 11 まで |
 | T 動いた札の行き先 | `Moved` に「まだそこにある」の印。獲得先を変える手順 | 0 | 動いた札の使用で、獲得の窓の上に使用1回分の段 |
 | C 値段と種別 | `Turn` に種別ごとの値引き、種別を変える印 | +4 | なし |
 | P フェイズの境目 | `When` に 2 つ、`Turn` に「Action に戻る」の印 | +1 | Clean-up の窓 1 段。戻る時は Buy のフレームを積み残さない |
@@ -81,18 +81,19 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 | D 山札の順と名指し | Shadow の裏面の印（位置ごとに 1 ビット、2人分） | +256 | なし |
 | E 追加ターンと終わり | `TurnKind` を足し、飛ばす数と終わりの一巡 | +4 | 追加ターンの列の容量 4 を数え直す |
 
-L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、K の Favors の 4（人ごとの `u16`）、Z の追放のマットの 126、M の隠れた山の一番上の 3、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 613 バイトである（計算。Favors と Sun は見積り）。全部を作ると `State` は 19,785 バイトになる。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
+L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、K の Favors の 4（人ごとの `u16`）、Z の追放のマットの 126、M の隠れた山の一番上の 3、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 613 バイトである（計算。Favors と Sun は見積り）。全部を作ると `State` は 19,833 バイトになる。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
 
 以下、仕組みごとに、データ、手順、窓、誰が決めるか、誰が見るか、検査が覚えることを書く。
 
 ### L 聞き手の表
 
-次の節に書く。単位は2つである。L1 は自分の出来事を自分のターンの間だけ聞くもの、L2 はターンをまたぐもの、相手の出来事を聞くもの、いつも成り立つ事実である。
+次の節に書く。単位は2つである。L1 は自分の出来事を自分のターンの間だけ聞くもの、L2 はターンをまたぐもの、相手の出来事を聞くもの、いつも成り立つ事実である。どちらも作った。
 
-- L1 が作ったもの: `Listener` と `Policy`、`Marks`、`Moved::by`、動詞 `each_time`。L2 が広げるもの: `Policy` の値、相手の窓、`attack_others`。Enchantress の置き換えと Way は、使う人がどちらか1つを選ぶので（[empires.md](../rules/cards/empires.md)）、置き換えは `ChooseWay` の選択肢に並ぶ。
-- 容量: 準備の `pending_bound` は、`later` と `each` の変種の数にプレイヤーの数を掛け、24 を超える王国を拒む。`each_time_bound` は `each` だけを、プレイヤーの数を掛けずに数え、11 を超える王国を拒む。`Marks` の番号は窓のプレイヤーの窓に並ぶ項目だけの順だからである。L2 が相手の窓に並ぶ項目（`Acts::Subject`）を足す時は、`Listener::acts_for` がそれを答え、1人の窓に並びうる両者の変種を `each_time_bound` が数える。
+- L1 の動詞は `each_time`、L2 の動詞は `each_time_for_others`、`watch_others`、`unaffected_until_next_turn`、`instead_for_others`、`next_time`、`each_turn` である。どれをどの文に使うかは `card.rs` の「Later effects」に書いてある。後の2つと `watch_others` を使う札はまだなく、表に手で登録したテストだけが確かめる。Enchantress の置き換えと Way は、使う人がどちらか1つを選ぶので（[empires.md](../rules/cards/empires.md)）、置き換えは `ChooseWay` の選択肢に並ぶ。
+- 容量: 準備の `pending_bound` は、`later` と `each` の変種の数にプレイヤーの数を掛け、24 を超える王国を拒む。`each_time_bound` は `each` だけを、プレイヤーの数を掛けずに数え、11 を超える王国を拒む。`Marks` の番号は窓のプレイヤーの窓に並ぶ項目だけの順だからである。1つの変種は1つの `Policy` で登録するので、2人の項目は別々の人の窓に並び（`Listener::acts_for`）、1人の窓には変種ごとに1つである。
+- まだ数えていないフレーム: 受け入れた札が窓の下に `Marks` を積むのは、獲得、廃棄、捨て札の窓だけなので、`stack_bound` はそこだけを数える。Corsair と Frigate（使用の窓の下の `Marks`）、Hireling と Samurai（ターンの始めの窓の下の `Marks`、`setup::START`）、Monkey（獲得の2つ目の窓とその `Marks`、`gain_bound`）は、その札の単位が足す。最初の2枚は `marks_counted` の `debug_assert!` が、ほかは動詞の `#[expect(dead_code)]` が、足す前に知らせる。
 - 問い: Q-0060、Q-0061、Q-0102、Q-0135、Q-0180、Q-0213、Q-0320、Q-0321。
-- 観測、ログ、符号化: 登録は公開の使用から決まるので、観測は表をそのまま写す。表が札の種類や束の番号を持つ時は、`Holds` で宣言する。ログは今の行いで足りる。行には、聞き手ごとに、カード番号、寿命、残りの数を足す。Swamp Hag が待つことを知らない方策は、購入の値を誤るからである。
+- 観測、ログ、符号化: 登録は公開の使用から決まるので、観測は表をそのまま写す。表が札の種類や束の番号を持つ時は、`Holds` で宣言する。ログは今の行いで足りる。行に足す欄は下の「待つ効果の欄」に書く。
 - 自己検査: 登録と、働いた数を、使った札と公開のログから数える記録。働くべき出来事に働かないことと、2度働くことの両方で落ちる植えた誤りを1つずつ持つ。
 - 二つの世界の検査: 相手の窓が開くことは公開である。相手の窓の下に待つ手順が、相手の知らない札を名指さないことを確かめる（Sentry の `settle` の形）。
 
@@ -231,10 +232,10 @@ struct Listener {
     player: Player,          // 登録した人
     when: When,
     policy: Policy,          // 下の4つ
-    //  hears: Mine                 L2 が足す: Others | Any      出来事の本人が、登録した人か
-    //  acts:  Owner                L2 が足す: Subject           誰の窓に並び、誰が順を選ぶか
-    //  life:  ThisTurn | NextStart L2 が足す: UntilMyTurn | WhileInPlay
-    //  uses:  Once | EachTime      L2 が足す: Standing
+    //  hears: Mine | Others                              出来事の本人が、登録した人か
+    //  acts:  Owner | Subject                            誰の窓に並び、誰が順を選ぶか
+    //  life:  ThisTurn | NextStart | UntilMyTurn | Game  場にある間（WhileInPlay）は Champion の単位が足す
+    //  uses:  Once | EachTime | Standing
     count: u16,              // Once では残りの数、EachTime では作られた数
     hosts: HostSet,          // 場に残す札
     frame: Option<CardFrame>, // 場に残すだけの項目では None
@@ -242,16 +243,32 @@ struct Listener {
 ```
 
 - `Once` は今の `take_one` で消える。`EachTime` は、出来事ごとに `count` 回働き、消えない。
-- `Standing` は窓に出ない事実である。`attack_others`（Lighthouse、Champion、Guardian）と `cost_of`（Bridge Troll）が読む。
-- 条件（最初の Action か、購入か、勝利点か）は、カードの `WANTS` が状態から読む。「ターンで最初の」は、表でなく今の `Turn::played` から読む。登録の前に使った札も数えるからである（Q-0321）。獲得の数を読む Cauldron と Taskmaster は、単位 H も待つ。
-- `EachTime` の写しのうち、この出来事にまだ働いていない数は、窓のすぐ下の `EngineFrame::Marks([u8; 11])` が持つ。出来事が起きた時に、その窓のプレイヤーの窓に並ぶ `EachTime` の項目だけを表の順に数えた番号ごとに、`count` を1バイトずつ写し、1つの写しが働くたびに1つ減らす。働けるものがなければ積まない。後から登録したものは写しに入らないので、登録の前の出来事には働かない（[prosperity.md](../rules/cards/prosperity.md) の Collection）。入れ子の獲得は自分の窓と `Marks` を持つので、同じ聞き手がもう一度働く。番号は同じ人の窓に並ぶ `EachTime` の項目だけの順なので、窓の途中で `Once` の項目が消えて表が詰まっても変わらない。`EachTime` の項目が消えるのはターンの終わりで、窓は開いていない。L2 が窓の途中で消える `EachTime`（`WhileInPlay`）を足す時は、消える番号より後を、積みの中の `Marks` の全部で詰める。
+- `Standing` は窓に出ない事実である。Attack の使用（Lighthouse、Champion、Guardian）と指示の置き換え（`turn::instead`、Enchantress）が読む。`cost_of` が読むもの（Bridge Troll）は単位 C が足す。
+- 条件（最初の Action か、購入か、勝利点か）は、カードの `WANTS` が状態から読む。「ターンで最初の Action」は、表でなく `State::first_action`（`Flag::ActionPlayed`）から読む。登録の前に使った札も数え（Q-0321）、`Turn::played` は2人の使用を一緒に数えるからである。獲得の数を読む Cauldron と Taskmaster は、単位 H も待つ。
+- `EachTime` の写しのうち、この出来事にまだ働いていない数は、窓のすぐ下の `EngineFrame::Marks([u8; 11])` が持つ。出来事が起きた時に、その窓のプレイヤーの窓に並ぶ `EachTime` の項目だけを表の順に数えた番号ごとに、`count` を1バイトずつ写し、1つの写しが働くたびに1つ減らす。働けるものがなければ積まない。後から登録したものは写しに入らないので、登録の前の出来事には働かない（[prosperity.md](../rules/cards/prosperity.md) の Collection）。入れ子の獲得は自分の窓と `Marks` を持つので、同じ聞き手がもう一度働く。番号は同じ人の窓に並ぶ `EachTime` の項目だけの順なので、窓の途中で `Once` の項目が消えて表が詰まっても変わらない。`EachTime` の項目が消えるのはターンとターンの間で、窓は開いていない。窓の途中で消える `EachTime`（`WhileInPlay`）を足す時は、消える番号より後を、積みの中の `Marks` の全部で詰める。
 - 一度に動いた札の窓は、同じ出来事の時に `Marks` を持つので、全部が持つか、どれも持たない。`WindowEach` の下の `Marks` は、開く窓ごとに写す。`Window::group` は間の `Marks` を読み飛ばし、`take_own` は窓と一緒に `Marks` も入れ替える。
-- 場を離れた Duration は、ターンの終わりに後の効果を失う（[seaside.md](../rules/cards/seaside.md)）。`times` は、離れた1枚の写しの数を言うためにある。L2 が足す欄である。登録の数が同じ札だけを1項目にまとめ、離れた札の `times` だけ `count` を引く。
-- 表を作り直す時に Horse と Butterfly の準備の拒否（`setup.rs`）を外すには、登録の数を Duration の札ごと、かつそれを使い直した札ごとに持ち、空いた場の記録をターンの終わりに項目の持ち主の一覧から落とす。
+- 場を離れた Duration は、ターンの終わりに後の効果を失う（[seaside.md](../rules/cards/seaside.md)）。受け入れた札では、登録した Duration が場を離れることはない（読んで確かめた。探してはいない）。
+- Horse と Butterfly の準備の拒否（`setup.rs`）を外すには、登録の数を Duration の札ごと、かつそれを使い直した札ごとに持ち、空いた場の記録をターンの終わりに項目の持ち主の一覧から落とす。
 - これがないと2つの対局が誤る。Throne Room の Caravan の2回目を Way of the Horse にすると次の手札が6枚になり、次の Smithy が場に残る。Throne Room の使った Throne Room の2回目を同じ Way にすると次の手札が7枚になる。
-- 獲得、廃棄、使用の後には、出来事の本人でない人の窓も開く。上に来るのは手番の人の窓である（W2）。本人の trigger（`Moved::own`）は本人の窓だけが持つ。相手の窓は、対局に `Others` か `Any` を聞く種類かランドスケープがあり、今それが聞いている時だけ積む。
+- 獲得、廃棄、使用の後には、出来事の本人でない人の窓も開く。上に来るのは手番の人の窓である（W2）。本人の trigger（`Moved::own`）は本人の窓だけが持つ。相手の窓は、相手の表の項目が今それを聞いている時だけ積む（`turn::open_both`）。まとめて動いた札の窓は1人のもので、2つ目を持たない。
 
-大きさ（実測。`print_sizes`）: 項目は 48 バイト、24 項目の表は 1,154 バイトである。
+大きさ（実測。`print_sizes`）: 項目は 50 バイト、24 項目の表は 1,202 バイトである。
+
+### 待つ効果の欄（提案）
+
+行はどの待つ効果も持たない。`check_setup` は、待つことを知らないと手の値を誤る札（Swamp Hag、Lighthouse、Enchantress、Haggler、Hoard）を拒む。版 7 では拒んだままにする。
+
+どの札にも同じ1つの欄で足りる。カード番号が、何を聞いて何をするかを決めるからである。
+
+- `lasting`: 24 項目（`PENDING_CAP`）。1項目は4つの数である。
+  - 登録した札のカード番号（ランドスケープ、Boon、State も。空の項目は -1）
+  - 登録した人
+  - いつまでか: 0 はこのターンの終わり、1 はその人の次のターンの始めに働いて終わる、2 はその人の次のターンが始まるまで、3 は対局の終わりか、待つ出来事まで
+  - 数
+- 読み手は表を (札、人、いつまで) でまとめ、カード番号の順に並べる。Swamp Hag は、2（Curse）と 1（3 コイン）の2項目になる。Moat を見せられた Swamp Hag は 1 だけである。
+- 費用: `int16` 96 個、192 バイトで、行（3,456 個）の 2.8 パーセント（計算）。種類ごとの欄（63 種 × 2人 × 4つの寿命 = 504 個、14.6 パーセント）は、Boon とランドスケープを持てない上に大きい。ネットワークの費用は測っていない。
+- 見えるもの: 登録は公開の使用から決まるので、2人の行で同じになる。
+- 足すと拒まなくてよい札: 上の5枚。Caravan や Merchant のように今も受け入れている札が待つことも、方策に見えるようになる。脇の束（`GroupEffect`）は、束の中身の欄と一緒に別に要る。
 
 ### 10 枚で確かめる
 
@@ -262,7 +279,7 @@ struct Listener {
 | Collection | 自分の獲得で、Action | 自分の窓 | ThisTurn、EachTime | 表 |
 | Swamp Hag | 相手の獲得で、購入したもの | 相手の窓（Curse を得るのは相手） | UntilMyTurn、EachTime。ほかに NextStart、Once の +3 コイン | 表に2項目 |
 | Blockade | 相手の手番の獲得で、脇の札と同じ種類 | 相手の窓 | UntilMyTurn、EachTime。脇の札を戻すのは NextStart、Once | 表に2項目（種類の1バイトを持つ） |
-| Enchantress | 相手の使用で、ターンで最初の Action | 相手の `ChooseWay`。Way がなければ必ず置き換わる | UntilMyTurn、EachTime（条件が1回にする）。ほかに NextStart | 表に2項目 |
+| Enchantress | 相手の使用で、ターンで最初の Action | 相手の `ChooseWay`。Way がなければ必ず置き換わる | UntilMyTurn、Standing（条件が1回にする）。ほかに NextStart | 表に2項目 |
 | Lighthouse | なし（Attack が影響しない事実） | 窓に出ない | UntilMyTurn、Standing。ほかに NextStart の +1 コイン | 表に2項目 |
 | Champion | 自分の Action の使用と、Attack が影響しない事実 | 自分の `Played` の窓 | WhileInPlay、EachTime と Standing | 表に2項目。場に残る |
 | Project（Academy、Road Network） | 自分の獲得、相手の獲得 | 持ち主の窓 | キューブがある間 | 表に入れない。`Live::Owned` |
@@ -275,7 +292,7 @@ struct Listener {
 | | 案 1（勧める）: 状態から数える源と、登録した表 | 案 2: 全部を表に登録する |
 |---|---|---|
 | 登録するもの | Z が状態にないものだけ | 手札の Reaction、場の札、Project、山のトークンも |
-| 表の大きさ | 24 項目、+48 バイト（実測） | 手札と場の札の写しごとに1項目。128 項目で +5.8 KiB（計算） |
+| 表の大きさ | 24 項目、+96 バイト（実測） | 手札と場の札の写しごとに1項目。128 項目で +5.8 KiB（計算） |
 | 札が動く時 | 何もしない | 引く、捨てる、シャッフルするたびに登録と取り消し |
 | 隠れた情報 | 表は公開の登録だけを持つ | 手札の Reaction が表にあると、観測が隠す欄になる |
 | 速さ | 下の実測 | 複製が約 111 ns（35 パーセント）、`observe` が約 205 ns（28 パーセント）増える（計算）。動きごとの費用は測っていない |
