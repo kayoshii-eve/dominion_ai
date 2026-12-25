@@ -322,17 +322,18 @@ impl NocturneRecord {
             // What a trash by Procession sets off can take cards from the hand before the next check.
             let gone = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::TrashThis, cards, .. } if cards.contains(&id::CURSED_VILLAGE));
             self.village.take_if(|_| log.iter().any(gone));
-            return None;
+            // A Specialist asks as soon as the play is over, and what the copy it gains brings (a Hex) can
+            // take cards from the hand too.
+            let over = asks == Some((Asker::Card(id::SPECIALIST), 2));
+            return if over { self.village_stopped_short(s) } else { None };
         }
         self.last = [0; 2];
         if self.turned[0] != self.turned[1] || self.received[0] != self.received[1] {
             return Some(format!("Boons turned over (owed, shown) {:?} and received {:?}", self.turned, self.received));
         }
         let same_turn = s.turn.number == before.turn.number && s.result.is_none();
-        if let Some(p) = self.village.take().filter(|_| same_turn) {
-            if s.size(Loc::Hand(p)) < 6 && s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) > 0 {
-                return Some(format!("{} cards in hand after Cursed Village", s.size(Loc::Hand(p))));
-            }
+        if let Some(short) = self.village_stopped_short(s).filter(|_| same_turn) {
+            return Some(short);
         }
         let treasure = [id::COPPER, id::SILVER, id::GOLD]
             .iter()
@@ -344,5 +345,12 @@ impl NocturneRecord {
             }
         }
         None
+    }
+
+    /// The latest Cursed Village is over with fewer than six cards in hand and some left to draw.
+    fn village_stopped_short(&mut self, s: &State) -> Option<String> {
+        let p = self.village.take()?;
+        let (hand, left) = (s.size(Loc::Hand(p)), s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)));
+        (hand < 6 && left > 0).then(|| format!("{hand} cards in hand after Cursed Village"))
     }
 }

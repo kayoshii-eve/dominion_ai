@@ -1645,6 +1645,9 @@ expect the_mouse_s_attack_inherits_the_moat "test result: FAILED" \
 expect a_lighthouse_only_against_a_card_in_play "test result: FAILED" \
   "edit src/turn.rs 's/if s\.pending\.unaffected_by\(me\.owner, victim\) \{/if !gone \&\& s.pending.unaffected_by(me.owner, victim) {/'" \
   "a_lighthouse_keeps_off_a_play_whose_card_left_play"
+expect a_cursed_village_judged_after_a_specialist_s_copy "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/return if over \{ self\.village_stopped_short\(s\) \} else \{ None \};/return if over \&\& false { self.village_stopped_short(s) } else { None };/'" \
+  "a_cursed_village_is_judged_before_the_copy_a_specialist_gains"
 expect a_duration_refusal_names_procession "test result: FAILED" \
   "edit src/setup.rs 's/id::ROYAL_CARRIAGE, id::CROWN, id::SPECIALIST\];/id::ROYAL_CARRIAGE, id::CROWN, id::PROCESSION];/'" \
   "a_duration_sent_back_in_its_second_play_loses_its_effect"
