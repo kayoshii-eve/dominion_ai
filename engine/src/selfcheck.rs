@@ -13829,10 +13829,16 @@ mod tests {
     #[test]
     fn a_farmland_is_judged_before_the_cut_of_the_inventor_that_gained_it() {
         use kit::*;
-        let mut g = Game::new(&["Highway", "Inventor", "Farmland"]);
-        g.arrange(P0, &[id::HIGHWAY, id::HIGHWAY, id::INVENTOR, id::DUCHY], &[id::COPPER; 8], &[], &[]);
-        let s = scene(g, &[id::HIGHWAY, id::HIGHWAY, id::INVENTOR, id::FARMLAND, id::DUCHY].map(card));
-        assert_eq!(held(&s, Loc::Supply, id::PROVINCE), 8);
+        let hand = [id::HIGHWAY, id::HIGHWAY, id::INVENTOR, id::DUCHY];
+        // With a Village played and one kept, the step ends in the Action phase still.
+        for more in [&[][..], &[id::VILLAGE; 2]] {
+            let mut g = Game::new(&["Highway", "Inventor", "Farmland", "Village"]);
+            g.arrange(P0, &[&hand[..], more].concat(), &[id::COPPER; 8], &[], &[]);
+            let village = more.iter().take(1);
+            let script = [id::HIGHWAY, id::HIGHWAY, id::INVENTOR, id::FARMLAND, id::DUCHY];
+            let script: Vec<Choice> = village.chain(&script).map(|&c| card(c)).collect();
+            assert_eq!(held(&scene(g, &script), Loc::Supply, id::PROVINCE), 8);
+        }
     }
 
     /// Cards of two units in one step, each game played by hand first: the records find nothing, and
