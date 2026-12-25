@@ -468,7 +468,7 @@ impl Tallies {
             }
         }
         hand += cards_due(before, p, &[], draws).min(left);
-        let gave = super::villages::gave(before, s, log);
+        let gave = super::villages::gave(before, s, (d, c), log);
         let want = (hand, actions, buys, coins + super::coins_due(before, gave));
         let has = counters(s, p);
         // Priest pays for the card a Rice Broker trashed (`villages::priests_paid`).

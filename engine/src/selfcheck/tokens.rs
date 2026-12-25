@@ -108,7 +108,7 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 90] = [
+const GIVES_COINS: [CardId; 91] = [
     id::SPOILS,
     id::SPICES,
     id::PRIEST,
@@ -144,6 +144,7 @@ const GIVES_COINS: [CardId; 90] = [
     id::COURIER,
     id::COURTIER,
     id::CRUCIBLE,
+    id::CRYSTAL_BALL,
     id::CURSED_GOLD,
     id::CUTPURSE,
     id::FESTIVAL,
@@ -493,7 +494,7 @@ impl TokenRecord {
             }
         }
         // A purchase can cost more than the Nomads bought gives back.
-        if same_turn && s.turn.coins > before.turn.coins || super::villages::gave(before, s, log) > 0 {
+        if same_turn && s.turn.coins > before.turn.coins || super::villages::gave(before, s, (d, c), log) > 0 {
             self.coin[t] = Lies::No;
         }
         // A draw of any size that finds no card shows nothing and takes the token (Q-0100).

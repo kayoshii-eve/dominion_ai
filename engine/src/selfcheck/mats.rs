@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use super::repeats::{Repeats, Told};
 use super::TrashRecord;
 use crate::card::Me;
 use crate::decision::{Asker, Choice, Decision};
@@ -11,7 +12,7 @@ use crate::ids::{id, CardId, Player, Slot};
 use crate::state::{Life, State};
 use crate::turn::TurnKind;
 use crate::view::{Entry, Verb};
-use crate::zones::{Group, Loc};
+use crate::zones::{Group, Loc, PlayRef};
 
 /// Games whose kingdom had one of the four cards, and what their plays did, counted by
 /// `MatRecord`. Printed only when a game had one.
@@ -83,10 +84,17 @@ pub(super) struct MatRecord {
     village: [Cards; Player::COUNT],
     /// Every card Havens set aside and did not return, whether an effect returns it or none.
     haven: [Cards; Player::COUNT],
-    /// The most of them that may have none: a Throne Room or King's Court that is not in play
+    /// The most of them that may have none: a Throne Room, King's Court, Crown or Specialist that is not in play
     /// itself picked a Haven, and the effects after the first play's are lost (Q-0020); two cards a
     /// play when Reckless.
     may_strand: [i32; Player::COUNT],
+    /// The cards the turn's Havens set aside in plays a card in play repeated, by that card, and those
+    /// of them whose repeating card has left play: they lie with none once the turn ends.
+    held_by: [Vec<(PlayRef, CardId)>; Player::COUNT],
+    to_strand: [Vec<CardId>; Player::COUNT],
+    /// The latest play is one that this card repeated. One for each player, who reads a log of their own.
+    latest_by: [Option<PlayRef>; Player::COUNT],
+    repeats: [Repeats; Player::COUNT],
     /// Cards of Havens that no effect returned after the last step.
     lying: [i32; Player::COUNT],
     /// The cards the latest play set aside as a group (Archive, Gear, Crypt) and still holds.
@@ -124,9 +132,10 @@ impl MatRecord {
 
     /// `play`: the play whose instructions asked `d`.
     pub(super) fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
+        self.repeats.iter_mut().for_each(|r| r.see(play, d, c));
         let in_place = play.is_some_and(|me| me.in_play().is_none());
         let again = match d.kind.asker {
-            Asker::Card(id::THRONE_ROOM) => 1,
+            Asker::Card(id::THRONE_ROOM | id::CROWN | id::SPECIALIST) => 1,
             Asker::Card(id::KINGS_COURT) => 2,
             _ => 0,
         };
@@ -224,7 +233,25 @@ impl MatRecord {
         }
         let mut puts = 0;
         for e in &logs[at] {
+            match self.repeats[at].read(s, e) {
+                Told::Repeated(by) => self.latest_by[at] = Some(by),
+                Told::Gone(hosts) => {
+                    let (gone, stay) =
+                        std::mem::take(&mut self.held_by[at]).into_iter().partition(|h| hosts.contains(&h.0));
+                    let gone: Vec<(PlayRef, CardId)> = gone;
+                    self.held_by[at] = stay;
+                    self.may_strand[at] += gone.len() as i32;
+                    self.to_strand[at].extend(gone.iter().map(|h| h.1));
+                }
+                Told::Nothing if matches!(e, Entry::Played { .. }) => self.latest_by[at] = None,
+                Told::Nothing => {}
+            }
             match e {
+                Entry::Moved { player, verb: Verb::SetAsideDown, cards, .. } if *player == p => {
+                    if let Some(by) = self.latest_by[at] {
+                        self.held_by[at].extend(cards.iter().map(|&c| (by, c)));
+                    }
+                }
                 Entry::Moved { player, verb: Verb::TopToVillage, cards, .. } if *player == p => {
                     puts += cards.len();
                     self.counts.hidden += cards.len() as u64;
@@ -239,9 +266,13 @@ impl MatRecord {
                         add(&mut self.group[at], c, -1);
                     }
                 }
-                Entry::Moved { player, verb: Verb::Stranded, .. } if *player == p => {
-                    for (c, n) in std::mem::take(&mut self.group[at]) {
-                        add(&mut self.lost[at], c, n);
+                Entry::Moved { player, verb: Verb::Stranded, cards, .. } if *player == p => {
+                    self.group[at].clear();
+                    for &c in cards {
+                        match self.to_strand[at].iter().position(|&of| of == c) {
+                            Some(i) => drop(self.to_strand[at].swap_remove(i)),
+                            None => add(&mut self.lost[at], c, 1),
+                        }
                     }
                 }
                 Entry::Moved { player, verb: Verb::VillageToHand, cards, .. } if *player == p => {
@@ -252,6 +283,17 @@ impl MatRecord {
                     }
                 }
                 _ => {}
+            }
+        }
+        if before.turn.number != s.turn.number {
+            let next = s.turn.player;
+            let passed = [next.other(), next].into_iter().skip(usize::from(s.turn.number - before.turn.number < 2));
+            self.repeats[at].turn_started();
+            if passed.into_iter().any(|q| q == p) {
+                self.held_by[at].clear();
+            }
+            if let Some(c) = self.to_strand[at].pop() {
+                return Some(format!("{p:?}'s Haven lost its effect and its {} does not lie with none", c.name()));
             }
         }
         let undrawn = s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
@@ -370,7 +412,9 @@ fn player_of(e: &Entry) -> Option<Player> {
 /// The card that moved itself out of play by its own instructions, to a mat or the trash.
 fn left_play(e: &Entry) -> Option<CardId> {
     match e {
-        Entry::Moved { verb: Verb::LeavePlay | Verb::TrashThis, cards, .. } => cards.first().copied(),
+        Entry::Moved { verb: Verb::LeavePlay, cards, .. } => cards.first().copied(),
+        // Procession trashes an Island that a Way kept in play: it goes to no mat.
+        Entry::Moved { verb: Verb::TrashThis, cards, .. } => cards.first().copied().filter(|&c| c != id::ISLAND),
         _ => None,
     }
 }

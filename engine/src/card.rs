@@ -299,15 +299,27 @@ pub(crate) struct AttackId {
     pub(in crate::kernel) host: PlayRef,
 }
 
-/// A play a window is about, by owner and kind. Made only by the engine. `Plan::replay` takes
-/// it as its target.
+/// A play, by owner and kind: the one a window is about (`Fired::play`), or the one a step of this
+/// card made (`Outcome::play`). Made only by the engine. `Plan::replay` plays its card again and
+/// `Plan::trash_played` trashes it. It outlives the card's stay in play: a frame may hold it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct PlayId {
     pub(in crate::kernel) owner: Player,
     pub(in crate::kernel) card: Slot,
-    /// The played card's record in play; `None` for a card played where it lies (a Supply card
-    /// Band of Misfits plays), which no record names, and for one that has left play.
-    pub(in crate::kernel) host: Option<PlayRef>,
+    pub(in crate::kernel) at: PlayAt,
+}
+
+/// Where a play stands. A record's handle finds nothing once its card has left play.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::kernel) enum PlayAt {
+    /// The window about it is open, and its card is in play.
+    InPlay(PlayRef),
+    /// The window about it is open, and its card has left play.
+    Gone(PlayRef),
+    /// It is over with every repeat and every window of its own, whether its card is in play or not.
+    Over(PlayRef),
+    /// The play of a card where it lies (a Supply card Band of Misfits plays): no record names it.
+    InPlace,
 }
 
 impl PlayId {
@@ -319,9 +331,17 @@ impl PlayId {
         self.card
     }
 
-    /// Whether the played card is in play, where this play put it or found it.
+    /// In a window about the play: whether the played card is in play, where this play put it or
+    /// found it.
     pub(crate) fn in_play(self) -> bool {
-        self.host.is_some()
+        matches!(self.at, PlayAt::InPlay(_))
+    }
+
+    pub(in crate::kernel) fn host(self) -> Option<PlayRef> {
+        match self.at {
+            PlayAt::InPlay(r) | PlayAt::Gone(r) | PlayAt::Over(r) => Some(r),
+            PlayAt::InPlace => None,
+        }
     }
 }
 
@@ -335,10 +355,17 @@ pub(crate) struct Me {
     /// no Duration card (the supplied page on the February 2025 errata), so it never hosts a
     /// pending effect. Nor does it keep a Duration card that a Supply Throne Room
     /// it played plays from hand: it leaves play at that turn's Clean-up (Q-0020, answered by the
-    /// user; `Plan::play`). Reactions to an Attack played where it lies are marked on it.
+    /// user; `Plan::play`). A Reaction to an Attack is marked on
+    /// the play (`Me::spares`), not on the card: the card can leave play before the Attack is done.
     pub(in crate::kernel) host: PlayRef,
-    /// What "this" means in the instructions being followed.
-    pub(in crate::kernel) this: This,
+    /// The record of the card in play that repeats this play: what the play sets up for a later turn is
+    /// lost when that card is not in play as the turn ends. `host`'s own index when no card repeats it. An
+    /// index alone, for the room in a frame: no card leaves play between the start of a play and what it
+    /// sets up.
+    by: u8,
+    /// What "this" is, and whether the play leaves the other player unaffected, in one byte: a play
+    /// is in the largest frames (`FRAME_MAX`).
+    stand: u8,
     /// The kind whose instructions run: the played kind, the Supply card a Band of Misfits
     /// follows, or the set-aside card an Estate or the Way plays.
     pub(in crate::kernel) card: Slot,
@@ -346,7 +373,38 @@ pub(crate) struct Me {
 
 impl Me {
     pub(in crate::kernel) fn new(owner: Player, host: PlayRef, this: This, card: Slot) -> Me {
-        Me { owner, host, this, card }
+        Me { owner, host, by: host.ix() as u8, stand: this as u8, card }
+    }
+
+    /// The same play, as one that the card of `by` repeats, or no card in play.
+    pub(in crate::kernel) fn repeated_by(self, by: Option<PlayRef>) -> Me {
+        Me { by: by.unwrap_or(self.host).ix() as u8, ..self }
+    }
+
+    /// `card` played where it lies, as the instructions of this play.
+    pub(in crate::kernel) fn follows(self, this: This, card: Slot) -> Me {
+        Me { by: self.by, ..Me::new(self.owner, self.host, this, card) }
+    }
+
+    /// The records that what this play sets up for a later turn hangs on: its own card's, and the index of the
+    /// one that repeats it, or its own again.
+    pub(in crate::kernel) fn hangs_on(self) -> (PlayRef, u8) {
+        (self.host, self.by)
+    }
+
+    /// Both handles, for `Hidden`.
+    pub(in crate::kernel) fn handles(&mut self) -> (&mut PlayRef, &mut u8) {
+        (&mut self.host, &mut self.by)
+    }
+
+    /// What "this" means in the instructions being followed.
+    pub(crate) fn this(self) -> This {
+        match self.stand & !Me::SPARES {
+            0 => This::InPlay,
+            1 => This::Gone,
+            2 => This::Supply,
+            _ => This::Aside,
+        }
     }
 
     pub(crate) fn owner(self) -> Player {
@@ -360,10 +418,31 @@ impl Me {
 
     /// The in-play card "this" is: `None` for a card played where it lies.
     pub(crate) fn in_play(self) -> Option<PlayRef> {
-        match self.this {
+        match self.this() {
             This::InPlay => Some(self.host),
+            This::Gone | This::Supply | This::Aside => None,
+        }
+    }
+
+    /// The record the played card had or has: `None` for a card played where it lies.
+    pub(in crate::kernel) fn record(self) -> Option<PlayRef> {
+        match self.this() {
+            This::InPlay | This::Gone => Some(self.host),
             This::Supply | This::Aside => None,
         }
+    }
+
+    const SPARES: u8 = 1 << 2;
+
+    /// Whether this play of an Attack leaves `p` unaffected (Moat, Lighthouse).
+    pub(in crate::kernel) fn spares(self, p: Player) -> bool {
+        self.stand & Me::SPARES != 0 && p == self.owner.other()
+    }
+
+    /// The other player is unaffected by this play, wherever its card goes. Every play, also of a card
+    /// played again, starts without it.
+    pub(in crate::kernel) fn spare_the_other(&mut self) {
+        self.stand |= Me::SPARES;
     }
 }
 
@@ -372,6 +451,10 @@ impl Me {
 pub(crate) enum This {
     /// The card in play: `Me::host`.
     InPlay,
+    /// The card had left play before this play of it began (a Mining Village trashed in its first
+    /// play by a Throne Room, a Specialist's Horse): moving "this" fails, and `Me::host` finds
+    /// nothing.
+    Gone,
     /// A Supply pile's top card, of kind `Me::card`, that Band of Misfits plays and leaves in the
     /// pile: moving "this" fails, and it is not in play (Dominion-Rules-DarkAges p.5).
     Supply,
@@ -405,7 +488,6 @@ where
     fn resume(self, h: Hook<'_, C>) {
         let Hook { s, steps, .. } = h;
         let attacker = self.attacker.owner;
-        let unaffected = |p: Player| s.zones.find(self.attacker.host).is_some_and(|r| r.unaffected(p));
         let mut left = self.left;
         let mut victim = attacker;
         let next = loop {
@@ -417,7 +499,7 @@ where
                 continue;
             }
             left &= !(1 << victim.index());
-            if !unaffected(victim) {
+            if !self.attacker.spares(victim) {
                 break Some(victim);
             }
         };
@@ -502,9 +584,9 @@ impl State {
         self.tokens[p.index()].debt
     }
 
-    /// Whether a reaction made `p` unaffected by the play `me`, which is still in play.
+    /// Whether a reaction or a Lighthouse left `p` unaffected by the play `me`.
     pub(crate) fn unaffected(&self, me: Me, p: Player) -> bool {
-        self.zones.find(me.host).is_some_and(|r| r.unaffected(p))
+        me.spares(p)
     }
 }
 
@@ -1007,6 +1089,16 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::MoveThis { me, to: Loc::Trash })
     }
 
+    /// Trashes the card of `play` from play, once its plays are over (Procession). `after` receives
+    /// `moved: 0` when it has left play since: a copy of its kind in play is another card.
+    pub(crate) fn trash_played(&mut self, play: PlayId) -> Did<'_, 'a, C> {
+        let (host, this) = match play.host() {
+            Some(host) => (host, This::InPlay),
+            None => (PlayRef::UNUSED, This::Aside),
+        };
+        self.step(Step::MoveThis { me: Me::new(play.owner, host, this, play.card), to: Loc::Trash })
+    }
+
     /// Hand to the Island mat, face up.
     pub(crate) fn hand_to_island_mat(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
         self.step(Step::ToMat { player: p, card, mat: Loc::IslandMat(p) })
@@ -1049,7 +1141,7 @@ impl<'a, C> Plan<'a, C> {
 
     /// `me`'s play keeps `group`, which holds a card.
     pub(crate) fn keep_group(&mut self, me: Me, group: Group) {
-        self.steps.defer_group(GroupEffect { group, card: me.card, host: me.host, done: true });
+        self.steps.defer_group(GroupEffect::new(group, me));
     }
 
     /// The top card of the group owner's deck, face down into `group` (Archive).
@@ -1211,14 +1303,20 @@ impl<'a, C> Plan<'a, C> {
     /// A Duration's later half: run `t` at the start of `me`'s owner's next turn. `me.host`
     /// stays in play until it has run.
     pub(crate) fn at_next_turn<L: Later<C> + Into<Frame>>(&mut self, me: Me, t: L) {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::NEXT_START, Some(t.into()));
+        self.steps.defer(me, When::StartOfTurn, Policy::NEXT_START, Some(t.into()));
+    }
+
+    /// `at_next_turn` of a play that set `card` aside in the group its card's plays share (Haven):
+    /// when the play loses `t`, that card stays set aside for the rest of the game.
+    pub(crate) fn at_next_turn_for<L: Later<C> + Into<Frame>>(&mut self, me: Me, t: L, card: Slot) {
+        self.steps.defer_for(me, When::StartOfTurn, Policy::NEXT_START, Some(t.into()), Some(card));
     }
 
     /// Keeps `me.host` in play until the start of `me`'s owner's next turn and does nothing
     /// else: the entry is never offered in a window, and it is used up when that turn starts
     /// (Outpost, Seaside2nd p.5).
     pub(crate) fn hold_until_next_turn(&mut self, me: Me) {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::HOLD, None);
+        self.steps.defer(me, When::StartOfTurn, Policy::HOLD, None);
     }
 
     /// Until `me`'s owner's next turn starts, run `t` after every `when` of another player that
@@ -1233,7 +1331,7 @@ impl<'a, C> Plan<'a, C> {
         L: Later<C> + EachTime + Into<Frame>,
     {
         debug_assert!(marks_counted(when), "the stack bound counts no marks at {when:?}");
-        self.steps.defer(me.owner, Some(me.host), when, Policy::OTHERS_EACH_TIME, Some(t.into()));
+        self.steps.defer(me, when, Policy::OTHERS_EACH_TIME, Some(t.into()));
     }
 
     /// Until `me`'s owner's next turn starts, run `t` for `me`'s owner after every gain of another
@@ -1247,14 +1345,14 @@ impl<'a, C> Plan<'a, C> {
     where
         L: Later<C> + EachTime + Into<Frame>,
     {
-        self.steps.defer(me.owner, Some(me.host), When::Gain, Policy::WATCH_OTHERS, Some(t.into()));
+        self.steps.defer(me, When::Gain, Policy::WATCH_OTHERS, Some(t.into()));
     }
 
     /// Until `me`'s owner's next turn starts, no Attack another player plays affects them, as if
     /// they had shown a Moat to each (Lighthouse, Guardian). An Attack played before is not
     /// touched. `me.host` stays in play until then. The card's `RUNS` row says `holds`.
     pub(crate) fn unaffected_until_next_turn(&mut self, me: Me) {
-        self.steps.defer(me.owner, Some(me.host), When::AttackPlayed, Policy::OTHERS_STANDING, None);
+        self.steps.defer(me, When::AttackPlayed, Policy::OTHERS_STANDING, None);
     }
 
     /// Until `me`'s owner's next turn starts, a play of another player that `t.wants` runs `t`
@@ -1265,7 +1363,7 @@ impl<'a, C> Plan<'a, C> {
     /// then. List `t` as `later`. The self-check's records tell the play by `asks_way` and `replaced`
     /// (`selfcheck.rs`), which know the first Action of a turn: another condition goes there.
     pub(crate) fn instead_for_others<L: Later<C> + Into<Frame>>(&mut self, me: Me, t: L) {
-        self.steps.defer(me.owner, Some(me.host), When::Instructions, Policy::OTHERS_STANDING, Some(t.into()));
+        self.steps.defer(me, When::Instructions, Policy::OTHERS_STANDING, Some(t.into()));
     }
 
     /// Run `t` for `me`'s owner at the next `when` of theirs that `t.wants`, in this turn or any
@@ -1273,7 +1371,7 @@ impl<'a, C> Plan<'a, C> {
     /// both answer the one event.
     #[expect(dead_code, reason = "for the card units that wait for it (Secluded Shrine, Abundance)")]
     pub(crate) fn next_time<L: Later<C> + Into<Frame>>(&mut self, me: Me, when: When, t: L) {
-        self.steps.defer(me.owner, Some(me.host), when, Policy::NEXT_TIME, Some(t.into()));
+        self.steps.defer(me, when, Policy::NEXT_TIME, Some(t.into()));
     }
 
     /// Run `t` at the start of each later turn of `me`'s owner, for the rest of the game; `me.host`
@@ -1283,14 +1381,14 @@ impl<'a, C> Plan<'a, C> {
     where
         L: Later<C> + EachTime + Into<Frame>,
     {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::EACH_TURN, Some(t.into()));
+        self.steps.defer(me, When::StartOfTurn, Policy::EACH_TURN, Some(t.into()));
     }
 
     /// A delayed effect for the rest of this turn, with no card kept in play: run `t` for
     /// `owner` each time `when` happens and `t.wants` it (Merchant, The River's Gift). It
     /// expires once this turn is over, after the `TurnEnd` window.
     pub(crate) fn this_turn<L: Later<C> + Into<Frame>>(&mut self, owner: Player, when: When, t: L) {
-        self.steps.defer(owner, None, when, Policy::THIS_TURN, Some(t.into()));
+        self.steps.defer_this_turn(owner, when, Policy::THIS_TURN, Some(t.into()));
     }
 
     /// For the rest of this turn, run `t` for `owner` after every `Gain`, `Trash` or `Discard` of
@@ -1308,37 +1406,66 @@ impl<'a, C> Plan<'a, C> {
         L: Later<C> + EachTime + Into<Frame>,
     {
         debug_assert!(marks_counted(when), "the stack bound counts no marks at {when:?}");
-        self.steps.defer(owner, None, when, Policy::EACH_TIME, Some(t.into()));
+        self.steps.defer_this_turn(owner, when, Policy::EACH_TIME, Some(t.into()));
+    }
+}
+
+/// What repeats a play, and whether the plays it adds keep what they set up for a later turn.
+///
+/// A card that was itself played where it lies (a Supply Throne Room that Band of Misfits played), or
+/// again after it had left play, is not in play: no card in play repeated the plays, so nothing keeps the played card, the Band
+/// of Misfits is discarded at that turn's Clean-up (Q-0020, answered B by the user), and the plays
+/// after the first lose what they set up for a later turn (the supplied page on the February 2025
+/// errata: a repeated Duration's later part is lost when the card that repeated it is not in play at
+/// the end of the turn; applying it here is a reading). This match is the one place both are
+/// decided.
+fn repeats(by: Option<Me>) -> (Option<PlayRef>, bool) {
+    match by.map(|m| (m.host, m.this())) {
+        Some((host, This::InPlay)) => (Some(host), true),
+        Some((_, This::Gone | This::Supply | This::Aside)) => (None, false),
+        None => (None, true),
     }
 }
 
 /// The steps that play a card: only for a card that declares `PlaysCards` (and the engine).
+///
+/// Which verb. A card that enters play, from wherever it lies: `play`. The card of a play again:
+/// `replay`. A card that stays where it lies: `play_supply`, `play_aside`. For the cards still to
+/// come:
+/// - Golem: `reveal_top`, then `play` of each from `Loc::Aside`. The second waits face up while the
+///   first resolves, and that one may use the open group: its unit gives the two a place of their
+///   own first;
+/// - Prince: `play` from `Loc::Waiting` of its group at the start of a turn, `by` itself;
+/// - Scepter: `replay` of a card still in play that was played this turn; its unit needs a pick
+///   that gives a `PlayId` of a card in play, which may have settled (`Zones::settle`);
+/// - Captain: `play_supply`. Necromancer: `play_supply`'s step with a word of its own in the log
+///   (`view::Play`), since its card lies in the trash;
+/// - Citadel, Daimyo, Flagship: `replay` of `Fired::play` in the `ActionResolved` window, `by`
+///   `None` for Citadel, which is no card in play.
 impl<'a, C: PlaysCards> Plan<'a, C> {
     /// Plays `card` from `from` `times` times in a row: one play each, each resolved completely
     /// before the next (Dominion2nd p.14). `by`: the card that plays it keeps the
     /// played card (`Zones::keep`), so it leaves play no earlier than that card (G2). A card that
-    /// plays another without staying for it (Vassal) passes `None`.
+    /// plays another without staying for it (Vassal) passes `None`. When `by` is not in play
+    /// itself, see `repeats`.
     ///
-    /// When `by` was itself played where it lies (a Supply Throne Room that Band of Misfits
-    /// played), no card in play repeated the plays: nothing keeps it, so the Band of
-    /// Misfits is discarded at that turn's Clean-up (Q-0020, answered B by the user), and the
-    /// plays after the first lose what they set up for a later turn (the supplied page on the
-    /// February 2025 errata: a repeated Duration's later part is lost when the card that
-    /// repeated it is not in play at the end of the turn; applying it here is a reading). This
-    /// match is the one place both are decided.
+    /// `from`: the hand, the discard pile, the trash, the open group (`Loc::Aside`), the top of the
+    /// deck (`Loc::Deck`), or the cards this hook looks at there (`Loc::DeckTop(owner, looked)`),
+    /// which the played card leaves. Nothing happens when the card is not there. `after` runs once
+    /// every play and its windows are over, with the play in `Outcome::play`.
     pub(crate) fn play(&mut self, owner: Player, card: Slot, from: Loc, by: Option<Me>, times: u8) -> Did<'_, 'a, C> {
-        let (by, repeats_last) = match by.map(|m| (m.host, m.this)) {
-            Some((host, This::InPlay)) => (Some(host), true),
-            Some((_, This::Supply | This::Aside)) => (None, false),
-            None => (None, true),
-        };
+        let (by, repeats_last) = repeats(by);
         self.step(Step::Play { owner, card, from, by, times, repeats_last })
     }
 
-    /// A second play of `target`, which must still be in play (Royal Carriage); `by` stays for
-    /// it.
-    pub(crate) fn replay(&mut self, target: PlayId, by: Me) -> Did<'_, 'a, C> {
-        self.step(Step::Replay { target: target.host, by: by.host })
+    /// Plays the card of `target` again, whether or not it is still in play: a card that needs it
+    /// there asks `PlayId::in_play` first (Royal Carriage). `by`: the card that repeats it and stays
+    /// for it, `None` when what repeats is no card (Citadel). In a window about the play, the
+    /// window opens again afterwards. A play that is over (`Outcome::play`; Specialist) gets a
+    /// window of its own again.
+    pub(crate) fn replay(&mut self, target: PlayId, by: Option<Me>) -> Did<'_, 'a, C> {
+        let (by, lasts) = repeats(by);
+        self.step(Step::Replay { target, by, lasts })
     }
 
     /// Band of Misfits and Overlord: plays the top card of `card`'s Supply pile and leaves it there, one play
