@@ -79,6 +79,8 @@ pub(super) struct NocturneRecord {
     lost: Option<Player>,
     /// The card the choice of the step takes from a hand to play it.
     picked: Option<CardId>,
+    /// The step's answer trades a Pixie for its Boon.
+    pixie: bool,
     /// A Cursed Village played where its own draws could not be counted, until the next decision
     /// of the turn.
     village: Option<Player>,
@@ -137,13 +139,25 @@ impl NocturneRecord {
     /// A choice made in `s`; `None` for one the run loop made inside a step.
     pub(super) fn see(&mut self, s: Option<&State>, d: Decision, c: Choice) {
         let p = d.subject;
+        if s.is_some() {
+            self.pixie = matches!((d.kind.asker, c), (Asker::Card(id::PIXIE), Choice::Card(_)));
+        }
         if c.is_token_move(d.kind) {
             return;
         }
         if let (Some(_), Choice::Card(card)) = (s, c) {
             let hand = match (d.kind.asker, d.kind.step) {
                 (Asker::Turn(Phase::Action), 0) => true,
-                (Asker::Card(by), 0) => [id::THRONE_ROOM, id::KINGS_COURT, id::SHOP, id::CONCLAVE].contains(&by),
+                (Asker::Card(by), 0) => [
+                    id::THRONE_ROOM,
+                    id::KINGS_COURT,
+                    id::CROWN,
+                    id::PROCESSION,
+                    id::SPECIALIST,
+                    id::SHOP,
+                    id::CONCLAVE,
+                ]
+                .contains(&by),
                 _ => false,
             };
             self.picked = hand.then_some(card);
@@ -217,12 +231,17 @@ impl NocturneRecord {
         }
     }
 
-    /// The first difference after the step from `before` to `s`, whose public log is `log`.
-    pub(super) fn differs(&mut self, before: &State, s: &State, d: Decision, log: &[Entry]) -> Option<String> {
+    /// The first difference after the step from `before` to `s`, whose public log is `log`. `other`:
+    /// the place in it of a play whose instructions do not run (`replaced`).
+    pub(super) fn differs(
+        &mut self,
+        before: &State,
+        s: &State,
+        (log, other): (&[Entry], Option<usize>),
+    ) -> Option<String> {
         if s.turn.number != before.turn.number {
             self.idols = 0;
         }
-        let pixie = matches!(d.kind.asker, Asker::Card(id::PIXIE));
         let (picked, mut first) = (self.picked.take(), true);
         for (i, e) in log.iter().enumerate() {
             match e {
@@ -252,11 +271,17 @@ impl NocturneRecord {
                         self.reacted = 0;
                     }
                     if [id::CURSED_VILLAGE, id::TRAGIC_HERO].contains(card) && !enchanted(before, *player) {
-                        self.drawing(before, *player, *card, &log[i + 1..], of_pick && !before.has_way());
+                        self.drawing(
+                            before,
+                            *player,
+                            *card,
+                            &log[i + 1..],
+                            of_pick && !before.has_way() && other != Some(i),
+                        );
                     }
                 }
                 Entry::Moved { verb: Verb::Trash | Verb::TrashThis, cards, .. }
-                    if pixie && cards.contains(&id::PIXIE) =>
+                    if self.pixie && cards.contains(&id::PIXIE) =>
                 {
                     self.received[0] += 2;
                 }
@@ -294,17 +319,21 @@ impl NocturneRecord {
         }
         let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
         if !matches!(asks, None | Some((Asker::Turn(Phase::Action | Phase::Treasure | Phase::Buy | Phase::Night), 0))) {
-            return None;
+            // What a trash by Procession sets off can take cards from the hand before the next check.
+            let gone = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::TrashThis, cards, .. } if cards.contains(&id::CURSED_VILLAGE));
+            self.village.take_if(|_| log.iter().any(gone));
+            // A Specialist asks as soon as the play is over, and what the copy it gains brings (a Hex) can
+            // take cards from the hand too.
+            let over = asks == Some((Asker::Card(id::SPECIALIST), 2));
+            return if over { self.village_stopped_short(s) } else { None };
         }
         self.last = [0; 2];
         if self.turned[0] != self.turned[1] || self.received[0] != self.received[1] {
             return Some(format!("Boons turned over (owed, shown) {:?} and received {:?}", self.turned, self.received));
         }
         let same_turn = s.turn.number == before.turn.number && s.result.is_none();
-        if let Some(p) = self.village.take().filter(|_| same_turn) {
-            if s.size(Loc::Hand(p)) < 6 && s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) > 0 {
-                return Some(format!("{} cards in hand after Cursed Village", s.size(Loc::Hand(p))));
-            }
+        if let Some(short) = self.village_stopped_short(s).filter(|_| same_turn) {
+            return Some(short);
         }
         let treasure = [id::COPPER, id::SILVER, id::GOLD]
             .iter()
@@ -316,5 +345,12 @@ impl NocturneRecord {
             }
         }
         None
+    }
+
+    /// The latest Cursed Village is over with fewer than six cards in hand and some left to draw.
+    fn village_stopped_short(&mut self, s: &State) -> Option<String> {
+        let p = self.village.take()?;
+        let (hand, left) = (s.size(Loc::Hand(p)), s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)));
+        (hand < 6 && left > 0).then(|| format!("{hand} cards in hand after Cursed Village"))
     }
 }

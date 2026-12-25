@@ -276,7 +276,8 @@ impl KingdomRule for ListedKingdoms {
 
 /// The kingdom cards a game of the batch environment can have today: each one alone makes a
 /// kingdom that setup accepts and whose observations a row can say (`encode::check_setup`, which
-/// refuses Druid, Werewolf and the cards on a mat or set aside).
+/// refuses Druid, Werewolf and the cards on a mat or set aside). A Liaison is none of them: a game
+/// with one has an Ally, which a kingdom of piles alone does not name.
 pub fn accepted_kingdom_cards() -> Vec<CardId> {
     (0..CARD_COUNT as u16)
         .filter_map(|n| match Choice::from_index(Choice::FIRST_CARD + n) {
@@ -674,7 +675,7 @@ pub mod check {
     use crate::chance::{Chance, DrawEvent, DrawPick, FateDeck, Rng};
     use crate::decision::{Choice, Decision};
     use crate::encode::{self, Decoded, Kinds};
-    use crate::ids::{id, info, CardId, Class, Player};
+    use crate::ids::{id, info, CardId, Class, Player, Types};
     use crate::observe::{Observation, Zone};
     use crate::selfcheck::{self, choose, random_kingdom_of, random_kingdom_with, split_pool, with_ways, Agent};
     use crate::setup::{Kingdom, KingdomRule, SetupError, UniformKingdom};
@@ -785,6 +786,12 @@ pub mod check {
             let SetupError::NotEncoded { card, .. } = e else { panic!("a refusal that names no card: {e:?}") };
             let before = pool.len();
             pool.retain(|&n| n != card.name());
+            let has =
+                |pool: &[&str], t: Types| pool.iter().any(|n| CardId::by_name(n).is_some_and(|c| info(c).types.has(t)));
+            if !has(&pool, Types::LIAISON) {
+                // An Ally is in a game only with a Liaison.
+                pool.retain(|&n| !has(&[n], Types::ALLY));
+            }
             assert!(pool.len() < before, "{e:?} names a card outside the pool");
             refused.push(e);
         }
@@ -1891,18 +1898,26 @@ mod tests {
         left_out.sort_unstable();
         let want = [
             "Archive",
+            "Asceticism",
             "Bishop",
             "Bridge",
             "Chariot Race",
             "Collection",
+            "Crown",
             "Crypt",
+            "Crystal Ball",
+            "Cultist",
             "Cursed Village",
+            "Dame Anna",
             "Den of Sin",
             "Desperation",
             "Dominate",
             "Druid",
+            "Enchantress",
             "Fool",
+            "Galleria",
             "Gear",
+            "Groundskeeper",
             "Haggler",
             "Haven",
             "Highway",
@@ -1911,18 +1926,24 @@ mod tests {
             "Inventor",
             "Investment",
             "Island",
+            "Lighthouse",
             "Monument",
             "Native Village",
             "Obelisk",
             "Patrician",
+            "Priest",
+            "Procession",
             "Ritual",
             "Sacrifice",
             "Salt the Earth",
             "Settlers",
             "Skulk",
+            "Specialist",
+            "Swamp Hag",
             "Tiara",
             "Tomb",
             "Tracker",
+            "Trappers' Lodge",
             "Travelling Fair",
             "Tunnel",
             "Watchtower",
@@ -2302,7 +2323,7 @@ mod tests {
             assert_eq!(e.reset(&mut a.buffers()), Ok(()), "832 cards");
         }
         let _more = ExtraCards::add(547);
-        let what = "cards in the game that a row of encoding version 7 can encode";
+        let what = "cards in the game that a row of encoding version 8 can encode";
         assert_eq!(
             e.reset(&mut a.buffers()),
             Err(BatchError::Setup { game: 0, error: SetupError::Capacity { what, need: 833, max: 832 } }),

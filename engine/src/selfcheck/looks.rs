@@ -51,6 +51,12 @@ fn pile(s: &State, p: Player) -> u16 {
 }
 
 impl LooksRecord {
+    /// A record whose Raze has looked at `n` cards and not yet taken one.
+    #[cfg(test)]
+    pub(super) fn taking(n: u16) -> LooksRecord {
+        LooksRecord { taking: Some(n), ..LooksRecord::default() }
+    }
+
     /// The first difference after the choice `c` of `d`, made in `before`, led to `s` through the
     /// answers `autos`.
     pub(super) fn stepped(
@@ -153,9 +159,9 @@ impl LooksRecord {
 
         // Raze's trash: the choice's own, or the one the engine made with no card in hand.
         let razed = match (d.kind.asker, d.kind.step, c) {
-            (Asker::Card(id::RAZE), 0, Choice::Mode(0)) | (Asker::Card(id::RAZE), 1, Choice::Card(_)) => {
-                Some(cost(trashed(None)))
-            }
+            // A Raze played where it lies trashes nothing, though Procession may trash another card.
+            (Asker::Card(id::RAZE), 0, Choice::Mode(0)) => Some(cost(trashed(Some(id::RAZE)))),
+            (Asker::Card(id::RAZE), 1, Choice::Card(_)) => Some(cost(trashed(None))),
             _ => None,
         };
         // A trash the engine chose itself, with one card or none in hand.
@@ -190,7 +196,7 @@ impl LooksRecord {
                 }
             }
             let can = u16::from(coins).min(can);
-            let running = |f: &Frame| matches!(f, Frame::Card(f) if f.card_id() == id::RAZE);
+            let running = |f: &Frame| f.card() == Some(id::RAZE);
             if let Some(n) = looked {
                 self.raze = None;
                 self.taking = Some(n);
@@ -211,6 +217,8 @@ impl LooksRecord {
         if let Some(n) = took.then(|| self.taking.take()).flatten() {
             let acts: Vec<_> = log.iter().filter_map(by_player).collect();
             let from = acts.iter().rposition(|a| a.0 == Verb::Look).unwrap_or(0);
+            let mut before_take = acts[from..].iter().take_while(|a| a.0 != Verb::Draw);
+            let early = before_take.any(|a| matches!(a.0, Verb::Discard | Verb::DiscardTogether));
             // The log in order holds one entry for each card drawn.
             let mut after = acts[from..].iter().skip_while(|a| a.0 != Verb::Draw).peekable();
             let mut taken = 0;
@@ -219,7 +227,9 @@ impl LooksRecord {
             }
             let discarded =
                 after.next().filter(|a| matches!(a.0, Verb::Discard | Verb::DiscardTogether)).map_or(0, |a| a.1);
-            if (taken, discarded) != (1, n - 1) {
+            // With no other card to discard, a First Mate's draws up to six follow the take at once.
+            let mate = n == 1 && taken > 1 && super::mate_left(before, s) && s.size(Loc::Hand(player)) <= 6;
+            if early || (taken, discarded) != (1, n - 1) && !(mate && discarded == 0) {
                 wrong = Some(format!("Raze took {taken} and discarded {discarded} of the {n} cards it looked at"));
             }
         }

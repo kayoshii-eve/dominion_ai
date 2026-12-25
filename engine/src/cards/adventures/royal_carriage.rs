@@ -30,7 +30,7 @@ fn play(h: Hook<'_, RoyalCarriage>, me: Me) {
 /// by the Way and moved itself to the mat in its replay can no longer be the target of one.
 fn call(h: Hook<'_, RoyalCarriage>, f: Fired) {
     if let (Some(target), Some(me)) = (f.play, f.me) {
-        h.plan().replay(target, me);
+        h.plan().replay(target, Some(me));
     }
 }
 

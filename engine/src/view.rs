@@ -165,7 +165,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::TopToWaiting(_) => (Verb::GroupAside, Count),
         Move::SelectedToWaiting(Loc::InPlay(_), ..) => (Verb::SetAsidePlayed, All),
         Move::SelectedToWaiting(..) => (Verb::GroupAside, Count),
-        Move::StrandGroup(_) => (Verb::Stranded, Count),
+        Move::StrandOne(..) | Move::StrandGroup(_) => (Verb::Stranded, Count),
         Move::LookMat(_) | Move::LookWaiting(..) => (Verb::LookFaceDown, Count),
     }
 }
@@ -223,6 +223,9 @@ enum Act {
         player: Player,
         artifact: Artifact,
     },
+    TurnedUp {
+        card: CardId,
+    },
 }
 
 /// How a card was played. Every play is public, so every viewer sees it in full.
@@ -272,6 +275,9 @@ pub enum Entry {
     /// `player` took an Artifact they did not hold, from the other player when they held it.
     /// Public.
     Took { player: Player, artifact: Artifact },
+    /// The next card of a shuffled Supply pile (Ruins, Knights), turned up when the one above it left,
+    /// or at setup. Public.
+    TurnedUp { card: CardId },
 }
 
 /// The acts of a game in full, in the order the engine performed them, kept while a `Chance`
@@ -280,6 +286,8 @@ pub enum Entry {
 #[derive(Clone, Default, Debug)]
 pub struct Journal {
     acts: Vec<Act>,
+    /// A card a move has turned up on a Supply pile: its act follows the move's.
+    turned: Option<CardId>,
     /// How many of the acts came before the latest turn began.
     before_turn: usize,
     /// Keeps no act that moves a card (`Journal::of_plays`).
@@ -375,6 +383,17 @@ impl Journal {
             knows = [true; Player::COUNT];
         }
         self.acts.push(Act::Moved { player: owner, verb, sight, knows, count: out.moved, cards, top, pile: changed });
+        self.acts.extend(self.turned.take().map(|card| Act::TurnedUp { card }));
+    }
+
+    /// `card` is turned up on its Supply pile, by a move whose own act comes next (`moved`).
+    pub(crate) fn turned_up(&mut self, card: CardId) {
+        self.turned = Some(card);
+    }
+
+    /// Setup has laid a shuffled pile: the card turned up on it belongs to no move.
+    pub(crate) fn pile_laid(&mut self) {
+        self.acts.extend(self.turned.take().map(|card| Act::TurnedUp { card }));
     }
 
     pub(crate) fn fate(&mut self, deck: FateDeck, index: u8) {
@@ -580,7 +599,8 @@ fn sort_moved(entries: &mut [Entry]) {
         | Entry::Bought { .. }
         | Entry::Received { .. }
         | Entry::State { .. }
-        | Entry::Took { .. } => (false, 0, 0),
+        | Entry::Took { .. }
+        | Entry::TurnedUp { .. } => (false, 0, 0),
     });
 }
 
@@ -638,6 +658,7 @@ fn seen(a: &Act, viewer: Player) -> Option<Entry> {
         &Act::Received { player, fate } => Entry::Received { player, fate },
         &Act::State { player, state, taken } => Entry::State { player, state, taken },
         &Act::Took { player, artifact } => Entry::Took { player, artifact },
+        &Act::TurnedUp { card } => Entry::TurnedUp { card },
     })
 }
 
@@ -784,7 +805,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 52;
+    const MOVES: usize = 53;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -837,6 +858,7 @@ mod tests {
             Move::SelectedToWaiting(..) => 43,
             Move::ReturnGroup(_) => 44,
             Move::StrandGroup(_) => 45,
+            Move::StrandOne(..) => 52,
             Move::ShownToHand(..) => 46,
             Move::DiscardToHand(_, true) => 47,
             Move::DiscardToHand(_, false) => 48,
@@ -913,6 +935,7 @@ mod tests {
             Move::SelectedToWaiting(L::InPlay(P0), Default::default(), Group::haven(P0)),
             Move::ReturnGroup(Group::haven(P0)),
             Move::StrandGroup(Group::haven(P0)),
+            Move::StrandOne(k, Group::haven(P0)),
             Move::LookMat(L::VillageMat(P0)),
             Move::LookWaiting(k, Group::haven(P0)),
             Move::AsideToHand(k),

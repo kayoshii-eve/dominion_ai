@@ -50,6 +50,8 @@ enum Answer {
     Trash(Player, CardId),
     Deck(Player, CardId),
     Tunnel(Player),
+    /// A Favor puts the gained card onto the deck (Trappers' Lodge); `FavorRecord` follows it.
+    Lodge(Player),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -62,9 +64,9 @@ pub(super) struct MovedRecord {
     /// Tunnels each player discarded since then, less the questions about one and those shuffled into
     /// the deck, which are lost.
     unasked: [i64; Player::COUNT],
-    /// The turn, and its coins by the count of the cards Vault or Storeroom discarded, once the
+    /// The turn, its coins, and those for the cards Vault or Storeroom discarded, which come once the
     /// windows of those cards have asked; last, the discard windows open under them.
-    coins: Option<(u16, u16, usize)>,
+    coins: Option<(u16, (u16, u16), usize)>,
 }
 
 fn is(e: Option<&Entry>, p: Player, v: Verb, c: CardId) -> bool {
@@ -99,12 +101,8 @@ impl MovedRecord {
 
     /// A token moved, which can be in a window of the discard and moves a coin too.
     pub(super) fn token(&mut self, s: &State, c: Choice) {
-        if let Some((_, want, _)) = &mut self.coins {
-            match c {
-                Choice::SPEND_COFFERS => *want += super::coins_due(s, 1),
-                Choice::PAY_DEBT => *want -= 1,
-                _ => {}
-            }
+        if let Some((_, (has, _), _)) = &mut self.coins {
+            *has = super::after_token(s, c, *has);
         }
     }
 
@@ -122,6 +120,7 @@ impl MovedRecord {
                 let Some(card) = about(s) else { return };
                 self.answer = Some(Answer::Deck(p, card));
             }
+            (Asker::Turn(_), 1, Choice::Card(id::TRAPPERS_LODGE)) => self.answer = Some(Answer::Lodge(p)),
             (Asker::Turn(_), 1, _) if s.legal().contains(Choice::Card(id::TUNNEL)) => {
                 self.unasked[p.index()] -= 1;
                 self.counts.tunnels += 1;
@@ -184,8 +183,9 @@ impl MovedRecord {
             for (i, e) in log.iter().enumerate() {
                 match e {
                     Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } if *player == p => {
-                        // Nothing comes before the question.
-                        if held && !(i + 1 == log.len() && offers(p, id::WATCHTOWER)) {
+                        // Nothing comes before the question but the next card of the pile.
+                        let next = log[i + 1..].iter().all(|e| matches!(e, Entry::TurnedUp { .. }));
+                        if held && !(next && offers(p, id::WATCHTOWER)) {
                             return Some(format!(
                                 "{p:?} gained {cards:?} and is not asked for the Watchtower held: {log:?}"
                             ));
@@ -214,7 +214,7 @@ impl MovedRecord {
     fn answered(&mut self, before: &State, s: &State, logs: &[Vec<Entry>; Player::COUNT]) -> Option<String> {
         let answer = self.answer.take();
         let log = match answer {
-            Some(Answer::Trash(p, _) | Answer::Deck(p, _) | Answer::Tunnel(p)) => &logs[p.index()],
+            Some(Answer::Trash(p, _) | Answer::Deck(p, _) | Answer::Tunnel(p) | Answer::Lodge(p)) => &logs[p.index()],
             None => &logs[0],
         };
         let wrong = |what: &str| Some(format!("{what}: {answer:?}, {log:?}"));
@@ -253,8 +253,9 @@ impl MovedRecord {
                     due.0 = 1;
                     self.counts.decked += 1;
                     // A gained Inn shuffles the deck in the same step when its player has nothing to
-                    // show for it, and the log says nothing of that (Q-0193).
-                    let shuffled = c == id::INN && s.known_top(p, apart).is_none();
+                    // show for it, and the log says nothing of that (Q-0193): the deck has one card more.
+                    let deck = |s: &State| s.size(Loc::Deck(p));
+                    let shuffled = c == id::INN && s.known_top(p, apart).is_none() && deck(s) == deck(before) + 1;
                     if !is(log.first(), p, Verb::TakeMoved, c) || log.len() == 1 && !top(s) && !shuffled {
                         return wrong("a gained card not put on the deck");
                     }
@@ -275,6 +276,8 @@ impl MovedRecord {
                     return wrong("a Tunnel shown for no Gold");
                 }
             }
+            // A card gained onto the deck stays there.
+            Some(Answer::Lodge(_)) => due.0 = moves.min(1),
             None => {}
         }
         if (moves, shows) != due {
@@ -286,8 +289,9 @@ impl MovedRecord {
     /// A coin for each card discarded comes after the windows of the discard.
     fn paid(&mut self, before: &State, s: &State, d: Decision, log: &[Entry]) -> Option<String> {
         let p = before.turn.player;
-        if let Some((turn, want, _)) = self.coins.filter(|c| !super::asks_above(s, When::Discard, c.2)) {
+        if let Some((turn, (had, due), _)) = self.coins.filter(|c| !super::asks_above(s, When::Discard, c.2)) {
             self.coins = None;
+            let want = had + super::coins_due(before, due + second_coins(before, s));
             let has = s.turn.coins;
             return (turn == s.turn.number && has != want)
                 .then(|| format!("{has} coins after the windows of a discard, {want} by its count"));
@@ -300,7 +304,7 @@ impl MovedRecord {
                 _ => None,
             });
             let outer = super::outer_windows(before, s, When::Discard);
-            self.coins = count.map(|n| (before.turn.number, before.turn.coins + super::coins_due(before, n), outer));
+            self.coins = count.map(|n| (before.turn.number, (before.turn.coins, n), outer));
         }
         None
     }
@@ -345,6 +349,20 @@ impl MovedRecord {
             }
         }
     }
+}
+
+/// The coins a card around the discard gives as it follows its instructions again (Reckless) in the
+/// step from `before` to `s`, before it asks anything (`docs/rules/cards/plunder.md`).
+fn second_coins(before: &State, s: &State) -> u16 {
+    let to_follow = |s: &State, c: CardId| {
+        let times = |f: &Frame| match *f {
+            Frame::Engine(EngineFrame::Playing { me, follow, .. }) if s.id(me.card()) == c => u16::from(follow),
+            _ => 0,
+        };
+        s.stack.as_slice().iter().map(times).sum::<u16>()
+    };
+    let gives = [(id::SHOP, 1), (id::COURIER, 1), (id::VASSAL, 2)];
+    gives.iter().map(|&(c, n)| n * to_follow(before, c).saturating_sub(to_follow(s, c))).sum()
 }
 
 /// The Tunnels of `p` the log trashes.

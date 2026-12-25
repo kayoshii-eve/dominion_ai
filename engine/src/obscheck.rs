@@ -193,7 +193,8 @@ fn cap(turn_cap: u16) -> u64 {
 }
 
 /// The observation's readers account for every card of the game: for each kind, the cards
-/// `known` places in some zone, Way of the Mouse's card and the cards under the Estate tokens,
+/// `known` places in some zone, Way of the Mouse's card and the cards under the Estate tokens, the
+/// Ruins that nobody has seen,
 /// and the cards `unknown` leaves unplaced add up to the census,
 /// and the unplaced cards fill exactly the places of the other player's hand, deck, discard pile
 /// and face-down mat and set-aside cards that `size` counts and `known` does not. A reader that encodes an observation sees one
@@ -217,12 +218,15 @@ fn accounts_for_every_card(s: &State, obs: &Observation, totals: &Counts) -> Res
         ]);
     }
     let mut unplaced = 0u16;
+    let sure = s.zones.surely_in_supply();
     for k in s.kinds.slots() {
         let c = s.id(k);
+        // The copies of a Ruins that can lie face down in the pile, or were never dealt to it.
+        let in_doubt = u16::from(s.count(Loc::Supply, k) - sure.get(k));
         let tokens = [Player::P0, Player::P1].iter().filter(|&&p| obs.inherited(p) == Some(Some(c))).count() as u16;
         let placed: u16 =
             zones.iter().map(|&z| u16::from(obs.known(z, c))).sum::<u16>() + u16::from(obs.mouse() == Some(c)) + tokens;
-        if placed + u16::from(obs.unknown(c)) != u16::from(totals.get(k)) {
+        if placed + in_doubt + u16::from(obs.unknown(c)) != u16::from(totals.get(k)) {
             return Err(format!(
                 "P{} observes {placed} {} placed and {} unplaced of {}",
                 v.index(),
@@ -559,7 +563,14 @@ fn visible(s: &State, viewer: Player) -> Visible {
     for at in [Loc::Supply, Loc::Trash] {
         public.extend(s.kinds.slots().map(|k| s.zones.count(at, k)));
     }
-    public.extend(s.zones.columns().flatten().map(|k| k.index() as u8));
+    for column in s.zones.columns() {
+        // Over cards that lie face down only the top one is public by where it lies. What was public
+        // before lies under it in both worlds, so a card that the engine knows too early differs.
+        let shuffled = column.last().is_some_and(|&k| s.zones.face_down(k).0 > 0);
+        let shown = if shuffled { &column[column.len() - 1..] } else { column };
+        public.extend(shown.iter().map(|k| k.index() as u8));
+    }
+    public.extend(s.kinds.slots().map(|k| s.zones.face_down(k).0));
     public.extend(s.zones.play_order().map(|(_, k)| k.index() as u8));
     let mut own: Vec<u8> = [Loc::Hand(viewer), Loc::Discard(viewer), Loc::VillageMat(viewer), Loc::Stranded(viewer)]
         .into_iter()
@@ -636,12 +647,19 @@ fn visible(s: &State, viewer: Player) -> Visible {
 /// the pending effects, the landscapes, the Boons and Hexes, the result. Each changes only
 /// through public events, so two worlds whose zones look the same to the viewer agree on every
 /// one; a difference is a hidden card read into a public field, which the observation copies.
-fn counter_differing(a: &State, b: &State) -> Option<&'static str> {
+/// One field of the pending effects is no public one: which card a Haven of the other player holds.
+/// It is taken out, and how many effects and shares there are is compared as it is.
+fn counter_differing(a: &State, b: &State, viewer: Player) -> Option<&'static str> {
+    let [pending_a, pending_b] = [a, b].map(|s| {
+        let mut pending = s.pending;
+        pending.hide_aside(viewer.other());
+        pending
+    });
     [
         ("turn", a.turn != b.turn),
         ("extra", a.extra != b.extra),
         ("tokens", a.tokens != b.tokens),
-        ("pending", a.pending != b.pending),
+        ("pending", pending_a != pending_b),
         ("landscapes", a.landscapes != b.landscapes),
         ("fate", a.fate != b.fate),
         ("result", a.result != b.result),
@@ -654,28 +672,36 @@ fn counter_differing(a: &State, b: &State) -> Option<&'static str> {
 /// so the viewer's own history is the same in both; the other player's deck cards come from the
 /// world's own stream, so their hand and deck differ; the card shown on top of the other
 /// player's discard pile is the lowest kind discarded, so that a pair that differs only in
-/// hidden cards often shows the same top and stays comparable.
+/// hidden cards often shows the same top and stays comparable. In half of the pairs the cards turned
+/// up on a shuffled pile come from the world's own stream too: those worlds differ in what lies under
+/// the top, and the viewer may tell them apart only when it is turned up.
 #[derive(Clone)]
 struct WorldChance {
     viewer: Player,
     shared: Rng,
     own: Rng,
+    piles_differ: bool,
 }
 
 impl WorldChance {
     /// The chances of the two worlds of a pair, seeded from `agent`.
     fn pair(viewer: Player, agent: &mut Rng) -> (WorldChance, WorldChance) {
-        let shared = Rng::new(agent.next_u64());
-        let a = WorldChance { viewer, shared, own: Rng::new(agent.next_u64()) };
-        let b = WorldChance { viewer, shared, own: Rng::new(agent.next_u64()) };
-        (a, b)
+        let seed = agent.next_u64();
+        let mut world = || WorldChance {
+            viewer,
+            shared: Rng::new(seed),
+            own: Rng::new(agent.next_u64()),
+            piles_differ: seed & 1 == 1,
+        };
+        (world(), world())
     }
 }
 
 impl Chance for WorldChance {
     fn card(&mut self, ev: &DrawEvent<'_>) -> DrawPick {
         match (ev.player == self.viewer, ev.kind) {
-            (true, _) => self.shared.card(ev),
+            (_, DrawKind::Pile) if self.piles_differ => self.own.card(ev),
+            (true, _) | (_, DrawKind::Pile) => self.shared.card(ev),
             (false, DrawKind::Top) => ev.nth(0),
             (false, DrawKind::Deck) => self.own.card(ev),
         }
@@ -1022,7 +1048,7 @@ fn followed(shown: &[Shown]) -> Vec<(Place, Option<usize>)> {
             PLAY | PLAY_AGAIN => Place::InPlay,
             REVEALED => Place::TurnedUp,
             LOOKED_WAITING => Place::Waiting,
-            "discard face up" | TOP | TOGETHER => Place::Discard,
+            FACE_UP | IN_PILE | TOP | TOGETHER => Place::Discard,
             PLAY_SUPPLY | PLAY_ASIDE => Place::PlayCounts,
             _ => Place::Rest,
         };
@@ -1102,16 +1128,16 @@ fn left_the_hand(e: Option<Shown>, before: &State, after: &State) -> Option<Show
     each_shown.then_some(Shown { verb: LEFT_HAND, player: e.player, cards, moved: 0, at: None })
 }
 
-/// The last card of an open group, put back onto the deck when each card before it was shown
-/// leaving: the group lies face up, so everybody knows which card is on top now. Of several put
-/// back, the order is the owner's to know, and `unshown` tells of the first. Read from the cards
-/// that lay there, not from what the step says it shows.
-fn last_put_back(st: Step, before: &State, after: &State, unshown: &[bool; 2]) -> Option<Shown> {
+/// A card of an open group put back onto the deck when the group holds one kind and each card
+/// before it was shown leaving: the group lies face up, so everybody knows which card is on top now.
+/// Of several kinds put back, the order is the owner's to know, and `unshown` tells of the first.
+/// Read from the cards that lay there, not from what the step says it shows.
+fn put_back_openly(st: Step, before: &State, after: &State, unshown: &[bool; 2]) -> Option<Shown> {
     let Step::AsideToDeck { player, .. } = st else { return None };
     let (group, at) = (Loc::Aside(player), before.zones.size(Loc::Deck(player)));
-    let last = before.zones.size(group) == 1 && !unshown[player.index()];
+    let open = all(before, group).iter().count() == 1 && !unshown[player.index()];
     let cards = arrived(after, before, group);
-    (last && cards.total() == 1).then_some(Shown { verb: PUT_BACK, player, cards, moved: 0, at: Some(at) })
+    (open && cards.total() == 1).then_some(Shown { verb: PUT_BACK, player, cards, moved: 0, at: Some(at) })
 }
 
 /// The groups of waiting cards that a step took cards from.
@@ -1135,7 +1161,7 @@ fn group_emptied(e: Option<Shown>, before: &State, after: &State, unshown: &mut 
     let gone = arrived(after, before, Loc::Aside(player));
     let shows = |e: &Shown| {
         e.player == player
-            && matches!(e.verb, "discard face up" | "trash" | "reveal into the hand" | PUT_BACK)
+            && matches!(e.verb, FACE_UP | "trash" | "reveal into the hand" | PUT_BACK)
             && gone.iter().all(|(k, n)| e.cards.get(k) >= n)
     };
     let unshown = &mut unshown[player.index()];
@@ -1268,7 +1294,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         // Each card of the set is shown.
         Step::DiscardShown { from } => {
             let player = from.owner()?;
-            ("discard face up", player, *before.zones.selected(player))
+            (FACE_UP, player, *before.zones.selected(player))
         }
         // Public: which Boon left the deck.
         Step::TurnBoon => {
@@ -1285,9 +1311,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::Discard { player, .. }
         | Step::DiscardFromDeck { player, .. }
         | Step::DiscardFromTop { player, .. }
-        | Step::DiscardAside { player, .. } => {
-            ("discard face up", player, arrived(before, after, Loc::Discard(player)))
-        }
+        | Step::DiscardAside { player, .. } => (FACE_UP, player, arrived(before, after, Loc::Discard(player))),
         Step::DeckToDiscard { player } => {
             let moved = before.zones.size(Loc::Deck(player));
             let cards = Counts::default();
@@ -1301,13 +1325,11 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::SetAside { player, .. } => ("set aside", player, arrived(before, after, Loc::Aside(player))),
         Step::HandToTavern { player, .. } => ("to the mat", player, arrived(before, after, Loc::Tavern(player))),
         Step::Play { owner, card, from, .. } => {
+            let from = if let Loc::DeckTop(p, _) = from { Loc::Deck(p) } else { from };
             let entered = before.zones.size(from) > after.zones.size(from);
             (PLAY, owner, if entered { one(card) } else { Counts::default() })
         }
-        Step::Replay { target, .. } => {
-            let owner = target.and_then(|r| before.zones.find(r))?.owner();
-            (PLAY_AGAIN, owner, played_in_place(before, after))
-        }
+        Step::Replay { target, .. } => (PLAY_AGAIN, target.owner(), played_in_place(before, after)),
         Step::PlaySupply { me, .. } => (PLAY_SUPPLY, me.owner(), played_in_place(before, after)),
         Step::PlayAside { me, card: _ } => (PLAY_ASIDE, me.owner(), played_in_place(before, after)),
         Step::Inherit { player, card: Some(k) } => {
@@ -1507,10 +1529,9 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
                     let e = shown_by(st, &before, s).filter(|_| may_show(st, by, &before));
-                    let e = e.or_else(|| last_put_back(st, &before, s, &unshown));
-                    face_up = e.filter(|e| e.verb == "discard face up");
-                    open =
-                        e.filter(|e| matches!(e.verb, REVEALED | "discard face up" | "trash" | "reveal into the hand"));
+                    let e = e.or_else(|| put_back_openly(st, &before, s, &unshown));
+                    face_up = e.filter(|e| e.verb == FACE_UP);
+                    open = e.filter(|e| matches!(e.verb, REVEALED | FACE_UP | "trash" | "reveal into the hand"));
                     gone = [0, 1].map(|p| {
                         let (was, now) = (&before.zones.own[p].deck, &s.zones.own[p].deck);
                         if let Some((_, n)) = looked_at(st).filter(|(q, _)| q.index() == p) {
@@ -1705,15 +1726,16 @@ const TAKEN_OPENLY: &str = "taken from the deck face up";
 /// lowest position it touched.
 const PUT_ON_DECK: &str = "put onto the deck";
 
-/// The last card of the open group, put back onto the deck alone (`last_put_back`), with its
-/// position.
+/// A card of the open group put back onto the deck when no order is to hide (`put_back_openly`),
+/// with its position.
 const PUT_BACK: &str = "put back from the open group";
 
 /// The marker `step_seen` puts where a player's open group ends, each of its cards shown again by
 /// the act that took it out.
 const GROUP_SHOWN_OUT: &str = "the open group shown out";
 
-/// Where it ends otherwise: Famine shuffles cards of it back, or several go back onto the deck.
+/// Where it ends otherwise: Famine shuffles cards of it back, or several kinds go back onto the
+/// deck.
 const GROUP_GONE: &str = "the open group gone";
 
 /// The marker `step_seen` puts where a card left a discard pile, but for a shuffle.
@@ -1796,6 +1818,12 @@ const SHUFFLED_BACK: &str = "shuffle back into the deck";
 /// The cards a player turned up from the deck (`Step::RevealTop`).
 const REVEALED: &str = "reveal from the deck";
 
+/// A card discarded in sight of both.
+const FACE_UP: &str = "discard face up";
+
+/// All the cards of a discard pile that a step showed there (`in_one_pile`).
+const IN_PILE: &str = "shown and in the discard pile";
+
 /// Several cards discarded at once: the number shows, and one card on top (`TOP`).
 const TOGETHER: &str = "discard together";
 
@@ -1837,6 +1865,57 @@ fn forgotten_by_famine(read: &Read) -> Read {
         shown[j].cards = Counts::default();
     }
     Read { answer: read.answer, shown }
+}
+
+/// Both reads without their answer when `lasting` drops the answer of either: the worlds took the
+/// same decision, and one world's shuffle would leave that answer in the other read alone.
+fn answers_forgotten_together(reads: [&Read; 2]) -> [Read; 2] {
+    let forgotten = reads.iter().any(|r| r.answer.is_some() && lasting(r).answer.is_none());
+    reads.map(|r| Read { answer: r.answer.filter(|a| !(forgotten && a.plays_of.is_some())), ..r.clone() })
+}
+
+/// `read` with the cards that each player discarded face up, and those seen on top after a discard
+/// of cards at once, one or more, taken together as the cards of that pile. The pile keeps which
+/// cards are known to lie in it and not how each came there: a victim of Sir Michael discards from
+/// the hand, one card of it on top, and then two shown from the deck, and the card on top can have
+/// changed places with one of those. Only when all of them still lie in the pile and its marks hold
+/// every one, counted; else the acts of that player stay as they are.
+fn in_one_pile(read: &Read, s: &State, viewer: Player) -> Read {
+    let places = places(&read.shown);
+    let mut rest: Vec<Option<Shown>> = read.shown.iter().copied().map(Some).collect();
+    for p in [Player::P0, Player::P1] {
+        let of_together = |j: usize| {
+            let before = j.checked_sub(1).map(|i| read.shown[i]);
+            before.is_some_and(|e| e.verb == TOGETHER && e.player == p)
+        };
+        let its = |j: usize| match read.shown[j] {
+            Shown { verb: FACE_UP, player, .. } => player == p,
+            Shown { verb: TOP, player, .. } => player == p && of_together(j),
+            _ => false,
+        };
+        let its: Vec<usize> = (0..read.shown.len()).filter(|&j| its(j)).collect();
+        let cards = its.iter().flat_map(|&j| read.shown[j].cards.iter());
+        let cards = cards.fold(Counts::default(), |all, (k, n)| all.with(k, all.get(k) + n));
+        let left = read.shown.iter().any(|e| e.verb == LEFT_PILE && e.player == p);
+        let lie = !left && its.iter().all(|&j| places[j] == Place::Discard);
+        let o = &s.zones.own[p.index()];
+        let marks = if p == viewer { &o.discard } else { &o.discard_seen };
+        if !its.is_empty() && lie && cards.iter().all(|(k, n)| marks.get(k) >= n) {
+            its.iter().for_each(|&j| rest[j] = None);
+            rest.push(Some(Shown { cards, ..Shown::mark(IN_PILE, p) }));
+        }
+    }
+    Read { answer: read.answer, shown: rest.into_iter().flatten().collect() }
+}
+
+/// The reads of two worlds as they are, or with what lies in each discard pile taken together
+/// (`in_one_pile`): the first way in which they differ in nothing but what is `forgotten`.
+fn alike(worlds: [&State; 2], viewer: Player, reads: [&Read; 2]) -> Option<[Read; 2]> {
+    let [a, b] = worlds;
+    let as_they_are = reads.map(Clone::clone);
+    let in_one_pile = [in_one_pile(reads[0], a, viewer), in_one_pile(reads[1], b, viewer)];
+    let same = |[x, y]: &[Read; 2]| forgotten(x, a, viewer) == forgotten(y, b, viewer);
+    [as_they_are, in_one_pile].into_iter().find(same)
 }
 
 /// `read` without the acts whose cards lie `Nowhere`: no mark can hold them, so they neither have
@@ -2017,6 +2096,7 @@ fn known_card_left(worlds: [&State; 2], viewer: Player, reads: [&Read; 2]) -> bo
 /// something no state keeps, or the engine may have shown something during the step, or failed
 /// to record what it showed, that the equal states no longer carry.
 fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read) -> Result<Apart, &'static str> {
+    let [read_a, read_b] = &answers_forgotten_together([read_a, read_b]);
     let (va, vb) = (visible(a, viewer), visible(b, viewer));
     if a.observe(viewer) != b.observe(viewer) {
         let [ra, rb] = [read_a, read_b].map(|r| lasting(&forgotten_by_famine(r)));
@@ -2028,9 +2108,9 @@ fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read
         } else {
             Ok(Apart::Observed)
         }
-    } else if va == vb && forgotten(read_a, a, viewer) == forgotten(read_b, b, viewer) {
+    } else if let Some([ra, rb]) = alike([a, b], viewer, [read_a, read_b]).filter(|_| va == vb) {
         let without = |read, s| in_one_hand(&but_the_held(&lasting(read), s, viewer));
-        Ok(Apart::Forgotten { famine: without(read_a, a) != without(read_b, b) })
+        Ok(Apart::Forgotten { famine: without(&ra, a) != without(&rb, b) })
     } else if a == b {
         Err("the reads of the step differ on equal states (either the reading reads something no state keeps, or the \
              engine showed something or failed to record something during the step: read the pair before deciding \
@@ -2152,7 +2232,7 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             }
             break;
         }
-        if let Some(field) = counter_differing(&a, &b) {
+        if let Some(field) = counter_differing(&a, &b, viewer) {
             r.counters_differ += 1;
             fail(r, format!("the public counter `{field}` differs while the zones the viewer sees are equal"));
             break;
@@ -2239,7 +2319,7 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
                 for (ib, (_, y)) in options[1].iter().enumerate() {
                     let (seen, read) = &reads_b[ib];
                     let alike = reads_a.0.but_the_marks(seen) && reads_a.1 == *read;
-                    if alike && counter_differing(&xa.1 .0, &y.0).is_none() {
+                    if alike && counter_differing(&xa.1 .0, &y.0, viewer).is_none() {
                         matching.push((ia, ib));
                     }
                 }
@@ -2290,8 +2370,12 @@ fn two_worlds_in(range: Range<u64>, seed: u64, pool: &[&str], r: &mut TwoWorlds)
         let viewer = if i % 2 == 0 { Player::P0 } else { Player::P1 };
         let pick = if i % 3 == 0 { Agent::Uniform } else { Agent::Greedy };
         let (mut ca, mut cb) = WorldChance::pair(viewer, &mut agent);
+        // Both worlds start with the same card on top of a shuffled pile.
+        let differ = std::mem::take(&mut ca.piles_differ);
+        cb.piles_differ = false;
         let a = kingdom.start(rules, &mut ca).expect("a kingdom setup runs");
         let b = kingdom.start(rules, &mut cb).expect("a kingdom setup runs");
+        (ca.piles_differ, cb.piles_differ) = (differ, differ);
         step_both(Pair { i, worlds: [a, b], chances: (ca, cb), viewer, pick, script: Vec::new() }, &mut agent, r);
     }
 }
@@ -2990,6 +3074,28 @@ mod tests {
         assert_eq!((r.failures, r.panics), (0, 0), "{r}");
     }
 
+    /// The Ruins and the Knights: what a sampled world and a replay turn up, and two worlds with the
+    /// same cards still to come, whose hidden hands and decks differ.
+    #[test]
+    fn obscheck_runs_clean_with_the_shuffled_piles() {
+        const PILES: [&str; 8] =
+            ["Cultist", "Dame Anna", "Village", "Workshop", "Festival", "Cheap", "Reckless", "Way of the Horse"];
+        let r = run(&Config { games: 100, seed: 71, agent: Agent::Uniform, turn_cap: 200, playouts: 1, pool: &PILES });
+        assert_eq!((r.failures, r.panics), (0, 0), "{r}");
+        assert_eq!((r.replays_equal, r.partial_equal), (r.replays, r.partial_replays), "{r}");
+        assert!(r.replays > 0 && r.playouts > 0, "{r}");
+    }
+
+    /// Which card comes next on a shuffled pile is nobody's knowledge: worlds that differ in it alone
+    /// observe the same until it is turned up.
+    #[test]
+    fn what_lies_under_the_top_of_a_shuffled_pile_tells_no_worlds_apart() {
+        const PILES: [&str; 6] = ["Cultist", "Dame Anna", "Village", "Workshop", "Remodel", "Way of the Horse"];
+        for r in [two_worlds(PAIRS, 71, &PILES), sampled_worlds(PAIRS, 71, &PILES)] {
+            assert!(r.clean() && r.compared >= 20_000, "{r}");
+        }
+    }
+
     /// A short run of the observation check in a debug build. The CI check runs the release
     /// example over more games.
     #[test]
@@ -3163,12 +3269,32 @@ mod tests {
             ("fate", |t| t.fate.boons += 1),
             ("result", |t| t.result = Some(crate::turn::score(t))),
         ];
-        assert_eq!(counter_differing(&s, &s), None);
+        assert_eq!(counter_differing(&s, &s, Player::P0), None);
         for (name, change) in changes {
             let mut t = s;
             change(&mut t);
-            assert_eq!(counter_differing(&s, &t), Some(name));
+            assert_eq!(counter_differing(&s, &t, Player::P0), Some(name));
         }
+    }
+
+    /// Which card a Haven holds is no public counter for the other player, and is one for its owner. How
+    /// many effects wait is public.
+    #[test]
+    fn the_card_a_haven_holds_is_no_public_counter_for_the_other_player() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let [a, b, both] = [&[id::GOLD][..], &[id::SILVER], &[id::GOLD, id::GOLD]].map(|held| {
+            let mut g = Game::new(&["Haven"]);
+            g.arrange(P0, &[id::HAVEN, id::HAVEN, id::GOLD, id::GOLD, id::SILVER], &[id::COPPER; 6], &[], &[]);
+            g.action_phase();
+            for &c in held {
+                g.play(id::HAVEN);
+                g.play(c);
+            }
+            g.s
+        });
+        assert_eq!([P0, P1].map(|p| counter_differing(&a, &b, p)), [Some("pending"), None]);
+        let more = State { pending: both.pending, ..a };
+        assert_eq!(counter_differing(&a, &more, P1), Some("pending"));
     }
 
     /// The identity check fails on one card too many or too few of a kind, and on one hidden
@@ -3451,6 +3577,19 @@ mod tests {
         assert_eq!(forgotten_by_the_acts(&read(play(P0), shuffle(P1))).answer, play(P0));
         assert_eq!(forgotten_by_the_acts(&read(play(P0), vec![])).answer, play(P0));
         assert_eq!(forgotten_by_the_acts(&read(buy, shuffle(P0))).answer, buy);
+    }
+
+    /// A play's answer that the shuffle of one world forgets is forgotten in the other too.
+    #[test]
+    fn an_answer_forgotten_in_one_world_is_forgotten_in_both() {
+        use crate::selfcheck::kit::{Game, P0};
+        let g = Game::new(&["Village"]);
+        let play = Some(Answer { choice: Choice::Stop, plays_of: Some(P0) });
+        let shuffled = Read { answer: play, shown: vec![ev(SHUFFLE, P0, Counts::default())] };
+        let not = Read { answer: play, shown: vec![] };
+        for [a, b] in [[&shuffled, &not], [&not, &shuffled]] {
+            assert!(read_apart(&g.s, &g.s, P0, a, b).is_ok());
+        }
     }
 
     /// P1 follows Famine with the deck `a` in world A and `b`, the same cards, in world B; viewer P0.
@@ -5058,20 +5197,79 @@ mod tests {
         assert!(read_apart(&s, &s, P0, &a, &b).is_err(), "a mark that lost a passing top");
     }
 
-    /// Two worlds in which P0, the viewer, plays Rabble, by Throne Room when `twice`, and P1's deck
-    /// starts with `tops`; the states and what the step showed P0.
-    fn rabble_pair(tops: [&[CardId]; 2], twice: bool) -> ([State; 2], [Read; 2]) {
+    /// Pair 91 of `hand_worlds` (`obscheck 1 1 400 241209 1000 71`), reduced. Sir Michael's victim
+    /// discards from the hand, two cards of five or one of four, the one named on top, then the two
+    /// shown from the deck. The card on top and one of those shown change places between the
+    /// worlds: the pile, its marks and its top end alike, and only the log keeps which came from
+    /// where. A card that only its owner knows, shown among the discarded, a wrong card marked as
+    /// seen, and a card that has left the pile stay failures.
+    #[test]
+    fn a_top_and_a_card_shown_that_change_places_are_one_pile() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let (c, e, v, x) = (id::COPPER, id::ESTATE, id::PROVINCE, id::CURSE);
+        // The Curse is a card of the hand that P0 does not see go.
+        let world = |held: CardId, shown: CardId, coppers: usize| {
+            let mut g = Game::with(&["Dame Anna"], Rules::default(), 17);
+            g.arrange(P0, &[id::SIR_MICHAEL], &[c; 6], &[], &[]);
+            let hand = [&[x, held][..], &vec![c; coppers]].concat();
+            g.arrange(P1, &hand, &[c, shown, c, c], &[], &[]);
+            g.action_phase();
+            g.play(id::SIR_MICHAEL);
+            let (mut s, mut chance) = (g.s, WorldChance::pair(P0, &mut Rng::new(5)).0);
+            let mut read = Read::default();
+            for pick in [held, x] {
+                if s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::SIR_MICHAEL)) {
+                    let (next, after, shown, _) = world_step(&s, &chance, card(pick)).expect("a card to discard");
+                    (s, chance, read) = (next, after, Read { answer: None, shown });
+                }
+            }
+            (s, read)
+        };
+        for coppers in [3, 2] {
+            let [(a, read_a), (b, read_b)] = [world(e, v, coppers), world(v, e, coppers)];
+            assert_eq!(a.observe(P0), b.observe(P0));
+            assert_ne!(read_a, read_b);
+            let taken = read_a.shown.iter().find(|e| e.verb == TOGETHER).map(|e| e.moved);
+            assert_eq!(taken, Some(coppers as u16 - 1), "what Sir Michael takes from the hand");
+            assert_eq!(read_apart(&a, &b, P0, &read_a, &read_b), Ok(Apart::Forgotten { famine: false }));
+
+            let [c, e, v, x] = [c, e, v, x].map(|card| a.slot_of(card).expect("a card of the game"));
+            let with = |verb, k| {
+                [&read_a, &read_b]
+                    .map(|r| Read { shown: [&r.shown[..], &[ev(verb, P1, one(k))]].concat(), ..r.clone() })
+            };
+            let [leak_a, leak_b] = with(FACE_UP, x);
+            assert!(read_apart(&a, &b, P0, &leak_a, &leak_b).is_err(), "the Curse is shown and not marked");
+            assert!(read_apart(&a, &b, P0, &leak_a, &read_b).is_err(), "it is shown in one world");
+            let [gone_a, gone_b] = with(LEFT_PILE, c);
+            assert!(read_apart(&a, &b, P0, &gone_a, &gone_b).is_err(), "a card has left the pile");
+
+            let marked = [a, b].map(|mut s| {
+                s.zones.own[1].discard_seen =
+                    [c, v, v].iter().fold(Counts::default(), |all, &k| all.with(k, all.get(k) + 1));
+                s
+            });
+            assert!(
+                read_apart(&marked[0], &marked[1], P0, &read_a, &read_b).is_err(),
+                "a second Province is marked, no {e:?}"
+            );
+        }
+    }
+
+    /// Two worlds in which P0, the viewer, plays Rabble, by the card `by` when there is one, and P1's
+    /// deck starts with `tops`; the states and what the step showed P0.
+    fn rabble_pair(tops: [&[CardId]; 2], by: Option<CardId>) -> ([State; 2], [Read; 2]) {
         use crate::selfcheck::kit::{card, Game, P0, P1};
         let worlds = tops.map(|top| {
-            let mut g = Game::new(&["Throne Room", "Rabble"]);
+            let mut g = Game::new(&["Throne Room", "King's Court", "Rabble"]);
             g.arrange(P1, &[], top, &[], &[]);
-            g.arrange(P0, &[id::THRONE_ROOM, id::RABBLE], &[id::COPPER; 6], &[], &[]);
+            g.arrange(P0, &[id::THRONE_ROOM, id::KINGS_COURT, id::RABBLE], &[id::COPPER; 9], &[], &[]);
             g.action_phase();
             g.s
         });
         assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "the viewer cannot tell the worlds apart before");
-        let plays = [card(id::THRONE_ROOM), card(id::RABBLE)];
-        stepped(worlds, P0, &plays[usize::from(!twice)..], 1)
+        let plays: Vec<Choice> = by.into_iter().chain([id::RABBLE]).map(card).collect();
+        stepped(worlds, P0, &plays, 1)
     }
 
     /// Pair 10840 of `throne_worlds` (`obscheck 3000 5 12000 20261223 1000 0`), reduced. Rabble's
@@ -5083,7 +5281,7 @@ mod tests {
     fn a_card_put_back_alone_and_turned_up_again_is_forgotten() {
         use crate::selfcheck::kit::P0;
         let (c, e, s, u) = (id::COPPER, id::ESTATE, id::SILVER, id::CURSE);
-        let ([a, b], [ra, rb]) = rabble_pair([&[s, c, u, c, e], &[s, c, e, c, u]], true);
+        let ([a, b], [ra, rb]) = rabble_pair([&[s, c, u, c, e], &[s, c, e, c, u]], Some(id::THRONE_ROOM));
         assert_eq!(a, b, "the worlds end in one state");
         assert_ne!(ra, rb);
         assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Forgotten { famine: false }));
@@ -5094,13 +5292,41 @@ mod tests {
         discard.cards = discard.cards.with(silver, 0).with(gold, 1);
         assert!(read_apart(&a, &b, P0, &ra, &other).is_err(), "another card discarded");
 
-        let (_, [two, _]) = rabble_pair([&[s, u, u, c, e]; 2], true);
-        assert!(two.shown.iter().all(|e| e.verb != PUT_BACK), "two went back");
+        let (_, [two, _]) = rabble_pair([&[s, u, u, c, e]; 2], Some(id::THRONE_ROOM));
+        assert_eq!(two.shown.iter().filter(|e| e.verb == PUT_BACK).count(), 4, "two of a kind, twice");
         let mut more = rb.clone();
         let end = more.shown.iter().position(|e| e.verb == PUT_BACK).expect("a card put back");
         more.shown.remove(end);
         more.shown[end].verb = GROUP_GONE;
         assert!(read_apart(&a, &b, P0, &ra, &more).is_err(), "a group that several cards left for the deck");
+    }
+
+    /// Pair 10650 of `throne_worlds` (`obscheck 3000 5 60000 171904 1000 0`, a Reckless Rabble),
+    /// reduced. Cards of one kind go back in the open like one alone: the plays turn up the same five
+    /// cards split otherwise, and the viewer knows the same after them. Another card discarded and a
+    /// mark lost on a card put back still fail the pair.
+    #[test]
+    fn cards_of_one_kind_put_back_in_the_open_read_the_same() {
+        use crate::selfcheck::kit::{P0, P1};
+        let (c, e, g) = (id::COPPER, id::ESTATE, id::GOLD);
+        let ([a, b], reads) = rabble_pair([&[e, e, c, c, e], &[e, c, c, e, e]], Some(id::KINGS_COURT));
+        assert_eq!(a, b, "the worlds end in one state");
+        let turned_up = |r: &Read| r.shown.iter().filter(|e| e.verb == REVEALED).map(|e| e.cards).collect::<Vec<_>>();
+        assert_ne!(turned_up(&reads[0]), turned_up(&reads[1]));
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(None));
+
+        let [copper, gold] = [c, g].map(|k| b.slot_of(k).expect("a card of the game"));
+        let mut other = reads.clone();
+        let discard = other[1].shown.iter_mut().find(|e| e.verb == "discard face up").expect("a discard");
+        discard.cards = discard.cards.with(copper, 1).with(gold, 1);
+        assert!(verdict(&a, &b, P0, &other).is_err(), "another card discarded");
+
+        let mut lost = b;
+        let deck = &mut lost.zones.own[P1.index()].deck;
+        let cell = &mut deck.cells[deck.len as usize - 2];
+        let (k, _) = cell.card().expect("the second card put back");
+        *cell = Cell::known(k, Seen::only(P1));
+        assert!(verdict(&a, &lost, P0, &reads).is_err(), "a card put back in the open lost its mark");
     }
 
     /// A card put back in the open that stays on the deck is known there: the observations tell
@@ -5109,7 +5335,7 @@ mod tests {
     fn a_card_put_back_alone_that_stays_on_the_deck_is_compared() {
         use crate::selfcheck::kit::{P0, P1};
         let (c, e, s, u) = (id::COPPER, id::ESTATE, id::SILVER, id::CURSE);
-        let (worlds, reads) = rabble_pair([&[s, c, u, c, e], &[s, c, e, c, u]], false);
+        let (worlds, reads) = rabble_pair([&[s, c, u, c, e], &[s, c, e, c, u]], None);
         assert_eq!(verdict(&worlds[0], &worlds[1], P0, &reads), Ok(Some(Apart::Observed)));
         let [a, b] = worlds.map(|mut w| {
             let deck = &mut w.zones.own[P1.index()].deck;
@@ -5128,7 +5354,7 @@ mod tests {
     fn the_order_of_two_cards_put_back_is_not_read() {
         use crate::selfcheck::kit::{card, P0, P1};
         let (e, s, u) = (id::ESTATE, id::SILVER, id::CURSE);
-        let (worlds, _) = rabble_pair([&[s, u, e]; 2], false);
+        let (worlds, _) = rabble_pair([&[s, u, e]; 2], None);
         let (chance, _) = WorldChance::pair(P0, &mut Rng::new(1));
         let [(a, ra), (b, rb)] = [(worlds[0], e), (worlds[1], u)].map(|(w, top)| {
             let (x, _, shown, _) = world_step(&w, &chance, card(top)).expect("P1 picks the top");
