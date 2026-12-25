@@ -190,7 +190,7 @@ impl LooksRecord {
                 }
             }
             let can = u16::from(coins).min(can);
-            let running = |f: &Frame| matches!(f, Frame::Card(f) if f.card_id() == id::RAZE);
+            let running = |f: &Frame| f.card() == Some(id::RAZE);
             if let Some(n) = looked {
                 self.raze = None;
                 self.taking = Some(n);

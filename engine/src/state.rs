@@ -2,7 +2,7 @@
 
 use crate::answers::Answers;
 use crate::card::{Me, TraitRule};
-use crate::cards::{CardFrame, Impl};
+use crate::cards::Impl;
 use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
 use crate::ids::{id, info, Artifact, CardId, Cost, Held, Player, Slot, StateCard, Types};
@@ -724,7 +724,7 @@ pub(crate) struct Listener {
     /// one kind in one turn stay far below its limit.
     pub(crate) count: u16,
     pub(crate) hosts: HostSet,
-    pub(crate) frame: Option<CardFrame>,
+    pub(crate) frame: Option<Frame>,
 }
 
 impl Listener {
@@ -873,7 +873,7 @@ impl Pending {
         when: When,
         policy: Policy,
         host: Option<PlayRef>,
-        frame: Option<CardFrame>,
+        frame: Option<Frame>,
     ) {
         let hosts = HostSet::of(host);
         let same = |e: &Listener| e.player == player && e.when == when && e.policy == policy && e.frame == frame;
@@ -905,7 +905,7 @@ impl Pending {
     /// The card that registered entry `i`. Only an entry with a frame is named in a window.
     pub(crate) fn card_id(&self, i: u8) -> CardId {
         match self.listeners.as_slice()[i as usize].frame {
-            Some(f) => f.card_id(),
+            Some(f) => f.card().expect("only a card's frame waits"),
             None => unreachable!("a window names only entries with a card's frame"),
         }
     }

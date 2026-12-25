@@ -900,10 +900,10 @@ expect modes_chosen_shared_with_an_effect_inside "test result: FAILED" \
   "edit src/answers.rs 's/position\(\|a\| \(a\.floor, a\.card, a\.by\) == \(floor, card, by\)\)/position(|a| (a.card, a.by) == (card, by))/'" \
   "an_effect_inside_another_has_modes_of_its_own"
 expect modes_chosen_outlive_the_effect "test result: FAILED" \
-  "edit src/answers.rs 's/if own\.any\(\|f\| matches!\(f, Frame::Card\(_\)\)\)/if own.any(|_| true) || stack.len() > a.floor.into()/'" \
+  "edit src/answers.rs 's/if own\.any\(\|f\| f\.card\(\)\.is_some\(\)\)/if own.any(|_| true) || stack.len() > a.floor.into()/'" \
   "an_effect_inside_another a_second_play_starts a_boon_received_twice"
 expect modes_chosen_kept_by_the_effect_below "test result: FAILED" \
-  "edit src/answers.rs 's/Frame::Card\(c\) => c\.card_id\(\) == card,/Frame::Card(_) => true,/'" \
+  "edit src/answers.rs 's/f => f\.card\(\) == Some\(card\),/f => f.card().is_some(),/'" \
   "a_boon_received_twice_is_two_effects"
 expect modes_chosen_are_the_turn_player_s "test result: FAILED" \
   "edit src/frame.rs 's/let by = s\.actor\(a\.subject\);/let by = s.turn.player;/'" \

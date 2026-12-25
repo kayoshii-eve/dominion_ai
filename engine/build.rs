@@ -39,7 +39,8 @@ fn main() {
     let cards = read_cards(&data);
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     fs::write(out.join("card_table.rs"), card_table(&index, &cards)).unwrap();
-    fs::write(out.join("cards.rs"), registry(&cards_src, &data, &cards)).unwrap();
+    fs::write(out.join("cards.rs"), registry(&cards_src, &data, &index, &cards)).unwrap();
+    fs::write(out.join("room.rs"), room()).unwrap();
 }
 
 fn read_index(path: &Path) -> Vec<(String, bool)> {
@@ -205,14 +206,10 @@ fn decline_names(file: &Path, code: &str) -> Vec<String> {
     errors
 }
 
-fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>) -> String {
+fn registry(src: &Path, data: &Path, index: &[(String, bool)], cards: &BTreeMap<(String, String), Card>) -> String {
     let mut mods = String::new();
     let mut entries = String::new();
-    // The cards with no pause (`enum Frame {}`) are listed after every other one. Their
-    // `CardFrame` variants are uninhabited, and rustc takes the width of the tag from the
-    // inhabited ones alone: listed first, the tag is one byte while the cards with a pause are at
-    // most 256, and `Frame` keeps to `FRAME_MAX`.
-    let mut no_pause = String::new();
+    let mut pauses = Vec::new();
     let mut checks = String::new();
     let mut errors = Vec::new();
     for dir in sorted_entries(src).into_iter().filter(|p| p.is_dir()) {
@@ -232,8 +229,9 @@ fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>) -
             errors.extend(decline_names(&file, &code));
             let name = camel(&card.id);
             writeln!(mods, "    #[path = {:?}]\n    pub(crate) mod {slug};", file.display().to_string()).unwrap();
-            let list = if code.contains("enum Frame {}") { &mut no_pause } else { &mut entries };
-            writeln!(list, "    {name} => {module}::{slug},").unwrap();
+            writeln!(entries, "    {name} => {module}::{slug},").unwrap();
+            let number = index.iter().position(|(id, _)| *id == card.id).expect("`card_table` checked the index");
+            pauses.push((number, name.clone(), format!("{module}::{slug}")));
             let msg = |what: &str| format!("{} has types {:?} and so needs {what}", card.id, card.types);
             writeln!(
                 checks,
@@ -253,7 +251,58 @@ fn registry(src: &Path, data: &Path, cards: &BTreeMap<(String, String), Card>) -
         mods.push_str("}\n");
     }
     assert!(errors.is_empty(), "card files fail the decline-name lint:\n{}", errors.join("\n"));
-    format!("{mods}\nregistry! {{\n{entries}{no_pause}}}\n\n{checks}")
+    format!("{mods}\nregistry! {{\n{entries}}}\n\n{}\n{checks}", frame(&pauses))
+}
+
+/// Cards in one group of `Frame`: what a tag of one byte tells apart.
+const GROUP: usize = 256;
+
+/// `Frame`, one paused computation: the engine's, or a pause of one of `cards` (number, name,
+/// module). The tag of `Frame` says whose it is, the engine's or which group's, and a group's own
+/// tag says which card's, so each of the two is one byte whatever the count of cards: a card is in
+/// the group its number divided by `GROUP` names, and a group is written when it has a card.
+///
+/// `of_frame!` is the one match on the groups. Everything else asks a `Frame`, and names no group.
+fn frame(cards: &[(usize, String, String)]) -> String {
+    let mut groups: BTreeMap<usize, String> = BTreeMap::new();
+    for (number, name, module) in cards {
+        writeln!(groups.entry(number / GROUP).or_default(), "    {name} => {module},").unwrap();
+    }
+    let each = |f: &dyn Fn(usize) -> String| groups.keys().map(|g| f(*g)).collect::<String>();
+    let variants = each(&|g| format!("    Cards{g}(Cards{g}),\n"));
+    let arms = each(&|g| format!("            $crate::cards::Frame::Cards{g}($c) => $card,\n"));
+    let enums: String = groups.iter().map(|(g, list)| format!("frame_group! {{ Cards{g};\n{list}}}\n")).collect();
+    format!(
+        "/// One paused computation: the turn structure's and the engine's steps (`Engine`), or a card's
+/// pause, in the group of the card's number (`build.rs`). Only `of_frame!` names a group. A pause
+/// struct that is not listed in its card's `frames!` has no `Into<Frame>` and cannot be planned.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Frame {{
+    Engine(EngineFrame),
+{variants}}}
+
+/// `of_frame!(f, e => .., c => ..)`: what the engine's frame `e`, or a card's `c`, answers.
+macro_rules! of_frame {{
+    ($f:expr, $e:pat => $engine:expr, $c:pat => $card:expr) => {{
+        match $f {{
+            $crate::cards::Frame::Engine($e) => $engine,
+{arms}        }}
+    }};
+}}
+pub(crate) use of_frame;
+
+{enums}"
+    )
+}
+
+/// `Frame` as `frame` writes it for made-up cards that all pause, for the test in `cards/mod.rs`:
+/// past one group, past two, past the 783 numbers of `ids.txt`, and past four groups.
+fn room() -> String {
+    let made_up = |n: usize| (0..n).map(|i| (i, format!("Card{i}"), "made::up".to_string())).collect::<Vec<_>>();
+    [257, 513, 784, 1025]
+        .iter()
+        .map(|&n| format!("mod cards_{n} {{\nuse super::EngineFrame;\n{}}}\n", frame(&made_up(n))))
+        .collect()
 }
 
 fn sorted_entries(dir: &Path) -> Vec<PathBuf> {

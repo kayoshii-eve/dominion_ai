@@ -1976,8 +1976,7 @@ fn gained_to_hand(s: &State) -> bool {
 /// while a window over the trash still asks.
 fn forager_differs(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
     // The count waits while a window over the trash asks (Tomb).
-    use crate::cards::CardFrame;
-    let waits = |f: &Frame| matches!(f, Frame::Card(CardFrame::Forager(_)));
+    let waits = |f: &Frame| f.card() == Some(id::FORAGER);
     // Nothing under the play that could give coins in the same step: a Reckless's second time,
     // a Throne Room's next play.
     let quiet = |f: &Frame| {
@@ -2011,18 +2010,17 @@ fn forager_differs(before: &State, s: &State, d: Decision, c: Choice) -> Option<
 /// with one Poor House followed once, and with nothing under the play that could give coins after
 /// it: a Reckless Vassal's second time.
 fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
-    use crate::cards::CardFrame;
     let quiet = |f: &Frame| {
-        matches!(
-            f,
-            Frame::Card(CardFrame::Storeroom(_))
-                | Frame::Engine(
+        f.card() == Some(id::STOREROOM)
+            || matches!(
+                f,
+                Frame::Engine(
                     EngineFrame::ActionPhase(_)
                         | EngineFrame::Resolved { plays_left: 0, .. }
                         | EngineFrame::MayAct(_)
                         | EngineFrame::Step(TurnStep::Counter(_))
                 )
-        )
+            )
     };
     let alone = before.stack.as_slice().iter().all(quiet);
     // `MovedRecord` counts the coins once the cards discarded have asked.
@@ -2685,8 +2683,9 @@ impl OwedRecord {
         owed.retain(|_, n| *n != 0);
         let mut held = BTreeMap::new();
         for e in t.pending.entries() {
-            if let (true, true, Some(f)) = (e.player == next, e.policy.life == Life::NextStart, e.frame) {
-                *held.entry(f.card_id()).or_insert(0) += i64::from(e.count);
+            let card = e.frame.and_then(|f| f.card());
+            if let (true, true, Some(card)) = (e.player == next, e.policy.life == Life::NextStart, card) {
+                *held.entry(card).or_insert(0) += i64::from(e.count);
             }
         }
         // `GroupRecord` compares these, which owe by the cards their groups hold.
@@ -3084,7 +3083,6 @@ impl CountRecord {
         // the same step.
         let by = asked.map(|(by, _)| by);
         let done = |f: &Frame| match f {
-            Frame::Card(f) => Some(f.card_id()) == by,
             Frame::Engine(f) => matches!(
                 f,
                 EngineFrame::ActionPhase(_)
@@ -3092,6 +3090,7 @@ impl CountRecord {
                     | EngineFrame::Resolved { plays_left: 0, .. }
                     | EngineFrame::NextPlay { plays_left: 0, .. }
             ),
+            f => f.card() == by,
         };
         let all_done = before.stack.as_slice().iter().all(done);
         if c.is_token_move(d.kind) || turned || !all_done || s.stack.as_slice().iter().any(waiting) {
@@ -3978,7 +3977,7 @@ impl WayRecord {
         // A play whose instructions a Trait follows again adds to the counts before anyone chooses:
         // what a Way gave inside it is not read.
         let again = s.stack.as_slice().iter().any(|f| matches!(f, Frame::Engine(EngineFrame::Playing { .. })));
-        let mate = s.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(f) if f.card_id() == id::FIRST_MATE));
+        let mate = s.stack.as_slice().iter().any(|f| f.card() == Some(id::FIRST_MATE));
         let mut due = |way, player, has| {
             let outer = [When::Gain, When::Discard].map(|w| windows(s, w).count());
             self.due = (!again).then_some(WayDue { way, player, turn: s.turn.number, has, mate, short: None, outer });
@@ -4170,7 +4169,7 @@ pub(crate) fn mate_left(before: &State, s: &State) -> bool {
     let to_finish = |s: &State| {
         let mate = |me: &Me| s.id(me.card()) == id::FIRST_MATE;
         let times = |f: &Frame| match f {
-            Frame::Card(c) => u8::from(c.card_id() == id::FIRST_MATE),
+            f if f.card() == Some(id::FIRST_MATE) => 1,
             Frame::Engine(EngineFrame::Playing { me, follow, .. }) if mate(me) => *follow,
             Frame::Engine(
                 EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. },

@@ -34,7 +34,6 @@
 
 use core::marker::PhantomData;
 
-use crate::cards::CardFrame;
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Artifact, Boon, CardId, Held, Player, Slot, StateCard, Types};
@@ -389,7 +388,7 @@ pub(crate) struct EachOther<V> {
 
 impl<C, V: Victim<C>> Then<C> for EachOther<V>
 where
-    EachOther<V>: Into<CardFrame>,
+    EachOther<V>: Into<Frame>,
 {
     /// The next victim in turn order from the attacker's left, skipping a player a reaction made
     /// unaffected by this play; that victim's part runs, then the rest of the loop. With two
@@ -417,7 +416,7 @@ where
         steps.attack_reaches(s, self.attacker.card, victim);
         self.victim.hit(Hook::new(s, steps), self.attacker, victim);
         if left != 0 {
-            steps.push(Frame::Card(EachOther { left, ..self }.into()));
+            steps.push(EachOther { left, ..self }.into());
         }
     }
 }
@@ -525,8 +524,8 @@ impl<C> Did<'_, '_, C> {
     /// Runs `a` with what this step did: the cards moved and the last card (B10). The outcome
     /// reaches `a` directly from the step, so a step that a window runs in between cannot
     /// overwrite it.
-    pub(crate) fn after<A: After<C> + Into<CardFrame>>(self, a: A) {
-        self.plan.card(a.into());
+    pub(crate) fn after<A: After<C> + Into<Frame>>(self, a: A) {
+        self.plan.card(a);
     }
 }
 
@@ -536,8 +535,8 @@ impl<'a, C> Plan<'a, C> {
         Did { plan: self }
     }
 
-    fn card(&mut self, f: CardFrame) {
-        self.steps.push(Frame::Card(f));
+    fn card(&mut self, f: impl Into<Frame>) {
+        self.steps.push(f.into());
     }
 
     /// A step that shows `p` cards of `p`'s deck where they lie. They lie apart from the deck until
@@ -1154,27 +1153,27 @@ impl<'a, C> Plan<'a, C> {
     // and implemented for this card. ----------------------------------------------------------
 
     /// Pauses on a decision.
-    pub(crate) fn ask<D: Decide<C> + Into<CardFrame>>(&mut self, d: D) {
-        self.card(d.into());
+    pub(crate) fn ask<D: Decide<C> + Into<Frame>>(&mut self, d: D) {
+        self.card(d);
     }
 
     /// Asks `p.subject()` for a set of cards (G3).
     pub(crate) fn pick<P: Selects<C>>(&mut self, p: P) {
-        self.card(p.into());
+        self.card(p);
     }
 
     /// Runs `t` after the steps written before it have resolved.
-    pub(crate) fn then<T: Then<C> + Into<CardFrame>>(&mut self, t: T) {
-        self.card(t.into());
+    pub(crate) fn then<T: Then<C> + Into<Frame>>(&mut self, t: T) {
+        self.card(t);
     }
 
     /// Runs `victim.hit` for each other player not made unaffected by a reaction to this play.
     pub(crate) fn attack_others<V: Victim<C>>(&mut self, attacker: Me, victim: V)
     where
-        EachOther<V>: Into<CardFrame>,
+        EachOther<V>: Into<Frame>,
     {
         let left = 1 << attacker.owner.other().0;
-        self.card(EachOther { attacker, left, victim }.into());
+        self.card(EachOther { attacker, left, victim });
     }
 
     // --- Later effects. Registering is not a step: no card can react to it, and nothing can
@@ -1191,7 +1190,7 @@ impl<'a, C> Plan<'a, C> {
 
     /// A Duration's later half: run `t` at the start of `me`'s owner's next turn. `me.host`
     /// stays in play until it has run.
-    pub(crate) fn at_next_turn<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L) {
+    pub(crate) fn at_next_turn<L: Later<C> + Into<Frame>>(&mut self, me: Me, t: L) {
         self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::NEXT_START, Some(t.into()));
     }
 
@@ -1205,7 +1204,7 @@ impl<'a, C> Plan<'a, C> {
     /// A delayed effect for the rest of this turn, with no card kept in play: run `t` for
     /// `owner` each time `when` happens and `t.wants` it (Merchant, The River's Gift). It
     /// expires once this turn is over, after the `TurnEnd` window.
-    pub(crate) fn this_turn<L: Later<C> + Into<CardFrame>>(&mut self, owner: Player, when: When, t: L) {
+    pub(crate) fn this_turn<L: Later<C> + Into<Frame>>(&mut self, owner: Player, when: When, t: L) {
         self.steps.defer(owner, None, when, Policy::THIS_TURN, Some(t.into()));
     }
 
@@ -1221,7 +1220,7 @@ impl<'a, C> Plan<'a, C> {
     /// `frames!`. `Fired::moved` is the card, and `Fired::bought` whether `owner` bought it.
     pub(crate) fn each_time<L>(&mut self, owner: Player, when: When, t: L)
     where
-        L: Later<C> + EachTime + Into<CardFrame>,
+        L: Later<C> + EachTime + Into<Frame>,
     {
         debug_assert!(matches!(when, When::Gain | When::Trash | When::Discard), "{when:?} has no marks (`turn::open`)");
         self.steps.defer(owner, None, when, Policy::EACH_TIME, Some(t.into()));
@@ -1327,7 +1326,7 @@ pub(crate) trait EachTime {}
 /// Declares a card's pause structs. Generates:
 /// - a reference to `Impl::<Card>`, so a card left out of the registry does not compile;
 /// - `enum Frame` with one variant per struct;
-/// - `impl From<Struct> for CardFrame` for each, so `Plan::ask`, `pick`, `then`, `after` and the
+/// - `impl From<Struct> for frame::Frame` for each, so `Plan::ask`, `pick`, `then`, `after` and the
 ///   deferrals accept only listed structs;
 /// - `impl Paused for Frame`, dispatching each entry by its tag (`ask`, `pick`, `then`,
 ///   `after`, `later`, and `each` for a `later` that `Plan::each_time` registers) through the pause trait
@@ -1341,9 +1340,9 @@ macro_rules! frames {
         const _: $crate::cards::Impl = $crate::cards::Impl::$card;
 
         $(
-            impl ::core::convert::From<$T> for $crate::cards::CardFrame {
+            impl ::core::convert::From<$T> for $crate::frame::Frame {
                 fn from(x: $T) -> Self {
-                    $crate::cards::CardFrame::$card($F::$V(x))
+                    $F::$V(x).into()
                 }
             }
             $crate::card::frames!(@size $how $T);
@@ -1522,8 +1521,8 @@ macro_rules! frames {
 }
 pub(crate) use frames;
 
-/// The registry. `build.rs` writes the one call from the files under `cards/`. Generates `Impl`,
-/// `CardFrame`, and the dispatch from a kind to its hooks. Each dispatch takes a `Steps`, so only
+/// The registry. `build.rs` writes the one call from the files under `cards/`. Generates `Impl`
+/// and the dispatch from a kind to its hooks. Each dispatch takes a `Steps`, so only
 /// the engine can run a hook through it.
 macro_rules! registry {
     ($( $Name:ident => $($seg:ident)::+ ),* $(,)?) => {
@@ -1532,18 +1531,6 @@ macro_rules! registry {
         pub(crate) enum Impl { $( $Name ),* }
 
         $( pub(crate) use $($seg)::+ :: $Name; )*
-
-        /// One variant per implemented card, holding that card's pause enum.
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-        #[expect(dead_code, reason = "a variant is built only for a card whose pause is planned; most cards have none yet")]
-        pub(crate) enum CardFrame { $( $Name($($seg)::+ :: Frame) ),* }
-
-        impl CardFrame {
-            /// The card whose pause this is: names a pending effect in a window (B2).
-            pub(crate) fn card_id(&self) -> $crate::ids::CardId {
-                match self { $( CardFrame::$Name(_) => <$Name as $crate::card::Behavior>::ID ),* }
-            }
-        }
 
         impl Impl {
             pub(crate) fn of(id: $crate::ids::CardId) -> Option<Impl> {
@@ -1693,13 +1680,38 @@ macro_rules! registry {
                 match self { $( Impl::$Name => $($seg)::+ :: Frame::EACH_FRAMES ),* }
             }
         }
+    };
+}
+pub(crate) use registry;
 
-        impl $crate::frame::Paused for CardFrame {
+/// One group of `Frame`'s cards. `build.rs` writes the calls, and says why there are groups.
+macro_rules! frame_group {
+    ($Group:ident; $( $Name:ident => $($seg:ident)::+ ),* $(,)?) => {
+        /// One variant per implemented card, holding that card's pause enum.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub(crate) enum $Group { $( $Name($($seg)::+ :: Frame) ),* }
+
+        impl $Group {
+            /// The card whose pause this is: names a pending effect in a window (B2).
+            pub(crate) fn card_id(&self) -> $crate::ids::CardId {
+                match self { $( $Group::$Name(_) => <$Name as $crate::card::Behavior>::ID ),* }
+            }
+        }
+
+        $(
+            impl ::core::convert::From<$($seg)::+ :: Frame> for Frame {
+                fn from(f: $($seg)::+ :: Frame) -> Frame {
+                    Frame::$Group($Group::$Name(f))
+                }
+            }
+        )*
+
+        impl $crate::frame::Paused for $Group {
             fn asking(&self, s: &$crate::state::State) -> Option<$crate::frame::Asking> {
-                match self { $( CardFrame::$Name(f) => f.asking(s) ),* }
+                match self { $( $Group::$Name(f) => f.asking(s) ),* }
             }
             fn legal(&self, s: &$crate::state::State, out: &mut $crate::decision::Legal) {
-                match self { $( CardFrame::$Name(f) => f.legal(s, out) ),* }
+                match self { $( $Group::$Name(f) => f.legal(s, out) ),* }
             }
             fn answer(
                 self,
@@ -1707,7 +1719,7 @@ macro_rules! registry {
                 steps: &mut $crate::frame::Steps,
                 c: $crate::decision::Choice,
             ) -> Result<$crate::frame::Answered, $crate::decision::Illegal> {
-                match self { $( CardFrame::$Name(f) => f.answer(s, steps, c) ),* }
+                match self { $( $Group::$Name(f) => f.answer(s, steps, c) ),* }
             }
             fn proceed(
                 self,
@@ -1715,30 +1727,30 @@ macro_rules! registry {
                 steps: &mut $crate::frame::Steps,
                 chance: &mut dyn $crate::chance::Chance,
             ) {
-                match self { $( CardFrame::$Name(f) => f.proceed(s, steps, chance) ),* }
+                match self { $( $Group::$Name(f) => f.proceed(s, steps, chance) ),* }
             }
             fn deliver(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, d: $crate::frame::Delivery) {
-                match self { $( CardFrame::$Name(f) => f.deliver(s, steps, d) ),* }
+                match self { $( $Group::$Name(f) => f.deliver(s, steps, d) ),* }
             }
             fn wants(&self, s: &$crate::state::State, fired: &$crate::card::Fired) -> bool {
-                match self { $( CardFrame::$Name(f) => f.wants(s, fired) ),* }
+                match self { $( $Group::$Name(f) => f.wants(s, fired) ),* }
             }
             fn is_after(&self) -> bool {
-                match self { $( CardFrame::$Name(f) => f.is_after() ),* }
+                match self { $( $Group::$Name(f) => f.is_after() ),* }
             }
             fn is_pick(&self) -> bool {
-                match self { $( CardFrame::$Name(f) => f.is_pick() ),* }
+                match self { $( $Group::$Name(f) => f.is_pick() ),* }
             }
         }
 
-        impl $crate::frame::Holds for CardFrame {
+        impl $crate::frame::Holds for $Group {
             fn hidden(&mut self, v: &mut dyn $crate::frame::Hidden) {
-                match self { $( CardFrame::$Name(f) => $crate::frame::Holds::hidden(f, v) ),* }
+                match self { $( $Group::$Name(f) => $crate::frame::Holds::hidden(f, v) ),* }
             }
         }
     };
 }
-pub(crate) use registry;
+pub(crate) use frame_group;
 
 /// Declares what a pause struct holds (`frame::Holds`). Every field is named once: in the first
 /// list when its type tells every player the same thing (`frame::Public`); in `cards` when it
