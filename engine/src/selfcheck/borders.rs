@@ -195,6 +195,8 @@ impl Step<'_> {
             (Asker::Card(id::ANIMAL_FAIR), 0, Choice::Mode(0)) => {
                 self.before.slot_of(id::ANIMAL_FAIR).map(|k| self.before.cost_of(k))
             }
+            // Another card's or Event's question may take coins of its own (Asceticism): nothing is judged.
+            (Asker::Card(_), _, _) => return 0,
             (_, _, Choice::PAY_DEBT) => return self.before.turn.coins - 1,
             _ => None,
         };
@@ -319,7 +321,8 @@ impl BorderRecord {
                 ));
             }
         }
-        let treasuries = gone(id::TREASURY);
+        // Beside a pick: as a possessed turn ends, what was trashed in it goes to the discard pile too.
+        let treasuries = if picked.is_some() { gone(id::TREASURY) } else { 0 };
         if treasuries != usize::from(picked == Some(id::TREASURY)) {
             return Err(format!("{treasuries} Treasuries left play, picked {picked:?}"));
         }
@@ -375,7 +378,14 @@ impl BorderRecord {
             }
         }
         if turn.opening.is_some() {
-            self.opening(t.s, p, &t.log[..t.own], false)?;
+            // A turn nobody chooses in can pass whole in the step after this one: its start is not this one's.
+            let ends = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. });
+            let own = &t.log[..t.own];
+            match own.iter().position(ends) {
+                Some(end) => self.opening(t.s, p, &own[..end], false)?,
+                None if t.s.turn.number > t.before.turn.number + 1 => {}
+                None => self.opening(t.s, p, own, false)?,
+            }
         }
         Ok(())
     }
@@ -542,7 +552,18 @@ impl BorderRecord {
         }
         let p = t.before.turn.player;
         self.window_closed(t, t.s.turn.number + 1)?;
-        let left = holds(t.before, Loc::InPlay(p), id::TREASURY);
+        // Those a Way or a trash took out of play in the step are not discarded.
+        let elsewhere = |e: &Entry| match e {
+            Entry::Moved { player, verb, cards, .. } if *player == p => match verb {
+                Verb::LeavePlay | Verb::TrashThis | Verb::ReturnFromPlay | Verb::SetAsidePlayed => {
+                    cards.iter().filter(|&&c| c == id::TREASURY).count() as u8
+                }
+                _ => 0,
+            },
+            _ => 0,
+        };
+        let gone: u8 = t.log[..t.own].iter().map(elsewhere).sum();
+        let left = holds(t.before, Loc::InPlay(p), id::TREASURY).saturating_sub(gone);
         let picked = u8::from(
             (t.d.kind.asker, t.d.kind.step, t.c) == (Asker::Turn(Phase::Cleanup), 0, Choice::Card(id::TREASURY)),
         );

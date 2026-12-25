@@ -834,3 +834,32 @@ fn trappers_lodge_takes_the_card_shaman_s_rule_gains() {
     t.step(card(id::TRAPPERS_LODGE));
     assert_eq!((t.g.count(Loc::Deck(P1), id::GOLD), t.g.size(Loc::Trash)), (1, 0));
 }
+
+/// A Treasury that went back to its pile by its Way is not discarded, and nobody is asked; nor about a Wine
+/// Merchant once an Asceticism has taken the coins.
+#[test]
+fn a_turn_that_ends_with_the_treasury_or_the_coins_gone() {
+    let mut t = table(kingdom(&["Treasury"], &["Way of the Butterfly"]), &[id::TREASURY], &[], 0, 0);
+    t.all(&[card(id::TREASURY), card(id::WAY_OF_THE_BUTTERFLY), Choice::Mode(0)]);
+    if t.g.asks().is_some_and(|a| a.1 == Asker::Card(id::WAY_OF_THE_BUTTERFLY)) {
+        let c = t.g.legal()[0];
+        t.step(c);
+    }
+    while t.g.turn().2 == 1 {
+        assert!(!t.at(Phase::Cleanup), "{:?}", t.g.asks());
+        t.step(Choice::Stop);
+    }
+
+    let mut g = Game::of(kingdom(&["Wine Merchant"], &["Asceticism"]), Rules::default(), 17);
+    g.arrange(P0, &[id::ESTATE, id::CURSE], &[id::COPPER; 6], &[], &[]);
+    g.to_mat(P0, id::WINE_MERCHANT);
+    g.action_phase();
+    g.add_coins(4);
+    let mut t = Table::of(g);
+    t.until(Phase::Buy);
+    t.step(card(id::ASCETICISM));
+    let pays = t.g.legal();
+    assert_eq!(t.g.asks().map(|a| a.1), Some(Asker::Card(id::ASCETICISM)), "{pays:?}");
+    t.step(pays[pays.len() - 1]);
+    t.over();
+}
