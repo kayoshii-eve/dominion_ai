@@ -5033,20 +5033,21 @@ mod tests {
     }
 
     /// Pair 91 of `hand_worlds` (`obscheck 1 1 400 241209 1000 71`), reduced. Sir Michael's victim
-    /// discards two cards from the hand, the one named on top, then the two shown from the deck.
-    /// The card on top and one of those shown change places between the worlds: the pile, its marks
-    /// and its top end alike, and only the log keeps which came from where. A card that only its
-    /// owner knows, shown among the discarded, a wrong card marked as seen, a card that has left the
-    /// pile, and the top of a single card stay failures.
+    /// discards from the hand, two cards of five or one of four, the one named on top, then the two
+    /// shown from the deck. The card on top and one of those shown change places between the
+    /// worlds: the pile, its marks and its top end alike, and only the log keeps which came from
+    /// where. A card that only its owner knows, shown among the discarded, a wrong card marked as
+    /// seen, and a card that has left the pile stay failures.
     #[test]
-    fn a_top_of_several_and_a_card_shown_that_change_places_are_one_pile() {
+    fn a_top_and_a_card_shown_that_change_places_are_one_pile() {
         use crate::selfcheck::kit::{card, Game, P0, P1};
         let (c, e, v, x) = (id::COPPER, id::ESTATE, id::PROVINCE, id::CURSE);
-        // The Curse is the card of the hand that P0 does not see go.
-        let world = |held: CardId, shown: CardId| {
+        // The Curse is a card of the hand that P0 does not see go.
+        let world = |held: CardId, shown: CardId, coppers: usize| {
             let mut g = Game::with(&["Dame Anna"], Rules::default(), 17);
             g.arrange(P0, &[id::SIR_MICHAEL], &[c; 6], &[], &[]);
-            g.arrange(P1, &[x, held, c, c, c], &[c, shown, c, c], &[], &[]);
+            let hand = [&[x, held][..], &vec![c; coppers]].concat();
+            g.arrange(P1, &hand, &[c, shown, c, c], &[], &[]);
             g.action_phase();
             g.play(id::SIR_MICHAEL);
             let (mut s, mut chance) = (g.s, WorldChance::pair(P0, &mut Rng::new(5)).0);
@@ -5059,37 +5060,35 @@ mod tests {
             }
             (s, read)
         };
-        let [(a, read_a), (b, read_b)] = [world(e, v), world(v, e)];
-        assert_eq!(a.observe(P0), b.observe(P0));
-        assert_ne!(read_a, read_b);
-        assert_eq!(read_apart(&a, &b, P0, &read_a, &read_b), Ok(Apart::Forgotten { famine: false }));
+        for coppers in [3, 2] {
+            let [(a, read_a), (b, read_b)] = [world(e, v, coppers), world(v, e, coppers)];
+            assert_eq!(a.observe(P0), b.observe(P0));
+            assert_ne!(read_a, read_b);
+            let taken = read_a.shown.iter().find(|e| e.verb == TOGETHER).map(|e| e.moved);
+            assert_eq!(taken, Some(coppers as u16 - 1), "what Sir Michael takes from the hand");
+            assert_eq!(read_apart(&a, &b, P0, &read_a, &read_b), Ok(Apart::Forgotten { famine: false }));
 
-        let [c, e, v, x] = [c, e, v, x].map(|card| a.slot_of(card).expect("a card of the game"));
-        let with = |verb, k| {
-            [&read_a, &read_b].map(|r| Read { shown: [&r.shown[..], &[ev(verb, P1, one(k))]].concat(), ..r.clone() })
-        };
-        let [leak_a, leak_b] = with(FACE_UP, x);
-        assert!(read_apart(&a, &b, P0, &leak_a, &leak_b).is_err(), "the Curse is shown and not marked");
-        assert!(read_apart(&a, &b, P0, &leak_a, &read_b).is_err(), "it is shown in one world");
-        let [gone_a, gone_b] = with(LEFT_PILE, c);
-        assert!(read_apart(&a, &b, P0, &gone_a, &gone_b).is_err(), "a card has left the pile");
+            let [c, e, v, x] = [c, e, v, x].map(|card| a.slot_of(card).expect("a card of the game"));
+            let with = |verb, k| {
+                [&read_a, &read_b]
+                    .map(|r| Read { shown: [&r.shown[..], &[ev(verb, P1, one(k))]].concat(), ..r.clone() })
+            };
+            let [leak_a, leak_b] = with(FACE_UP, x);
+            assert!(read_apart(&a, &b, P0, &leak_a, &leak_b).is_err(), "the Curse is shown and not marked");
+            assert!(read_apart(&a, &b, P0, &leak_a, &read_b).is_err(), "it is shown in one world");
+            let [gone_a, gone_b] = with(LEFT_PILE, c);
+            assert!(read_apart(&a, &b, P0, &gone_a, &gone_b).is_err(), "a card has left the pile");
 
-        let marked = [a, b].map(|mut s| {
-            s.zones.own[1].discard_seen =
-                [c, v, v].iter().fold(Counts::default(), |all, &k| all.with(k, all.get(k) + 1));
-            s
-        });
-        assert!(
-            read_apart(&marked[0], &marked[1], P0, &read_a, &read_b).is_err(),
-            "a second Province is marked, no {e:?}"
-        );
-
-        let single = [&read_a, &read_b].map(|r| {
-            let mut r = r.clone();
-            r.shown.iter_mut().filter(|s| s.verb == TOGETHER).for_each(|s| s.moved = 1);
-            r
-        });
-        assert!(read_apart(&a, &b, P0, &single[0], &single[1]).is_err(), "not the top of several");
+            let marked = [a, b].map(|mut s| {
+                s.zones.own[1].discard_seen =
+                    [c, v, v].iter().fold(Counts::default(), |all, &k| all.with(k, all.get(k) + 1));
+                s
+            });
+            assert!(
+                read_apart(&marked[0], &marked[1], P0, &read_a, &read_b).is_err(),
+                "a second Province is marked, no {e:?}"
+            );
+        }
     }
 
     /// Two worlds in which P0, the viewer, plays Rabble, by Throne Room when `twice`, and P1's deck

@@ -3158,7 +3158,7 @@ expect the_next_card_of_a_pile_is_known_too_early "test result: FAILED" \
   "what_lies_under_the_top_of_a_shuffled_pile_tells_no_worlds_apart"
 expect obscheck_takes_a_pile_together_that_does_not_hold_the_cards "test result: FAILED" \
   "edit src/obscheck.rs 's/lie \&\& cards\.iter\(\)\.all\(\|\(k, n\)\| marks\.get\(k\) >= n\)/lie \&\& marks.total() > 0/'" \
-  "a_top_of_several_and_a_card_shown_that_change_places_are_one_pile"
+  "a_top_and_a_card_shown_that_change_places_are_one_pile"
 expect cultist_gives_no_ruins "test result: FAILED" \
   "edit src/cards/dark_ages/cultist.rs 's/h\.plan\(\)\.gain\(victim, ruins, GainTo::Discard\);/let _ = (victim, ruins);/'" \
   "cards::dark_ages::cultist::"
