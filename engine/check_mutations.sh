@@ -3621,7 +3621,7 @@ expect a_trash_of_sewers_not_read_as_a_turn_starts "test result: FAILED" \
   "edit src/selfcheck.rs 's/id::DUCAT \| id::SEWERS\), 0, Choice::Card\(_\)/id::DUCAT), 0, Choice::Card(_)/'" \
   "a_turn_that_ends_as_its_start_window_closes_counts_the_last_trash"
 expect the_moves_of_a_game_with_possession_not_kept "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\[id::FORUM, id::POSSESSION, id::PRIEST\]/[id::FORUM, id::PRIEST]/'" \
+  "edit src/selfcheck.rs 's/(id::FORUM,\\n +)id::POSSESSION,/\$1/'" \
   "a_possessed_player_s_card_may_be_shuffled_in_the_step_that_returns_it"
 expect a_war_that_found_no_card_takes_the_next_trash "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/o\.by == id::WAR\)\.for_each/o.by == id::WAR \&\& false).for_each/'" \
