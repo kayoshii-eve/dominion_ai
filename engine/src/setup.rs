@@ -4314,23 +4314,14 @@ mod tests {
         assert_eq!(found, known);
     }
 
-    /// The largest bound a climb over every card found with Growth, and the same with Sewers: setup
+    /// The largest bounds that climbs over every card found with Growth, and with Sewers too: setup
     /// refuses both. Of 20,000 kingdoms that hold Watchtower, Market Square and Rats, none is refused.
     #[test]
     fn growth_s_bound_refuses_only_kingdoms_made_for_it() {
-        let piles = [
-            "Poet",
-            "Watchtower",
-            "Market Square",
-            "Rats",
-            "Cursed Village",
-            "Tunnel",
-            "Ducat",
-            "Hoard",
-            "Squire",
-            "Idol",
-        ];
-        for (more, bound) in [(&["Growth"][..], 912), (&["Growth", "Sewers"], 978)] {
+        let held = ["Poet", "Watchtower", "Market Square", "Rats"];
+        let most = ["Cursed Village", "Tunnel", "Farmland", "Philosopher's Stone", "Collection"];
+        for (last, more, bound) in [("Supplies", &["Growth"][..], 1_033), ("Catacombs", &["Growth", "Sewers"], 1_104)] {
+            let piles = [&held[..], &most, &[last]].concat();
             let k = Kingdom::from_names(&piles, more).expect("cards the loop runs");
             assert_eq!(k.stack_bound(), bound, "{more:?}");
             assert!(k.capacity().is_err());
@@ -4343,7 +4334,7 @@ mod tests {
             let mut rng = Rng::new(4);
             let (mut seen, mut worst) = (0, 0);
             for _ in 0..20_000 {
-                let mut piles = piles[..4].to_vec();
+                let mut piles = held.to_vec();
                 while piles.len() < 10 {
                     let c = names[rng.below(names.len() as u32) as usize];
                     if !piles.contains(&c) {

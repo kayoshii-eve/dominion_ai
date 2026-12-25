@@ -63,7 +63,7 @@
 
 Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる。`moved_bound` が、廃棄で札を得る札と Rats の1枚ごとに段を数えるからである。上の3つの王国の1山を Watchtower に替えた最大は、順に 678、762、1,107 である。Watchtower を残した局所探索（使い捨てのテスト）の最大は、Sewers ありで 1,527、Sewers なしで 746 である。超える王国は準備が拒む（`SetupError::Capacity`）。無作為に引いた Watchtower と Sewers の王国 100,000 個では超えるものがなく、最大は 634 だった（使い捨てのテスト。Inheritance も持つ 100,000 個では 553）。上の3つの王国は、Watchtower がないので、この段を持たない。
 
-Growth のある王国も超えうる。Sewers も Tomb もない王国で、局所探索の最大は 912、Sewers ありで 978、Tomb、Way of the Mouse の Vassal、Inheritance も持つと 1,200 である。Poet、Watchtower、Market Square、Rats を持つ無作為の王国 20,000 個では拒むものがなく、最大は Sewers なしで 708、ありで 764 である（テスト `growth_s_bound_refuses_only_kingdoms_made_for_it`）。実際の使用で作った最も深い積みは 130 フレームで、その王国の `stack_bound` は 756 である（テスト `the_bound_holds_the_chains_that_start_anew`）。
+Growth のある王国も超えうる。Sewers も Tomb もない王国で、局所探索（使い捨てのテスト）の最大は 1,033、Sewers ありで 1,104、Tomb、Way of the Mouse の Vassal、Inheritance も持つと 1,286 である。Poet、Watchtower、Market Square、Rats を持つ無作為の王国 20,000 個では拒むものがなく、最大は Sewers なしで 708、ありで 764 である（テスト `growth_s_bound_refuses_only_kingdoms_made_for_it`）。実際の使用で作った最も深い積みは 130 フレームで、その王国の `stack_bound` は 756 である（テスト `the_bound_holds_the_chains_that_start_anew`）。
 
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
