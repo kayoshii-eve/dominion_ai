@@ -3270,6 +3270,9 @@ expect quest_counts_what_possession_returns "test result: FAILED" \
 expect raze_leaves_the_rest_on_the_deck "test result: FAILED" \
   "edit src/cards/adventures/raze.rs 's/p\.discard_top\(self\.owner, self\.rest\);/let _ = self.rest;/'" \
   "selfcheck_runs_clean_with_the_looks"
+expect raze_record_without_a_first_mate "test result: FAILED" \
+  "edit src/selfcheck/looks.rs 's/let mate = n == 1/let mate = n == 99/'" \
+  "a_first_mate_s_draws_are_not_cards_a_raze_took"
 expect raze_takes_two "test result: FAILED" \
   "edit src/cards/adventures/raze.rs 's/p\.take_looked\(self\.owner, 1\);/p.take_looked(self.owner, 2);/'" \
   "selfcheck_runs_clean_with_the_looks"
