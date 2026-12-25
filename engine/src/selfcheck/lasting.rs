@@ -194,7 +194,11 @@ impl LastingRecord {
     /// The latest play, `p`'s, does nothing of its own to the other player.
     fn undo(&mut self, p: Player) {
         if let Some((_, holds, due)) = self.latest.take_if(|l| l.0 == p) {
+            // What the other player had waiting may have acted since, in the window that answers the play.
+            let other = p.other().index();
+            let (waits, passing) = (self.holds.waits[other], self.holds.passing[other]);
             self.holds = holds;
+            (self.holds.waits[other], self.holds.passing[other]) = (waits, passing);
             self.due.truncate(due);
         }
     }

@@ -676,6 +676,13 @@ impl Beside {
     }
 }
 
+/// Whether entry `j` of the log is the draw of a Monkey or a Road Network at the other player's gain, or the
+/// shuffle for it, which comes right before it. `causes`: `Beside::causes`.
+pub(super) fn drawn_at_a_gain(log: &[Entry], causes: &[Option<CardId>], j: usize) -> bool {
+    let its = |j: usize| matches!(causes.get(j), Some(Some(id::MONKEY | id::ROAD_NETWORK)));
+    its(j) || matches!(log[j], Entry::Moved { verb: Verb::Shuffle, .. }) && its(j + 1)
+}
+
 /// The Forums among the cards `p` gained.
 fn forum_gains(log: &[Entry], p: Player) -> u8 {
     let gained = |e: &Entry| match e {

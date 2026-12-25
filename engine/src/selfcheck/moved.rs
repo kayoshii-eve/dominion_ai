@@ -193,13 +193,8 @@ impl MovedRecord {
                     Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } if *player == p => {
                         // Nothing comes before the question but the next card of the pile, and in the other
                         // player's turn what theirs draw at the gain: their window is first (W2).
-                        let theirs = |j: usize| {
-                            let by = causes.get(j).copied().flatten();
-                            // A shuffle for the draw comes right before it.
-                            let shuffles = matches!(log[j], Entry::Moved { verb: Verb::Shuffle, .. });
-                            let by = by.or(causes.get(j + 1).copied().flatten().filter(|_| shuffles));
-                            before.turn.player != p && matches!(by, Some(id::MONKEY | id::ROAD_NETWORK))
-                        };
+                        let theirs =
+                            |j: usize| before.turn.player != p && super::beside::drawn_at_a_gain(log, causes, j);
                         let after = log.iter().enumerate().skip(i + 1);
                         let next = after.into_iter().all(|(j, e)| matches!(e, Entry::TurnedUp { .. }) || theirs(j));
                         if held && !(next && offers(p, id::WATCHTOWER)) {

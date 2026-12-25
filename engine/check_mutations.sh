@@ -3373,6 +3373,18 @@ expect watchtower_s_question_before_the_other_draw "test result: FAILED" \
 expect galleria_s_record_blind_to_abundance "test result: FAILED" \
   "edit src/selfcheck/rest_of_turn.rs 's/\*had \+= paid;/*had += 0 * paid;/'" \
   "an_abundance_paid_beside_a_galleria"
+expect haunted_woods_shows_when_a_gained_card_goes "test result: FAILED" \
+  "edit src/cards/adventures/haunted_woods.rs 's/        p\.hand_leaves\(f\.subject\);\n//'" \
+  "the_order_under_haunted_woods_is_the_buyer_s_secret"
+expect lasting_record_takes_back_the_other_player_s "test result: FAILED" \
+  "edit src/selfcheck/lasting.rs 's/ = \(waits, passing\);/ = { _ = (waits, passing); (self.holds.waits[other], self.holds.passing[other]) };/'" \
+  "a_shrine_used_up_before_a_way_takes_the_attack_back"
+expect beggar_s_record_blind_to_a_monkey_between "test result: FAILED" \
+  "edit src/selfcheck/triggers.rs 's/!super::beside::drawn_at_a_gain\(log, causes, j\)/{ _ = j; true }/'" \
+  "a_monkey_that_draws_between_a_beggar_s_silvers"
+expect way_s_record_blind_to_a_shrine "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ \| \(id::SECLUDED_SHRINE, _\) => \{/ => {/'" \
+  "a_shrine_that_trashes_at_the_gain_of_a_way"
 expect frigate_s_cut_read_as_the_card_s "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/ \+ cut\[p\.index\(\)\] < 6/ + 0 * cut[p.index()] < 6/'" \
   "selfcheck::lasting_b::records::"

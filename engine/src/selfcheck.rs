@@ -4197,13 +4197,13 @@ impl WayRecord {
     }
 
     /// What the own trigger of a gained card takes from what is due while its windows last, for the
-    /// run loop's own choices too: Souk and Farmland trash from the hand, Sewers one more at their
-    /// trash, Border Village and
+    /// run loop's own choices too: Souk, Farmland and a Secluded Shrine that waited trash from the hand,
+    /// Sewers one more at their trash, Border Village and
     /// Farmland gain one more. What a trashed card or a Watchtower does is `beside`'s.
     fn brought(&mut self, s: &State, d: Decision, c: Choice) {
         let (Some(due), Asker::Card(by), Choice::Card(card)) = (&mut self.due, d.kind.asker, c) else { return };
         match (by, d.kind.step) {
-            (id::SOUK | id::FARMLAND | id::SEWERS | id::DUCAT, 0) => {
+            (id::SOUK | id::FARMLAND | id::SEWERS | id::DUCAT, 0) | (id::SECLUDED_SHRINE, _) => {
                 due.has[2] -= u16::from(d.subject == due.player);
             }
             (id::BORDER_VILLAGE, 0) | (id::FARMLAND, 1) => {

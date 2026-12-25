@@ -220,6 +220,18 @@ fn frigate_cuts_the_hand_after_each_action() {
     assert_eq!((g.turn().0, g.pending()), (P0, 0));
 }
 
+/// Five cards are one too many.
+#[test]
+fn frigate_leaves_four_cards_of_five() {
+    let mut g = start(&["Frigate", "Festival"], &[id::FRIGATE], &[]);
+    g.play(id::FRIGATE);
+    g.next_turn();
+    g.arrange(P1, &[&[id::FESTIVAL][..], &[id::COPPER; 5]].concat(), &COPPERS, &[], &[]);
+    g.action_phase();
+    g.play(id::FESTIVAL);
+    assert_eq!(hand(&g, P1), 4);
+}
+
 /// A replay by a Royal Carriage is a play as any other: the cards it draws are cut again.
 #[test]
 fn frigate_cuts_the_hand_after_a_replay_by_royal_carriage() {
@@ -494,24 +506,28 @@ fn the_other_player_does_not_see_a_card_drawn_at_their_gain() {
 /// The order in which the buyer put their hand on the deck is theirs alone.
 #[test]
 fn the_order_under_haunted_woods_is_the_buyer_s_secret() {
-    let mut worlds = [0, 1].map(|_| {
-        let mut g = start(&["Haunted Woods"], &[id::HAUNTED_WOODS], &[]);
-        g.play(id::HAUNTED_WOODS);
-        shop(&mut g, &[id::GOLD]);
-        g.arrange(P1, &[id::ESTATE, id::DUCHY], &COPPERS, &[], &[id::GOLD]);
-        g.step(card(id::SILVER));
-        g
-    });
-    let orders = [[id::ESTATE, id::DUCHY], [id::DUCHY, id::ESTATE]];
-    for i in 0..2 {
-        for (g, order) in worlds.iter_mut().zip(orders) {
-            if hand(g, P1) > 0 {
-                g.step(card(order[i]));
+    // A Guardian comes to the hand, and the window of its gain waits below the question.
+    for (bought, held) in [(id::SILVER, id::DUCHY), (id::GUARDIAN, id::GUARDIAN)] {
+        let mut worlds = [0, 1].map(|_| {
+            let mut g = start(&["Haunted Woods", "Guardian"], &[id::HAUNTED_WOODS], &[]);
+            g.play(id::HAUNTED_WOODS);
+            shop(&mut g, &[id::GOLD]);
+            let more = if bought == held { &[id::ESTATE][..] } else { &[id::ESTATE, held] };
+            g.arrange(P1, more, &COPPERS, &[], &[]);
+            g.step(card(bought));
+            g
+        });
+        assert_eq!(hand(&worlds[0], P1), 2);
+        for (i, picks) in [[id::ESTATE, held], [held, id::ESTATE]].into_iter().enumerate() {
+            for (g, c) in worlds.iter_mut().zip(picks) {
+                if hand(g, P1) > 0 {
+                    g.step(card(c));
+                }
             }
+            assert!(worlds[0].s.observe(P0) == worlds[1].s.observe(P0), "{bought:?}, card {i}");
         }
-        assert!(worlds[0].s.observe(P0) == worlds[1].s.observe(P0), "card {i}");
+        assert!(worlds[0].s.observe(P1) != worlds[1].s.observe(P1));
     }
-    assert!(worlds[0].s.observe(P1) != worlds[1].s.observe(P1));
 }
 
 /// Its coin comes at the start of an extra turn too.
@@ -581,7 +597,7 @@ fn a_lost_play_of_a_shrine_works_until_the_turn_ends() {
 fn a_hand_that_a_shrine_or_an_attack_asks_about_stays_hidden() {
     // The two cards change places between the hand and the middle of the deck.
     // Both come before the Estate in the order a set is picked in.
-    let pairs = [(id::DUCHY, id::CURSE), (id::CURSE, id::DUCHY)];
+    let pairs = [(id::SILVER, id::GOLD), (id::GOLD, id::SILVER)];
     let deck = |other| [&COPPERS[..5], &[other], &COPPERS[..5]].concat();
     let worlds = pairs.map(|(hidden, other)| {
         let mut g = start(&["Secluded Shrine"], &[id::SECLUDED_SHRINE], &[]);
@@ -609,6 +625,7 @@ fn a_hand_that_a_shrine_or_an_attack_asks_about_stays_hidden() {
                 g.arrange(P1, &theirs[1..], &deck(other), &[], &[]);
                 g.play(by);
             }
+            g.ask_everything();
             (g, hidden)
         });
         for (g, hidden) in &mut worlds {
@@ -686,6 +703,52 @@ mod records {
             g.set_debt(P0, 3);
             scene_until(g, &[id::MONKEY, id::SILVER, bought].map(card), 4);
         }
+    }
+
+    /// A Cobbler's owner gains an Estate to the hand as their turn starts, with a Debt and nothing to play:
+    /// the step ends the turn, and the draw of the other player's Monkey is none of that turn's.
+    #[test]
+    fn a_monkey_that_hears_the_gain_of_a_turn_that_passes_in_one_step() {
+        let mut g = Game::new(&["Monkey", "Cobbler", "City Quarter"]);
+        g.arrange(P0, &[], &[id::MONKEY; 5], &[], &[]);
+        g.arrange(P1, &[id::COBBLER], &[id::CURSE; 10], &[], &[]);
+        g.set_debt(P1, 3);
+        scene_until(g, &[id::COBBLER, id::MONKEY, id::ESTATE].map(card), 5);
+    }
+
+    /// A Beggar shown at an Enchantress gains the Silver a Shrine waits for, and then the Enchantress is
+    /// played as a Way: what that takes back is its own.
+    #[test]
+    fn a_shrine_used_up_before_a_way_takes_the_attack_back() {
+        let piles = ["Secluded Shrine", "Beggar", "Enchantress", "Village"];
+        let mut g = Game::traits(&piles, &["Way of the Sheep"], &[]);
+        g.arrange(P0, &[id::SECLUDED_SHRINE], &[id::BEGGAR; 5], &[], &[]);
+        g.arrange(P1, &[id::ENCHANTRESS], &DEEP, &[], &[]);
+        let script = [id::SECLUDED_SHRINE, id::ENCHANTRESS, id::BEGGAR, id::WAY_OF_THE_SHEEP].map(card);
+        scene_until(g, &script, 4);
+    }
+
+    /// The other player's Monkey draws between the two Silvers of a Beggar shown at an Attack.
+    #[test]
+    fn a_monkey_that_draws_between_a_beggar_s_silvers() {
+        for deck in [&DEEP[..], &[]] {
+            let mut g = Game::new(&["Monkey", "Beggar", "Militia"]);
+            g.arrange(P0, &[id::MONKEY, id::MILITIA], deck, &[], &[]);
+            g.arrange(P1, &[id::BEGGAR], &DEEP, &[], &[]);
+            g.set_actions(2);
+            scene(g, &[id::MONKEY, id::MILITIA, id::BEGGAR].map(card));
+        }
+    }
+
+    /// The Skulk a Way copies brings a Gold: a Shrine trashes of the hand the Way leaves.
+    #[test]
+    fn a_shrine_that_trashes_at_the_gain_of_a_way() {
+        let mut g = Game::traits(&["Secluded Shrine", "Village", "Skulk"], &["Way of the Rat"], &[]);
+        let hand = [id::VILLAGE, id::SECLUDED_SHRINE, id::SKULK, id::COPPER, id::ESTATE, id::ESTATE];
+        g.arrange(P0, &hand, &DEEP, &[], &[]);
+        let [village, shrine, skulk, rat, copper, estate] =
+            [id::VILLAGE, id::SECLUDED_SHRINE, id::SKULK, id::WAY_OF_THE_RAT, id::COPPER, id::ESTATE].map(card);
+        scene(g, &[village, Choice::Stop, shrine, Choice::Stop, skulk, rat, copper, estate, estate]);
     }
 
     /// The other player's last step makes the Abundance's owner gain an Action and ends the turn: nothing
@@ -768,8 +831,12 @@ mod records {
     #[test]
     fn a_frigate_that_cuts_what_a_cursed_village_drew() {
         for hand in [&[id::CURSED_VILLAGE][..], &[id::CURSED_VILLAGE, id::ESTATE]] {
-            let g = of(&["Frigate", "Cursed Village"], &[id::FRIGATE], hand);
-            scene_until(g, &[id::FRIGATE, id::CURSED_VILLAGE].map(card), 4);
+            for ways in [&[][..], &["Way of the Sheep"]] {
+                let mut g = Game::traits(&["Frigate", "Cursed Village"], ways, &[]);
+                g.arrange(P0, &[id::FRIGATE], &DEEP, &[], &[]);
+                g.arrange(P1, hand, &DEEP, &[], &[]);
+                scene_until(g, &[id::FRIGATE, id::CURSED_VILLAGE].map(card), 4);
+            }
         }
     }
 
