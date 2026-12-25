@@ -55,6 +55,9 @@ mod tokens;
 #[path = "selfcheck/trash_b.rs"]
 #[cfg(test)]
 mod trash_b;
+#[path = "selfcheck/trash_b_rules.rs"]
+#[cfg(test)]
+mod trash_b_rules;
 #[path = "selfcheck/triggers.rs"]
 mod triggers;
 #[path = "selfcheck/villages.rs"]
@@ -11113,6 +11116,20 @@ mod tests {
             g.arrange(P0, &hand, &[&[b][..], &[id::SILVER; 14]].concat(), &[], &[]);
             assert_eq!(choices_under_the_records(g, &script).0, None);
         }
+    }
+
+    /// Lurker with one Action pile to trash from: the engine picks it itself, in the step of the
+    /// mode, and the record must still take the card off its pile.
+    #[test]
+    fn the_columns_record_takes_a_pick_of_lurker_the_engine_answers() {
+        use kit::*;
+        let k = Kingdom::from_names(&["Settlers", "Lurker"], &[]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::LURKER], &[id::COPPER; 12], &[], &[]);
+        g.drain(id::LURKER, 9);
+        let script = [card(id::LURKER), Choice::Mode(0)];
+        let (found, next_turn) = choices_under_the_records(g, &script);
+        assert_eq!((found, next_turn.count(Loc::Trash, id::SETTLERS)), (None, 1));
     }
 
     /// A Paddock or a Groom played by Toil after a Collection: the window of a Horse, or of the
