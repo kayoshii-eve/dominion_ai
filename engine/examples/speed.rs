@@ -8,7 +8,7 @@
 //!
 //! `pool` is the number of kingdom cards the kingdoms are drawn from, as for the self-check
 //! (`selfcheck::pool`): 26 for the base set alone, up to `KINGDOM_CARDS.len()` for
-//! the 33 kingdom cards that ran before Pooka.
+//! the 33 kingdom cards that ran before Pooka, and 0 for every card setup accepts.
 //! Each game draws ten of them (`selfcheck::random_kingdom_of`), the way the self-check does, and
 //! both players choose uniformly among their legal choices (`selfcheck::choose` with
 //! `Agent::Uniform`), with `Rules::default()`. No invariant check runs.
@@ -40,6 +40,9 @@ use dominion_engine::{actor_row, Choice, Observation, Player, Rng, Rules, State}
 /// Decisions after which a game is counted as capped and abandoned.
 const DECISION_CAP: u64 = 200_000;
 
+/// `state` takes no position of a game past this decision.
+const POSITIONS_FROM_A_GAME: u64 = 10_000;
+
 /// What the games of one thread did.
 #[derive(Default, Clone, Copy)]
 struct Tally {
@@ -48,6 +51,9 @@ struct Tally {
     decisions: u64,
     fewest: u64,
     most: u64,
+    /// Time spent in the games that reached the end, and the decisions of those games.
+    ended_nanos: u128,
+    ended_decisions: u64,
 }
 
 impl Tally {
@@ -57,6 +63,8 @@ impl Tally {
         self.ended += game.ended;
         self.decisions += game.decisions;
         self.most = self.most.max(game.most);
+        self.ended_nanos += game.ended_nanos;
+        self.ended_decisions += game.ended_decisions;
     }
 }
 
@@ -67,6 +75,7 @@ fn seeds(seed: u64, g: u64) -> (u64, u64) {
 
 /// One complete game; `Tally` of one game.
 fn game(pool: &[&str], seed: u64, g: u64) -> Tally {
+    let start = Instant::now();
     let (chance_seed, agent_seed) = seeds(seed, g);
     let mut chance = Rng::new(chance_seed);
     let mut agent = Rng::new(agent_seed);
@@ -84,7 +93,15 @@ fn game(pool: &[&str], seed: u64, g: u64) -> Tally {
     }
     let ended = s.decision().is_none();
     black_box(&s);
-    Tally { games: 1, ended: ended as u64, decisions, fewest: decisions, most: decisions }
+    Tally {
+        games: 1,
+        ended: ended as u64,
+        decisions,
+        fewest: decisions,
+        most: decisions,
+        ended_nanos: if ended { start.elapsed().as_nanos() } else { 0 },
+        ended_decisions: if ended { decisions } else { 0 },
+    }
 }
 
 fn pool_of(n: &str) -> &'static [&'static str] {
@@ -118,7 +135,8 @@ fn play(pool: &[&str], games: u64, threads: u64, seed: u64) {
     }
     println!(
         "play pool={} games={} ended={} threads={threads} decisions={} decisions_per_game={:.1} fewest={} most={} \
-         seconds={secs:.3} games_per_second={:.1} decisions_per_second={:.0}",
+         seconds={secs:.3} games_per_second={:.1} decisions_per_second={:.0} \
+         ended_games_per_thread_second={:.1} ended_decisions_per_game={:.1}",
         pool.len(),
         all.games,
         all.ended,
@@ -128,6 +146,8 @@ fn play(pool: &[&str], games: u64, threads: u64, seed: u64) {
         all.most,
         all.games as f64 / secs,
         all.decisions as f64 / secs,
+        all.ended as f64 / (all.ended_nanos as f64 / 1e9),
+        all.ended_decisions as f64 / all.ended as f64,
     );
 }
 
@@ -169,6 +189,9 @@ struct Series(Vec<f64>);
 impl Series {
     fn print(&mut self, name: &str) {
         let v = &mut self.0;
+        if v.is_empty() {
+            return println!("{name} n=0");
+        }
         v.sort_by(|a, b| a.partial_cmp(b).expect("a number"));
         let q = |p: f64| v[(((v.len() - 1) as f64) * p).round() as usize];
         let mean = v.iter().sum::<f64>() / v.len() as f64;
@@ -204,6 +227,7 @@ fn state_times(pool: &[&str], positions: u64, stride: u64, seed: u64) {
     );
     let mut obs_row = vec![0i16; encode::LEN];
     let mut mask = vec![false; Choice::SPACE];
+    let mut encodable_games = 0u64;
     let (mut games, mut taken, mut decisions, mut steps_run) = (0u64, 0u64, 0u64, 0u64);
     let mut g = 0;
     while taken < positions {
@@ -214,6 +238,10 @@ fn state_times(pool: &[&str], positions: u64, stride: u64, seed: u64) {
         let kingdom = random_kingdom_of(&mut agent, pool);
         let mut s = kingdom.start(Rules::default(), &mut chance).expect("setup");
         let kinds = Kinds::of(&s.observe(Player::P0));
+        // A row cannot say every card (`encode::check_setup`): `encode` and `actor_row` are
+        // timed only in the games whose setup it accepts.
+        let encodable = encode::check_setup(&s.observe(Player::P0)).is_ok();
+        encodable_games += encodable as u64;
         kinds_of.0.push({
             let o = s.observe(Player::P0);
             per_call(200, || {
@@ -228,7 +256,8 @@ fn state_times(pool: &[&str], positions: u64, stride: u64, seed: u64) {
             }
             let lg = s.legal();
             let c = choose(Agent::Uniform, d, &lg, &mut agent);
-            if n % stride == stride / 2 {
+            // The bound keeps one game that does not end from giving every position.
+            if n % stride == stride / 2 && n < POSITIONS_FROM_A_GAME {
                 taken += 1;
                 let pos = s;
                 let ch = chance;
@@ -256,6 +285,11 @@ fn state_times(pool: &[&str], positions: u64, stride: u64, seed: u64) {
                 observe.0.push(per_call(200, || {
                     black_box(black_box(&pos).observe(viewer));
                 }));
+                if !encodable {
+                    s.step(c, &mut chance).expect("a legal choice");
+                    n += 1;
+                    continue;
+                }
                 let o = pos.observe(viewer);
                 enc.0.push(per_call(200, || {
                     encode::encode(black_box(&o), &kinds, &mut obs_row).expect("encodes");
@@ -270,7 +304,7 @@ fn state_times(pool: &[&str], positions: u64, stride: u64, seed: u64) {
         }
         decisions += n;
     }
-    println!("positions pool={} games_played={games} positions={taken} stride={stride} decisions_played={decisions} step_reps={steps_run}", pool.len());
+    println!("positions pool={} games_played={games} encodable_games={encodable_games} positions={taken} stride={stride} decisions_played={decisions} step_reps={steps_run}", pool.len());
     copy.print("copy");
     copy_into.print("copy_into");
     legal.print("legal");
