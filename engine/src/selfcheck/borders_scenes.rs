@@ -458,6 +458,42 @@ fn no_road_to_more_actions_after_a_snowy_village() {
     assert_eq!(t.g.actions(), 4);
 }
 
+/// Played by Way of the Mouse it is followed at once, with no question about a Way of its own.
+#[test]
+fn a_snowy_village_set_aside_for_the_mouse() {
+    let mut g = Game::mouse(&["Village", "Villa"], "Snowy Village", Rules::default(), 17);
+    g.arrange(P0, &[id::VILLAGE, id::VILLAGE], &[id::COPPER; 9], &[], &[]);
+    g.action_phase();
+    g.add_coins(4);
+    let mut t = Table::of(g);
+    t.all(&[card(id::VILLAGE), card(id::WAY_OF_THE_MOUSE)]);
+    assert_eq!(t.has(), (4, 2, 4));
+    t.all(&[card(id::VILLAGE), Choice::Stop]);
+    assert_eq!(t.g.actions(), 3);
+    t.until(Phase::Buy);
+    t.step(card(id::VILLA));
+    assert!(t.at(Phase::Action));
+    assert_eq!(t.has(), (0, 1, 3));
+}
+
+/// A Donate whose player holds every card takes nothing to the hand, and is made all the same.
+#[test]
+fn a_donate_with_every_card_in_hand() {
+    let mut t = table(kingdom(&["Village"], &["Donate"]), &[id::ESTATE; 3], &[], 0, 1);
+    t.g.arrange(P0, &[id::ESTATE; 3], &[], &[], &[]);
+    t.r = super::tests::records_of(&t.g);
+    t.until(Phase::Buy);
+    t.step(card(id::DONATE));
+    t.over();
+    while t.g.turn().0 != P0 {
+        t.over();
+    }
+    assert_eq!(t.g.asks().map(|a| a.1), Some(Asker::Card(id::DONATE)));
+    t.step(card(id::ESTATE));
+    t.until(Phase::Action);
+    assert_eq!((t.g.size(Loc::Hand(P0)), t.g.count(Loc::Trash, id::ESTATE) > 0), (2, true));
+}
+
 /// Estates under Inheritance with each of the four cards that may lie there.
 #[test]
 fn estates_that_play_the_cards_of_the_borders() {

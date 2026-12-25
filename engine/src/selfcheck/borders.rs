@@ -50,6 +50,13 @@ impl Borders {
     }
 }
 
+impl Opening {
+    /// Donates made as far as the log can show them.
+    fn logged(self) -> u8 {
+        self.donated + u8::from(self.all_in_hand)
+    }
+}
+
 /// The return a Villa owes: it is made at a moment the log shows only if the Villa moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Back {
@@ -99,6 +106,9 @@ struct Turn {
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Opening {
+    /// Every card of the turn's player but those kept elsewhere is in the hand: the first Donate takes
+    /// none, and the log says nothing of it.
+    all_in_hand: bool,
     /// Cards gained from the trash.
     taken: u8,
     donated: u8,
@@ -191,6 +201,18 @@ impl Step<'_> {
         had.checked_sub(price).unwrap_or(had)
     }
 
+    /// Whether `p` begins the turn that began in the step with an empty deck and discard pile. A hand drawn
+    /// in the step is read off the log.
+    fn all_in_hand(&self, p: Player) -> bool {
+        let piles = |s: &State| s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
+        if p != self.before.turn.player {
+            return piles(self.before) == 0;
+        }
+        let drawn = |e: &&Entry| matches!(e, Entry::Moved { player, verb: Verb::Draw, .. } if *player == p);
+        let hand = self.log[..self.own].iter().rev().take_while(drawn).count();
+        hand == usize::from(piles(self.before) + self.before.size(Loc::Hand(p)) + self.before.size(Loc::InPlay(p)))
+    }
+
     fn goes_on(&self) -> bool {
         self.s.turn.number == self.before.turn.number && self.s.status().over().is_none()
     }
@@ -227,7 +249,7 @@ impl BorderRecord {
         }
         self.left_play(t)?;
         self.acts(t)?;
-        self.villa_bought(t)?;
+        self.carried(t)?;
         self.snows(t)?;
         let points = std::iter::once((t.d, before.turn.number)).chain(t.autos.iter().map(|a| (a.decision, a.number)));
         for (i, (d, number)) in points.enumerate() {
@@ -355,19 +377,29 @@ impl BorderRecord {
         Ok(())
     }
 
-    /// A Villa bought and nothing else in the step: its price and one Buy are gone, one Action has come,
-    /// and all else the turn had is there.
-    fn villa_bought(&self, t: &Step<'_>) -> Result<(), String> {
+    /// A step that brings the Action phase back and does nothing else: the price and one Buy are gone if it
+    /// began with the purchase, one Action has come, and all else the turn had is there.
+    fn carried(&self, t: &Step<'_>) -> Result<(), String> {
         let (was, is) = (&t.before.turn, &t.s.turn);
-        let alone = t.log.iter().all(
-            |e| matches!(e, Entry::Moved { verb: Verb::Gain | Verb::TakeMoved, cards, .. } if cards[..] == [id::VILLA]),
-        );
+        let villa = |v: Verb| {
+            let of =
+                |e: &&Entry| matches!(e, Entry::Moved { verb, cards, .. } if *verb == v && cards[..] == [id::VILLA]);
+            t.log.iter().filter(of).count()
+        };
         let bought = (t.d.kind.asker, t.d.kind.step, t.c) == (Asker::Turn(Phase::Buy), 0, Choice::Card(id::VILLA));
-        if !bought || !alone || t.log.len() != 2 || !t.goes_on() || !t.autos.is_empty() {
+        let its_window = |d: Decision, c: Choice| {
+            matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1)) && c == Choice::Card(id::VILLA)
+        };
+        let alone = villa(Verb::Gain) == usize::from(bought)
+            && t.log.len() == villa(Verb::Gain) + 1
+            && t.autos.iter().all(|a| its_window(a.decision, a.choice));
+        let returned = self.turn.back == Back::Shown && villa(Verb::TakeMoved) == 1;
+        if !returned || !alone || !(bought || its_window(t.d, t.c)) || !t.goes_on() {
             return Ok(());
         }
         let price = t.before.slot_of(id::VILLA).map_or(0, |k| u16::from(t.before.cost_of(k).coins));
-        let due = (was.coins - price, was.buys - 1, was.actions + u8::from(!self.turn.snow));
+        let paid = if bought { (price, 1) } else { (0, 0) };
+        let due = (was.coins - paid.0, was.buys - paid.1, was.actions + u8::from(!self.turn.snow));
         let has = (is.coins, is.buys, is.actions);
         (has == due).then_some(()).ok_or_else(|| format!("{has:?} coins, Buys and Actions after a Villa, {due:?} due"))
     }
@@ -382,13 +414,13 @@ impl BorderRecord {
         let mut played = t.log[..t.own].iter().enumerate().filter_map(|(i, e)| plays(e).map(|c| (i, c))).peekable();
         let (mut any, mut only) = (played.peek().is_some(), true);
         let was = self.turn.snow;
-        for (i, card) in played {
-            only &= card == id::SNOWY_VILLAGE;
-            self.turn.snow_way = card == id::SNOWY_VILLAGE && t.before.has_way();
-            if card == id::SNOWY_VILLAGE && !t.before.has_way() {
-                self.turn.snow |= t.other != Some(i);
-                only &= t.other != Some(i);
-            }
+        // Only the latest play can still be asked about: a question ends the step.
+        let asks = t.s.decision().is_some_and(|d| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 2)));
+        while let Some((i, card)) = played.next() {
+            self.turn.snow_way = card == id::SNOWY_VILLAGE && asks && played.peek().is_none();
+            let follows = card == id::SNOWY_VILLAGE && !self.turn.snow_way && t.other != Some(i);
+            self.turn.snow |= follows;
+            only &= follows;
         }
         any &= !t.before.has_way();
         if !any || !only || was || !t.goes_on() {
@@ -405,6 +437,9 @@ impl BorderRecord {
         if number != self.turn.number {
             self.close(t)?;
             self.turn = Turn { number, opening: Some(Opening::default()), ..Turn::default() };
+            if let Some(o) = &mut self.turn.opening {
+                o.all_in_hand = t.all_in_hand(s.turn.player);
+            }
             // Of a turn that is over within the step, the log does not say what was its own.
             if number == s.turn.number {
                 self.opening(s, s.turn.player, &t.log[t.own..], true)?;
@@ -549,14 +584,14 @@ impl BorderRecord {
                 }
                 Entry::Moved { verb: Verb::GainFromTrash, cards, .. } if shaman(s) => {
                     o.taken += cards.len() as u8;
-                    if o.donated < owed && many(s, p) {
+                    if o.logged() < owed && many(s, p) {
                         return Err(format!("{cards:?} gained from the trash before the {owed} Donates: {o:?}"));
                     }
                     if o.taken > 1 && !o.played {
                         return Err(format!("{} cards gained from the trash as the turn starts", o.taken));
                     }
                 }
-                _ if i == 0 && first && owed > 0 && many(s, p) => {
+                _ if i == 0 && first && o.logged() < owed && many(s, p) => {
                     return Err(format!("{e:?} before {owed} Donates"));
                 }
                 _ => {}
@@ -575,7 +610,7 @@ impl BorderRecord {
         if number != t.s.turn.number {
             return Ok(());
         }
-        if o.donated > owed || o.donated < owed && many(t.s, p) {
+        if o.donated > owed || o.logged() < owed && many(t.s, p) {
             return Err(format!("{} Donates at the start of the turn, {owed} bought", o.donated));
         }
         if shaman(t.s) && o.taken == 0 && !o.for_nothing && takeable(t.s) {
