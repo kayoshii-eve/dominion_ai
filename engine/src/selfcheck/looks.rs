@@ -9,7 +9,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::{Auto, Frame};
 use crate::ids::{id, info, CardId, Player};
 use crate::state::State;
-use crate::turn::{Phase, TurnKind};
+use crate::turn::{Phase, TurnKind, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -146,7 +146,13 @@ impl LooksRecord {
                 }
             }
             let again = s.decision().is_some_and(|d| (d.kind.asker, d.kind.step) == (Asker::Turn(Phase::Buy), 0));
-            let done = again || s.result.is_some() || s.turn.number != before.turn.number || s.turn.phase != Phase::Buy;
+            // The window of the end of the phase comes after all a purchase does (Wine Merchant).
+            let ends = super::windows(s, When::BuyPhaseEnd).count() > 0;
+            let done = again
+                || ends
+                || s.result.is_some()
+                || s.turn.number != before.turn.number
+                || s.turn.phase != Phase::Buy;
             if !done {
                 self.bought = Some(b);
             } else if b.discarded != b.discards {
@@ -183,10 +189,18 @@ impl LooksRecord {
             // next turn's draws come after it.
             let mut can = pile(before, player);
             let mut looked = None;
-            for (verb, n, _) in log.iter().filter_map(by_player) {
+            // The Raze's own trash, when this step made it: a card trashed from play after it, and what a
+            // Procession gains, come once the Raze is over.
+            let mut own = razed.is_some() || auto(0) || auto(1);
+            let gains = |a: &Auto| (a.decision.kind.asker, a.decision.kind.step) == (Asker::Card(id::PROCESSION), 2);
+            let after: Vec<Choice> = autos.iter().filter(|a| gains(a)).map(|a| a.choice).collect();
+            for (verb, n, cards) in log.iter().filter_map(by_player) {
                 match verb {
+                    Verb::Trash | Verb::TrashThis if own => own = false,
+                    Verb::TrashThis => break,
+                    Verb::Gain if cards.iter().any(|&c| after.contains(&Choice::Card(c))) => break,
                     Verb::Look => looked = Some(n),
-                    Verb::Discard | Verb::DiscardTogether | Verb::Gain => can += n,
+                    Verb::Discard | Verb::DiscardTogether | Verb::Gain | Verb::GainFromTrash => can += n,
                     Verb::Draw => can = can.saturating_sub(n),
                     Verb::Cleanup => {}
                     _ => continue,

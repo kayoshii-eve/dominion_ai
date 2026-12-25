@@ -310,8 +310,10 @@ impl MenagerieRecord {
         let (waited, waits) = beside.waiting;
         self.owing = is != Gives { actions: waits, ..Gives::default() };
         // The coins still to come count less the -1 coin token if it still lies there.
+        // Those a Snowy Village forbids do not come.
+        let come = |n: u8| super::actions_due(before, n);
         let has = (
-            s.turn.actions + spent + is.actions - waits,
+            s.turn.actions + spent + come(is.actions - waits),
             s.turn.buys,
             s.turn.coins + paid + super::coins_due(s, is.coins),
             silvers(s).saturating_sub(is.silvers),
@@ -319,7 +321,9 @@ impl MenagerieRecord {
         let more = beside.added[before.turn.player.index()];
         let due = |priests: u16| {
             (
-                before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
+                before.turn.actions
+                    + come(was.actions - waited + gives.actions + called + villager)
+                    + more.actions as u8
                     - beside.landed,
                 before.turn.buys + gives.buys + more.buys as u8 - beside.landed_buys,
                 before.turn.coins

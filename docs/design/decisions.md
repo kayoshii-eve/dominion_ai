@@ -35,7 +35,7 @@ Coffers は、負債と同じく、札の指示の途中でも使える（Q-0181
 次の仕組みは、受け入れた札では困らないが、残りの札に要る。
 
 - 指示と指示の間で手を挟む場所。`gap` を持つ行は 20 個ある（Storyteller、Wine Merchant、Capital City、Huge Turnip、Poor House、Basilica、Capital、Fortune、Tax、Souk、Snowy Village、Reckless、Rush、Black Market、Swashbuckler、Change、Continue、Coffers、Debt）。どれも、決定のない所で負債を返すか、Coffers を使うか、Coffers を待たせる。同じ効果の中で、何かの後にコイン、Coffers、負債を読む札がこの形である。手札の枚数、場の札、購入の数は、いつでも使える手では変わらないので当たらない。Swashbuckler、Snowy Village、Huge Turnip では、間で手を挟んでも得をしない。`docs/rules/cards/` の全部の札をこの決まりで探し、一覧の外の札は見つからなかった。エンジンは、札が `Plan::may_act` で場所を開いた時に、指示の間で負債を返すかを尋ねる（`turn:MayAct`）。受け入れた札では Poor House が使う。ほかの決定に並ぶ時は、場所を開かなくても出る。
-- 場から捨てる時の窓。Clean-up の窓は始めだけにある。Alchemist、Herbalist、Treasury、Traveller に要る。相手のターンに使った札は、そのターンの Clean-up で捨てるので、手番でない持ち主にも要る（`rules.tsv` の Clean-up の4行目）。
+- 手番でない持ち主の札を場から捨てる時の決定。手番のプレイヤーの札には `Leaving` の決定と `LeavesPlay` の窓がある（Treasury。Alchemist、Herbalist、Traveller も使う）。相手のターンに使った札は、そのターンの Clean-up で捨てるので、その持ち主にも要る（`rules.tsv` の Clean-up の4行目）。
 - Buy フェイズの終わりの窓。Pageant、Exploration、Merchant Guild、Wine Merchant に要る。
 - 札を公開した時の窓（Patron）、余分に払う購入、2人が同時に選ぶ決定（Masquerade）。
 

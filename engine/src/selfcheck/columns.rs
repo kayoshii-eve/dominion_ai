@@ -69,7 +69,10 @@ pub(super) fn left_in_pile(s: &State, heading: CardId) -> u16 {
 
 /// Whether the act gains or trashes its cards.
 fn acts(verb: Verb) -> bool {
-    matches!(verb, Verb::Gain | Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck)
+    matches!(
+        verb,
+        Verb::Gain | Verb::GainFromTrash | Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck
+    )
 }
 
 #[derive(Clone, Debug)]
@@ -264,8 +267,8 @@ impl ColumnRecord {
                     for &c in cards {
                         self.tokens[p] += match c {
                             id::CRUMBLING_CASTLE if acts(*verb) => 1,
-                            id::EMPORIUM if *verb == Verb::Gain && in_play[0][p] >= 5 => 2,
-                            id::GRAND_CASTLE if *verb == Verb::Gain => {
+                            id::EMPORIUM if matches!(verb, Verb::Gain | Verb::GainFromTrash) && in_play[0][p] >= 5 => 2,
+                            id::GRAND_CASTLE if matches!(verb, Verb::Gain | Verb::GainFromTrash) => {
                                 // An empty hand is not shown.
                                 self.grand = Some(*player);
                                 in_play[1][p]

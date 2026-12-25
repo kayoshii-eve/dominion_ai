@@ -23,7 +23,10 @@ use crate::zones::Loc;
 use super::{coffers, has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 55] = [
+const DRAWS_ONE: [CardId; 58] = [
+    id::SNOWY_VILLAGE,
+    id::FORTRESS,
+    id::TREASURY,
     id::PLAZA,
     id::SIR_BAILEY,
     id::RUINED_LIBRARY,
@@ -107,7 +110,12 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 90] = [
+const GIVES_COINS: [CardId; 95] = [
+    id::SHAMAN,
+    id::ANIMAL_FAIR,
+    id::TREASURY,
+    id::VILLA,
+    id::WINE_MERCHANT,
     id::SPICES,
     id::PRIEST,
     id::DAME_SYLVIA,
@@ -251,6 +259,16 @@ pub(super) fn coins_due(before: &State, n: u16) -> u16 {
     n - u16::from(n > 0 && before.has_minus_coin(before.turn.player))
 }
 
+/// Of the `n` Actions the turn's player is due to get in the step from `before`, those that come: none
+/// once a Snowy Village of an earlier step forbids them.
+pub(super) fn actions_due<N: Default>(before: &State, n: N) -> N {
+    if before.turn_has(Flag::NoMoreActions) {
+        N::default()
+    } else {
+        n
+    }
+}
+
 /// Of the `n` cards `p` is due to draw in the step from `before`, those the -1 Card token leaves,
 /// when the step's log shows `earlier` before them. For draws "up to" a number it takes none.
 pub(super) fn cards_due(before: &State, p: Player, earlier: &[Entry], n: u16) -> u16 {
@@ -285,6 +303,8 @@ pub(super) struct TokenRecord {
     pub(super) reckless_gone: u64,
     /// The -1 Card token of the player whose Clean-up came last, as it lay when that began.
     pub(super) at_cleanup: Lies,
+    /// The turn whose Clean-up began last.
+    begun: Option<u16>,
     coffers: [i64; Player::COUNT],
     villagers: [i64; Player::COUNT],
     favors: [i64; Player::COUNT],
@@ -406,8 +426,10 @@ impl TokenRecord {
         // The step can stop in the Clean-up, once the next hand is drawn (The River's Gift).
         let ended = !same_turn || s.result.is_some() || s.turn.phase == Phase::Cleanup;
         // Effects that act before the hand goes (Coastal Haven) ask in Clean-up too.
-        let to_discard = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::CleanupDiscard));
-        let mut cleaned = before.turn.phase == Phase::Cleanup && !before.stack.as_slice().iter().any(to_discard);
+        let to_discard = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::DiscardRest));
+        let begun = self.begun == Some(before.turn.number);
+        let mut cleaned =
+            begun || before.turn.phase == Phase::Cleanup && !before.stack.as_slice().iter().any(to_discard);
         // A card called from the Tavern mat shows as played, and does not follow its instructions.
         let mut called = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(card)) => Some(card),
@@ -440,7 +462,7 @@ impl TokenRecord {
                 // Nomads' two coins, in the other player's turn too.
                 Entry::Moved {
                     player,
-                    verb: Verb::Gain | Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether,
+                    verb: Verb::Gain | Verb::GainFromTrash | Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether,
                     ref cards,
                     ..
                 } if player != turn && cards.contains(&id::NOMADS) => {
@@ -464,7 +486,9 @@ impl TokenRecord {
                             self.begin_cleanup(before, player);
                             cleaned = true;
                         }
-                        Verb::Gain if cards.contains(&id::LOST_CITY) => self.card[player.other().index()] = Lies::No,
+                        Verb::Gain | Verb::GainFromTrash if cards.contains(&id::LOST_CITY) => {
+                            self.card[player.other().index()] = Lies::No
+                        }
                         Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether if cards.contains(&id::RATS) => {
                             self.card[player.index()] = Lies::No;
                         }
@@ -489,6 +513,11 @@ impl TokenRecord {
                 _ => {}
             }
         }
+        // Clean-up can stop to ask which card leaves play before it has moved any (`Leaving`), after those
+        // effects.
+        if same_turn && s.turn.phase == Phase::Cleanup && !cleaned && !s.stack.as_slice().iter().any(to_discard) {
+            self.begin_cleanup(before, turn);
+        }
         // A purchase can cost more than the Nomads bought gives back.
         if same_turn && s.turn.coins > before.turn.coins || super::villages::gave(before, s, (d, c), log) > 0 {
             self.coin[t] = Lies::No;
@@ -504,6 +533,7 @@ impl TokenRecord {
     /// Clean-up of `p` began in the step from `before`: the token as it lay then. With no card
     /// to draw, an earlier draw of the step may have taken it and shown nothing.
     fn begin_cleanup(&mut self, before: &State, p: Player) {
+        self.begun = Some(before.turn.number);
         self.at_cleanup = self.card[p.index()];
         if to_draw(before, p) == 0 {
             self.at_cleanup.may_go();
@@ -588,7 +618,7 @@ impl TokenRecord {
             (coins + coins_due(before, 1), actions)
         } else {
             self.villagers[t] -= 1;
-            (coins, actions + 1)
+            (coins, actions + actions_due(before, 1))
         };
         let got = (s.turn.coins, s.turn.actions);
         if alone && got != want {

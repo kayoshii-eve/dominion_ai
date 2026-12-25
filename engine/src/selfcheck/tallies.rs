@@ -293,7 +293,9 @@ impl Tallies {
                     let is_curse = cards.as_slice() == [id::CURSE];
                     match verb {
                         Verb::Draw | Verb::SetAside if own => left = left.saturating_sub(*count),
-                        Verb::Discard | Verb::DiscardTogether | Verb::Gain if own => left += count,
+                        Verb::Discard | Verb::DiscardTogether | Verb::Gain | Verb::GainFromTrash if own => {
+                            left += count
+                        }
                         _ => {}
                     }
                     if *verb == Verb::Gain && cards.contains(&id::CURSE) {
@@ -368,7 +370,7 @@ impl Tallies {
         if hideouts > 0 && !others && s.turn.number == before.turn.number {
             let spent = u8::from(d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0);
             let instead = u8::from((d.kind.step, c) == (2, Choice::Card(id::ENCHANTRESS)));
-            let want = before.turn.actions - spent + 2 * hideouts + instead;
+            let want = before.turn.actions - spent + super::actions_due(before, 2 * hideouts + instead);
             if s.turn.actions != want {
                 return Some(format!("Hideout: {} Actions, {want} by the count", s.turn.actions));
             }
@@ -449,8 +451,12 @@ impl Tallies {
                 coins += coins_due(before, u16::from(all.get().count_ones() as u8 * j.times));
             }
             id::RICE_BROKER => {
-                hand -= 1;
                 let trashed = j.trashed?;
+                // In a possessed turn the possessor is asked where a Fortress goes.
+                if trashed == id::FORTRESS && before.turn.controller != p {
+                    return None;
+                }
+                hand -= u16::from(trashed != id::FORTRESS);
                 let t = types(before, p, trashed);
                 draws = 2 * u16::from(t.has(Types::TREASURE)) + 5 * u16::from(t.has(Types::ACTION));
                 draws += super::draws_when_trashed(trashed) as u16;
@@ -469,6 +475,9 @@ impl Tallies {
         }
         hand += cards_due(before, p, &[], draws).min(left);
         let gave = super::villages::gave(before, s, (d, c), log);
+        // What the card gives comes unless a Snowy Village forbids it.
+        let kept = before.turn.actions - j.spent;
+        let actions = kept + super::actions_due(before, actions - kept);
         let want = (hand, actions, buys, coins + super::coins_due(before, gave));
         let has = counters(s, p);
         // Priest pays for the card a Rice Broker trashed (`villages::priests_paid`).

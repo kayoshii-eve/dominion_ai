@@ -363,7 +363,7 @@ expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
 expect self_move_this_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n            This::Gone \| This::Supply \| This::Aside => none,//'"
 expect call_zone_unhandled "error[E0004]" \
-  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Moved \| Live::Table \| Live::Owned \| Live::Held\(_\) => None,//'"
+  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Pile \| Live::Moved \| Live::Table \| Live::Owned \| Live::Held\(_\) => \{\s*None\s*\}//'"
 expect card_reaims_its_self_move "error[E0451]" \
   "edit src/cards/adventures/ratcatcher.rs 's/p.to_tavern\(me\);/p.to_tavern(Me { owner: me.owner(), ..me });/'"
 expect card_calls_a_card "error[E0603]" \
@@ -1724,10 +1724,10 @@ expect hex_record_blind_to_the_states "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.tokens\[p\.index\(\)\]\.states & !StateCard::LostInTheWoods\.bit\(\) != want/false/'" \
   "the_hex_record_reports_each_difference"
 expect lost_in_the_woods_returned_as_a_hex_s_state "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ if state != StateCard::LostInTheWoods => Some\(state\)/ => Some(state)/'" \
+  "edit src/selfcheck.rs 's/state: StateCard::Deluded, taken: false/state: StateCard::Deluded | StateCard::LostInTheWoods, taken: false/'" \
   "the_hex_record_reports_each_difference"
 expect state_s_rule_credited_to_a_later_turn "test result: FAILED" \
-  "edit src/selfcheck.rs 's/let returned = latest\.iter\(\)/let _ = latest;\n        let returned = log.iter()/'" \
+  "edit src/selfcheck.rs 's/for e in latest \{/let _ = latest;\n        for e in log {/'" \
   "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
 expect turn_s_start_missing_from_the_journal "test result: FAILED" \
   "edit src/turn.rs 's/j\.turn_began\(\);/let _ = j;/'" \
@@ -2206,7 +2206,7 @@ expect own_triggers_of_one_move_not_offered_together "test result: FAILED" \
   "edit src/turn.rs 's/own: true, more: left > 0, by \}/own: true, more: false, by }/'" \
   "act_in_either_order with_a_hunting_grounds_trashed_beside_it_both_gain"
 expect second_market_square_not_offered "test result: FAILED" \
-  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(s, k) \&\& s.count/' && edit src/card.rs 's/Live::Hand \| Live::InPlay\)/Live::Hand | Live::InPlay | Live::HandDiscard)/'" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(s, k) \&\& s.count/' && edit src/card.rs 's/self, Live::Hand\)/self, Live::Hand | Live::HandDiscard)/'" \
   "two_answer_one_trash two_answer_one_attack"
 expect trigger_record_blind_to_the_fires "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/fired\.own_fired != self\.due/false/'" \
@@ -3119,7 +3119,7 @@ expect the_next_hand_counted_as_shepherd_s_draws "test result: FAILED" \
   "shepherd_s_draws_end_where_the_clean_up_begins"
 
 expect shepherd_s_draws_read_before_the_windows_of_its_discards "test result: FAILED" \
-  "edit src/selfcheck/nocturne.rs 's/if whens\.into_iter\(\)/if false \&\& whens.into_iter()/'" \
+  "edit src/selfcheck/nocturne.rs 's/if asks && wrong\.is_some\(\)/if false \&\& asks/'" \
   "shepherd_s_draws_come_after_the_windows_of_its_discards"
 expect shepherd_draws_no_card_that_a_window_brought "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/there \+ moved\(Verb::Gain\)/there/'" \
@@ -3386,10 +3386,10 @@ expect debt_past_the_row_wraps "test result: FAILED" \
   "a_debt_past_the_row_reads_as_the_largest_number_it_holds"
 # What the self-check knows of Forum and Engineer (the review of pull request 154).
 expect forum_buy_read_at_its_gain "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/had\[p\.index\(\)\] \+ forum_gains\(log, p\) - waits\[p\.index\(\)\]/forum_gains(log, p) + 0 * (had[p.index()] + waits[p.index()])/'" \
+  "edit src/selfcheck/beside.rs 's/had\[p\.index\(\)\] \+ gains_of\(log, p, card\) - waits\[p\.index\(\)\]/gains_of(log, p, card) + 0 * (had[p.index()] + waits[p.index()])/'" \
   "a_forum_s_buy_is_counted_when_it_comes"
 expect forum_buy_forgotten_at_a_turn_s_start "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\[1 \+ actions \+ given\(\|f\| f\.actions\), 1 \+ buys, coins\]/[1 + actions + given(|f| f.actions), 1 + buys - i64::from(forums), coins]/'" \
+  "edit src/selfcheck.rs 's/\+ i64::from\(villas\), 1 \+ buys, coins\]/+ i64::from(villas), 1 + buys - i64::from(forums), coins]/'" \
   "a_forum_s_buy_is_counted_when_it_comes"
 expect forum_buy_to_the_turn_s_player_at_any_gain "test result: FAILED" \
   "edit src/cards/empires/forum.rs 's/if f\.player == h\.state\(\)\.turn_player\(\) \{/if true {/'" \
@@ -3568,13 +3568,13 @@ expect a_vault_s_coins_come_before_a_coffers "test result: FAILED" \
   "edit src/selfcheck/moved.rs 's/super::coins_due\(before, due \+ second/(due - 1 + second/'" \
   "a_coffers_spent_before_the_coins_of_a_vault_takes_the_coin_token"
 expect a_border_village_s_pick_not_read_as_a_turn_starts "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\(Asker::Card\(id::BORDER_VILLAGE\), 0, Choice::Card\(card\)\)\n            \| \(Asker::Card\(id::ENLARGE/(Asker::Card(id::ENLARGE/'" \
+  "edit src/selfcheck.rs 's/\(Asker::Card\(id::BORDER_VILLAGE\), 0, Choice::Card\(card\)\)\n            \| \(\n                Asker::Card\(id::ENLARGE/(\n                Asker::Card(id::ENLARGE/'" \
   "a_card_a_border_village_brings_as_a_turn_starts_goes_where_its_text_puts_it"
 expect a_trash_of_sewers_not_read_as_a_turn_starts "test result: FAILED" \
   "edit src/selfcheck.rs 's/id::DUCAT \| id::SEWERS\), 0, Choice::Card\(_\)/id::DUCAT), 0, Choice::Card(_)/'" \
   "a_turn_that_ends_as_its_start_window_closes_counts_the_last_trash"
 expect the_moves_of_a_game_with_possession_not_kept "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\[id::FORUM, id::POSSESSION, id::PRIEST\]/[id::FORUM, id::PRIEST]/'" \
+  "edit src/selfcheck.rs 's/\[id::FORUM, id::POSSESSION, /[id::FORUM, /'" \
   "a_possessed_player_s_card_may_be_shuffled_in_the_step_that_returns_it"
 expect a_war_that_found_no_card_takes_the_next_trash "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/o\.by == id::WAR\)\.for_each/o.by == id::WAR \&\& false).for_each/'" \
@@ -3660,10 +3660,10 @@ expect trigger_record_passes_a_second_gold "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/let more = brought > due/let more = false/'" \
   "the_trigger_record_reports_each_difference"
 expect second_market_square_never_offered_record "holds another Market Square and is not offered it" \
-  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(s, k) \&\& s.count/' && edit src/card.rs 's/Live::Hand \| Live::InPlay\)/Live::Hand | Live::InPlay | Live::HandDiscard)/'" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(s, k) \&\& s.count/' && edit src/card.rs 's/self, Live::Hand\)/self, Live::Hand | Live::HandDiscard)/'" \
   "a_second_market_square_is_due"
 expect second_market_square_not_offered_over_a_gain_window "holds another Market Square and is not offered it" \
-  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => (self.unused(s, k) \|\| !s.stack.as_slice().iter().any(\|f\| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain))) \&\& s.count/' && edit src/card.rs 's/Live::Hand \| Live::InPlay\)/Live::Hand | Live::InPlay | Live::HandDiscard)/'" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => (self.unused(s, k) \|\| !s.stack.as_slice().iter().any(\|f\| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain))) \&\& s.count/' && edit src/card.rs 's/self, Live::Hand\)/self, Live::Hand | Live::HandDiscard)/'" \
   "a_second_market_square_is_due"
 expect the_windows_of_a_moved_card_left_out_of_the_stack_bound "by setup" \
   "edit src/setup.rs 's/ \+ self\.moved_bound\(table\)//'" \
@@ -3677,6 +3677,51 @@ expect waiting_tunnels_left_unmarked_for_the_other_player "and the observation t
 expect tunnels_waiting_to_be_shown_counted_by_the_observation_check "test result: FAILED" \
   "edit src/obscheck.rs 's/\.filter\(\|g\| !unseen\(g\)\)//'" \
   "the_number_of_tunnels_waiting"
+expect a_villa_that_brings_no_action_phase_back "test result: FAILED" \
+  "edit src/cards/empires/villa.rs 's/    p\.return_to_action\(f\.player\);\n//'" \
+  "borders_scenes::hagglers_and_villa"
+expect a_victory_card_forgotten_over_a_return "test result: FAILED" \
+  "edit src/turn.rs 's/=> leave_buy_phase\(s\),/=> {\n                        leave_buy_phase(s);\n                        s.turn.flags \&= !Flag::VictoryGained.bit();\n                    }/'" \
+  "a_victory_card_of_any_buy_phase_keeps_treasuries_off_the_deck"
+expect the_borders_record_asks_for_no_return "test result: FAILED" \
+  "edit src/selfcheck/borders.rs 's/turn\.back == Back::No \{\n/turn.back == Back::No \&\& false {\n/'" \
+  "borders_scenes::hagglers_and_villa"
+expect the_borders_record_forgets_a_donate "test result: FAILED" \
+  "edit src/selfcheck/borders.rs 's/u8::from\(\*event == id::DONATE\)/0/'" \
+  "two_donates_come_before_everything_of_the_start"
+expect a_fortress_of_a_possessed_player_returns_unasked "test result: FAILED" \
+  "edit src/cards/dark_ages/fortress.rs 's/if f\.set_aside \{/if false {/'" \
+  "in_a_possessed_turn_the_possessor_says_where_it_goes"
+expect a_villagers_spent_after_a_snowy_village_gives_an_action "test result: FAILED" \
+  "edit src/turn.rs 's/villagers -= 1;\n    gain_actions\(s, 1\);/villagers -= 1;\n    s.turn.actions += 1;/'" \
+  "no_action_comes_after_it"
+expect an_animal_fair_bought_for_an_action_costs_its_coins_too "test result: FAILED" \
+  "edit src/turn.rs 's/imp\.pay\(&\*s, steps, p\);/imp.pay(\&*s, steps, p);\n                    pay(s, s.cost_of(card));/'" \
+  "how_to_pay_is_asked_when_both_ways_are_open"
+expect a_deck_left_in_its_order_when_no_card_is_shuffled_in "test result: FAILED" \
+  "edit src/zones.rs 's/if n == 0 && !known \|\| deck/if n == 0 || deck/'" \
+  "with_none_to_shuffle_in_the_deck_is_shuffled_all_the_same"
+expect a_donate_among_the_effects_of_the_start_of_the_turn "test result: FAILED" \
+  "edit src/card.rs 's/owner, When::TurnBegins, Policy::NEXT_START/owner, When::StartOfTurn, Policy::NEXT_START/'" \
+  "it_comes_before_the_start_of_the_turn"
+expect the_rule_of_a_shaman_that_has_no_pile "test result: FAILED" \
+  "edit src/turn.rs 's/Live::Pile => s\.zones\.has_pile\(k\) && self/Live::Pile => self/'" \
+  "the_mouse_s_card_has_no_such_rule"
+expect any_gain_of_the_step_taken_for_processions "test result: FAILED" \
+  "edit src/selfcheck/again.rs 's/ && fits\(x\.card\)/ || fits(x.card)/'" \
+  "an_engineer_s_gain_is_no_procession_s"
+expect a_villa_s_own_move_taken_for_the_lodges "test result: FAILED" \
+  "edit src/selfcheck/favors.rs 's/c == id::VILLA && on_top/c != id::VILLA \&\& on_top/'" \
+  "trappers_lodge_on_a_villa_an_armory_put_on_the_deck"
+expect a_later_window_taken_for_one_of_a_shepherd_s_discards "test result: FAILED" \
+  "edit src/selfcheck/nocturne.rs 's/if asks && wrong\.is_some\(\)/if asks/'" \
+  "a_souk_gained_for_a_shepherd_asks_after_its_draws"
+expect the_hand_asked_about_before_clean_up_s_start "test result: FAILED" \
+  "edit src/turn.rs 's/(steps\.push\(Frame::Engine\(window\(When::)CleanupStart(, p, About::Nothing\)\)\);)\n(\s*)(steps\.push\(Frame::Engine\(EngineFrame::CleanupDiscard\)\);)/\$3\$4\n\$3\$1CleanupStart\$2/'" \
+  "a_card_drawn_as_clean_up_starts_can_be_kept"
+expect the_draws_of_a_cultist_procession_trashed_taken_for_the_ways "test result: FAILED" \
+  "edit src/selfcheck.rs 's/crate::setup::has_own_trigger\(c, When::Trash\)/c == id::FORTRESS || TRIGGERS.contains(\&c.name())/'" \
+  "a_cultist_played_twice_by_way_of_the_mule_and_trashed"
 expect an_answer_forgotten_in_one_world_alone "test result: FAILED" \
   "edit src/obscheck.rs 's/let \[read_a, read_b\] = \&answers_forgotten_together\(\[read_a, read_b\]\);//'" \
   "an_answer_forgotten_in_one_world_is_forgotten_in_both"

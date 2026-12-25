@@ -61,11 +61,11 @@ REASONS = re.compile(r"(not built|cannot matter): .|recorded: Q-\d{4} .")
 # How a card's code opens `turn:MayAct`, the place between two instructions.
 MAY_ACT = re.compile(r"\bmay_act\(|\blose_coins\(")
 TOGETHER_COLUMNS = "moment card turn matters source doubt".split()
-# The moments at which effects of several cards can be due, and the window of turn.rs that lists them.
+# The moments at which effects of several cards can be due, and the windows of turn.rs that list them.
 MOMENTS = {
-    "start-of-turn": "StartOfTurn", "attack-reaction": "AttackPlayed", "before-play": "Played", "after-play": "ActionResolved",
+    "start-of-turn": "StartOfTurn TurnBegins", "attack-reaction": "AttackPlayed", "before-play": "Played", "after-play": "ActionResolved",
     "start-of-buy": "BuyPhaseStart", "gain": "Gain", "trash": "Trash", "discard": "Discard", "shuffle": "Shuffle",
-    "cleanup": "CleanupStart", "end-of-turn": "TurnEnd", "buy": "", "end-of-buy": "", "reveal": "", "between-turns": "",
+    "cleanup": "CleanupStart LeavesPlay", "end-of-turn": "TurnEnd", "buy": "", "end-of-buy": "BuyPhaseEnd", "reveal": "", "between-turns": "",
 }
 # Moments whose name is the `when` of a row; at the others a row's `when` says something else too.
 WHEN_IS_MOMENT = {"start-of-turn", "attack-reaction", "start-of-buy", "end-of-buy", "gain", "trash", "discard", "shuffle", "end-of-turn", "between-turns"}
@@ -203,9 +203,11 @@ def moments(text: str) -> set[str]:
     whens = set(re.findall(r"\bWhen::(\w+)", text))
     if re.search(r"\bat_next_turn(_for)?\(|\bkeep_group\(", text):
         whens.add("StartOfTurn")
+    if re.search(r"\bbefore_next_turn\(", text):
+        whens.add("TurnBegins")
     if "HandCleanup" in whens:  # Clean-up has a second window, right before the hand is discarded
         whens.add("CleanupStart")
-    return {m for m, w in MOMENTS.items() if w in whens}
+    return {m for m, w in MOMENTS.items() if whens.intersection(w.split())}
 
 
 def engine(root: Path) -> tuple[dict[str, str], dict[str, str]]:

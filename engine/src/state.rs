@@ -387,6 +387,29 @@ impl State {
         crate::setup::pile_types(self.id(self.pile_of(k)))
     }
 
+    /// Whether this is the Buy phase of `p`'s own turn, the playing of Treasures included.
+    pub(crate) fn in_buy_phase_of(&self, p: Player) -> bool {
+        p == self.turn.player && matches!(self.turn.phase, Phase::Treasure | Phase::Buy)
+    }
+
+    /// Whether the turn's coins and Potions cover a cost. Its Debt needs nothing.
+    pub(crate) fn affords(&self, c: Cost) -> bool {
+        u16::from(c.coins) <= self.turn.coins && (!c.potion || self.turn.potions > 0)
+    }
+
+    /// The coins the turn has left to spend.
+    pub(crate) fn coins(&self) -> u16 {
+        self.turn.coins
+    }
+
+    /// Cards the turn's player gained in the Buy phase in progress; in the window of its end, in the
+    /// one that ends (Merchant Guild, Exploration, Hermit). In a possessed turn the possessor gains,
+    /// and it stays 0.
+    #[allow(dead_code, reason = "for the card units that wait for it (Merchant Guild, Exploration, Hermit)")]
+    pub(crate) fn gained_in_buy_phase(&self) -> u8 {
+        self.turn.gained
+    }
+
     /// The player whose turn it is; of a possessed turn, the possessed player.
     pub(crate) fn turn_player(&self) -> Player {
         self.turn.player
@@ -508,8 +531,12 @@ pub(crate) struct KindTable {
     /// Some kind has a trigger. Without one, a window lists no card source and skips the scan
     /// of the zones.
     pub(in crate::kernel) triggers: bool,
+    /// The timings some kind has a trigger at, a bit for each `When` (`turn::listens`).
+    pub(in crate::kernel) heard: u32,
     /// Some kind is a Night card, so the turn has a Night phase decision.
     pub(in crate::kernel) night: bool,
+    /// Some kind can be paid for in a way of its own (`card::Price`).
+    pub(in crate::kernel) priced: bool,
 }
 
 impl KindTable {
@@ -525,13 +552,18 @@ impl KindTable {
             ids: [first; MAX_KINDS],
             impls: [Impl::of(first)?; MAX_KINDS],
             triggers: false,
+            heard: 0,
             night: false,
+            priced: false,
         };
         for (i, &id) in ids.iter().enumerate() {
             t.ids[i] = id;
             t.impls[i] = Impl::of(id)?;
             t.triggers |= t.impls[i].trigger(0).is_some();
+            let whens = (0..).map_while(|n| t.impls[i].trigger(n)).map(|t| 1 << t.when as u32);
+            t.heard = whens.fold(t.heard, |all, bit| all | bit);
             t.night |= info(id).types.has(Types::NIGHT);
+            t.priced |= t.impls[i].is_priced();
         }
         Some(t)
     }

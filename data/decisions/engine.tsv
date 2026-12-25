@@ -205,6 +205,17 @@ Stables	1	step:DiscardTreasure
 Wheelwright	1	step:DiscardOne		
 Wheelwright	2	step:GainAction		
 Tunnel	1	window:Discard		
+Treasury	1	window:LeavesPlay		
+Wine Merchant	1	window:BuyPhaseEnd	turn:Buys	
+Animal Fair	1	step:How		
+Animal Fair	2	step:TrashOne		
+Annex	1	step:Stay		
+Donate	1	step:Trash		
+Donate	trash	-		cannot matter: the effects are those of the cards it trashes, which have lines of their own
+Fortress	1	step:Choose		
+Snowy Village	1	-	turn:ActionPhase	cannot matter: a Villagers spent before the play gives the same
+Shaman	1	step:TrashOne		
+Shaman	2	step:Regain		
 Witch's Hut	1	step:DiscardTwo		
 Baron	1	step:Offer		
 Courtier	1	step:Show		
@@ -407,10 +418,10 @@ Attack played	1	window:AttackPlayed
 Attack played	2	window:AttackPlayed		
 Reaction played	1	-		not built: no accepted Reaction is played
 Duration	1	window:StartOfTurn		
-Clean-up	1	window:CleanupStart		not built: only the start of Clean-up has a window, the discard from play has none
-Clean-up	2	-		not built: the discard from play has no window
+Clean-up	1	window:CleanupStart,turn:Leaving		
+Clean-up	2	turn:Leaving		
 Clean-up	3	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
-Clean-up	4	-		not built: the discard from play has no window
+Clean-up	4	-		not built: no accepted card plays an Action in the other player's turn
 End of turn	1	window:TurnEnd		
 Between turns	1	-		cannot matter: only Outpost and Possession give turns, and their order is fixed
 Possessed turn	1	turn:ActionPhase,turn:Treasures,turn:Buys,turn:NightPhase		

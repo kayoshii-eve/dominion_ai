@@ -6,7 +6,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::{Frame, Measure};
 use crate::ids::{id, CardId, Player, Types};
 use crate::state::State;
-use crate::turn::{About, EngineFrame, Step, When};
+use crate::turn::{About, EngineFrame, Phase, Step, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -21,10 +21,10 @@ const TRASHED: [(CardId, Option<u8>); 5] = [
     (id::NOMADS, None),
 ];
 const GAINED: [CardId; 7] = [id::LOST_CITY, id::PORT, id::NOMADS, id::BORDER_VILLAGE, id::FARMLAND, id::INN, id::SOUK];
-/// Those of the piles of several kinds, whose effects `ColumnRecord` counts, Cultist and Sir Vander: only
-/// that each trigger fires once a move is compared here.
-const TRASHED_APART: [CardId; 4] = [id::CRUMBLING_CASTLE, id::CULTIST, id::SIR_VANDER, id::SILK_MERCHANT];
-const GAINED_APART: [CardId; 13] = [
+/// Those of the piles of several kinds, whose effects `ColumnRecord` counts, Cultist and Sir Vander, and
+/// Fortress, whose return `TrashRecord` counts: only that each trigger fires once a move is compared here.
+const TRASHED_APART: [CardId; 5] = [id::CRUMBLING_CASTLE, id::CULTIST, id::SIR_VANDER, id::SILK_MERCHANT, id::FORTRESS];
+const GAINED_APART: [CardId; 14] = [
     id::LACKEYS,
     id::SPICES,
     id::SILK_MERCHANT,
@@ -38,6 +38,7 @@ const GAINED_APART: [CardId; 13] = [
     id::SPRAWLING_CASTLE,
     id::GRAND_CASTLE,
     id::FORUM,
+    id::VILLA,
 ];
 
 /// The Reactions that leave the hand, and what each brings its player.
@@ -89,9 +90,9 @@ pub(super) struct TriggerRecord {
     /// the height of the stack at that answer: its own event's window on top.
     offers: Option<(usize, Player, usize)>,
     pub(super) counts: Triggers,
-    /// Triggers due by the log: when trashed, when gained, and when discarded those that were shown,
-    /// by the player each acts for.
-    due: [[u64; Player::COUNT]; 3],
+    /// Triggers due by the log: when trashed, when gained, when discarded those that were shown, and
+    /// when discarded from play those that went onto the deck, by the player each acts for.
+    due: [[u64; Player::COUNT]; 4],
     /// For each card of `TRASHED`, the copies each player trashed less the answers to its pause.
     unasked: [[i64; Player::COUNT]; 5],
     /// Lost Cities gained whose draw has not come, by the player who draws. It is the next move, but
@@ -108,7 +109,7 @@ impl TriggerRecord {
     pub(super) fn of(s: &State) -> Option<TriggerRecord> {
         let cards = TRASHED.iter().map(|t| t.0).chain(GAINED).chain(REACTIONS.iter().map(|r| r.0));
         cards
-            .chain([id::COIN_OF_THE_REALM, id::TUNNEL])
+            .chain([id::COIN_OF_THE_REALM, id::TUNNEL, id::VILLA, id::TREASURY, id::FORTRESS])
             .any(|c| s.slot_of(c).is_some())
             .then(|| TriggerRecord { counts: Triggers { games: 1, ..Triggers::default() }, ..TriggerRecord::default() })
     }
@@ -214,7 +215,11 @@ impl TriggerRecord {
                     self.trashed(before, *player, cards);
                 }
                 Verb::RevealDiscarded => self.due[2][player.index()] += 1,
-                Verb::Gain => cards.iter().for_each(|&c| {
+                // No Treasury is gained while a card is discarded from play, so no Watchtower moves one.
+                Verb::TakeMoved if before.turn.phase == Phase::Cleanup && cards[..] == [id::TREASURY] => {
+                    self.due[3][player.index()] += 1;
+                }
+                Verb::Gain | Verb::GainFromTrash => cards.iter().for_each(|&c| {
                     let city = super::cards_due(before, player.other(), &log[..i], 1);
                     self.gained(*player, c, causes[i], city.into());
                 }),

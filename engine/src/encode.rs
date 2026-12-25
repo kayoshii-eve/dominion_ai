@@ -568,7 +568,10 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 26] = [
+const NO_FIELD: [(CardId, &str); 29] = [
+    (id::SNOWY_VILLAGE, "encoding version 8 has no field for a turn that gets no more Actions"),
+    (id::VILLA, "encoding version 8 has no field for an Event bought before the turn returned to its Action phase"),
+    (id::TREASURY, "encoding version 8 has no field for a Victory card gained in a Buy phase of the turn"),
     (id::ENCHANTRESS, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::LIGHTHOUSE, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::SWAMP_HAG, "encoding version 8 has no field for the effects that last until a player's next turn"),
@@ -603,22 +606,22 @@ const LOOTERS: [CardId; 1] = [id::CULTIST];
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
 /// The row carries every landscape's identity (`landscapes`, `mouse`, `inherited_*`, `pile_trait`).
-/// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the
-/// game, and so is every card that gives them (`TOKEN_GIVERS`). So is Druid: no field holds its three Boons. Bard, Idol and Pixie
-/// are accepted: the cards The River's Gift still owes them are in no row, as no waiting effect is,
-/// and the row names no Boon of theirs to tell it by. Werewolf, Skulk, Cursed Village and Fool are
-/// refused: no field holds the States, nor which Hexes are left. So are
-/// Haven, Archive, Gear, Crypt, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
-/// cards on the players' mats, nor those that wait set aside. Highway, Bridge and Inventor are refused: no field holds how
-/// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. A pile of
-/// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler,
-/// Hoard, Galleria, Tracker, Tiara, Way of the Seal and Travelling Fair are refused, and Collection by its
-/// tokens: no field holds how many effects of theirs act on a gain of the turn. Desperation is refused: no field says
-/// it was bought this turn. Procession and Specialist are refused: no field
-/// says what waits below a play of theirs, or which card a Specialist asks about. Crown and Crystal
-/// Ball are refused until rows of a Buy phase with Actions in it are checked.
-/// a card gained that the row does not name. The other Allies are accepted: `favors` holds what pays them.
-/// Asceticism is refused: no field holds the number agreed to so far.
+/// Tomb is refused (`NotEncoded`): no field holds the victory tokens the players have during the game, and so
+/// is every card that gives them (`TOKEN_GIVERS`). So is Druid: no field holds its three Boons. Bard, Idol
+/// and Pixie are accepted: the cards The River's Gift still owes them are in no row, as no waiting effect is,
+/// and the row names no Boon of theirs to tell it by. Werewolf, Skulk, Cursed Village and Fool are refused:
+/// no field holds the States, nor which Hexes are left. So are Haven, Archive, Gear, Crypt, Island and Native
+/// Village, in the kingdom or as Way of the Mouse's card: no field holds the cards on the players' mats, nor
+/// those that wait set aside. Highway, Bridge and Inventor are refused: no field holds how much the costs are
+/// lowered. Obelisk is refused: no field holds the pile it chose. A pile of several kinds is refused: no
+/// field holds the order of its cards, whose top alone can be had. Haggler, Hoard, Galleria, Tracker, Tiara,
+/// Way of the Seal and Travelling Fair are refused, and Collection by its tokens: no field holds how many
+/// effects of theirs act on a gain of the turn. Desperation is refused: no field says it was bought this
+/// turn. Procession and Specialist are refused: no field says what waits below a play of theirs, or which
+/// card a Specialist asks about. Crown and Crystal Ball are refused until rows of a Buy phase with Actions in
+/// it are checked. Trappers' Lodge is refused: its window asks about a card gained that the row does not
+/// name. The other Allies are accepted: `favors` holds what pays them. Asceticism is refused: no field holds
+/// the number agreed to so far.
 /// Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
@@ -656,6 +659,12 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         return Err(SetupError::NotEncoded {
             card: id::DESPERATION,
             why: "encoding version 8 has no field for the Events bought this turn",
+        });
+    }
+    if obs.landscapes().contains(&id::DONATE) {
+        return Err(SetupError::NotEncoded {
+            card: id::DONATE,
+            why: "encoding version 8 has no field for the effects that wait for a player's next turn",
         });
     }
     if let Some(&card) = [id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR].iter().find(|c| obs.landscapes().contains(c)) {

@@ -16,7 +16,7 @@ use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Player, Types, HEXES};
 use crate::state::State;
 use crate::turn::{About, When, Window};
-use crate::turn::{Counter, EngineFrame, Step};
+use crate::turn::{Counter, EngineFrame, Phase, Step};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -73,7 +73,8 @@ const MARKET_SQUARE: &[Moves] =
 const TUNNEL: &[Moves] = &[Moves { card: Some(id::TUNNEL), ..moves(Verb::RevealDiscarded, 1, 0, 0) }, gain(id::GOLD)];
 
 /// The moves a card makes when it is trashed (`docs/rules/cards/dark_ages.md`).
-const TRASHED: [(CardId, Moves); 8] = [
+const TRASHED: [(CardId, Moves); 9] = [
+    (id::FORTRESS, Moves { card: Some(id::FORTRESS), ..moves(Verb::TakeMoved, 1, 1, 0) }),
     (id::SIR_VANDER, gain(id::GOLD)),
     (id::CRUMBLING_CASTLE, gain(id::SILVER)),
     (id::RATS, Moves { required: false, ..draw(1) }),
@@ -169,7 +170,7 @@ pub(super) struct Beside {
     pub(super) under: Vec<u16>,
     /// The cards gained and trashed whose windows can still be open, each with the Hexes followed.
     windows: Vec<(CardId, u16)>,
-    /// The cards gained in the step, each with its cause.
+    /// The cards gained from the Supply in the step, each with its cause.
     gains: Vec<(CardId, Option<CardId>)>,
     /// What the cards trashed added to each player's hand, and the cards they gained: left in the
     /// log.
@@ -189,15 +190,18 @@ pub(super) struct Beside {
     conclaves: Vec<usize>,
     /// How many of them waited on the stack before the step, and wait on it after it.
     pub(super) waiting: (u8, u8),
-    /// Conclave's Actions that came in the step.
+    /// Conclave's Actions and Villa's that came in the step to the turn's player.
     pub(super) landed: u8,
     /// The Buys of Forum that came in the step to the turn's player, in a turn that went on.
     pub(super) landed_buys: u8,
     /// Whether a Forum's gain window of the other player acted in such a step.
     pub(super) forum_elsewhere: bool,
-    /// The Forum Buys of the turn in progress, and of the turn before.
-    pub(super) forum_of_turn: u8,
-    pub(super) forum_of_last_turn: u8,
+    /// The Forum Buys and the Villa Actions of the turn in progress, and of the turn before.
+    pub(super) gifts_of_turn: [u8; 2],
+    pub(super) gifts_of_last_turn: [u8; 2],
+    /// The Villas that went from where they were gained to the hand in the step, each by its player
+    /// and the number of its turn.
+    pub(super) villas: Vec<(Player, u16)>,
 }
 
 impl Beside {
@@ -284,6 +288,7 @@ impl Beside {
         self.gained.clear();
         self.gained_by_trashed.clear();
         self.gains.clear();
+        self.villas.clear();
         self.causes = vec![None; log.len()];
         self.under = vec![0; log.len()];
         if let Some(rivers) = self.next_rivers.take() {
@@ -305,7 +310,8 @@ impl Beside {
                     }
                     // The -1 Card token takes a card of the gift's draw.
                     let lost = 1 - super::cards_due(before, *player, &log[..i], 1);
-                    self.received(*player, *fate, lost);
+                    let actions = super::actions_due(before, 1);
+                    self.received(*player, *fate, lost, actions);
                     self.causes[i] = Some(*fate);
                 }
                 // Procession trashes a card when its plays are over, all they set off included.
@@ -331,6 +337,11 @@ impl Beside {
                     }
                     let (cause, takes, under) = self.takes(before, (*player, turn), *verb, *count, cards, token);
                     (self.causes[i], self.under[i]) = (cause, under);
+                    // A Watchtower's move of one is its own (`see`).
+                    if *verb == Verb::TakeMoved && cards[..] == [id::VILLA] && cause.is_none() {
+                        self.villas.push((*player, turn));
+                        self.add(*player, None, Added { hand: 1, left: -1, ..Added::default() });
+                    }
                     let own_turn = [before.turn.player, before.turn.controller] == [*player; 2];
                     let castle = last == Some((Verb::Gain, &[id::HAUNTED_CASTLE])) && i < begins && !own_turn;
                     if castle && cause.is_none() && (*verb, &cards[..]) == (Verb::Gain, &[id::GOLD]) {
@@ -352,7 +363,8 @@ impl Beside {
             return Err(wrong);
         }
         let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
-        if ended || matches!(asks, None | Some((Asker::Turn(_), 0))) {
+        // An effect of the next turn's start can ask in the step that ended the last (Shaman's rule).
+        if ended && s.turn.phase != Phase::Start || matches!(asks, None | Some((Asker::Turn(_), 0))) {
             self.close((before, s), !ended && s.result.is_none())?;
         }
         // The Action comes once the card picked has resolved.
@@ -362,8 +374,16 @@ impl Beside {
         self.conclaves.retain(|&at| s.stack.as_slice().get(at) == Some(&action));
         self.waiting = (had as u8, self.conclaves.len() as u8);
         self.landed = (waited - self.conclaves.len()) as u8;
-        self.added[before.turn.player.index()].actions += i64::from(self.landed);
-        self.forum(before, s, log, begins);
+        let [forums, villas] = [id::FORUM, id::VILLA].map(|card| Gift::of(card, before, s, log, begins));
+        (self.landed_buys, self.forum_elsewhere) = (forums.landed, forums.elsewhere);
+        self.landed = super::actions_due(before, self.landed + villas.landed);
+        for (i, gift) in [forums, villas].into_iter().enumerate() {
+            self.gifts_of_turn[i] += gift.of_turn;
+            self.gifts_of_last_turn[i] += gift.of_last_turn;
+        }
+        let added = &mut self.added[before.turn.player.index()];
+        added.buys += i64::from(self.landed_buys);
+        added.actions += i64::from(self.landed);
         let mut at = 0..;
         let mut rest = || log.iter().filter(|_| !taken.contains(&at.next().expect("endless"))).cloned().collect();
         let own = begins - taken.iter().filter(|&&i| i < begins).count();
@@ -373,39 +393,15 @@ impl Beside {
     fn begin_turn(&mut self) {
         self.next_rivers = Some([0; Player::COUNT]);
         self.of_last_turn = std::mem::take(&mut self.of_turn);
-        self.forum_of_last_turn = std::mem::take(&mut self.forum_of_turn);
+        self.gifts_of_last_turn = std::mem::take(&mut self.gifts_of_turn);
         self.open.clear();
         self.windows.clear();
     }
 
-    /// Forum gives its gainer a Buy when the gain's window reaches it, which may be a step after
-    /// the gain, and only the gainer who has the turn can use one (`docs/rules/cards/empires.md`,
-    /// Forum): the windows that acted are the gains the log shows, less those still waiting.
-    fn forum(&mut self, before: &State, s: &State, log: &[Entry], begins: usize) {
-        (self.landed_buys, self.forum_elsewhere) = (0, false);
-        if s.slot_of(id::FORUM).is_none() {
-            return;
-        }
-        let (had, waits) = (forum_waits(before), forum_waits(s));
-        let turn = before.turn.player;
-        if s.turn.number == before.turn.number {
-            let acted = |p: Player| had[p.index()] + forum_gains(log, p) - waits[p.index()];
-            self.landed_buys = acted(turn);
-            self.forum_elsewhere = acted(turn.other()) > 0;
-            self.forum_of_turn += self.landed_buys;
-            self.added[turn.index()].buys += i64::from(self.landed_buys);
-        } else {
-            // No window waits across the end of a turn.
-            let next = s.turn.player;
-            self.forum_of_last_turn += had[turn.index()] + forum_gains(&log[..begins], turn);
-            self.forum_of_turn += forum_gains(&log[begins..], next) - waits[next.index()];
-        }
-    }
-
-    fn received(&mut self, player: Player, fate: CardId, lost: u16) {
+    fn received(&mut self, player: Player, fate: CardId, lost: u16, actions: i64) {
         let mut now = Added::default();
         match fate {
-            id::THE_FIELDS_GIFT => (now.actions, now.coins) = (1, 1),
+            id::THE_FIELDS_GIFT => (now.actions, now.coins) = (actions, 1),
             id::THE_FORESTS_GIFT => (now.buys, now.coins) = (1, 1),
             id::THE_RIVERS_GIFT => {
                 self.next_rivers.as_mut().unwrap_or(&mut self.rivers)[player.index()] += 1;
@@ -455,6 +451,9 @@ impl Beside {
         cards: &[CardId],
         token: impl Fn(Player) -> u16,
     ) -> (Option<CardId>, bool, u16) {
+        // A gain from the trash opens the same windows and sets off the same triggers.
+        let piled = verb == Verb::Gain;
+        let verb = if verb == Verb::GainFromTrash { Verb::Gain } else { verb };
         // What a possessed player would gain goes to the possessor.
         let owner = |o: &Open| {
             let possessed = verb == Verb::Gain && o.player == before.turn.player;
@@ -543,7 +542,8 @@ impl Beside {
             place
         });
         if verb == Verb::Gain {
-            self.gains.extend(cards.iter().map(|&c| (c, by)));
+            // Those that left a pile of the Supply.
+            self.gains.extend(cards.iter().filter(|_| piled).map(|&c| (c, by)));
             if of_trash && !taken {
                 self.gained_by_trashed.extend(cards.iter().map(|&c| (player, c)));
                 self.by_trashed[player.index()] += to_hand;
@@ -611,30 +611,65 @@ impl Beside {
     }
 }
 
-/// The Forums among the cards `p` gained.
-fn forum_gains(log: &[Entry], p: Player) -> u8 {
+/// What the gains of a Forum or a Villa gave in a step: each its gainer one Buy, or one Action, when
+/// the gain's window reaches it, which may be a step after the gain, and only the gainer who has the
+/// turn can use it (`docs/rules/cards/empires.md`). The windows that acted are the gains the log
+/// shows, less those still waiting.
+#[derive(Clone, Copy, Default)]
+struct Gift {
+    /// Those that came to the turn's player, in a turn that went on.
+    landed: u8,
+    /// Whether a window of the other player acted in such a step.
+    elsewhere: bool,
+    of_turn: u8,
+    of_last_turn: u8,
+}
+
+impl Gift {
+    /// `begins`: where in `log` the turn that `s` is in began, if one did.
+    fn of(card: CardId, before: &State, s: &State, log: &[Entry], begins: usize) -> Gift {
+        if s.slot_of(card).is_none() {
+            return Gift::default();
+        }
+        let (had, waits) = (waits_of(before, card), waits_of(s, card));
+        let turn = before.turn.player;
+        if s.turn.number == before.turn.number {
+            let acted = |p: Player| had[p.index()] + gains_of(log, p, card) - waits[p.index()];
+            let landed = acted(turn);
+            return Gift { landed, elsewhere: acted(turn.other()) > 0, of_turn: landed, of_last_turn: 0 };
+        }
+        // No window waits across the end of a turn.
+        let next = s.turn.player;
+        Gift {
+            of_last_turn: had[turn.index()] + gains_of(&log[..begins], turn, card),
+            of_turn: gains_of(&log[begins..], next, card) - waits[next.index()],
+            ..Gift::default()
+        }
+    }
+}
+
+/// The copies of `card` among the cards `p` gained.
+fn gains_of(log: &[Entry], p: Player, card: CardId) -> u8 {
     let gained = |e: &Entry| match e {
-        Entry::Moved { player, verb: Verb::Gain, cards, .. } if *player == p => {
-            cards.iter().filter(|&&c| c == id::FORUM).count() as u8
+        Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } if *player == p => {
+            cards.iter().filter(|&&c| c == card).count() as u8
         }
         _ => 0,
     };
     log.iter().map(gained).sum()
 }
 
-/// The gain windows on the stack of `s` in which a Forum's own Buy has still to come, by gainer.
-fn forum_waits(s: &State) -> [u8; Player::COUNT] {
+/// The gain windows on the stack of `s` in which the own trigger of a `card` has still to act, by gainer.
+fn waits_of(s: &State, card: CardId) -> [u8; Player::COUNT] {
     let mut waits = [0; Player::COUNT];
     for f in s.stack.as_slice() {
         match *f {
             Frame::Engine(EngineFrame::Window(Window { when: When::Gain, player, about: About::Moved(m), .. }))
-                if m.own && s.id(m.card) == id::FORUM =>
+                if m.own && s.id(m.card) == card =>
             {
                 waits[player.index()] += 1;
             }
-            Frame::Engine(EngineFrame::WindowEach { when: When::Gain, player, card, n, .. })
-                if s.id(card) == id::FORUM =>
-            {
+            Frame::Engine(EngineFrame::WindowEach { when: When::Gain, player, card: k, n, .. }) if s.id(k) == card => {
                 waits[player.index()] += n;
             }
             _ => {}

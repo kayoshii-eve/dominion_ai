@@ -30,7 +30,7 @@ Dame Sylvia	2	other	others	play	order	revealed	2	2	yes	when neither is trashed: 
 Death Cart	1	player	own	play	one	this card and Actions in hand	0	1		trash one for +5 coins, or nothing	whether this card can still be trashed (played twice, or not in play)		DarkAges2020 p6; errata 2019	
 Feodum	1				none								DarkAges2020 p6	
 Forager	1	player	own	play	one	hand	1	1		forced if hand not empty	Treasure names already in the trash (coins come after the trash)		DarkAges2020 p6	
-Fortress	1				none								DarkAges2020 p6	
+Fortress	1	player	own	trash	where	this card	1	1		only when a possessed player trashes it in the possessed turn: to the hand, or set aside until the turn ends	whether it can be used again in the turn		docs/rules/cards/dark_ages.md	
 Graverobber	1	player	own	play	mode	modes	1	1		gain from trash, or trash an Action and gain; may pick one that cannot be done	contents of the trash		DarkAges2020 p7	
 Graverobber	2	player	own	play	one	trash	1	1		cost 3 to 6, no potion or debt; goes onto deck	draws still to come		DarkAges2020 p7	
 Graverobber	3	player	own	play	one	hand	1	1		trash mode: an Action card	cost of the card (limits the gain); on-trash effects		DarkAges2020 p7	

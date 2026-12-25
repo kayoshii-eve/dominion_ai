@@ -972,6 +972,12 @@ pub(crate) enum Move {
     /// The open set-aside group and every deck position become the deck's unknown positions.
     /// The group's cards were public; which position each took is hidden.
     ShuffleAsideIntoDeck,
+    /// The owner's cards in the hand or the discard pile but the selected ones, and every deck
+    /// position, become the deck's unknown positions. Owner: the others see how many stay, and of a
+    /// discard pile that its top went, as when one card goes (`DiscardToDeck`). Clears the selection.
+    ShuffleIntoDeck(Loc),
+    /// The whole deck and discard pile to the hand. Owner: the other player's marks go with the cards.
+    PilesToHand,
     /// The whole deck to the discard pile. Hidden; the new top is drawn by `Chance`.
     DeckToDiscard,
     /// Play to the Tavern mat, the discard pile, a pile, or the trash. Public.
@@ -1071,6 +1077,8 @@ impl Move {
             | Move::StrandGroup(_)
             | Move::AsideToDeck(_, false)
             | Move::LookMat(_)
+            | Move::PilesToHand
+            | Move::ShuffleIntoDeck(_)
             | Move::LookWaiting(..) => Vis::Owner,
             Move::DiscardMany(_) | Move::Cleanup(_) => Vis::TopOnly,
             Move::DeckToDiscard | Move::Shuffle | Move::ShuffleAsideIntoDeck => Vis::Hidden,
@@ -1189,8 +1197,8 @@ fn outcome(moved: u16, card: Option<Slot>) -> Outcome {
 /// player's set-aside pile (Dominion-Alchemy-Rules p.5). By the Japanese Dominion wiki's page for
 /// Possession the card is trashed and then set aside, an on-trash effect the possessor orders
 /// with the others. Setting it aside in the move, before the Trash window opens, gives the same
-/// game while no card setup accepts moves a card out of the trash; one that does (Fortress, Lich)
-/// needs the set-aside as a candidate of that window.
+/// game: an effect that takes the card out of the trash asks the possessor whether it does so first
+/// (`Fired::set_aside`: Fortress; later Lich).
 fn trash_for(owner: Player, controller: Player, from_owner: Option<Player>) -> Loc {
     if controller != owner && from_owner == Some(owner) {
         Loc::PossessedTrash(owner)
@@ -1369,6 +1377,8 @@ impl Zones {
             Move::TrashMany(from) => self.many(p, from, trash_for(p, controller, from.owner()), l, pick),
             Move::DiscardAside(mask) => self.discard_aside(p, mask, pick),
             Move::ShuffleAsideIntoDeck => self.shuffle_aside_into_deck(p),
+            Move::ShuffleIntoDeck(from) => self.shuffle_into_deck(p, from, l, pick),
+            Move::PilesToHand => self.piles_to_hand(p, l),
             Move::DeckToDiscard => self.deck_to_discard(p, pick),
             Move::LeavePlay(r, to) => {
                 let Some(ix) = self.live(r) else { return NONE };
@@ -2455,6 +2465,51 @@ impl Zones {
         did(n as u16, None)
     }
 
+    /// To a player who is not among `l` each card goes unseen, and of every kind that player still knows
+    /// what must have stayed (`Counts::forget_one_of_each`).
+    fn shuffle_into_deck(&mut self, p: Player, from: Loc, l: Seen, pick: &mut Picker<'_>) -> Done {
+        if from != Loc::Hand(p) && from != Loc::Discard(p) {
+            return NONE;
+        }
+        let stay = core::mem::take(&mut self.own[p.index()].selected);
+        let mut going = Counts::default();
+        for (card, n) in self.counts(from).iter() {
+            going = going.with(card, n.saturating_sub(stay.get(card)));
+        }
+        let (deck, n) = (&self.own[p.index()].deck, going.total());
+        let known = deck.cells().iter().any(|c| c.card().is_some());
+        if n == 0 && !known || deck.len() + usize::from(n) > DECK_CAP {
+            return NONE;
+        }
+        let (mut pool, len) = (deck.contents(), deck.len + n);
+        pool.add_all(&going);
+        for (card, n) in going.iter() {
+            for _ in 0..n {
+                self.take(from, card, l);
+            }
+        }
+        self.own[p.index()].deck = Deck { pool, len, ..Deck::EMPTY };
+        self.uncover(from, pick);
+        did(n, None)
+    }
+
+    fn piles_to_hand(&mut self, p: Player, l: Seen) -> Done {
+        let o = &mut self.own[p.index()];
+        let (deck, discard) = (core::mem::replace(&mut o.deck, Deck::EMPTY), core::mem::take(&mut o.discard));
+        let mut seen = core::mem::take(&mut o.discard_seen);
+        for cell in deck.cells() {
+            if let Some((card, _)) = cell.card().filter(|(_, s)| s.by(p.other())) {
+                seen.add(card);
+            }
+        }
+        let mut came = deck.contents();
+        came.add_all(&discard);
+        o.discard_top = None;
+        o.hand.add_all(&came);
+        o.hand_seen.add_all(if l.by(p.other()) { &came } else { &seen });
+        did(came.total(), None)
+    }
+
     fn deck_to_discard(&mut self, p: Player, pick: &mut Picker<'_>) -> Done {
         let o = &mut self.own[p.index()];
         let moving = o.deck.contents();
@@ -2781,6 +2836,30 @@ impl Zones {
                 self.settle(ix);
             }
         }
+    }
+
+    /// The cards of `p` that Clean-up takes out of play, by kind.
+    pub(in crate::kernel) fn leaving_cards(&self, p: Player, hosts: HostSet) -> Counts {
+        let mut c = self.play.settled[p.index()];
+        for ix in self.leaving(p, hosts).iter() {
+            c.add(self.play.cards[ix].card);
+        }
+        c
+    }
+
+    /// Settles, unless one is, a card of kind `card` that nothing keeps in `p`'s play, so that it is the
+    /// one `take` takes: of a pile whose order of play counts, the first played. `false` when there is
+    /// none: every copy in play stays there.
+    pub(in crate::kernel) fn free_one(&mut self, p: Player, hosts: HostSet, card: Slot) -> bool {
+        if self.play.settled[p.index()].get(card) > 0 {
+            return true;
+        }
+        let leaving = self.leaving(p, hosts);
+        let free = |&ix: &usize| leaving.contains(ix) && self.play.cards[ix].card == card;
+        let first_played = self.play.order.as_slice().iter().map(|&ix| usize::from(ix)).find(free);
+        let Some(ix) = first_played.or_else(|| leaving.iter().find(free)) else { return false };
+        self.settle(ix);
+        true
     }
 
     /// The record's card stays in play as a count, without identity.
@@ -4487,6 +4566,8 @@ mod tests {
         TrashMany,
         DiscardAside,
         ShuffleAsideIntoDeck,
+        ShuffleIntoDeck,
+        PilesToHand,
         DeckToDiscard,
         LeavePlay,
         Shuffle,
@@ -4721,6 +4802,20 @@ mod tests {
                     Move::DiscardAside(mask)
                 }
                 "ShuffleAsideIntoDeck" if self.fx.z.size(Loc::Aside(p)) > 0 => Move::ShuffleAsideIntoDeck,
+                "ShuffleIntoDeck" => {
+                    let from = [Loc::Hand(p), Loc::Discard(p)][self.below(2)];
+                    for _ in 0..self.below(4) {
+                        if let Some(k) = self.one_of(&self.present(from)) {
+                            self.fx.z.select(from, k);
+                        }
+                    }
+                    if self.fx.z.selected(p).total() == self.fx.z.size(from) {
+                        self.fx.z.clear_selected(p);
+                        return false;
+                    }
+                    Move::ShuffleIntoDeck(from)
+                }
+                "PilesToHand" if deck > 0 || self.fx.z.size(Loc::Discard(p)) > 0 => Move::PilesToHand,
                 "DeckToDiscard" if deck > 0 => Move::DeckToDiscard,
                 "LeavePlay" => {
                     let Some(r) = self.live() else { return false };
@@ -4846,6 +4941,8 @@ mod tests {
                     let k = self.one_of(&Slot::all().filter(|k| !shown.contains(k)).collect::<Vec<_>>())?;
                     Move::ShownToHand(k, shown.len() as u8)
                 }
+                "ShuffleIntoDeck" => Move::ShuffleIntoDeck(Loc::Trash),
+                "PilesToHand" if deck == 0 && z.size(Loc::Discard(p)) == 0 => Move::PilesToHand,
                 "DeckToDiscard" if deck == 0 => Move::DeckToDiscard,
                 "DiscardFromDeck" => Move::DiscardFromDeck((deck + self.below(3)) as u8),
                 "TrashFromDeck" => Move::TrashFromDeck((deck + self.below(3)) as u8),
@@ -5180,6 +5277,8 @@ mod tests {
                 "TrashMany" => Move::TrashMany(at),
                 "DiscardAside" => Move::DiscardAside(self.pick.next_u64()),
                 "ShuffleAsideIntoDeck" => Move::ShuffleAsideIntoDeck,
+                "ShuffleIntoDeck" => Move::ShuffleIntoDeck(at),
+                "PilesToHand" => Move::PilesToHand,
                 "DeckToDiscard" => Move::DeckToDiscard,
                 "LeavePlay" => Move::LeavePlay(self.handle()?, at),
                 "Shuffle" => Move::Shuffle,
@@ -5315,7 +5414,7 @@ mod tests {
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 44] = [
+    const TWO_WORLD_VERBS: [&str; 47] = [
         "StrandOne",
         "TopToWaiting",
         "SelectAside",
@@ -5348,6 +5447,9 @@ mod tests {
         "DiscardManyFromTop",
         "DiscardAside",
         "ShuffleAsideIntoDeck",
+        "ShuffleHandIn",
+        "ShuffleDiscardIn",
+        "PilesToHand",
         "DeckToDiscard",
         "Shuffle",
         "Cleanup",
@@ -5490,6 +5592,16 @@ mod tests {
                 }
                 "DiscardAside" => Move::DiscardAside(u64::MAX),
                 "ShuffleAsideIntoDeck" => Move::ShuffleAsideIntoDeck,
+                "ShuffleHandIn" | "ShuffleDiscardIn" => {
+                    let from = if verb == "ShuffleHandIn" { hand } else { Loc::Discard(P0) };
+                    let total = self.fx.z.size(from);
+                    if total == 0 {
+                        return None;
+                    }
+                    self.select_some(from, u16::from(n) % total);
+                    Move::ShuffleIntoDeck(from)
+                }
+                "PilesToHand" => Move::PilesToHand,
                 "DeckToDiscard" => Move::DeckToDiscard,
                 "Shuffle" => Move::Shuffle,
                 "Cleanup" => Move::Cleanup(HostSet::EMPTY),
@@ -5524,7 +5636,10 @@ mod tests {
     /// up to 40 moves, `Reveal` included; each verb is compared at least 300 times.
     #[test]
     fn marks_never_tell_apart_two_worlds_the_other_player_cannot() {
-        const WEIGHTED: [&str; 34] = [
+        const WEIGHTED: [&str; 37] = [
+            "ShuffleHandIn",
+            "ShuffleDiscardIn",
+            "PilesToHand",
             "DiscardToDeckShown",
             "DiscardToHand",
             "AsideToHand",

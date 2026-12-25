@@ -1013,6 +1013,9 @@ fn followed(shown: &[Shown]) -> Vec<(Place, Option<usize>)> {
                 (SHUFFLE, Place::Deck(ix)) => Place::Deck(ix + e.moved),
                 (SHUFFLED_BACK, Place::Deck(_)) => Place::Nowhere,
                 (DECK_DISCARDED, Place::Deck(_)) => Place::Discard,
+                (HAND_SHUFFLED_IN, Place::Deck(_) | Place::Hand) => Place::Nowhere,
+                (PILE_SHUFFLED_IN, Place::Deck(_)) => Place::Nowhere,
+                (PILES_TAKEN_UP, Place::Discard) => Place::Hand,
                 (GROUP_SHOWN_OUT, Place::TurnedUp) => Place::Nowhere,
                 (GROUP_GONE, Place::TurnedUp) => Place::Discard,
                 (TAKEN, Place::Deck(ix)) if e.at == Some(ix) => Place::Hand,
@@ -1048,7 +1051,8 @@ fn followed(shown: &[Shown]) -> Vec<(Place, Option<usize>)> {
             PLAY | PLAY_AGAIN => Place::InPlay,
             REVEALED => Place::TurnedUp,
             LOOKED_WAITING => Place::Waiting,
-            FACE_UP | IN_PILE | TOP | TOGETHER => Place::Discard,
+            // How many cards stayed shows in the size of the pile, until a shuffle.
+            FACE_UP | IN_PILE | TOP | TOGETHER | PILE_SHUFFLED_IN => Place::Discard,
             PLAY_SUPPLY | PLAY_ASIDE => Place::PlayCounts,
             _ => Place::Rest,
         };
@@ -1108,13 +1112,16 @@ fn top_gone(st: Step, before: &State, after: &State, viewer: Player) -> Option<S
 /// The card that step `st` took out of a discard pile, for `places`: its kind when the viewer
 /// sees which (`top_gone`: as the pile's top), else the number.
 fn left_the_pile(st: Step, before: &State, after: &State, viewer: Player, top_gone: bool) -> Option<Shown> {
+    let shuffled_in = matches!(st, Step::ShuffleIntoDeck { .. });
     let put_back = matches!(st, Step::DiscardToDeck { .. });
-    let unshown = put_back || matches!(st, Step::DiscardToHand { shown: false, .. });
+    let unshown = shuffled_in || put_back || matches!(st, Step::DiscardToHand { shown: false, .. });
     let player = [Player::P0, Player::P1].into_iter().find(|&p| {
         let [was, is] = [before, after].map(|s| s.zones.size(Loc::Discard(p)));
         is < was && (is > 0 || unshown)
     })?;
-    let hidden = unshown && player != viewer && !top_gone;
+    // Of several that went the top says nothing of the others; who decides for the player knows them.
+    let decides = before.turn.player == player && before.turn.controller == viewer;
+    let hidden = unshown && player != viewer && if shuffled_in { !decides } else { !top_gone };
     let gone = arrived(after, before, Loc::Discard(player));
     let (cards, moved) = if hidden { (Counts::default(), gone.total()) } else { (gone, 0) };
     (gone.total() > 0).then_some(Shown { verb: LEFT_PILE, player, cards, moved, at: None })
@@ -1274,6 +1281,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let (player, card) = crate::turn::takes(before)?;
             ("reveal", player, one(card))
         }
+        Step::ReturnDiscarded { player, .. } => (RETURN, player, arrived(before, after, Loc::Supply)),
         Step::Trash { player, .. } | Step::TrashFromDeck { player, .. } => ("trash", player, trashed(player)),
         Step::MoveThis { me, to: Loc::Trash } => ("trash", me.owner(), trashed(me.owner())),
         Step::TrashTop { player, .. } | Step::TrashHand { player } => ("trash", player, trashed(player)),
@@ -1316,6 +1324,19 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let moved = before.zones.size(Loc::Deck(player));
             let cards = Counts::default();
             return (moved > 0).then_some(Shown { verb: DECK_DISCARDED, player, cards, moved, at: None });
+        }
+        // How many went is public.
+        Step::ShuffleIntoDeck { from } => {
+            let player = from.owner()?;
+            let moved = before.zones.size(from) - after.zones.size(from);
+            let verb = if from == Loc::Hand(player) { HAND_SHUFFLED_IN } else { PILE_SHUFFLED_IN };
+            return Some(Shown { moved, ..Shown::mark(verb, player) });
+        }
+        // The possessor sees the hand it makes.
+        Step::PilesToHand { player } if possessed(player) => {
+            let cards =
+                after.kinds.slots().fold(Counts::default(), |c, k| c.with(k, after.zones.count(Loc::Hand(player), k)));
+            (OPEN_HAND, player, cards)
         }
         // The open group is face up, so both players know the cards that go back.
         Step::ShuffleAsideIntoDeck { player } => {
@@ -1518,7 +1539,8 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
             .map(|p| (s.zones.size(Loc::Deck(p)), s.zones.size(Loc::Discard(p)), s.zones.own[p.index()].discard_top));
         let (mut face_up, mut open) = (None, None);
         let to_mat = matches!(top, Frame::Engine(EngineFrame::Step(Step::TopToVillage { .. })));
-        let put_back = matches!(top, Frame::Engine(EngineFrame::Step(Step::DiscardToDeck { .. })));
+        let put_back =
+            matches!(top, Frame::Engine(EngineFrame::Step(Step::DiscardToDeck { .. } | Step::ShuffleIntoDeck { .. })));
         let mut gone: [Vec<(u16, Option<(Slot, Seen)>)>; Player::COUNT] = [Vec::new(), Vec::new()];
         if top.asking(s).is_none() {
             match top {
@@ -1545,6 +1567,9 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                         let at = cells(&before).iter().zip(cells(s)).position(|(x, y)| *x != y);
                         let at = at.map(|ix| ix as u16);
                         shown.extend(at.map(|at| Shown { at: Some(at), ..Shown::mark(PUT_ON_DECK, player) }));
+                    }
+                    if let Step::PilesToHand { player } = st {
+                        shown.push(Shown::mark(PILES_TAKEN_UP, player));
                     }
                     shown.extend(e);
                     shown.extend(shown_in_the_deck(st, by, &before, s, viewer));
@@ -1601,7 +1626,10 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                         shown.extend(looked_face_down(s, player));
                     }
                 }
-                Frame::Engine(EngineFrame::CleanupDiscard) => {
+                Frame::Engine(f @ (EngineFrame::CleanupDiscard | EngineFrame::DiscardRest))
+                    if f == EngineFrame::DiscardRest
+                        || !crate::turn::some_leaving_heard(s) && !crate::turn::hand_heard(s) =>
+                {
                     let player = s.turn.player;
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
@@ -1814,6 +1842,14 @@ const SHUFFLE: &str = "shuffle";
 
 /// Cards revealed from the deck that Famine shuffled back into it, straight from the open group.
 const SHUFFLED_BACK: &str = "shuffle back into the deck";
+
+/// Cards of the hand (Donate) or the discard pile (Annex) shuffled into the deck: how many.
+const HAND_SHUFFLED_IN: &str = "shuffle the hand into the deck";
+const PILE_SHUFFLED_IN: &str = "shuffle the discard pile into the deck";
+
+/// The marker `step_seen` puts where a player took the deck and the discard pile into the hand (Donate).
+/// The cards of the deck leave it each with its own `TAKEN`.
+const PILES_TAKEN_UP: &str = "take the discard pile up";
 
 /// The cards a player turned up from the deck (`Step::RevealTop`).
 const REVEALED: &str = "reveal from the deck";
@@ -2040,7 +2076,9 @@ fn marked_unshown(worlds: [&State; 2], viewer: Player, reads: [&Read; 2]) -> boo
         if p != viewer && unlike && !acts().any(|e| matches!(e.verb, LOOKED_WAITING | DOWN_POSSESSED)) {
             return true;
         }
-        if acts().any(|e| matches!(e.verb, SHUFFLE | SHUFFLED_BACK | DECK_DISCARDED)) {
+        if acts()
+            .any(|e| matches!(e.verb, SHUFFLE | SHUFFLED_BACK | DECK_DISCARDED | HAND_SHUFFLED_IN | PILE_SHUFFLED_IN))
+        {
             return false;
         }
         let decks = worlds.map(|s| &s.zones.own[p.index()].deck);

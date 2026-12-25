@@ -200,7 +200,8 @@ impl AlliesRecord {
                 i32::from(b.buys) - i32::from(a.buys),
                 i32::from(b.coins) - i32::from(a.coins),
             );
-            let want = if mode == 0 { (2, 0, 0) } else { (0, 1, i32::from(coins_due(before, 2))) };
+            let want =
+                if mode == 0 { (super::actions_due(before, 2), 0, 0) } else { (0, 1, i32::from(coins_due(before, 2))) };
             if got != want {
                 return Some(format!("Town gave {got:?} Actions, Buys and coins, not {want:?}"));
             }

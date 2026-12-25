@@ -92,7 +92,9 @@ const AFTER_AN_ACTION: [CardId; 2] = [id::ROYAL_CARRIAGE, id::COIN_OF_THE_REALM]
 
 fn gain_of(e: &Entry) -> Option<(Player, CardId)> {
     match e {
-        Entry::Moved { player, verb: Verb::Gain, cards, .. } => cards.first().map(|&c| (*player, c)),
+        Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } => {
+            cards.first().map(|&c| (*player, c))
+        }
         _ => None,
     }
 }
@@ -262,7 +264,11 @@ impl FavorRecord {
                 let on_top = |s: &State, c: CardId| {
                     (0..=apart(before, p)).any(|n| s.known_top(p, n).map(|k| s.id(k)) == Some(c))
                 };
+                let held = |s: &State, c: CardId| s.slot_of(c).map_or(0, |k| s.count(Loc::Deck(p), k));
+                // A Villa that lay there already goes to the hand by its own ability after it.
+                let villa = |c: CardId| c == id::VILLA && on_top(before, c) && held(s, c) + 1 == held(before, c);
                 let right = match taken(log.first()) {
+                    Some(c) if villa(c) => gained.contains(&c) && taken(log.get(1)).is_none(),
                     // With another act of the player in the step the deck may have changed since. An
                     // Inn, gained, looks at the discard pile and then shuffles the deck: it is in it still.
                     Some(c) => {
@@ -270,8 +276,7 @@ impl FavorRecord {
                             matches!(e, Entry::Moved { verb: Verb::LookDiscard | Verb::ShuffleAsideIntoDeck, .. })
                         };
                         let moved_since = log[1..].iter().any(|e| moves_of(e, p) && !inn(e));
-                        let held = |s: &State| s.slot_of(c).map_or(0, |k| s.count(Loc::Deck(p), k));
-                        let lies = if self.shuffled { held(s) == held(before) + 1 } else { on_top(s, c) };
+                        let lies = if self.shuffled { held(s, c) == held(before, c) + 1 } else { on_top(s, c) };
                         gained.contains(&c) && taken(log.get(1)).is_none() && (moved_since || lies)
                     }
                     // Gained onto the deck, it lies there already.

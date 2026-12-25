@@ -338,7 +338,11 @@ impl LastingRecord {
 fn gave_differs(before: &State, s: &State) -> Option<String> {
     let p = before.turn.player;
     let there = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)) > 0 && !before.has_minus_card(p);
-    let want = (before.turn.actions + 1, before.turn.coins, before.size(Loc::Hand(p)) + u16::from(there));
+    let want = (
+        before.turn.actions + super::actions_due(before, 1),
+        before.turn.coins,
+        before.size(Loc::Hand(p)) + u16::from(there),
+    );
     let has = (s.turn.actions, s.turn.coins, s.size(Loc::Hand(p)));
     (has != want).then(|| format!("a play replaced by Enchantress left {has:?} Actions, coins and cards, {want:?} due"))
 }

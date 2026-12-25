@@ -144,6 +144,13 @@ struct Runs {
     on_gain: usize,
     /// Its gain trigger can gain, itself or through what it trashes, a card with a gain trigger.
     chains: bool,
+    /// Its gain trigger returns to the Action phase (`Step::ReturnToAction`): the window of the end
+    /// of the Buy phase stands over the gain window (`Kingdom::ends`).
+    returns: bool,
+    /// Frames its trigger or later effect writes when the window of the end of the Buy phase fires
+    /// it, or that of a card that leaves play, with the windows of the moves it makes.
+    ends: usize,
+    leaves: usize,
 }
 
 /// `Runs::trashes` of a card that trashes the hand, which can hold every card of the game.
@@ -171,6 +178,9 @@ const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
         on_trash: 0,
         on_gain: 0,
         chains: false,
+        returns: false,
+        ends: 0,
+        leaves: 0,
     }
 }
 
@@ -195,6 +205,18 @@ impl Runs {
         Runs { chains: true, ..self }
     }
 
+    const fn returns(self) -> Runs {
+        Runs { returns: true, ..self }
+    }
+
+    const fn ends(self, ends: usize) -> Runs {
+        Runs { ends, ..self }
+    }
+
+    const fn leaves(self, leaves: usize) -> Runs {
+        Runs { leaves, ..self }
+    }
+
     const fn pins(self, pins: usize) -> Runs {
         Runs { pins, ..self }
     }
@@ -214,7 +236,26 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 392] = [
+const RUNS: [Runs; 401] = [
+    // The Action, the coin, the ask. At each start of a turn the ask; its answer's gain and window.
+    row(id::SHAMAN, 3, 1, 0).trashes(1).starts(2),
+    // The look, the pick, the gain.
+    row(id::ANNEX, 3, 0, 0),
+    // At the next turn, over the window of its start: what follows the trash, and the trash's window.
+    row(id::DONATE, 0, 0, 0).starts(4).trashes(HAND),
+    // Bought: how to pay over the gain that waits, then the trash.
+    row(id::ANIMAL_FAIR, 2, 2, 0).trashes(1),
+    row(id::SNOWY_VILLAGE, 4, 0, 0),
+    // Trashed: the move to the hand, or in a possessed turn the ask and then the move.
+    row(id::FORTRESS, 2, 0, 0).on_trash(1),
+    // Gained: the move, the Action and the return, which becomes the window of the end of the Buy
+    // phase, its marks and the phase.
+    row(id::VILLA, 3, 0, 0).on_gain(3).returns(),
+    // The Buy, the coins, the move to the mat. At the end of the Buy phase the discard, then its
+    // window and marks.
+    row(id::WINE_MERCHANT, 3, 0, 0).ends(2),
+    // The draw, the Action, the coin. As it leaves play the move onto the deck.
+    row(id::TREASURY, 3, 0, 0).leaves(1),
     // The draw, the attack, the ask; the answer's play is the nested play's own level. Victim: the
     // gain's window over the ask (2). Trashed: the draw, or the shuffle window over the draw again.
     row(id::CULTIST, 3, 2, 0).pins(1).on_trash(2),
@@ -915,7 +956,7 @@ const RUNS: [Runs; 392] = [
     row(id::CIRCLE_OF_WITCHES, 0, 0, 2),
     // The payment and the move, over a gain's window; the move opens none.
     row(id::TRAPPERS_LODGE, 0, 0, 0).on_gain(2),
-    // In Clean-up, over its window and `CleanupDiscard`: the pick, or the payment and the marks.
+    // In Clean-up, over its window and `DiscardRest`: the pick, or the payment and the marks.
     row(id::COASTAL_HAVEN, 0, 0, 0),
     // The Villagers, then the trash: it runs last, so its window is within a running step's two.
     row(id::ACTING_TROUPE, 2, 0, 0).trashes(1),
@@ -979,8 +1020,26 @@ fn runs(c: CardId) -> Option<&'static Runs> {
 }
 
 fn find(table: &[Runs], c: CardId) -> Option<&Runs> {
-    table.iter().find(|r| r.card == c)
+    // A test's own table has other rows.
+    if table.len() != RUNS.len() {
+        return table.iter().find(|r| r.card == c);
+    }
+    let row = table.get(usize::from(PLACES[usize::from(c.0)]))?;
+    debug_assert_eq!(row.card, c, "a table as long as `RUNS` has its rows, each in its place");
+    Some(row)
 }
+
+/// The place in `RUNS` of each card's row, or one past every row. The bounds look rows up some hundred
+/// times for each kingdom drawn, which made a longer table a slower setup.
+static PLACES: [u16; crate::ids::CARD_COUNT] = {
+    let mut places = [u16::MAX; crate::ids::CARD_COUNT];
+    let mut i = 0;
+    while i < RUNS.len() {
+        places[RUNS[i].card.0 as usize] = i as u16;
+        i += 1;
+    }
+    places
+};
 
 /// The base piles of a two-player game, always in the Supply, and their sizes: every Copper,
 /// Silver and Gold of the set (60, 40, 30), from which the Coppers the players start with come
@@ -1160,7 +1219,8 @@ fn beside_size(c: CardId) -> u8 {
 /// start-of-turn window when it fires a later effect: the
 /// Action decision and `SetPhase` below it, the window again, and the effect's `starts` frames
 /// (the deepest of the kingdom's kinds). `gain` is not added to these, so the row of a landscape
-/// that gains a card at the start of a turn needs that term here first.
+/// that gains a card at the start of a turn needs that term here first. Shaman's gain there is less
+/// deep than one its play makes, which has it.
 fn stack_bound_of(r: &Runs, fires: usize, starts: usize, trash: usize, gain: usize, again: bool) -> usize {
     const STEP_OPENS: usize = 2;
     const CLEANUP: usize = 4;
@@ -1206,7 +1266,7 @@ type Gains = Option<fn(CardId) -> bool>;
 /// there. `Kingdom::sewers_bound` counts a card as a level of a loop when it can gain a card that
 /// trashes as it is gained. The test `every_card_that_hears_a_trash_says_what_it_gains` fails on a
 /// card left out, and on one that gains what its entry does not allow.
-const TRASH_GAINS: [(CardId, Gains); 14] = [
+const TRASH_GAINS: [(CardId, Gains); 15] = [
     (id::PRIEST, None),
     (id::SILK_MERCHANT, None),
     (id::SIR_VANDER, Some(|c| c == id::GOLD)),
@@ -1217,6 +1277,7 @@ const TRASH_GAINS: [(CardId, Gains); 14] = [
     (id::MARKET_SQUARE, Some(|c| c == id::GOLD)),
     (id::CRUMBLING_CASTLE, Some(|c| c == id::SILVER)),
     (id::RATS, None),
+    (id::FORTRESS, None),
     (id::CULTIST, None),
     (id::TOMB, None),
     (id::FLAG_BEARER, None),
@@ -1712,6 +1773,21 @@ impl Kingdom {
         self.gain_bound_with(table, self.sewers_bound(table))
     }
 
+    /// The deepest effect of the end of a Buy phase (`Runs::ends`).
+    fn ends(&self, table: &[Runs]) -> usize {
+        self.rows(table).map(|r| r.ends).max().unwrap_or(0)
+    }
+
+    /// The frames outside a play at the two windows that only some games have an effect in: the end of
+    /// the Buy phase, over the frames of the next phase (2), with its marks and itself again; and a
+    /// card that leaves play, over `CleanupDiscard`, the return to a pile and its `Deliver`, with its
+    /// marks and itself again. An effect there that gains has the gain's frames in its row.
+    fn borders_bound(&self, table: &[Runs]) -> usize {
+        let leaves = self.rows(table).map(|r| r.leaves).max().unwrap_or(0);
+        let over = |under: usize, effect: usize| if effect > 0 { under + effect } else { 0 };
+        over(4, self.ends(table)).max(over(5, leaves))
+    }
+
     /// `gain_bound`, with `sewers` frames over an own trigger that trashes.
     fn gain_bound_with(&self, table: &[Runs], sewers: usize) -> usize {
         self.gain_bound_over(table, sewers, true)
@@ -1728,7 +1804,8 @@ impl Kingdom {
         let rows = || self.rows(table).filter(|r| r.on_gain > 0);
         let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
         let marks = if each > 0 { 2 } else { 1 };
-        let frames = |r: &Runs| marks * r.on_gain;
+        let ends = if rows().any(|r| r.returns) { self.ends(table) } else { 0 };
+        let frames = |r: &Runs| marks * r.on_gain + if r.returns { ends } else { 0 };
         // The own triggers that can open a window inside their own are one inside another, each
         // once (Farmland is not gained by its trigger, and a Border Village gains only cheaper
         // cards), and what one trashes has its trigger over the trash window.
@@ -2264,7 +2341,7 @@ impl Kingdom {
         };
         let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), gain, twice(r)));
         let bought = landscapes().filter(|r| r.plan > 0).map(|r| bought_bound_of(r, trash(r), gain));
-        let deepest = deepest.chain(bought).max().unwrap_or(0);
+        let deepest = deepest.chain(bought).max().unwrap_or(0).max(self.borders_bound(table));
         // The kingdom piles: no basic card plays a card, and an Estate's play under Inheritance
         // counts in `heir_levels`.
         let piles = &self.kingdom_kinds().collect::<Vec<_>>()[..];
@@ -2685,7 +2762,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 325, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 334, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2799,7 +2876,7 @@ mod tests {
                 continue;
             }
             let states = [StateCard::Deluded, StateCard::Miserable, StateCard::LostInTheWoods].map(StateCard::card);
-            let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS];
+            let others = [id::INHERITANCE, id::TRADE, id::DONATE, id::CHEAP, id::RECKLESS];
             let landmark = info(r.card).types.has(Types::LANDMARK);
             let owned = [Types::PROJECT, Types::ARTIFACT, Types::ALLY].into_iter().any(|t| info(r.card).types.has(t));
             if landmark || owned || others.iter().chain(&states).chain(&events).any(|&c| c == r.card) {
@@ -2911,7 +2988,9 @@ mod tests {
                 .then(|| r.card.name());
             let on: Vec<&str> = tomb.iter().copied().chain(event).collect();
             let k = Kingdom::from_names(&piles_of(&piles), &on).expect("runs");
-            let columns: [(&str, usize, fn(&mut Runs)); 10] = [
+            let columns: [(&str, usize, fn(&mut Runs)); 12] = [
+                ("ends", r.ends, |r| r.ends -= 1),
+                ("leaves", r.leaves, |r| r.leaves -= 1),
                 ("on_trash", r.on_trash, |r| r.on_trash -= 1),
                 ("on_gain", r.on_gain, |r| r.on_gain -= 1),
                 ("trashes", r.trashes, |r| r.trashes -= 1),
@@ -2940,6 +3019,21 @@ mod tests {
         }
         println!("{}", lines.join("\n"));
         let expected = [
+            "Shaman trashes",
+            "Shaman plan",
+            "Shaman cont",
+            "Shaman starts",
+            "Annex plan",
+            "Donate trashes",
+            "Donate starts",
+            "Animal Fair trashes",
+            "Animal Fair plan",
+            "Animal Fair cont",
+            "Fortress plan",
+            "Wine Merchant ends",
+            "Wine Merchant plan",
+            "Treasury leaves",
+            "Treasury plan",
             "Cultist plan",
             "Cultist cont",
             "Dame Anna trashes",
@@ -3885,13 +3979,14 @@ mod tests {
         let chapel = k(&["Chapel", "Collection", "Village"]);
         assert_eq!(trash(&chapel, &RUNS), 0);
         assert_eq!(trash(&chapel, &table), 3 * 2 + 2 + 2, "four windows, the first in the row of Chapel");
-        // Setup refuses none of 20,000 kingdoms of pools 58, 63, 64 and 72, nor of all the cards it accepts.
+        // Setup refuses none of 20,000 kingdoms of pools 58, 63, 64, 72, 75 and 89, nor of all the cards it accepts.
         let pools = [
             (58, &crate::selfcheck::LISTENER_POOL[..]),
             (63, &crate::selfcheck::VILLAGE_POOL),
             (64, &crate::selfcheck::MOVED_POOL),
             (72, &crate::selfcheck::FAVOR_POOL),
             (75, &crate::selfcheck::MOVED_B_POOL),
+            (89, &crate::selfcheck::BORDERS_POOL),
             (0, &crate::selfcheck::EVERY_CARD),
         ];
         for (n, pool) in pools {

@@ -49,7 +49,7 @@
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,772 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 20,378 バイトである。下の表のうちまだ作っていない分の和は、表の下に書く。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,776 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 20,381 バイトである。下の表のうちまだ作っていない分の和は、表の下に書く。
 
 フレームの積みの上限は `STACK_CAP` = 800 である。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
 
@@ -68,7 +68,7 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 | L 聞き手の表 | `Listener` の `Policy`。`Moved` に人と購入の印 | +96（実測、L1 と L2 で 48 ずつ） | 窓1つに `Marks` 1段。相手の窓で獲得1回に +1 段。項目は 24、そのうち `EachTime` は1人の窓に 11 まで |
 | T 動いた札の行き先 | `Moved` に「まだそこにある」の印。獲得先を変える手順 | 0 | 動いた札の使用で、獲得の窓の上に使用1回分の段 |
 | C 値段と種別 | `Turn` に種別ごとの値引き、種別を変える印 | +4 | なし |
-| P フェイズの境目 | `When` に 2 つ、`Turn` に「Action に戻る」の印 | +1 | Clean-up の窓 1 段。戻る時は Buy のフレームを積み残さない |
+| P フェイズの境目 | `When` に 2 つ、`Turn` に獲得の数と印 2 つ（`flags` の空き）、`KindTable::heard` | +4（実測） | Buy の終わりの窓 4 段、場を離れる札の窓 5 段と、その効果。戻る時は Buy のフレームを積み残さない |
 | K トークンと支払い | `Tokens` に Coffers、Villagers、Favors、印の 1 バイト | +12（Favors は人ごとの `u16` で、`Tokens` の並びの余りを入れて 8） | 過払いの決定 1 段 |
 | Z 脇の札と追放 | 追放のマット（人ごとの `Counts`）。脇は今の `Waiting` の束と、束ごとの効果の表 `GroupEffect` | +126、脇は +1,246（実測） | 使用ごとに束の効果が1項目（5 バイト）、最も悪い王国で 120 |
 | M 順のある山 | 山ごとの知っている札の列と場の札を使った順 244（M1、計算）。裏向きの枚数、Ruins の列、`WAITING_CAP` の 8 枚 60（M2、実測） | +304 | なし |
@@ -81,7 +81,7 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 | D 山札の順と名指し | Shadow の裏面の印（位置ごとに 1 ビット、2人分） | +256 | なし |
 | E 追加ターンと終わり | `TurnKind` を足し、飛ばす数と終わりの一巡 | +4 | 追加ターンの列の容量 4 を数え直す |
 
-L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、Z の追放のマットの 126、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 606 バイトである（計算。Sun は見積り）。全部を作ると `State` は 20,378 バイトになり、`print_sizes` の上限はこの和である。見積りより大きいのは M で、見積りは M1 が 134、M2 が 3 だった。M1 の 244 は列 222 と使った順 22 の和（計算）、M2 の 60 は列に足した 44 と待つ札の 16 の和で、実測とも合う。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
+L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、Z の追放のマットの 126、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 605 バイトである（計算。Sun は見積り）。全部を作ると `State` は 20,381 バイトになり、`print_sizes` の上限はこの和である。見積りより大きいのは M で、見積りは M1 が 134、M2 が 3 だった。M1 の 244 は列 222 と使った順 22 の和（計算）、M2 の 60 は列に足した 44 と待つ札の 16 の和で、実測とも合う。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
 
 以下、仕組みごとに、データ、手順、窓、誰が決めるか、誰が見るか、検査が覚えることを書く。
 
@@ -120,10 +120,27 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### P フェイズの境目
 
-- `When::BuyPhaseEnd` を、`Buys` の Stop と Night または Clean-up の間に置く。`When::Discard` を場の札の捨てにも使い、Clean-up はまとめて動かす前に、聞き手のある札だけを1枚ずつ捨てて窓を開く。残りは今のとおり1つの動きで動かす。
-- 「Action フェイズに戻る」（Villa、Cavalry、Continue、Launch）は、`Turn` の印である。獲得の窓を閉じた後に `Buys` が読み、自分を積み直さずに `SetPhase(Action)` と `ActionPhase` を積む。戻るたびに積みは深くならない。Night の間に戻る時は、Night のフレームが同じ印を読む。
+作った（Villa、Wine Merchant、Treasury と、小さい決まりが1つずつ要る Fortress、Snowy Village、Animal Fair、Annex、Donate、Shaman）。手順は [turn-structure.md](../rules/turn-structure.md) の 4、5、6、8、10 にある。後のカードの単位が使う動詞は、`card.rs` の「Later effects」に札ごとに1行で書いた。
+
+- **Buy フェイズの終わり。** `Buys` の Stop が `When::BuyPhaseEnd` の窓を、Night または Clean-up の前に開く。フェイズはまだ Buy である。何も買わないターンにも開く。獲得した枚数は `Turn::gained` が数え（`State::gained_in_buy_phase`）、Buy フェイズが始まるたびに 0 に戻る。勝利点カードを獲得したことはターンの印 `Flag::VictoryGained` に残る。どちらも手番のプレイヤーの獲得だけで、Possession のターンの獲得は入らない。
+- **Action フェイズに戻る。** `Step::ReturnToAction` は、自分のターンの Buy フェイズ（財宝を出す間も含む）でだけ働く。`BuyPhaseEnd` の窓を開き、閉じた後に `SetPhase(Action)` がフェイズを変え、積みの一番下の Buy フェイズのフレーム（`Treasures`、`Buys`）をその場で `ActionPhase` に替え、`PlayAll` を終わらせる（`turn::leave_buy_phase`）。後で読む印は置かない。上に待つもの（獲得の窓の残り、Continue が使う札）は、もう Action フェイズで動く。フレームを替えるので、戻る回数で積みは深くならず、Buy フェイズを続けるフレームがフェイズを読む必要もない。
+- **戻った後の財宝。** Event か Project を買ったターンは `Flag::LandscapeBought` が立ち、`Treasures` は Stop だけを出す（Q-0121 の B）。札を買っただけなら、次の Buy フェイズでまた財宝を出せる。`Turn::bought` は「何かを買った」のままで、財宝を出せるかを決めない。
+- **場を離れる札。** `When::LeavesPlay` は `Discard` とは別の時点なので、Tunnel や `each_time(Discard)` は Clean-up を聞かない。Clean-up は、いま場を離れる札のうち聞き手のあるもの（自分のトリガー、このターンの保留効果、持っている Artifact）がある間、`Leaving` の決定で次に捨てる札を1枚ずつ尋ねる。選んだ札だけが捨て札に行き、窓が開き、効果は `take_moved` で取る。Stop は残りをまとめて捨てる。必須の効果が待つ間、Stop は出さない。聞き手があるかは、その札の窓を開いたとしたら何が並ぶかで決める（`heard_leaving`）。場に残る写しは候補にしない。聞き手のない対局は、前と同じ動きをし、`Chance` を同じだけ引く。
+- **Reckless。** 聞き手のある札は、窓の後に、まだ捨て札にあれば山に戻る（`Step::ReturnDiscarded`）。`Step::Discard` は場からの捨てを Clean-up の外でも同じ手順で行う（Highwayman がこれを使う）。何種類かの山の聞き手のある札は、持ち主が捨てた順に戻る。受け入れた札にはまだない。
+- **Clean-up の始め。** `Live::InPlay` のトリガーは、選ぶとその札を場から動かすので、使った印を付けない。同じ札の2枚とも選べる（Walled Village、Alchemist）。
+- **ターンの始めより前。** `Plan::before_next_turn` は `When::TurnBegins` の窓で働く効果を登録する。窓は、その効果が待つ時だけ `StartOfTurn` の窓より先に開く（Donate）。`Live::Pile` は、対局に山がある札の決まりを、誰も持っていなくてもターンの始めの窓に並べる（Shaman）。廃棄置き場に取れる札がない時も並び、先に選べば何も起きない。
+- **Action を得なくなる。** `Flag::NoMoreActions` は `turn::gain_actions` だけが読み、Action を得る道はすべてここを通る（Snowy Village）。
+- **払い方。** `Behavior::PRICE` は、コインの代わりの払い方を持つ札が書く。購入の答えはどちらかで払えれば出て、両方できる時だけ尋ねる（Animal Fair）。
+- **ターンの印。** `Turn::flags` は 8 個のうち 7 個を使う。
+- **速さ。** `KindTable::heard` は、対局の札の種類が聞く時点の集まりである。`turn::listens` は Buy フェイズの終わりごとと Clean-up ごとに呼ばれるので、トリガーのあるランドスケープがない時と、State も Artifact も持つ人がいない時は、それらを見ない。
+- **検査。** 自己検査の `selfcheck/borders.rs` は、フェイズの順、戻る時に残るもの、Buy フェイズの終わりごとの Wine Merchant、場から捨てる Treasury、Snowy Village の後の Action、ターンの始めの Donate と Shaman を、選択と公開の記録だけから数える。受け入れた札との出会いは `borders_scenes.rs` にある。
 - 問い: Q-0070、Q-0084、Q-0121、Q-0134、Q-0200。
-- 検査: `docs/rules/turn-structure.md` の番号に手順を足し、`verify_turns` に戻るターンを足す。Clean-up で捨てる順の選択は、手札の順を教えない。
+
+まだないもの。
+
+- 符号化の欄: Event を買ったターンか、Buy フェイズで勝利点を獲得したターンか、もう Action を得ないターンか、窓が尋ねる札。`check_setup` は Villa、Treasury、Snowy Village のある対局と、次のターンを待つ効果の欄がないので Donate のある対局を拒む。ほかの5枚は足りない欄がない。
+- `Live::Held` のトリガーは `WANTS` を尋ねない。Horn の単位が足す。
+- Scheme、Herbalist は断っても後の札に残る（Q-0070 の A）。単位 G の「このターンに1度」の動詞が時点を引数に取れば、そのまま使える。`heard_leaving` は保留効果を必須と読むので、任意であることを項目に書く欄が要る。
 
 ### K 使うトークンと支払い
 

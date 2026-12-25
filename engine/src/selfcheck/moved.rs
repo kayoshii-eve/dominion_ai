@@ -10,7 +10,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, CardId, Player};
 use crate::state::State;
-use crate::turn::{About, EngineFrame, Step as Planned, TurnKind, When};
+use crate::turn::{About, EngineFrame, Phase, Step as Planned, TurnKind, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -50,6 +50,8 @@ enum Answer {
     Trash(Player, CardId),
     Deck(Player, CardId),
     Tunnel(Player),
+    /// A Treasury discarded from play goes onto the deck.
+    Back(Player),
     /// A Favor puts the gained card onto the deck (Trappers' Lodge); `FavorRecord` follows it.
     Lodge(Player),
 }
@@ -64,6 +66,8 @@ pub(super) struct MovedRecord {
     /// Tunnels each player discarded since then, less the questions about one and those shuffled into
     /// the deck, which are lost.
     unasked: [i64; Player::COUNT],
+    /// The Villas that moved themselves in the step.
+    own_moves: Vec<(Player, CardId)>,
     /// The turn, its coins, and those for the cards Vault or Storeroom discarded, which come once the
     /// windows of those cards have asked; last, the discard windows open under them.
     coins: Option<(u16, (u16, u16), usize)>,
@@ -115,6 +119,7 @@ impl MovedRecord {
                 let Some(card) = about(s) else { return };
                 self.answer = Some(if to == 0 { Answer::Trash(p, card) } else { Answer::Deck(p, card) });
             }
+            (Asker::Turn(Phase::Cleanup), 1, Choice::Card(id::TREASURY)) => self.answer = Some(Answer::Back(p)),
             // The yes of the other cards that put a gained card on the deck (`MovedBRecord`).
             (Asker::Card(by), _, Choice::Mode(1)) if PUTTERS.contains(&by) => {
                 let Some(card) = about(s) else { return };
@@ -153,6 +158,11 @@ impl MovedRecord {
         if answered.is_some() {
             return answered;
         }
+        if let Some((p, _)) =
+            self.own_moves.drain(..).collect::<Vec<_>>().into_iter().find(|&(p, c)| self.take(p, c).is_none())
+        {
+            return Some(format!("a Villa went to {p:?}'s hand that was not just gained: {:?}", logs[p.index()]));
+        }
         let offer = self.offered(before, s, logs);
         if offer.is_some() {
             return offer;
@@ -167,6 +177,17 @@ impl MovedRecord {
             return None;
         }
         self.gained.iter_mut().for_each(Vec::clear);
+        if !quiet {
+            // The next turn has begun in the step, and what it gained at its start may be moved yet.
+            for (p, log) in [Player::P0, Player::P1].into_iter().zip(logs) {
+                self.gained[p.index()].extend(log.iter().flat_map(|e| match e {
+                    Entry::Moved { player, verb: Verb::GainFromTrash, cards, top, .. } if *player == p => {
+                        cards.iter().map(|&c| (c, top.is_some())).collect()
+                    }
+                    _ => Vec::new(),
+                }));
+            }
+        }
         let unasked = std::mem::take(&mut self.unasked);
         (unasked != [0; Player::COUNT]).then(|| format!("Tunnels discarded less the questions about them: {unasked:?}"))
     }
@@ -214,7 +235,9 @@ impl MovedRecord {
     fn answered(&mut self, before: &State, s: &State, logs: &[Vec<Entry>; Player::COUNT]) -> Option<String> {
         let answer = self.answer.take();
         let log = match answer {
-            Some(Answer::Trash(p, _) | Answer::Deck(p, _) | Answer::Tunnel(p) | Answer::Lodge(p)) => &logs[p.index()],
+            Some(Answer::Trash(p, _) | Answer::Deck(p, _) | Answer::Tunnel(p) | Answer::Back(p) | Answer::Lodge(p)) => {
+                &logs[p.index()]
+            }
             None => &logs[0],
         };
         let wrong = |what: &str| Some(format!("{what}: {answer:?}, {log:?}"));
@@ -244,7 +267,7 @@ impl MovedRecord {
                 };
                 let apart = before.stack.as_slice().iter().map(apart).max().unwrap_or(0);
                 let top = |s: &State| s.known_top(p, apart).map(|k| s.id(k)) == Some(c);
-                if moves == 0 && top(before) {
+                if (moves == 0 || c == id::VILLA) && top(before) {
                     // It has not left the place it was gained to, so the next effect may move it
                     // (Q-0541).
                     self.gained[p.index()].push(gained);
@@ -276,11 +299,29 @@ impl MovedRecord {
                     return wrong("a Tunnel shown for no Gold");
                 }
             }
+            Some(Answer::Back(p)) => {
+                due.0 = 1;
+                if !is(log.first(), p, Verb::TakeMoved, id::TREASURY) {
+                    return wrong("a Treasury not put on the deck");
+                }
+            }
             // A card gained onto the deck stays there.
             Some(Answer::Lodge(_)) => due.0 = moves.min(1),
             None => {}
         }
-        if (moves, shows) != due {
+        // A gained Villa moves itself, at its gain or once what else waits there has acted, and so does a
+        // trashed Fortress (`TrashRecord`). The answer's move is the first.
+        let own: Vec<(Player, CardId)> = log
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Moved { player, verb: Verb::TakeMoved, cards, .. } => Some((*player, cards[0])),
+                _ => None,
+            })
+            .skip(due.0)
+            .filter(|m| m.1 == id::VILLA || m.1 == id::FORTRESS)
+            .collect();
+        self.own_moves = own.iter().copied().filter(|m| m.1 == id::VILLA).collect();
+        if (moves - own.len(), shows) != due {
             return wrong("cards moved on or shown without an answer");
         }
         None
