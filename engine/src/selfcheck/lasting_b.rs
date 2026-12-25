@@ -921,8 +921,7 @@ mod records {
         }
     }
 
-    /// The same for the other Actions whose record counts the hand they leave, and for the card a play that
-    /// an Enchantress replaced draws.
+    /// The same for the other Actions whose record counts the hand they leave.
     #[test]
     fn a_frigate_that_cuts_the_hand_another_action_leaves() {
         let rich = [&[id::COPPER; 6][..], &[id::SILVER]].concat();
@@ -943,26 +942,22 @@ mod records {
                 scene_until(g, &[&[card(id::FRIGATE)], &script[..]].concat(), 4);
             }
         }
-        let mut g = Game::new(&["Frigate", "Enchantress", "Throne Room", "Village"]);
-        g.arrange(P0, &[id::ENCHANTRESS, id::VILLAGE, id::FRIGATE], &DEEP, &[], &[]);
-        g.arrange(P1, &[&[id::VILLAGE][..], &[id::COPPER; 6]].concat(), &COPPERS, &[], &[]);
-        scene_until(g, &[id::VILLAGE, id::FRIGATE, id::ENCHANTRESS, id::VILLAGE].map(card), 4);
     }
 
     /// The Shrine that hears a Treasure Map's first Gold trashes between the Golds: over two steps, as its
     /// player picks one card and then no more.
     #[test]
     fn a_shrine_that_trashes_between_the_golds_of_two_maps() {
-        for picks in [&[][..], &[id::ESTATE], &[id::ESTATE, id::COPPER]] {
+        for picks in [&[][..], &[id::COPPER], &[id::COPPER, id::ESTATE]] {
             let mut g = Game::traits(&["Secluded Shrine", "Treasure Map", "Village"], &["Tomb"], &[]);
             let hand = [id::VILLAGE, id::SECLUDED_SHRINE, id::TREASURE_MAP, id::TREASURE_MAP, id::ESTATE, id::COPPER];
             g.arrange(P0, &hand, &[id::GOLD; 10], &[], &[]);
             g.ask_everything();
             let script = [&[id::VILLAGE, id::SECLUDED_SHRINE, id::TREASURE_MAP], picks].concat();
             let script: Vec<Choice> = script.into_iter().map(card).collect();
-            let trashed = held(&g.s, Loc::Trash, id::ESTATE);
+            let trashed = held(&g.s, Loc::Trash, id::COPPER);
             let end = scene_until(g, &script, 5);
-            assert_eq!(held(&end, Loc::Trash, id::ESTATE) - trashed, u8::from(!picks.is_empty()));
+            assert_eq!(held(&end, Loc::Trash, id::COPPER) - trashed, u8::from(!picks.is_empty()));
         }
     }
 

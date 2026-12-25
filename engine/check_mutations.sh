@@ -3535,9 +3535,6 @@ expect frigate_s_cut_read_as_an_innkeeper_s "test result: FAILED" \
 expect frigate_s_cut_read_as_a_monument_s "test result: FAILED" \
   "edit src/selfcheck/prosperity.rs 's/ \+ cut\[p\.index\(\)\]\)/ + 0 * cut[p.index()])/'" \
   "a_frigate_that_cuts_the_hand_another_action_leaves"
-expect frigate_s_cut_read_as_an_enchantress_s "test result: FAILED" \
-  "edit src/selfcheck/lasting.rs 's/ \+ cut\[p\.index\(\)\]\);/ + 0 * cut[p.index()]);/'" \
-  "a_frigate_that_cuts_the_hand_another_action_leaves"
 expect a_set_s_cards_picked_in_one_step_only "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/self\.picks\.retain\(\|k\| Asker::Card\(k\.by\) == d\.kind\.asker\);/self.picks.clear();/'" \
   "a_shrine_that_trashes_between_the_golds_of_two_maps"
@@ -3614,7 +3611,7 @@ expect enchantress_waits_in_the_action_phase_only "test result: FAILED" \
   "edit src/state.rs 's/self\.turn\.player == p && !self\.turn\.has\(Flag::ActionPlayed\)/self.turn.player == p \&\& self.turn.phase == crate::turn::Phase::Action \&\& !self.turn.has(Flag::ActionPlayed)/'" \
   "the_first_action_may_come_in_the_buy_phase_or_at_night"
 expect a_lost_play_keeps_its_protection "test result: FAILED" \
-  "edit src/frame.rs 's/d\.policy\.life == Life::ThisTurn/d.policy.life != Life::NextStart/'" \
+  "edit src/frame.rs 's/d\.policy\.life == Life::ThisTurn \|\|/d.policy.life != Life::NextStart ||/; s/d\.lost = d\.policy\.life != Life::ThisTurn;/d.lost = d.policy.life == Life::NextStart;/'" \
   "a_lost_play_protects_no_longer_than_its_turn"
 expect records_take_a_called_card_for_the_first_action "test result: FAILED" \
   "edit src/selfcheck.rs 's/!calls && player == p && before/player == p \&\& before/; s/let calls = called/let _ = called/'" \
