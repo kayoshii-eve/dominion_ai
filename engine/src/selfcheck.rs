@@ -9167,7 +9167,7 @@ mod tests {
         use crate::selfcheck::kit::{card, id, Loc, P0};
         for left in [1, 2] {
             let mut g = kit::Game::new(&["Procession", "Craftsman", "Ironworks"]);
-            g.arrange(P0, &[id::PROCESSION, id::CRAFTSMAN], &[id::ESTATE; 9], &[], &[]);
+            g.arrange(P0, &[id::PROCESSION, id::CRAFTSMAN], &[id::COPPER; 9], &[], &[]);
             g.action_phase();
             g.drain(id::PROCESSION, g.count(Loc::Supply, id::PROCESSION));
             g.drain(id::IRONWORKS, g.count(Loc::Supply, id::IRONWORKS) - left);
