@@ -10049,6 +10049,11 @@ mod tests {
         run("Growth's card after a purchase", grown, &[id::HAGGLER, id::SILVER, estate], 1);
         let grown = led("Growth", &["Port"], &["Alliance"], &[gold, gold, gold, gold]);
         run("Growth's cards after an Alliance", grown, &[id::ALLIANCE, id::SILVER, copper, estate], 1);
+        // The last Copper goes to Growth, before the Alliance comes to it.
+        let mut grown = led("Growth", &["Port"], &["Alliance"], &[gold, gold, gold, gold]);
+        let coppers = grown.count(Loc::Supply, copper);
+        grown.drain(copper, coppers - 1);
+        run("Growth's Copper before an Alliance's", grown, &[id::ALLIANCE, id::SILVER, copper, estate], 1);
         let squirrel = k(&["Bard", "Village"], &["Way of the Squirrel"]);
         let squirrel = fated(squirrel, &[id::VILLAGE, id::BARD, id::VILLAGE], &[id::THE_RIVERS_GIFT], &[]);
         // The turn's end asks which draws first, once the next hand has taken Stampede's Horses. With the
