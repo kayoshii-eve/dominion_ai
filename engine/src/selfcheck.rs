@@ -32,6 +32,11 @@ mod allies;
 mod alone;
 #[path = "selfcheck/beside.rs"]
 mod beside;
+#[path = "selfcheck/borders.rs"]
+mod borders;
+#[cfg(test)]
+#[path = "selfcheck/borders_scenes.rs"]
+mod borders_scenes;
 #[path = "selfcheck/columns.rs"]
 mod columns;
 #[path = "selfcheck/groups.rs"]
@@ -71,6 +76,8 @@ use again::AgainRecord;
 use allies::AlliesRecord;
 pub use alone::game_alone;
 use beside::{Added, Beside};
+use borders::BorderRecord;
+pub use borders::Borders;
 use columns::ColumnRecord;
 use groups::GroupRecord;
 pub use landmarks::Landmarks;
@@ -1021,6 +1028,7 @@ pub struct Report {
     pub triggers: Triggers,
     pub landmarks: Landmarks,
     pub listeners: Listeners,
+    pub borders: Borders,
     pub lasting: Lasting,
     /// The cards that play a card again or from the deck.
     pub again: Again,
@@ -5197,6 +5205,7 @@ impl Report {
             triggers,
             landmarks,
             listeners,
+            borders,
             lasting,
             again,
             moved,
@@ -5247,6 +5256,7 @@ impl Report {
         self.triggers.absorb(&triggers);
         self.landmarks.absorb(&landmarks);
         self.listeners.absorb(&listeners);
+        self.borders.absorb(&borders);
         self.lasting.absorb(&lasting);
         self.again.absorb(&again);
         self.moved.absorb(&moved);
@@ -5469,6 +5479,15 @@ impl fmt::Display for Report {
                 "listeners games={} acts: hagglers={hagglers} hoards={hoards} collections={collections} \
                  gains with several={} most={}",
                 t.games, t.together, t.most
+            )?;
+        }
+        let t = &self.borders;
+        if t.games > 0 {
+            writeln!(
+                f,
+                "borders games={} returns={} in a turn again={} wine merchants asked={} treasuries asked={} \
+                 kept off={} shamans={} donates={} steps after a snowy village={}",
+                t.games, t.returns, t.again, t.offered, t.asked, t.kept_off, t.shamans, t.donates, t.snowed
             )?;
         }
         let t = &self.lasting;
@@ -6392,6 +6411,7 @@ struct Game {
     columns: Option<ColumnRecord>,
     triggers: Option<TriggerRecord>,
     listeners: Option<ListenerRecord>,
+    borders: Option<BorderRecord>,
     lasting: Option<LastingRecord>,
     again: Option<AgainRecord>,
     moved: Option<MovedRecord>,
@@ -6591,6 +6611,7 @@ impl Game {
             columns: ColumnRecord::of(s),
             triggers: TriggerRecord::of(s),
             listeners: ListenerRecord::of(s),
+            borders: BorderRecord::of(s),
             lasting: LastingRecord::of(s),
             again: AgainRecord::of(s),
             moved: MovedRecord::of(s),
@@ -6733,6 +6754,7 @@ impl Game {
             || self.columns.is_some()
             || self.triggers.is_some()
             || self.listeners.is_some()
+            || self.borders.is_some()
             || self.lasting.is_some()
             || self.again.is_some()
             || self.moved.is_some()
@@ -6784,6 +6806,10 @@ impl Game {
         let (plain, plain_own) = rest.as_ref().map_or((&log[..], own), |(rest, own)| (&rest[..], *own));
         let plain_other = replaced(&before, s, (d, c), (plain, plain_own));
         self.way_gifts.beside(s, &self.beside);
+        let borders = self
+            .borders
+            .as_mut()
+            .and_then(|r| r.differs(&borders::Step { before: &before, s, d, c, autos: &autos, log: &log, own, other }));
         // The records from here on count a card's Actions and Buys: Conclave's Action and Forum's
         // Buy, when they came in the step, are counted as there before it.
         let before = {
@@ -7054,6 +7080,7 @@ impl Game {
             let wrong = r.differs(&before, s, &logs, &self.beside.causes, reckless_pile(s), &mut self.trashes);
             self.failure = wrong.map(|e| (Failure::Invariant, e));
         }
+        self.failure = self.failure.take().or(borders.map(|e| (Failure::Invariant, e)));
         for (c, n) in plays {
             *self.plays.entry(c).or_default() += n;
         }
@@ -7232,6 +7259,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(t) = &game.listeners {
             r.listeners.absorb(&t.counts);
+        }
+        if let Some(t) = &game.borders {
+            r.borders.absorb(&t.counts);
         }
         if let Some(t) = &game.again {
             r.again.absorb(&t.counts);
@@ -11574,7 +11604,7 @@ mod tests {
     }
 
     /// Every record of the self-check, from the arranged game `g` on.
-    fn records_of(g: &kit::Game) -> super::Game {
+    pub(super) fn records_of(g: &kit::Game) -> super::Game {
         use kit::*;
         let most = usize::MAX;
         let mut game = super::Game { failure: None, ..super::Game::of(&g.s, (most, most, most), CHECKS) };
