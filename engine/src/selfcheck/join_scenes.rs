@@ -204,3 +204,125 @@ fn galleria_hears_the_copy_of_a_way() {
     let g = stepped(g, &[card(id::GALLERIA), Choice::Stop, card(id::SMITHY), rat, card(id::COPPER)]);
     assert_eq!((g.count(Loc::Discard(P0), id::SMITHY), g.buys()), (1, 2));
 }
+
+/// The top card of the pile that `c` names or lies in.
+fn top_of(g: &Game, c: CardId) -> CardId {
+    g.s.observe(P0).pile(c)[0]
+}
+
+/// Practice plays a Knight twice. The first attack trashes a Knight and the one played with it; the
+/// second play still gives its Actions and attacks, and has nothing left to trash on its own side.
+#[test]
+fn practice_plays_a_knight_twice() {
+    let mut g = game(&["Dame Anna", "Village"], &["Practice"]);
+    g.arrange(P0, &[id::DAME_MOLLY, id::SILVER, id::SILVER], &[id::COPPER; 8], &[], &[]);
+    let deck = [id::SIR_VANDER, id::COPPER, id::SILVER, id::ESTATE, id::COPPER, id::COPPER];
+    g.arrange(P1, &[], &deck, &[], &[]);
+    g.set_buys(2);
+    let script = [Choice::Stop, card(id::SILVER), card(id::SILVER), card(id::PRACTICE), card(id::DAME_MOLLY)];
+    let trash = g.count(Loc::Trash, id::SILVER);
+    let g = stepped(g, &script);
+    let trashed = [id::DAME_MOLLY, id::SIR_VANDER, id::SILVER].map(|c| g.count(Loc::Trash, c));
+    assert_eq!((trashed, g.actions()), ([1, 1, trash + 1], 5));
+    let lost = [id::GOLD, id::COPPER, id::ESTATE].map(|c| g.count(Loc::Discard(P1), c));
+    assert_eq!(lost, [1, 1, 1], "Sir Vander's Gold and the cards shown beside those trashed");
+}
+
+/// Change gains the Knight on top of the pile and no other, for the difference to that card's cost.
+#[test]
+fn change_gains_the_knight_on_top() {
+    for (knight, debt) in [(id::SIR_MARTIN, 2), (id::SIR_DESTRY, 3)] {
+        let mut g = game(&["Dame Anna", "Change", "Village"], &[]);
+        g.arrange(P0, &[id::CHANGE, id::ESTATE, id::VILLAGE], &[id::COPPER; 8], &[], &[]);
+        g.show_on_pile(knight);
+        let g = stepped(g, &[id::CHANGE, id::ESTATE, knight].map(card));
+        assert_eq!((g.count(Loc::Discard(P0), knight), g.debt(P0)), (1, debt), "{}", knight.name());
+        assert_ne!(top_of(&g, id::DAME_ANNA), knight);
+    }
+    let mut g = game(&["Dame Anna", "Change", "Village"], &[]);
+    g.arrange(P0, &[id::CHANGE, id::ESTATE, id::VILLAGE], &[id::COPPER; 8], &[], &[]);
+    g.show_on_pile(id::SIR_MARTIN);
+    let g = stepped(g, &[id::CHANGE, id::ESTATE].map(card));
+    let knights = [id::DAME_ANNA, id::SIR_DESTRY, id::SIR_VANDER].map(card);
+    assert!(knights.iter().all(|c| !g.legal().contains(c)), "{:?}", g.legal());
+}
+
+/// A Cultist that Change trashes draws its three cards before the dearer card is gained.
+#[test]
+fn a_cultist_trashed_by_change_draws_first() {
+    let mut g = game(&["Cultist", "Change", "Village"], &[]);
+    g.arrange(P0, &[id::CHANGE, id::CULTIST, id::VILLAGE], &[id::SILVER; 8], &[], &[]);
+    let g = stepped(g, &[id::CHANGE, id::CULTIST].map(card));
+    assert!(g.legal().contains(&card(id::GOLD)), "{:?} {:?}", g.asks(), g.legal());
+    assert_eq!((g.count(Loc::Hand(P0), id::SILVER), g.debt(P0)), (3, 0));
+    let mut g = g;
+    g.step(card(id::GOLD));
+    assert_eq!((g.count(Loc::Discard(P0), id::GOLD), g.debt(P0)), (1, 1));
+}
+
+/// Ruins of two kinds are cards of two names for Snake Witch, two of one kind are not; going back to
+/// its pile it leaves the Ruins as they lie.
+#[test]
+fn snake_witch_counts_ruins_by_their_names() {
+    let [mine, village] = [id::ABANDONED_MINE, id::RUINED_VILLAGE];
+    for (hand, may) in [([id::SNAKE_WITCH, mine, village], true), ([id::SNAKE_WITCH, mine, mine], false)] {
+        let mut g = game(&["Snake Witch", "Cultist"], &[]);
+        g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+        let ruins = top_of(&g, id::SURVIVORS);
+        let script = [card(id::SNAKE_WITCH), NO];
+        let g = stepped(g, &script[..1 + usize::from(may)]);
+        assert_eq!(g.count(Loc::Discard(P1), id::CURSE), u8::from(may));
+        assert_eq!(g.count(Loc::Supply, id::SNAKE_WITCH), 9 + u8::from(may));
+        assert_eq!(top_of(&g, id::SURVIVORS), ruins);
+    }
+}
+
+/// Credit takes the Ruins on top, an Action for nothing, and gives no Debt for it.
+#[test]
+fn credit_takes_the_ruins_on_top_without_debt() {
+    let mut g = game(&["Cultist", "Village"], &["Credit"]);
+    g.arrange(P0, &[id::SILVER], &[id::COPPER; 8], &[], &[]);
+    g.set_buys(2);
+    let up = top_of(&g, id::SURVIVORS);
+    let g = stepped(g, &[id::SILVER, id::CREDIT, up].map(card));
+    assert_eq!((g.count(Loc::Discard(P0), up), g.debt(P0)), (1, 0));
+}
+
+/// The player who gains the Ruins may put them onto the deck for a Favor, once the next lie open.
+#[test]
+fn the_ruins_of_a_cultist_go_onto_the_deck() {
+    let mut g = game(&["Cultist", "Underling"], &["Trappers' Lodge"]);
+    g.arrange(P0, &[id::CULTIST, id::CULTIST], &[id::COPPER; 8], &[], &[]);
+    let up = top_of(&g, id::SURVIVORS);
+    let g = stepped(g, &[card(id::CULTIST), card(LODGE), card(id::CULTIST)]);
+    assert_eq!((g.s.known_top(P1, 0).map(|k| g.s.id(k)), g.favors()), (Some(up), [1, 0]));
+    assert_eq!(g.size(Loc::Discard(P1)), 1, "with no Favor left the second goes to the discard pile");
+}
+
+/// A Knight bought under a Tracker goes onto the deck, and the next one lies open meanwhile.
+#[test]
+fn a_tracker_puts_a_bought_knight_onto_the_deck() {
+    let mut g = game(&["Tracker", "Dame Anna"], &[]);
+    g.set_boons(&[id::THE_FIELDS_GIFT], &[]);
+    g.arrange(P0, &[id::TRACKER, id::GOLD, id::GOLD], &[id::COPPER; 8], &[], &[]);
+    g.set_buys(2);
+    g.show_on_pile(id::SIR_DESTRY);
+    let g = stepped(g, &[&[id::TRACKER, id::GOLD, id::GOLD, id::SIR_DESTRY].map(card)[..], &[YES]].concat());
+    assert_eq!(g.count(Loc::Deck(P0), id::SIR_DESTRY), 1);
+    assert_ne!(top_of(&g, id::DAME_ANNA), id::SIR_DESTRY);
+}
+
+/// Galleria hears the one Knight that costs four, Groundskeeper the one that is a Victory card.
+#[test]
+fn galleria_and_groundskeeper_hear_a_knight_by_its_own_cost_and_type() {
+    let gained = [(id::SIR_MARTIN, 2, 0), (id::DAME_JOSEPHINE, 1, 1), (id::SIR_DESTRY, 1, 0)];
+    for (knight, buys, tokens) in gained {
+        let mut g = game(&["Galleria", "Groundskeeper", "Dame Anna"], &[]);
+        // Groundskeeper draws the Gold.
+        g.arrange(P0, &[id::GROUNDSKEEPER, id::GALLERIA], &[id::GOLD, id::COPPER, id::COPPER], &[], &[]);
+        g.set_buys(2);
+        g.show_on_pile(knight);
+        let g = stepped(g, &[id::GROUNDSKEEPER, id::GALLERIA, id::GOLD, knight].map(card));
+        assert_eq!((g.buys(), g.vp_tokens()[0]), (buys, tokens), "{}", knight.name());
+    }
+}

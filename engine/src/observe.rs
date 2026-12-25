@@ -690,6 +690,7 @@ impl Observation {
                 seen + unseen
             }
             Zone::Waiting(p) => self.waiting(p).filter(|&c| c == Some(k)).count() as u8,
+            Zone::Supply => self.masked.zones.surely_in_supply().get(k),
             _ => self.masked.zones.count(self.loc(zone), k),
         }
     }
@@ -720,6 +721,7 @@ impl Observation {
                 }
             }
             Zone::Waiting(p) => self.waiting(p).flatten().for_each(|k| n[k.index()] += 1),
+            Zone::Supply => n = self.masked.zones.surely_in_supply().by_slot(),
             _ => n = self.masked.zones.counts(self.loc(zone)).by_slot(),
         }
         n
@@ -856,9 +858,10 @@ impl Observation {
         self.masked.obelisk_pile().map(|k| self.masked.id(k))
     }
 
-    /// The cards of the Supply pile that holds, or held, `card`, from the top down. Every player
-    /// may look through a pile of several kinds (Dominion-Empires-Rules p.5), so its order is
-    /// public all game; only the first can be bought, gained or named.
+    /// The cards both players know of the Supply pile that holds, or held, `card`, from the top down;
+    /// only the first can be bought, gained or named. Every player may look through a split pile or
+    /// the Castles (Dominion-Empires-Rules p.5), so there it is the whole pile. A shuffled pile has
+    /// `face_down` cards more, below these.
     pub fn pile(&self, card: CardId) -> Vec<CardId> {
         let s = &self.masked;
         let Some(k) = s.slot_of(card).filter(|&k| s.zones.has_pile(k)) else { return Vec::new() };
@@ -866,7 +869,18 @@ impl Observation {
         column.unwrap_or_else(|| vec![card; usize::from(s.count(Loc::Supply, k))])
     }
 
-    /// The card that names the first Supply pile of several kinds in an order, empty or not.
+    /// How many cards lie face down in the Supply pile that holds, or held, `card`, and the cards
+    /// they are out of, by kind (Dominion-Rules-DarkAges p.3). Their order is nobody's knowledge. Of
+    /// the Knights it is known which are left; the Ruins of a game are ten out of fifty. `(0, [])`
+    /// for every other pile.
+    pub fn face_down(&self, card: CardId) -> (u8, Vec<(CardId, u8)>) {
+        let s = &self.masked;
+        let Some(k) = s.slot_of(card).filter(|&k| s.zones.has_pile(k)) else { return (0, Vec::new()) };
+        let (n, of) = s.zones.face_down(k);
+        (n, of.iter().map(|(k, copies)| (s.id(k), copies)).collect())
+    }
+
+    /// The card that names the first Supply pile of several kinds, empty or not.
     pub(crate) fn first_of_columns(&self) -> Option<CardId> {
         self.masked.zones.column_names().next().map(|k| self.masked.id(k))
     }

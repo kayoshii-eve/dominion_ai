@@ -38,8 +38,10 @@ pub(super) struct VillageRecord {
 
 impl VillageRecord {
     pub(super) fn reads_moves(s: &State) -> bool {
+        // The Ruins and the Knights give what `play_gives` counts; a Cultist stands for the Ruins.
+        let shuffled = [id::CULTIST, super::knights::KNIGHTS[0]];
         let cards = [id::BORDER_VILLAGE, id::BRIDGE, id::FARMLAND, id::INN, id::MINING_VILLAGE, id::NOMADS, id::SOUK];
-        cards.iter().any(|&c| s.slot_of(c).is_some())
+        cards.iter().chain(&shuffled).any(|&c| s.slot_of(c).is_some())
     }
 
     /// A choice, the run loop's own too. `s`: the state before the step; `named`: the types and
@@ -221,6 +223,16 @@ fn debt(s: &State) -> i64 {
 /// cards drawn, by its text; Souk then loses a coin a card in hand. `None` for a card not written out here.
 fn play_gives(card: CardId) -> Option<[u16; 4]> {
     Some(match card {
+        id::ABANDONED_MINE => [0, 0, 1, 0],
+        id::RUINED_LIBRARY => [0, 0, 0, 1],
+        id::RUINED_MARKET => [0, 1, 0, 0],
+        id::RUINED_VILLAGE => [1, 0, 0, 0],
+        id::CULTIST | id::SIR_DESTRY => [0, 0, 0, 2],
+        id::DAME_MOLLY => [2, 0, 0, 0],
+        id::DAME_SYLVIA => [0, 0, 2, 0],
+        id::SIR_BAILEY => [1, 0, 0, 1],
+        id::SIR_MARTIN => [0, 2, 0, 0],
+        id::DAME_ANNA | id::DAME_JOSEPHINE | id::DAME_NATALIE | id::SIR_MICHAEL | id::SIR_VANDER => [0; 4],
         id::BRIDGE => [0, 1, 1, 0],
         id::NOMADS => [0, 1, 2, 0],
         id::SOUK => [0, 1, 7, 0],
@@ -329,6 +341,12 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     if plays && run.is_empty() && !before.has_way() {
         return None;
     }
+    // An Attack's instructions wait while a player hit may still react to the play.
+    let reacting = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::AttackPlayed);
+    if s.stack.as_slice().iter().any(reacting) {
+        return None;
+    }
+    let pile = |c: CardId| before.slot_of(c).map(|k| before.pile_of(k));
     let mut held = i64::from(before.size(Loc::Hand(p)));
     let mut coins = i64::from(before.turn.coins) - i64::from(paid.coins);
     let ([mut actions, mut buys], mut draws) = ([0i64; 2], 0);
@@ -340,11 +358,14 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     let mut earn = |n: u16| i64::from(n) - i64::from(n > 0 && std::mem::take(&mut token));
     for &(card, entered) in &run {
         held -= i64::from(entered);
-        let again = reckless_pile(before) == Some(card);
+        // The Trait is on a pile, and a Knight's pile holds ten names.
+        let again = reckless_pile(before).is_some_and(|c| pile(c) == pile(card));
         // A Reckless Mining Village stops its first pass at its question. Where no question is
-        // left open, and for an Inn, one pass or two may have run.
+        // left open, for an Inn, and for an Attack whose victim may be asked, one pass or two may
+        // have run.
         let asking = card == id::MINING_VILLAGE && s.decision().is_some_and(|d| d.kind.asker == Asker::Card(card));
-        let unsaid = card == id::INN || card == id::MINING_VILLAGE && !asking;
+        let attacks = card == id::CULTIST || super::knights::KNIGHTS.contains(&card);
+        let unsaid = card == id::INN || attacks || card == id::MINING_VILLAGE && !asking;
         // A Souk's loss waits while its player has Debt to pay with the coins it gave.
         let waits = card == id::SOUK && s.decision().is_some_and(pays_before_loss);
         if again && unsaid || draws > 0 && card == id::SOUK {
@@ -394,7 +415,7 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::selfcheck::kit::{card, Game, P0};
+    use crate::selfcheck::kit::{card, Game, P0, P1};
 
     /// With Debt the loss waits: the record counts the seven alone at the play, the payments, and
     /// the loss at the step that goes on.
@@ -414,6 +435,21 @@ mod tests {
             assert_eq!(counters(&before, &wrong, d, c, &log).is_some(), c != Choice::PAY_DEBT, "{c:?}");
         }
         assert_eq!(g.coins(), 4);
+    }
+
+    /// A kingdom whose only counted cards are Knights is read too: a Buy too few is reported.
+    #[test]
+    fn a_knight_s_play_is_counted_without_a_village() {
+        let mut g = Game::new(&["Dame Anna"]);
+        g.arrange(P0, &[id::SIR_MARTIN], &[], &[], &[]);
+        g.arrange(P1, &[], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        let (before, d) = (g.s, g.s.decision().expect("a decision"));
+        let log = g.logged(card(id::SIR_MARTIN));
+        let mut wrong = g.s;
+        wrong.turn.buys -= 1;
+        assert!(VillageRecord::default().differs(&before, &wrong, d, card(id::SIR_MARTIN), &log).is_some());
+        assert_eq!(VillageRecord::default().differs(&before, &g.s, d, card(id::SIR_MARTIN), &log), None);
     }
 
     /// A wrong coin of each kind of step is reported, and the engine's own step is not.

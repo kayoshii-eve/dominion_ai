@@ -187,8 +187,9 @@ impl MovedRecord {
             for (i, e) in log.iter().enumerate() {
                 match e {
                     Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } if *player == p => {
-                        // Nothing comes before the question.
-                        if held && !(i + 1 == log.len() && offers(p, id::WATCHTOWER)) {
+                        // Nothing comes before the question but the next card of the pile.
+                        let next = log[i + 1..].iter().all(|e| matches!(e, Entry::TurnedUp { .. }));
+                        if held && !(next && offers(p, id::WATCHTOWER)) {
                             return Some(format!(
                                 "{p:?} gained {cards:?} and is not asked for the Watchtower held: {log:?}"
                             ));
