@@ -448,7 +448,7 @@ mod tests {
             .into_iter()
             .for_each(|(c, n)| g.drain(c, n));
         let golds = g.count(Loc::Supply, id::GOLD);
-        let s = scene(g, &[id::GOLD, id::GOLD, id::FARMLAND, id::MILITIA, id::TERRITORY].map(card));
+        let s = scene(g, &[id::GOLD, id::GOLD, id::FARMLAND, id::TERRITORY].map(card));
         assert_eq!(s.count(Loc::Supply, s.slot_of(id::GOLD).expect("Gold")), golds - 2);
     }
 
