@@ -68,7 +68,7 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 | L 聞き手の表 | `Listener` の `Policy`。`Moved` に人と購入の印 | +96（実測、L1 と L2 で 48 ずつ） | 窓1つに `Marks` 1段。相手の窓で獲得1回に +1 段。項目は 24、そのうち `EachTime` は1人の窓に 11 まで |
 | T 動いた札の行き先 | `Moved` に「まだそこにある」の印。獲得先を変える手順 | 0 | 動いた札の使用で、獲得の窓の上に使用1回分の段 |
 | C 値段と種別 | `Turn` に種別ごとの値引き、種別を変える印 | +4 | なし |
-| P フェイズの境目 | `When` に 2 つ、`Turn` に「Action に戻る」の印 | +1 | Clean-up の窓 1 段。戻る時は Buy のフレームを積み残さない |
+| P フェイズの境目 | `When` に 2 つ、`Turn` に獲得の数と印 2 つ（`flags` の空き） | +1 | Buy の終わりの窓 4 段、場を離れる札の窓 5 段と、その効果。戻る時は Buy のフレームを積み残さない |
 | K トークンと支払い | `Tokens` に Coffers、Villagers、Favors、印の 1 バイト | +8 | 過払いの決定 1 段 |
 | Z 脇の札と追放 | 追放のマット（人ごとの `Counts`）。脇は今の `Waiting` の束と、束ごとの効果の表 `GroupEffect` | +126、脇は +1,246（実測） | 使用ごとに束の効果が1項目（5 バイト）、最も悪い王国で 120 |
 | M 順のある山 | 山ごとの表向きの順 134、隠れた山の一番上 3 | +137 | なし |
@@ -120,10 +120,21 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### P フェイズの境目
 
-- `When::BuyPhaseEnd` を、`Buys` の Stop と Night または Clean-up の間に置く。`When::Discard` を場の札の捨てにも使い、Clean-up はまとめて動かす前に、聞き手のある札だけを1枚ずつ捨てて窓を開く。残りは今のとおり1つの動きで動かす。
-- 「Action フェイズに戻る」（Villa、Cavalry、Continue、Launch）は、`Turn` の印である。獲得の窓を閉じた後に `Buys` が読み、自分を積み直さずに `SetPhase(Action)` と `ActionPhase` を積む。戻るたびに積みは深くならない。Night の間に戻る時は、Night のフレームが同じ印を読む。
+作った（Villa、Wine Merchant、Treasury）。手順は [turn-structure.md](../rules/turn-structure.md) の 4、5、6、8、10 にある。後のカードの単位が使う動詞は、`card.rs` の「Later effects」に札ごとに1行で書いた。
+
+- **Buy フェイズの終わり。** `Buys` の Stop が `When::BuyPhaseEnd` の窓を、Night または Clean-up の前に開く。フェイズはまだ Buy である。何も買わないターンにも開く。獲得した枚数は `Turn::gained` が数え（`State::gained_in_buy_phase`）、Buy フェイズが始まるたびに 0 に戻る。勝利点カードを獲得したことはターンの印 `Flag::VictoryGained` に残る。どちらも手番のプレイヤーの獲得だけで、Possession のターンの獲得は入らない。
+- **Action フェイズに戻る。** `Step::ReturnToAction` は、自分のターンの Buy フェイズ（財宝を出す間も含む）でだけ働く。`BuyPhaseEnd` の窓を開き、閉じた後に `SetPhase(Action)` がフェイズを変え、積みの一番下の Buy フェイズのフレーム（`Treasures`、`Buys`）をその場で `ActionPhase` に替え、`PlayAll` を終わらせる（`turn::leave_buy_phase`）。後で読む印は置かない。上に待つもの（獲得の窓の残り、Continue が使う札）は、もう Action フェイズで動く。フレームを替えるので、戻る回数で積みは深くならず、Buy フェイズを続けるフレームがフェイズを読む必要もない。
+- **戻った後の財宝。** Event か Project を買ったターンは `Flag::LandscapeBought` が立ち、`Treasures` は Stop だけを出す（Q-0121 の B）。札を買っただけなら、次の Buy フェイズでまた財宝を出せる。`Turn::bought` は「何かを買った」のままで、財宝を出せるかを決めない。
+- **場を離れる札。** `When::LeavesPlay` は `Discard` とは別の時点なので、Tunnel や `each_time(Discard)` は Clean-up を聞かない。Clean-up は、いま場を離れる札のうち聞き手のあるもの（自分のトリガー、このターンの保留効果、持っている Artifact）がある間、`Leaving` の決定で次に捨てる札を1枚ずつ尋ねる。選んだ札だけが捨て札に行き、窓が開き、効果は `take_moved` で取る。Stop は残りをまとめて捨てる。必須の効果が待つ間、Stop は出さない。聞き手があるかは、その札の窓を開いたとしたら何が並ぶかで決める（`heard_leaving`）。場に残る写しは候補にしない。聞き手のない対局は、前と同じ動きをし、`Chance` を同じだけ引く。
+- **Reckless。** 聞き手のある札は、窓の後に、まだ捨て札にあれば山に戻る（`Step::ReturnDiscarded`）。`Step::Discard` は場からの捨てを Clean-up の外でも同じ手順で行う（Highwayman がこれを使う）。何種類かの山の聞き手のある札は、持ち主が捨てた順に戻る。受け入れた札にはまだない。
+- **Clean-up の始め。** `Live::InPlay` のトリガーは、選ぶとその札を場から動かすので、使った印を付けない。同じ札の2枚とも選べる（Walled Village、Alchemist）。
 - 問い: Q-0070、Q-0084、Q-0121、Q-0134、Q-0200。
-- 検査: `docs/rules/turn-structure.md` の番号に手順を足し、`verify_turns` に戻るターンを足す。Clean-up で捨てる順の選択は、手札の順を教えない。
+
+まだないもの。
+
+- 符号化の欄: Event を買ったターンか、Buy フェイズで勝利点を獲得したターンか、窓が尋ねる札。`check_setup` は Villa と Treasury のある対局を拒む。Wine Merchant は足りない欄がない。
+- `Live::Held` のトリガーは `WANTS` を尋ねない。Horn の単位が足す。
+- Scheme、Herbalist は断っても後の札に残る（Q-0070 の A）。単位 G の「このターンに1度」の動詞が時点を引数に取れば、そのまま使える。`heard_leaving` は保留効果を必須と読むので、任意であることを項目に書く欄が要る。
 
 ### K 使うトークンと支払い
 

@@ -236,7 +236,10 @@ impl EventRecord {
                 || most == 0
                 || hexed
                 || s.known_top(buyer, 0) == before.slot_of(card)
-                || card == id::INN && log.iter().any(inn);
+                || card == id::INN && log.iter().any(inn)
+                // A gained Villa goes on from there to the hand.
+                || log.iter().any(|e| matches!(e, Entry::Moved { player, verb: Verb::TakeMoved, cards, .. }
+                    if *player == buyer && cards[..] == [id::VILLA] && card == id::VILLA));
             if !counted || !on_top {
                 wrong = Some(format!("Demand gained {gained:?}, not {card:?} onto the deck"));
             }

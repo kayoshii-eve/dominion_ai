@@ -2498,7 +2498,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 293, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 296, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2704,7 +2704,9 @@ mod tests {
             let event = (types.has(Types::EVENT) && r.plan > 0 || types.has(Types::PROJECT)).then(|| r.card.name());
             let on: Vec<&str> = tomb.iter().copied().chain(event).collect();
             let k = Kingdom::from_names(&piles_of(&piles), &on).expect("runs");
-            let columns: [(&str, usize, fn(&mut Runs)); 10] = [
+            let columns: [(&str, usize, fn(&mut Runs)); 12] = [
+                ("ends", r.ends, |r| r.ends -= 1),
+                ("leaves", r.leaves, |r| r.leaves -= 1),
                 ("on_trash", r.on_trash, |r| r.on_trash -= 1),
                 ("on_gain", r.on_gain, |r| r.on_gain -= 1),
                 ("trashes", r.trashes, |r| r.trashes -= 1),
@@ -2733,6 +2735,10 @@ mod tests {
         }
         println!("{}", lines.join("\n"));
         let expected = [
+            "Wine Merchant ends",
+            "Wine Merchant plan",
+            "Treasury leaves",
+            "Treasury plan",
             "Copper plan",
             "Silver plan",
             "Gold plan",

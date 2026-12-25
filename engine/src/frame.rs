@@ -168,9 +168,9 @@ pub(crate) struct Measure {
     pub(crate) followed_again: u64,
     /// Cards returned from play to their pile (Reckless).
     pub(crate) returned: u64,
-    /// Own triggers of moved cards fired (`Live::Moved`), for a trash, a gain and a discard, by the
+    /// Own triggers of moved cards fired (`Live::Moved`), for a trash, a gain, a discard and a discard from play, by the
     /// player each acted for.
-    pub(crate) own_fired: [[u64; Player::COUNT]; 3],
+    pub(crate) own_fired: [[u64; Player::COUNT]; 4],
 }
 
 /// An inline list that moves on to a `Vec` when full.
@@ -304,6 +304,7 @@ impl Steps {
             let at = match when {
                 When::Gain => 1,
                 When::Discard => 2,
+                When::LeavesPlay => 3,
                 _ => 0,
             };
             m.own_fired[at][p.index()] += 1;

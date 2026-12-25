@@ -9,7 +9,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, CardId, Player};
 use crate::state::State;
-use crate::turn::{About, EngineFrame, Step as Planned, TurnKind, When};
+use crate::turn::{About, EngineFrame, Phase, Step as Planned, TurnKind, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -49,6 +49,8 @@ enum Answer {
     Trash(Player, CardId),
     Deck(Player, CardId),
     Tunnel(Player),
+    /// A Treasury discarded from play goes onto the deck.
+    Back(Player),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -61,6 +63,8 @@ pub(super) struct MovedRecord {
     /// Tunnels each player discarded since then, less the questions about one and those shuffled into
     /// the deck, which are lost.
     unasked: [i64; Player::COUNT],
+    /// The Villas that moved themselves in the step.
+    own_moves: Vec<(Player, CardId)>,
     /// The turn, and its coins by the count of the cards Vault or Storeroom discarded, once the
     /// windows of those cards have asked; last, the discard windows open under them.
     coins: Option<(u16, u16, usize)>,
@@ -114,6 +118,7 @@ impl MovedRecord {
                 let Some(card) = about(s) else { return };
                 self.answer = Some(if to == 0 { Answer::Trash(p, card) } else { Answer::Deck(p, card) });
             }
+            (Asker::Turn(Phase::Cleanup), 1, Choice::Card(id::TREASURY)) => self.answer = Some(Answer::Back(p)),
             (Asker::Turn(_), 1, _) if s.legal().contains(Choice::Card(id::TUNNEL)) => {
                 self.unasked[p.index()] -= 1;
                 self.counts.tunnels += 1;
@@ -144,6 +149,10 @@ impl MovedRecord {
         }
         if answered.is_some() {
             return answered;
+        }
+        if let Some((p, _)) = self.own_moves.drain(..).collect::<Vec<_>>().into_iter().find(|&(p, c)| !self.take(p, c))
+        {
+            return Some(format!("a Villa went to {p:?}'s hand that was not just gained: {:?}", logs[p.index()]));
         }
         let offer = self.offered(before, s, logs);
         if offer.is_some() {
@@ -205,7 +214,7 @@ impl MovedRecord {
     fn answered(&mut self, before: &State, s: &State, logs: &[Vec<Entry>; Player::COUNT]) -> Option<String> {
         let answer = self.answer.take();
         let log = match answer {
-            Some(Answer::Trash(p, _) | Answer::Deck(p, _) | Answer::Tunnel(p)) => &logs[p.index()],
+            Some(Answer::Trash(p, _) | Answer::Deck(p, _) | Answer::Tunnel(p) | Answer::Back(p)) => &logs[p.index()],
             None => &logs[0],
         };
         let wrong = |what: &str| Some(format!("{what}: {answer:?}, {log:?}"));
@@ -263,9 +272,26 @@ impl MovedRecord {
                     return wrong("a Tunnel shown for no Gold");
                 }
             }
+            Some(Answer::Back(p)) => {
+                due.0 = 1;
+                if !is(log.first(), p, Verb::TakeMoved, id::TREASURY) {
+                    return wrong("a Treasury not put on the deck");
+                }
+            }
             None => {}
         }
-        if (moves, shows) != due {
+        // A gained Villa moves itself, at its gain or once what else waits there has acted. The answer's
+        // move is the first.
+        self.own_moves = log
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Moved { player, verb: Verb::TakeMoved, cards, .. } => Some((*player, cards[0])),
+                _ => None,
+            })
+            .skip(due.0)
+            .filter(|m| m.1 == id::VILLA)
+            .collect();
+        if (moves - self.own_moves.len(), shows) != due {
             return wrong("cards moved on or shown without an answer");
         }
         None

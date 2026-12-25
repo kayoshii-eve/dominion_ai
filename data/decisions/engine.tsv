@@ -164,6 +164,8 @@ Stables	1	step:DiscardTreasure
 Wheelwright	1	step:DiscardOne		
 Wheelwright	2	step:GainAction		
 Tunnel	1	window:Discard		
+Treasury	1	window:LeavesPlay		
+Wine Merchant	1	window:BuyPhaseEnd	turn:Buys	
 Witch's Hut	1	step:DiscardTwo		
 Baron	1	step:Offer		
 Courtier	1	step:Show		

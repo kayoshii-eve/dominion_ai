@@ -70,7 +70,8 @@ pub enum Verb {
     TrashThis,
     Shuffle,
     Cleanup,
-    /// From play to the card's Supply pile, in Clean-up (Reckless).
+    /// From play to the card's Supply pile, in Clean-up (Reckless); by way of the discard pile, which
+    /// the log shows first, when something heard the card leave play.
     ReturnFromPlay,
     Inherit,
     /// Hand to a face-up mat (Island).
@@ -125,6 +126,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::LookDiscard => (Verb::LookDiscard, Count),
         Move::Gain(..) => (Verb::Gain, All),
         Move::GainFromTrash(..) => (Verb::GainFromTrash, All),
+        Move::TakeMoved(_, _, Loc::Supply) => (Verb::ReturnFromPlay, All),
         Move::TakeMoved(..) => (Verb::TakeMoved, All),
         Move::RevealDiscarded(_) => (Verb::RevealDiscarded, All),
         Move::Trash(_, Loc::DeckTop(..)) => (Verb::TrashFromDeck, All),

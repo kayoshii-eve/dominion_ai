@@ -2094,12 +2094,10 @@ impl Paused for EngineFrame {
             EngineFrame::CleanupDiscard => {
                 let (player, mut heard) = (s.turn.player, false);
                 heard_leaving(s, player, &mut |_, _| heard = true);
-                match heard {
-                    true => steps.push(Frame::Engine(EngineFrame::Leaving(Leaving { player }))),
-                    false => discard_rest(s, steps, chance),
-                }
+                let next = if heard { EngineFrame::Leaving(Leaving { player }) } else { EngineFrame::DiscardRest };
+                steps.push(Frame::Engine(next));
             }
-            EngineFrame::DiscardRest => discard_rest(s, steps, chance),
+            EngineFrame::DiscardRest => cleanup_discard(s, steps, chance),
             EngineFrame::EndTurn => end_turn(s, chance),
             EngineFrame::Deliver { outcome, shown: _ } => {
                 let next = s.stack.pop().expect("Deliver is pushed only above an after frame");
@@ -2506,7 +2504,7 @@ fn buy_landscape(s: &mut State, steps: &mut Steps, player: Player, index: u8, ch
 /// Of the in-play cards, those of a Reckless pile go to that pile (DomPlunder p.8). They are
 /// discarded and then returned; they move before the rest because nothing can act between the
 /// two, so that the top `Chance` draws is a card that is still in the discard pile.
-fn discard_rest(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
+fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     let p = s.turn.player;
     for tokens in &mut s.tokens {
         s.fate.boons_discard |= core::mem::take(&mut tokens.kept_boons);

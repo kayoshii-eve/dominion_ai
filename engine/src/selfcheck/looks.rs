@@ -9,7 +9,7 @@ use crate::decision::{Asker, Choice, Decision};
 use crate::frame::{Auto, Frame};
 use crate::ids::{id, info, CardId, Player};
 use crate::state::State;
-use crate::turn::{Phase, TurnKind};
+use crate::turn::{Phase, TurnKind, When};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -140,7 +140,13 @@ impl LooksRecord {
                 }
             }
             let again = s.decision().is_some_and(|d| (d.kind.asker, d.kind.step) == (Asker::Turn(Phase::Buy), 0));
-            let done = again || s.result.is_some() || s.turn.number != before.turn.number || s.turn.phase != Phase::Buy;
+            // The window of the end of the phase comes after all a purchase does (Wine Merchant).
+            let ends = super::windows(s, When::BuyPhaseEnd).count() > 0;
+            let done = again
+                || ends
+                || s.result.is_some()
+                || s.turn.number != before.turn.number
+                || s.turn.phase != Phase::Buy;
             if !done {
                 self.bought = Some(b);
             } else if b.discarded != b.discards {

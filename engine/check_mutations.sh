@@ -1652,10 +1652,10 @@ expect hex_record_blind_to_the_states "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.tokens\[p\.index\(\)\]\.states & !StateCard::LostInTheWoods\.bit\(\) != want/false/'" \
   "the_hex_record_reports_each_difference"
 expect lost_in_the_woods_returned_as_a_hex_s_state "test result: FAILED" \
-  "edit src/selfcheck.rs 's/ if state != StateCard::LostInTheWoods => Some\(state\)/ => Some(state)/'" \
+  "edit src/selfcheck.rs 's/state: StateCard::Deluded, taken: false/state: StateCard::Deluded | StateCard::LostInTheWoods, taken: false/'" \
   "the_hex_record_reports_each_difference"
 expect state_s_rule_credited_to_a_later_turn "test result: FAILED" \
-  "edit src/selfcheck.rs 's/let returned = latest\.iter\(\)/let _ = latest;\n        let returned = log.iter()/'" \
+  "edit src/selfcheck.rs 's/for e in latest \{/let _ = latest;\n        for e in log {/'" \
   "a_state_s_rule_ends_with_its_turn_also_inside_one_step"
 expect turn_s_start_missing_from_the_journal "test result: FAILED" \
   "edit src/turn.rs 's/j\.turn_began\(\);/let _ = j;/'" \
@@ -2122,7 +2122,7 @@ expect own_triggers_of_one_move_not_offered_together "test result: FAILED" \
   "edit src/turn.rs 's/own: true, more: left > 0, by \}/own: true, more: false, by }/'" \
   "act_in_either_order with_a_hunting_grounds_trashed_beside_it_both_gain"
 expect second_market_square_not_offered "test result: FAILED" \
-  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(s, k) \&\& s.count/' && edit src/card.rs 's/Live::Hand \| Live::InPlay\)/Live::Hand | Live::InPlay | Live::HandDiscard)/'" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(s, k) \&\& s.count/' && edit src/card.rs 's/self, Live::Hand\)/self, Live::Hand | Live::HandDiscard)/'" \
   "two_answer_one_trash two_answer_one_attack"
 expect trigger_record_blind_to_the_fires "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/fired\.own_fired != self\.due/false/'" \
@@ -3246,10 +3246,10 @@ expect debt_past_the_row_wraps "test result: FAILED" \
   "a_debt_past_the_row_reads_as_the_largest_number_it_holds"
 # What the self-check knows of Forum and Engineer (the review of pull request 154).
 expect forum_buy_read_at_its_gain "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/had\[p\.index\(\)\] \+ forum_gains\(log, p\) - waits\[p\.index\(\)\]/forum_gains(log, p) + 0 * (had[p.index()] + waits[p.index()])/'" \
+  "edit src/selfcheck/beside.rs 's/had\[p\.index\(\)\] \+ gains_of\(log, p, card\) - waits\[p\.index\(\)\]/gains_of(log, p, card) + 0 * (had[p.index()] + waits[p.index()])/'" \
   "a_forum_s_buy_is_counted_when_it_comes"
 expect forum_buy_forgotten_at_a_turn_s_start "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\[1 \+ actions \+ given\(\|f\| f\.actions\), 1 \+ buys, coins\]/[1 + actions + given(|f| f.actions), 1 + buys - i64::from(forums), coins]/'" \
+  "edit src/selfcheck.rs 's/\+ i64::from\(villas\), 1 \+ buys, coins\]/+ i64::from(villas), 1 + buys - i64::from(forums), coins]/'" \
   "a_forum_s_buy_is_counted_when_it_comes"
 expect forum_buy_to_the_turn_s_player_at_any_gain "test result: FAILED" \
   "edit src/cards/empires/forum.rs 's/if f\.player == h\.state\(\)\.turn_player\(\) \{/if true {/'" \
@@ -3386,10 +3386,10 @@ expect trigger_record_passes_a_second_gold "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/let more = brought > due/let more = false/'" \
   "the_trigger_record_reports_each_difference"
 expect second_market_square_never_offered_record "holds another Market Square and is not offered it" \
-  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(s, k) \&\& s.count/' && edit src/card.rs 's/Live::Hand \| Live::InPlay\)/Live::Hand | Live::InPlay | Live::HandDiscard)/'" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => self.unused(s, k) \&\& s.count/' && edit src/card.rs 's/self, Live::Hand\)/self, Live::Hand | Live::HandDiscard)/'" \
   "a_second_market_square_is_due"
 expect second_market_square_not_offered_over_a_gain_window "holds another Market Square and is not offered it" \
-  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => (self.unused(s, k) \|\| !s.stack.as_slice().iter().any(\|f\| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain))) \&\& s.count/' && edit src/card.rs 's/Live::Hand \| Live::InPlay\)/Live::Hand | Live::InPlay | Live::HandDiscard)/'" \
+  "edit src/turn.rs 's/Live::HandDiscard => s\.count/Live::HandDiscard => (self.unused(s, k) \|\| !s.stack.as_slice().iter().any(\|f\| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain))) \&\& s.count/' && edit src/card.rs 's/self, Live::Hand\)/self, Live::Hand | Live::HandDiscard)/'" \
   "a_second_market_square_is_due"
 expect the_windows_of_a_moved_card_left_out_of_the_stack_bound "by setup" \
   "edit src/setup.rs 's/ \+ self\.moved_bound\(table\)//'" \

@@ -1233,6 +1233,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let (player, card) = crate::turn::takes(before)?;
             ("reveal", player, one(card))
         }
+        Step::ReturnDiscarded { player, .. } => (RETURN, player, arrived(before, after, Loc::Supply)),
         Step::Trash { player, .. } | Step::TrashFromDeck { player, .. } => ("trash", player, trashed(player)),
         Step::MoveThis { me, to: Loc::Trash } => ("trash", me.owner(), trashed(me.owner())),
         Step::TrashTop { player, .. } | Step::TrashHand { player } => ("trash", player, trashed(player)),
@@ -1555,7 +1556,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                         shown.extend(looked_face_down(s, player));
                     }
                 }
-                Frame::Engine(EngineFrame::CleanupDiscard) => {
+                Frame::Engine(EngineFrame::DiscardRest) => {
                     let player = s.turn.player;
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
