@@ -7,7 +7,6 @@ use super::{cards_of, reckless_pile};
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Class, Player, Slot, Types};
 use crate::state::State;
-use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
@@ -37,6 +36,9 @@ pub(super) struct SetupRecord {
     spoils_due: usize,
     /// Victory cards each player gained with a Hovel in hand whose offer is not answered.
     hovel_due: [usize; Player::COUNT],
+    /// Victory cards each player gained in the effect under way: a Hovel drawn after the gain may
+    /// be offered for it.
+    victories: [usize; Player::COUNT],
     /// Draws each player's trashed Overgrown Estates have still to make.
     draws_due: [usize; Player::COUNT],
     /// The cards each player last looked at or revealed on the deck, in the effect under way.
@@ -92,17 +94,17 @@ impl SetupRecord {
     }
 
     /// The step from `before`, at decision `d` answered `c`, to `s`. `hits` are the players the
-    /// step's Attacks reached.
+    /// step's Attacks reached; `replaced` is the play of `log` an Enchantress replaced unasked.
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
         d: Decision,
         c: Choice,
-        log: &[Entry],
+        (log, replaced): (&[Entry], Option<usize>),
         hits: &[(CardId, Player, bool)],
     ) -> Option<String> {
-        let wrong = self.spoils(before, s, d, c, log);
+        let wrong = self.spoils(before, s, d, c, (log, replaced));
         let wrong = wrong.or(self.hovel(before, s, c, log));
         let wrong = wrong.or(self.overgrown(before, s, d, log));
         wrong.or(self.young_witch(before, s, d, log, hits))
@@ -110,7 +112,14 @@ impl SetupRecord {
 
     /// A Spoils leaves its pile by a gain and goes back at the play that put it into play; one
     /// Bandit Camp played gains one.
-    fn spoils(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+    fn spoils(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        (log, replaced): (&[Entry], Option<usize>),
+    ) -> Option<String> {
         before.slot_of(id::SPOILS)?;
         let gains: usize = PLAYERS.map(|p| moved(log, p, &GAINS).map(|x| count_of(x, id::SPOILS)).sum()).iter().sum();
         let back = plays(log, id::SPOILS).filter(|&h| h == Play::Entered).count();
@@ -118,13 +127,18 @@ impl SetupRecord {
         if has + gains != had + back {
             return Some(format!("Spoils pile {had} to {has}, {gains} gained and {back} played from hand"));
         }
+        // A Way chosen instead of the card's own instructions gains nothing; Chameleon keeps them.
+        // It answers for a play counted before: what this step plays comes after.
+        let window = matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step > 0;
+        let instead = window
+            && matches!(c, Choice::Card(w) if w == id::ENCHANTRESS || info(w).types.has(Types::WAY) && w != id::WAY_OF_THE_CHAMELEON);
         // A Reckless pile's card follows its instructions, or a Way's, twice a play.
         let times = if reckless_pile(before) == Some(id::BANDIT_CAMP) { 2 } else { 1 };
-        self.spoils_due += times * plays(log, id::BANDIT_CAMP).count();
-        // A Way chosen instead of the card's own instructions gains nothing; Chameleon keeps them.
-        let instead = d.kind.asker != Asker::Turn(Phase::Buy)
-            && matches!(c, Choice::Card(w) if info(w).types.has(Types::WAY) && w != id::WAY_OF_THE_CHAMELEON);
         if instead {
+            self.spoils_due = self.spoils_due.saturating_sub(times);
+        }
+        self.spoils_due += times * plays(log, id::BANDIT_CAMP).count();
+        if matches!(replaced.map(|i| &log[i]), Some(Entry::Played { card: id::BANDIT_CAMP, .. })) {
             self.spoils_due = self.spoils_due.saturating_sub(times);
         }
         if gains > self.spoils_due {
@@ -150,6 +164,9 @@ impl SetupRecord {
             asks.then_some(d.subject)
         };
         if let Some(p) = offers(before) {
+            if matches!(c, Choice::Stop) || c == Choice::Card(id::HOVEL) {
+                self.victories[p.index()] = self.victories[p.index()].saturating_sub(1);
+            }
             let gone: usize = moved(log, p, &TRASHES).map(|x| count_of(x, id::HOVEL)).sum();
             match c {
                 Choice::Card(x) if x == id::HOVEL => {
@@ -170,6 +187,7 @@ impl SetupRecord {
         for p in PLAYERS {
             let victory: usize =
                 moved(log, p, &GAINS).map(|x| x.iter().filter(|&&g| info(g).types.has(Types::VICTORY)).count()).sum();
+            self.victories[p.index()] += victory;
             if held(s, p, id::HOVEL) == 0 {
                 self.hovel_due[p.index()] = 0;
             } else if held(before, p, id::HOVEL) > 0 {
@@ -177,9 +195,12 @@ impl SetupRecord {
             }
         }
         if let Some(p) = offers(s) {
-            if self.hovel_due[p.index()] == 0 {
+            if self.victories[p.index()] == 0 {
                 return Some(format!("Hovel offered to {p:?}, who gained no Victory card with one in hand"));
             }
+        }
+        if resolved(s) {
+            self.victories = [0; Player::COUNT];
         }
         let owed = self.hovel_due.iter().any(|&n| n > 0);
         (resolved(s) && owed).then(|| format!("Hovel not offered for a Victory card: {:?}", self.hovel_due))
@@ -234,10 +255,13 @@ impl SetupRecord {
                     }
                 }
             }
-            let among = [Verb::TrashFromDeck, Verb::TrashTogether];
-            let from_deck = moved(log, p, &among).any(|x| x.contains(&id::OVERGROWN_ESTATE));
             let left = usize::from(before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)));
-            let owed = if from_deck && left <= self.looked[p.index()] { 0 } else { trashed };
+            // The -1 Card token takes the draw.
+            let token = usize::from(before.has_minus_card(p));
+            let owed = if left <= self.looked[p.index()] { 0 } else { trashed.saturating_sub(token) };
+            let among = [Verb::TrashFromDeck, Verb::TrashTogether];
+            let gone: usize = moved(log, p, &among).map(<[CardId]>::len).sum();
+            self.looked[p.index()] = self.looked[p.index()].saturating_sub(gone);
             self.draws_due[p.index()] = (self.draws_due[p.index()] + owed).saturating_sub(drawn);
             if s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0 {
                 self.draws_due[p.index()] = 0;

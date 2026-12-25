@@ -58,7 +58,7 @@ fn take(g: &mut kit::Game, c: Choice) -> Taken {
 
 impl Taken {
     fn said(&self, record: &mut SetupRecord) -> Option<String> {
-        record.differs(&self.before, &self.after, self.d, self.c, &self.log, &self.hits)
+        record.differs(&self.before, &self.after, self.d, self.c, (&self.log, None), &self.hits)
     }
 
     /// The step with `log` in place of its acts.
@@ -378,4 +378,40 @@ fn a_watchtower_between_the_two_passes_of_a_reckless_bandit_camp() {
     let k = k.with_trait("Reckless", "Bandit Camp").and_then(|k| k.with_landscape("Way of the Sheep")).expect("runs");
     let g = drive(at(k, &[id::BANDIT_CAMP, id::WATCHTOWER], &[]), &cards([id::BANDIT_CAMP, id::WATCHTOWER]));
     assert_eq!(g.count(Loc::Supply, id::SPOILS), 13);
+}
+
+/// A Bandit Camp's second play after a Way at its first, and a Way chosen for one in the Buy phase:
+/// the Way gains no Spoils and the card's own instructions gain one.
+#[test]
+fn a_way_instead_of_a_bandit_camp_gains_no_spoils() {
+    let ways = ["Way of the Ox"];
+    let k = Kingdom::from_names(&["Bandit Camp", "Throne Room", "Village", "Smithy"], &ways).expect("runs");
+    let mut g = kit::Game::of(k, Rules::default(), 17);
+    g.arrange(P0, &[id::THRONE_ROOM, id::BANDIT_CAMP], &[id::COPPER, id::COPPER], &[], &[]);
+    g.action_phase();
+    let g = drive(g, &cards([id::THRONE_ROOM, id::BANDIT_CAMP, id::WAY_OF_THE_OX]));
+    assert_eq!(g.count(Loc::Supply, id::SPOILS), 14);
+}
+
+/// A Hovel an Overgrown Estate draws before Upgrade's gain is offered for that gain.
+#[test]
+fn a_hovel_drawn_before_a_gain_is_offered_for_it() {
+    let mut g = kit::Game::of(shelters(&["Upgrade", "Village"]), Rules::default(), 17);
+    g.arrange(P0, &[id::UPGRADE, id::OVERGROWN_ESTATE], &[id::COPPER, id::HOVEL, id::COPPER], &[], &[]);
+    g.action_phase();
+    let trashed = g.count(Loc::Trash, id::HOVEL);
+    let g = drive(g, &cards([id::UPGRADE, id::OVERGROWN_ESTATE, id::HOVEL]));
+    assert_eq!(g.count(Loc::Trash, id::HOVEL), trashed + 1);
+}
+
+/// Way of the Rat gains a Victory card, and Hovel leaves the hand for it.
+#[test]
+fn a_hovel_trashed_for_a_gain_of_way_of_the_rat() {
+    let k = Kingdom::from_names(&["Mill", "Village"], &["Way of the Rat"]).expect("runs");
+    let mut g = kit::Game::of(k.with_shelters().expect("Shelters"), Rules::default(), 17);
+    g.arrange(P0, &[id::MILL, id::COPPER, id::HOVEL], &[], &[], &[]);
+    g.action_phase();
+    let trashed = g.count(Loc::Trash, id::HOVEL);
+    let g = drive(g, &cards([id::MILL, id::WAY_OF_THE_RAT, id::COPPER, id::HOVEL]));
+    assert_eq!(g.count(Loc::Trash, id::HOVEL), trashed + 1);
 }
