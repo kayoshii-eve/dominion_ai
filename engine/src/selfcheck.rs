@@ -4120,6 +4120,11 @@ impl WayRecord {
     /// trash, Border Village and
     /// Farmland gain one more. What a trashed card or a Watchtower does is `beside`'s.
     fn brought(&mut self, s: &State, d: Decision, c: Choice) {
+        // Hovel is trashed from the hand in the window of a gain.
+        if let (Some(due), Asker::Turn(_), true) = (&mut self.due, d.kind.asker, c == Choice::Card(id::HOVEL)) {
+            due.has[2] -= u16::from(d.kind.step > 0 && d.subject == due.player);
+            return;
+        }
         let (Some(due), Asker::Card(by), Choice::Card(card)) = (&mut self.due, d.kind.asker, c) else { return };
         match (by, d.kind.step) {
             (id::SOUK | id::FARMLAND | id::SEWERS | id::DUCAT, 0) => {
