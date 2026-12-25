@@ -11659,6 +11659,18 @@ mod tests {
         assert_eq!(held(&s, Loc::Trash, id::CATACOMBS), 1);
     }
 
+    /// Under six Highways nothing is cheaper than a Border Village. The turn ends in the step that buys
+    /// it, and at the costs after that a Copper would be.
+    #[test]
+    fn a_border_village_that_costs_nothing_brings_no_card() {
+        use kit::*;
+        let mut g = Game::new(&["Highway", "Border Village"]);
+        g.arrange(P0, &[id::HIGHWAY; 6], &[id::COPPER; 12], &[], &[]);
+        let script = [&[card(id::HIGHWAY); 6][..], &[card(id::BORDER_VILLAGE)]].concat();
+        let s = scene_until(g, &script, 2);
+        assert_eq!(held(&s, Loc::Supply, id::BORDER_VILLAGE), 9);
+    }
+
     /// The second Experiment comes a step after the one Amass gains, in a game whose log no other record
     /// reads.
     #[test]
