@@ -46,6 +46,7 @@ def main() -> None:
     p.add_argument("--eval-every", type=int, default=2_000_000)
     p.add_argument("--trash-rule", type=float, nargs=2, help="Settings.ruled, for the beginning of a run")
     p.add_argument("--always-rule", action="store_true", help="the trash rule from beginning to end, and in the exams")
+    p.add_argument("--until", type=float, default=math.inf, help="stop at so many decisions")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--pause", default="")
     p.add_argument("--battery", type=Path)
@@ -113,6 +114,8 @@ def main() -> None:
             why = "a loss is not finite"
         elif time.time() - state["begun"] > a.hours * 3600:
             why = "time"
+        elif state["decisions"] >= a.until:
+            why = "decisions"
         if why or state["decisions"] - state["at"] >= a.eval_every:
             judged()
     (out / "done.json").write_text(json.dumps({"why": why, **state}))
