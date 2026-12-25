@@ -2376,6 +2376,7 @@ impl OwedRecord {
             id::SKULK => 1 + in_pile(id::GOLD).min(1),
             _ => 1,
         };
+        let castle_silver = Act::ToDiscard(in_pile(id::SILVER).min(1));
         let act = match (d.kind.asker, d.kind.step, c) {
             // An inherited card is called as the Estate.
             (Asker::Turn(Phase::Start), _, Choice::Card(id::ESTATE)) => match s.inherited(d.subject) {
@@ -2425,12 +2426,17 @@ impl OwedRecord {
             (Asker::Card(id::LOST_IN_THE_WOODS), _, Choice::Card(_)) => Act::Lost,
             // Amulet's, Ratcatcher's and Transmogrify's trash is counted with the choice before it.
             (Asker::Card(by), step, Choice::Card(id::RATS)) if TRASHING.contains(&(by, step)) => Act::Drew,
+            (Asker::Card(by), step, Choice::Card(id::CRUMBLING_CASTLE)) if own && TRASHING.contains(&(by, step)) => {
+                castle_silver
+            }
             _ => return,
         };
         self.acts.push((number, act));
         match (act, c) {
             (Act::Sent { .. }, _) if sent == Some(id::RATS) => self.acts.push((number, Act::Drew)),
             (Act::Trash, Choice::Card(id::RATS)) => self.acts.push((number, Act::Drew)),
+            // Counted at the trash: no draw comes before its player takes the Silver.
+            (Act::Trash, Choice::Card(id::CRUMBLING_CASTLE)) if own => self.acts.push((number, castle_silver)),
             (Act::Took(id::MARKET_SQUARE | id::TUNNEL), _) if own => {
                 self.acts.push((number, Act::ToDiscard(in_pile(id::GOLD).min(1))));
             }

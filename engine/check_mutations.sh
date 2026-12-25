@@ -2840,6 +2840,12 @@ expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
 expect beside_without_the_watchtower "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> about\(id::WATCHTOWER, Verb::Trash\)/=> None/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
+expect start_window_forgets_the_silver_of_a_castle "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let castle_silver = Act::ToDiscard\(in_pile\(id::SILVER\)\.min\(1\)\);/let castle_silver = Act::ToDiscard(0);/'" \
+  "a_castle_trashed_as_a_turn_starts_leaves_a_silver_to_draw"
+expect rope_draws_none_as_a_turn_starts "test result: FAILED" \
+  "edit src/cards/plunder/rope.rs 's/p\.draw\(f\.player, 1\);/let _ = f;/'" \
+  "a_castle_trashed_as_a_turn_starts_leaves_a_silver_to_draw"
 expect farmland_record_waits_for_the_next_turn "test result: FAILED" \
   "edit src/selfcheck/villages.rs 's/if !ended && !s/if !s/'" \
   "a_farmland_is_judged_before_the_clean_up_fills_an_empty_pile"
