@@ -187,6 +187,7 @@ impl MovedBRecord {
 mod tests {
     use crate::selfcheck::kit::*;
     use crate::turn::{GainTo, Step};
+    use crate::view::{Entry, Verb};
     use crate::Observation;
 
     const LEAVE: Choice = Choice::Mode(0);
@@ -586,6 +587,37 @@ mod tests {
             let mut r = super::MovedBRecord { open, ..Default::default() };
             assert_eq!(r.differs(&g.s, &g.s, &[]).is_some(), missing, "asked {asked}, {piled} on the pile");
         }
+    }
+
+    /// A turn that ends in the step leaves no gain unjudged; a copy that the Clean-up discards is not
+    /// taken for the gained one, which had left the pile.
+    #[test]
+    fn the_record_reports_a_question_missing_when_the_turn_ends() {
+        let mut g = Game::new(&["Tracker"]);
+        g.arrange(P0, &[], &[id::COPPER; 12], &[], &[id::SILVER]);
+        g.action_phase();
+        let before = g.s;
+        g.next_turn();
+        let cleaned = Entry::Moved { player: P0, verb: Verb::Cleanup, count: 1, cards: vec![id::SILVER], top: None };
+        for (log, missing) in [(vec![], true), (vec![cleaned], false)] {
+            let open = vec![super::Gain { by: P0, card: id::SILVER, window: 1, asked: 0, due: 1, piled: Some(1) }];
+            let mut r = super::MovedBRecord { open, ..Default::default() };
+            assert_eq!(r.differs(&before, &g.s, &log).is_some(), missing, "{log:?}");
+        }
+    }
+
+    /// Once no gain window is open a gain is judged, at whatever question: later another copy can
+    /// leave the pile.
+    #[test]
+    fn the_record_reports_a_question_missing_once_the_window_is_gone() {
+        let mut g = Game::new(&["Tracker", "Chapel"]);
+        g.arrange(P0, &[id::CHAPEL, id::ESTATE, id::COPPER], &[id::COPPER; 5], &[], &[id::SILVER]);
+        g.action_phase();
+        g.play(id::CHAPEL);
+        assert!(matches!(g.asks(), Some((_, Asker::Card(_), _))), "{:?}", g.asks());
+        let open = vec![super::Gain { by: P0, card: id::SILVER, window: 1, asked: 0, due: 1, piled: Some(1) }];
+        let mut r = super::MovedBRecord { open, ..Default::default() };
+        assert!(r.differs(&g.s, &g.s, &[]).is_some());
     }
 
     /// Q-0541: a Watchtower that "puts on the deck" a card gained there moves nothing, so the other

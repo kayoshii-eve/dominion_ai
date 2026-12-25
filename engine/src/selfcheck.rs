@@ -11780,6 +11780,71 @@ mod tests {
         assert_eq!(held(&s, Loc::Trash, id::CATACOMBS), 1);
     }
 
+    /// A Soothsayer that Gamble plays in the Buy phase still owes its draw when a later question of
+    /// that phase, a window of the Curse's trash, comes between.
+    #[test]
+    fn a_question_of_the_buy_phase_that_buys_nothing_keeps_the_soothsayer() {
+        use kit::*;
+        let mut g = Game::traits(&["Soothsayer", "Watchtower", "Market Square"], &["Gamble"], &[]);
+        g.arrange(P0, &[id::GOLD], &[id::SOOTHSAYER, id::COPPER, id::COPPER], &[], &[]);
+        g.arrange(P1, &[id::WATCHTOWER, id::MARKET_SQUARE], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        let wanted = [id::GOLD, id::GAMBLE, id::SOOTHSAYER, id::WATCHTOWER, id::MARKET_SQUARE];
+        assert_eq!(said(g, &wanted, 1), None);
+    }
+
+    /// The Gold of a Tunnel that a Hunting Lodge discards is there to be shuffled and drawn.
+    #[test]
+    fn a_hunting_lodge_s_new_hand_draws_the_gold_of_its_tunnel() {
+        use kit::*;
+        let mut g = Game::new(&["Hunting Lodge", "Tunnel"]);
+        g.arrange(P0, &[id::HUNTING_LODGE, id::TUNNEL], &[id::COPPER], &[], &[]);
+        g.action_phase();
+        assert_eq!(said(g, &[id::HUNTING_LODGE, id::TUNNEL], 1), None);
+    }
+
+    /// A Raze that looked at one card takes it: a discard before the draw is told, whatever is drawn
+    /// after it.
+    #[test]
+    fn a_raze_discards_nothing_before_its_take() {
+        use kit::*;
+        let mut g = Game::new(&["Raze"]);
+        g.action_phase();
+        let kind = crate::decision::DecisionKind { asker: Asker::Card(id::RAZE), step: 3 };
+        let d = Decision { actor: P0, subject: P0, kind };
+        let moved = |verb| Entry::Moved { player: P0, verb, count: 1, cards: vec![], top: None };
+        for (log, told) in [
+            (vec![moved(Verb::Look), moved(Verb::Draw)], false),
+            (vec![moved(Verb::Look), moved(Verb::Discard), moved(Verb::Draw)], true),
+        ] {
+            let mut record = looks::LooksRecord::taking(1);
+            let wrong = record.stepped(&g.s, &g.s, d, card(id::COPPER), &[], &log);
+            assert_eq!(wrong.is_some(), told, "{wrong:?}");
+        }
+    }
+
+    /// Under a Highway a Farmland's trash of an Estate asks for a card of 3, which is there.
+    #[test]
+    fn a_farmland_under_a_highway_still_owes_its_gain() {
+        use kit::*;
+        let mut g = Game::new(&["Highway", "Farmland", "Smithy"]);
+        g.arrange(P0, &[id::HIGHWAY, id::GOLD, id::GOLD, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        let script = [id::HIGHWAY, id::GOLD, id::GOLD, id::FARMLAND, id::ESTATE];
+        scene(g, &script.map(card));
+    }
+
+    /// A Catacombs that a Hideout trashes is no Victory card: no Curse comes with its gain.
+    #[test]
+    fn a_hideout_that_trashes_a_catacombs_gains_no_curse() {
+        use kit::*;
+        let mut g = Game::new(&["Hideout", "Catacombs"]);
+        g.arrange(P0, &[id::HIDEOUT, id::CATACOMBS], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        let s = scene(g, &[id::HIDEOUT, id::CATACOMBS, id::SILVER].map(card));
+        assert_eq!((held(&s, Loc::Trash, id::CATACOMBS), held(&s, Loc::Discard(P0), id::CURSE)), (1, 0));
+    }
+
     /// Under six Highways nothing is cheaper than a Border Village. The turn ends in the step that buys
     /// it, and at the costs after that a Copper would be.
     #[test]

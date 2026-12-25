@@ -51,6 +51,12 @@ fn pile(s: &State, p: Player) -> u16 {
 }
 
 impl LooksRecord {
+    /// A record whose Raze has looked at `n` cards and not yet taken one.
+    #[cfg(test)]
+    pub(super) fn taking(n: u16) -> LooksRecord {
+        LooksRecord { taking: Some(n), ..LooksRecord::default() }
+    }
+
     /// The first difference after the choice `c` of `d`, made in `before`, led to `s` through the
     /// answers `autos`.
     pub(super) fn stepped(

@@ -3454,6 +3454,19 @@ mod tests {
         assert_eq!(forgotten_by_the_acts(&read(buy, shuffle(P0))).answer, buy);
     }
 
+    /// A play's answer that the shuffle of one world forgets is forgotten in the other too.
+    #[test]
+    fn an_answer_forgotten_in_one_world_is_forgotten_in_both() {
+        use crate::selfcheck::kit::{Game, P0};
+        let g = Game::new(&["Village"]);
+        let play = Some(Answer { choice: Choice::Stop, plays_of: Some(P0) });
+        let shuffled = Read { answer: play, shown: vec![ev(SHUFFLE, P0, Counts::default())] };
+        let not = Read { answer: play, shown: vec![] };
+        for [a, b] in [[&shuffled, &not], [&not, &shuffled]] {
+            assert!(read_apart(&g.s, &g.s, P0, a, b).is_ok());
+        }
+    }
+
     /// P1 follows Famine with the deck `a` in world A and `b`, the same cards, in world B; viewer P0.
     fn famine_pair(a: [CardId; 5], b: [CardId; 5]) -> ([State; 2], [Read; 2]) {
         use crate::selfcheck::kit::{Game, P0, P1};
