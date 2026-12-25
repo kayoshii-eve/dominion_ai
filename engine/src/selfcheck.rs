@@ -11436,7 +11436,7 @@ mod tests {
         choices_under_the_records(g, &script)
     }
 
-    fn choices_under_the_records(g: kit::Game, script: &[Choice]) -> (Option<String>, kit::Game) {
+    pub(super) fn choices_under_the_records(g: kit::Game, script: &[Choice]) -> (Option<String>, kit::Game) {
         let (found, next_turn, _) = records_until(g, script, 3);
         (found, next_turn)
     }
@@ -14504,6 +14504,10 @@ mod tests {
 #[cfg(test)]
 #[path = "selfcheck/again_scenes.rs"]
 mod again_scenes;
+
+#[cfg(test)]
+#[path = "selfcheck/confirm_scenes.rs"]
+mod confirm_scenes;
 
 /// Test support for the rule tests of the cards: a game built by setup, with a player's hand,
 /// deck and discard pile arranged by moves that tell the other player nothing a test does not
