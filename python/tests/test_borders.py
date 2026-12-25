@@ -1,13 +1,13 @@
-"""The cards at the borders of the phases through ``Game``: a policy buys six of them, and Villa, Treasury
-and Snowy Village are refused, as no field of a row holds what a turn remembers of an Event bought, of a
-Victory card gained in its Buy phase, or of Actions it no longer gets."""
+"""The cards at the borders of the phases through ``Game``: a policy buys five of them, and Villa, Treasury,
+Snowy Village and Donate are refused, as no field of a row holds what a turn remembers of an Event bought,
+of a Victory card gained in its Buy phase, or of Actions it no longer gets, or what waits for a next turn."""
 
 import dominion as dm
 import pytest
 from dominion.policies import PLAY_ALL, Uniform, choice_of
 
 CARDS = ["Wine Merchant", "Fortress", "Shaman", "Animal Fair"]
-EVENTS = ["Annex", "Donate"]
+EVENTS = ["Annex"]
 KINGDOM = CARDS + ["Village", "Smithy", "Chapel", "Workshop", "Market", "Festival"]
 TURN = 0
 
@@ -43,3 +43,8 @@ def test_the_cards_from_python():
 def test_a_card_whose_turn_no_field_holds_is_refused(card, field):
     with pytest.raises(ValueError, match=f"{card}.*{field}"):
         dm.Game([card] + KINGDOM[1:], 1)
+
+
+def test_donate_is_refused():
+    with pytest.raises(ValueError, match="Donate.*wait for a player's next turn"):
+        dm.Game(KINGDOM, 1, landscapes=["Donate"])

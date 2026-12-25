@@ -664,7 +664,7 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
     if obs.landscapes().contains(&id::DONATE) {
         return Err(SetupError::NotEncoded {
             card: id::DONATE,
-            why: "encoding version 7 has no field for the effects that wait for a player's next turn",
+            why: "encoding version 8 has no field for the effects that wait for a player's next turn",
         });
     }
     if let Some(&card) = [id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR].iter().find(|c| obs.landscapes().contains(c)) {
