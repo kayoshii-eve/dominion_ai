@@ -2361,9 +2361,10 @@ fn call(s: &mut State, owner: Player, card: Slot, chance: &mut dyn Chance) -> Op
 /// and one move would put a frame per card on the stack, past any bound setup can derive.
 fn listens(s: &State, when: When) -> bool {
     let at = |imp: Impl| (0..).map_while(|i| imp.trigger(i)).any(|t| t.when == when);
-    let held = || [Player::P0, Player::P1].into_iter().flat_map(|p| s.held(p));
+    let holders = || [Player::P0, Player::P1].into_iter().filter(|&p| s.holds_any(p));
+    let held = || holders().flat_map(|p| s.held(p));
     s.kinds.heard >> when as u32 & 1 != 0
-        || s.landscapes.ids.as_slice().iter().filter_map(|&id| Impl::of(id)).any(at)
+        || s.landscapes.triggers != 0 && s.landscapes.ids.as_slice().iter().filter_map(|&id| Impl::of(id)).any(at)
         || held().filter_map(|h| Impl::of(h.card())).any(at)
         || s.pending.entries().iter().any(|e| e.when == when && e.frame.is_some())
         || when == When::StartOfTurn && !s.pending.groups().is_empty()
