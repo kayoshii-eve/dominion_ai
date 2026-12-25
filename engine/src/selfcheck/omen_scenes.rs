@@ -501,3 +501,247 @@ fn rustic_village_discards_two_for_a_card_or_what_there_is_for_nothing() {
     discard(&mut g, &[id::ESTATE, C]);
     assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Discard(P0)), g.count(Loc::Hand(P0), id::GOLD)), (2, 2, 1));
 }
+
+// The Prophecies beside the cards that other units brought, each scene under every record.
+
+const YES: Choice = Choice::Mode(1);
+
+/// `prophecy` came true before P0's Action phase, unless `sun` are left, with 8 coins to buy with.
+fn meeting(prophecy: CardId, piles: &[&str], on: &[&str], sun: u8, hand: &[CardId]) -> Game {
+    let mut g = omen(prophecy, piles, on, sun.max(1), hand, &[C; 6]);
+    if sun == 0 {
+        g.run_steps(&[crate::turn::Step::TakeSun { player: P0 }]);
+    }
+    g.add_coins(8);
+    g
+}
+
+/// `wanted` in order, each at the first decision that offers it, under every record of the self-check.
+/// At the others the answer is Stop, no or the first choice.
+fn through(g: Game, wanted: &[Choice]) -> Game {
+    let (mut ahead, mut script) = (g, Vec::new());
+    for &w in wanted {
+        loop {
+            let legal = ahead.legal();
+            let other = [Choice::Stop, Choice::Mode(0)].into_iter().find(|c| legal.contains(c));
+            let c = if legal.contains(&w) { w } else { other.unwrap_or(legal[0]) };
+            script.push(c);
+            ahead.step(c);
+            if c == w {
+                break;
+            }
+            assert!(script.len() < 200, "{w:?} is never offered: {script:?}");
+        }
+    }
+    super::tests::scene_until(g, &script, ahead.s.turn.number + 1);
+    ahead
+}
+
+fn bring(g: Game, wanted: &[CardId]) -> Game {
+    through(g, &wanted.iter().map(|&c| card(c)).collect::<Vec<_>>())
+}
+
+/// P1 holds `by`, whose effect lasts until P1's next turn, and P0 draws `hand` for the turn after it.
+/// The first choice to script is that play. P1 then draws five Estates.
+fn before_the_other_s(prophecy: CardId, piles: &[&str], by: CardId, sun: u8, hand: &[CardId]) -> Game {
+    let mut g = omen(prophecy, &[&[by.name()], piles].concat(), &[], sun.max(1), &[], &[hand, &[C; 6]].concat());
+    g.arrange(P1, &[by], &[id::ESTATE; 6], &[], &[]);
+    if sun == 0 {
+        g.run_steps(&[crate::turn::Step::TakeSun { player: P0 }]);
+    }
+    g
+}
+
+#[test]
+fn growth_s_chain_runs_through_what_acts_as_it_is_gained() {
+    // Spices and Lackeys, whichever of Spices' Coffers and Growth comes first.
+    for order in [&[id::SPICES, id::LACKEYS, id::LACKEYS][..], &[GROWTH, id::LACKEYS]] {
+        let g = meeting(GROWTH, &["Spices", "Lackeys"], &[], 0, &[]);
+        // With Coffers to spend, Lackeys' own turn is a choice.
+        let g = bring(g, &[&[id::GOLD, id::SPICES], order].concat());
+        assert_eq!((g.tokens(P0).0, g.tokens(P0).1, g.size(Loc::Discard(P0))), (2, 2, 3), "{order:?}");
+    }
+    let g = meeting(GROWTH, &["Silk Merchant"], &[], 0, &[]);
+    let g = bring(g, &[id::GOLD, id::SILK_MERCHANT]);
+    assert_eq!((g.tokens(P0).0, g.tokens(P0).1), (1, 1));
+    let g = bring(meeting(GROWTH, &["Ghost Town"], &[], 0, &[]), &[id::GOLD, id::GHOST_TOWN]);
+    assert_eq!(g.count(Loc::Hand(P0), id::GHOST_TOWN), 1);
+}
+
+#[test]
+fn growth_s_cards_count_for_what_hears_each_gain() {
+    let g = meeting(GROWTH, &["Galleria"], &[], 0, &[id::GALLERIA]);
+    assert_eq!(bring(g, &[id::GALLERIA, id::GOLD, id::SILVER, id::ESTATE]).buys(), 1, "for the Silver alone");
+    let g = meeting(GROWTH, &["Groundskeeper"], &[], 0, &[id::GROUNDSKEEPER]);
+    assert_eq!(bring(g, &[id::GROUNDSKEEPER, id::SILVER, id::ESTATE]).vp_tokens(), [1, 0]);
+    // The card gained last is asked about first.
+    let g = meeting(GROWTH, &["Tiara"], &[], 0, &[id::TIARA]);
+    let script = [card(id::TIARA), card(id::SILVER), card(GROWTH), card(id::ESTATE), YES, YES];
+    let g = through(g, &script);
+    assert_eq!([id::ESTATE, id::SILVER].map(|c| g.count(Loc::Deck(P0), c)), [1, 1]);
+    // Growth's card is not bought: one Curse for the Silver.
+    let g = before_the_other_s(GROWTH, &[], id::SWAMP_HAG, 0, &[id::GOLD]);
+    let g = bring(g, &[id::SWAMP_HAG, id::GOLD, id::SILVER, id::ESTATE]);
+    let all = [Loc::Discard(P0), Loc::Hand(P0), Loc::Deck(P0)];
+    let held = |c| all.iter().map(|&at| g.count(at, c)).sum::<u8>();
+    assert_eq!([id::CURSE, id::ESTATE, id::SILVER].map(held), [1, 1, 1]);
+}
+
+#[test]
+fn growth_follows_each_way_a_treasure_comes() {
+    let g = meeting(GROWTH, &["Sculptor"], &[], 0, &[id::SCULPTOR]);
+    let g = bring(g, &[id::SCULPTOR, id::SILVER, id::ESTATE]);
+    let at = [(Loc::Hand(P0), id::SILVER), (Loc::Discard(P0), id::ESTATE)];
+    assert_eq!((at.map(|(at, c)| g.count(at, c)), g.tokens(P0).1), ([1, 1], 1));
+    let g = bring(meeting(GROWTH, &[], &["Credit"], 0, &[]), &[id::CREDIT, id::GOLD, id::SILVER, id::ESTATE]);
+    assert_eq!((g.debt(P0), g.size(Loc::Discard(P0))), (6, 3));
+    // Priest trashes Sir Vander, whose Gold grows; then Watchtower trashes a Silver for two coins more.
+    let g = meeting(GROWTH, &["Priest", "Dame Anna"], &[], 0, &[id::PRIEST, id::SIR_VANDER, C]);
+    let g = bring(g, &[id::PRIEST, id::SIR_VANDER, id::SILVER, id::ESTATE]);
+    assert_eq!((g.size(Loc::Discard(P0)), g.count(Loc::Trash, id::SIR_VANDER), g.coins()), (3, 1, 10));
+    let g = meeting(GROWTH, &["Priest", "Watchtower"], &[], 0, &[id::PRIEST, id::WATCHTOWER, C, id::ESTATE]);
+    let g = bring(g, &[id::PRIEST, C, id::SILVER, id::WATCHTOWER, id::ESTATE]);
+    assert_eq!((g.count(Loc::Trash, id::SILVER), g.count(Loc::Discard(P0), id::ESTATE), g.coins()), (1, 1, 9));
+}
+
+/// Of a shuffled pile only the top card can be gained.
+#[test]
+fn a_prophecy_offers_the_top_of_a_shuffled_pile() {
+    let ruins = [id::ABANDONED_MINE, id::RUINED_LIBRARY, id::RUINED_MARKET, id::RUINED_VILLAGE, id::SURVIVORS];
+    let knights = [
+        id::DAME_ANNA,
+        id::DAME_JOSEPHINE,
+        id::DAME_MOLLY,
+        id::DAME_NATALIE,
+        id::DAME_SYLVIA,
+        id::SIR_BAILEY,
+        id::SIR_DESTRY,
+        id::SIR_MARTIN,
+        id::SIR_MICHAEL,
+        id::SIR_VANDER,
+    ];
+    for (prophecy, bought) in [(GROWTH, id::GOLD), (EMPEROR, POET)] {
+        for of in [&ruins[..], &knights] {
+            let sun = u8::from(prophecy == EMPEROR);
+            let hand = if prophecy == EMPEROR { &[POET][..] } else { &[] };
+            let g = bring(meeting(prophecy, &["Cultist", "Dame Anna"], &[], sun, hand), &[bought]);
+            let offered: Vec<CardId> = of.iter().copied().filter(|&c| g.legal().contains(&card(c))).collect();
+            assert_eq!(offered.len(), 1, "{}: {:?}", prophecy.name(), g.legal());
+            let to = if prophecy == EMPEROR { Loc::Hand(P0) } else { Loc::Discard(P0) };
+            let before = meeting(prophecy, &["Cultist", "Dame Anna"], &[], sun, hand);
+            assert_eq!(bring(before, &[bought, offered[0]]).count(to, offered[0]), 1);
+        }
+    }
+}
+
+#[test]
+fn great_leader_after_each_kind_of_play() {
+    let after = |piles: &[&str], on: &[&str], hand: &[CardId], wanted: &[CardId]| {
+        bring(meeting(LEADER, piles, on, 0, hand), wanted)
+    };
+    let g = after(&["Priest"], &[], &[id::PRIEST, C, id::ESTATE], &[id::PRIEST, C]);
+    assert_eq!((g.actions(), g.coins()), (1, 10));
+    let mut g = meeting(LEADER, &["Villain"], &[], 0, &[id::VILLAIN]);
+    g.arrange(P1, &[id::ESTATE, id::DUCHY, C, C, C], &[C; 5], &[], &[]);
+    let g = bring(g, &[id::VILLAIN, id::DUCHY, LEADER]);
+    assert_eq!((g.actions(), g.tokens(P0).0, g.size(Loc::Hand(P1))), (1, 2, 4));
+    let g = after(&["Cultist"], &[], &[id::CULTIST; 2], &[id::CULTIST, id::CULTIST]);
+    assert_eq!((g.actions(), g.size(Loc::Discard(P1))), (2, 2), "an Action for each of the two");
+    let g = after(&["Cultist"], &[], &[id::RUINED_VILLAGE, C], &[id::RUINED_VILLAGE]);
+    assert_eq!(g.actions(), 2);
+    let g = after(&["Dame Anna"], &[], &[id::DAME_MOLLY, C], &[id::DAME_MOLLY]);
+    assert_eq!(g.actions(), 3);
+    // Two plays by an Event, in the Buy phase.
+    let mut g = meeting(LEADER, &["Village"], &["Practice"], 0, &[id::VILLAGE]);
+    g.set_buys(2);
+    let before = g.actions();
+    let g = bring(g, &[id::PRACTICE, id::VILLAGE]);
+    assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (before + 6, 2));
+    // The Ally's window after a Liaison is the Prophecy's too; the second Underling's Favor pays Circle.
+    for order in [&[LEADER, id::CIRCLE_OF_WITCHES][..], &[id::CIRCLE_OF_WITCHES]] {
+        let g = meeting(LEADER, &["Underling"], &["Circle of Witches"], 0, &[id::UNDERLING; 2]);
+        let g = bring(g, &[&[id::UNDERLING; 2], order].concat());
+        assert_eq!((g.actions(), g.favors()[0], g.count(Loc::Discard(P1), id::CURSE)), (3, 0, 1), "{order:?}");
+    }
+}
+
+#[test]
+fn an_attack_a_lighthouse_stops_is_a_play_for_great_leader() {
+    let g = before_the_other_s(LEADER, &["Villain"], id::LIGHTHOUSE, 0, &[id::VILLAIN]);
+    let g = bring(g, &[id::LIGHTHOUSE, id::VILLAIN, LEADER]);
+    assert_eq!((g.actions(), g.tokens(P0).0, g.size(Loc::Hand(P1))), (1, 2, 5));
+}
+
+/// Under Enchantress the first Omen of the turn follows none of its instructions: its Sun stays.
+#[test]
+fn an_omen_under_enchantress_takes_no_sun() {
+    for (prophecy, actions) in [(LEADER, 2), (GROWTH, 1), (EMPEROR, 1)] {
+        let start = before_the_other_s(prophecy, &["Village"], id::ENCHANTRESS, 1, &[POET, POET]);
+        let g = bring(start, &[id::ENCHANTRESS, POET]);
+        assert_eq!((g.sun(), g.actions(), g.size(Loc::Hand(P0))), (1, 1, 5), "{}", prophecy.name());
+        let gained = if prophecy == EMPEROR { &[id::VILLAGE][..] } else { &[] };
+        let g = bring(start, &[&[id::ENCHANTRESS, POET, POET], gained].concat());
+        assert_eq!((g.sun(), g.actions()), (0, actions), "{}", prophecy.name());
+    }
+    let g = before_the_other_s(LEADER, &["Village"], id::ENCHANTRESS, 0, &[id::VILLAGE]);
+    assert_eq!(bring(g, &[id::ENCHANTRESS, id::VILLAGE]).actions(), 2, "what is done instead is a play too");
+}
+
+#[test]
+fn the_last_sun_beside_the_windows_of_others() {
+    // Practice plays the Omen twice, and the second play takes the last Sun.
+    let mut g = meeting(LEADER, &[], &["Practice"], 2, &[POET]);
+    g.set_buys(2);
+    let before = g.actions();
+    let g = bring(g, &[id::PRACTICE, POET]);
+    assert_eq!((g.sun(), g.actions()), (0, before + 3), "two Poets, and one play after the last Sun");
+    // Called in the window that an Ally keeps for each play.
+    let mut g = meeting(LEADER, &["Royal Carriage", "Underling"], &["Circle of Witches"], 2, &[POET]);
+    g.to_mat(P0, id::ROYAL_CARRIAGE);
+    let g = bring(g, &[POET, id::ROYAL_CARRIAGE]);
+    assert_eq!((g.sun(), g.actions()), (0, 3), "two Poets, and the second alone after the last Sun");
+    // The card Tracker puts onto the deck is the Omen's own draw.
+    let mut g = meeting(EMPEROR, &["Tracker", "Village"], &[], 1, &[id::TRACKER, POET]);
+    g.set_actions(2);
+    g.set_boons(&[id::THE_FIELDS_GIFT], &[]);
+    let g = through(g, &[card(id::TRACKER), card(POET), card(id::VILLAGE), YES]);
+    assert_eq!((g.sun(), g.count(Loc::Hand(P0), id::VILLAGE)), (0, 1));
+}
+
+#[test]
+fn kind_emperor_s_card_acts_as_it_is_gained() {
+    for (gained, tokens) in [(id::LACKEYS, (0, 2)), (id::SILK_MERCHANT, (1, 1))] {
+        let g = bring(meeting(EMPEROR, &[gained.name()], &[], 1, &[POET]), &[POET, gained]);
+        let held = g.tokens(P0);
+        assert_eq!((g.count(Loc::Hand(P0), gained), (held.0, held.1)), (1, tokens));
+    }
+}
+
+/// Kind Emperor at the start of a turn beside the later effects of cards in play, in both orders.
+#[test]
+fn kind_emperor_beside_the_other_starts_of_a_turn() {
+    // The card, and the coins, the Actions and the cards of the next turn beside the Village.
+    for (by, coins, actions, cards) in
+        [(id::LIGHTHOUSE, 1, 1, 5), (id::SWAMP_HAG, 3, 1, 5), (id::ENCHANTRESS, 0, 1, 7), (id::GHOST_TOWN, 0, 2, 6)]
+    {
+        for first in [by, EMPEROR] {
+            let mut g = omen(EMPEROR, &[by.name(), "Village"], &[], 1, &[POET, by], &[C; 12]);
+            g.set_actions(2);
+            g.arrange(P1, &[id::ESTATE; 2], &[id::ESTATE; 6], &[], &[]);
+            // The last Sun, the start of P1's turn, and of P0's.
+            let g = bring(g, &[POET, POET, by, id::VILLAGE, first, id::VILLAGE]);
+            assert_eq!(g.turn().0, P0);
+            let got = (g.coins(), g.actions(), g.size(Loc::Hand(P0)), g.count(Loc::Hand(P0), id::VILLAGE));
+            assert_eq!(got, (coins, actions, cards + 1, 1), "{} and {} first", by.name(), first.name());
+        }
+    }
+}
+
+/// A play that Enchantress replaces, straight after the Enchantress itself: that one still owes its
+/// next turn, and the replaced Caravan owes none.
+#[test]
+fn a_replaced_play_owes_nothing_and_takes_nothing_back() {
+    let g = before_the_other_s(LEADER, &["Caravan", "Village"], id::ENCHANTRESS, 5, &[id::CARAVAN, C]);
+    // Until both have started a turn once more.
+    super::tests::scene_until(g, &[Choice::Stop, card(id::ENCHANTRESS), Choice::Stop, card(id::CARAVAN)], 6);
+}

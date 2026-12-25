@@ -2523,7 +2523,8 @@ impl OwedRecord {
         // A plain Way plays no set-aside card that the log would show: the play counted last owes
         // nothing.
         if let (Asker::Turn(_), 2, Choice::Card(way)) = (d.kind.asker, d.kind.step, c) {
-            if way != id::WAY_OF_THE_MOUSE {
+            // With no Way in the game the choice is Enchantress's alone, and `read` leaves the play out.
+            if way != id::WAY_OF_THE_MOUSE && s.has_way() {
                 self.used_a_way();
             }
         }
@@ -2669,8 +2670,9 @@ impl OwedRecord {
     /// by the Way (the set-aside card is played right after it), nor when a Throne Room that is
     /// not in play repeated it. Tactician's play owes it once, when the next act is its discard,
     /// and Barge's at each pick of the next turn (`see`).
-    fn read(&mut self, s: &State, mut call: bool, log: &[Entry]) {
-        for e in log {
+    /// `other`: the play in `log` whose instructions an Enchantress replaced (`replaced`) owes nothing.
+    fn read(&mut self, s: &State, mut call: bool, log: &[Entry], other: Option<usize>) {
+        for (i, e) in log.iter().enumerate() {
             self.returns.read(e);
             match *e {
                 Entry::Bought { player, event } if OWING.iter().any(|&(c, _)| c == event) => {
@@ -2693,7 +2695,7 @@ impl OwedRecord {
                     self.latest_kept = None;
                     if card == id::HAVEN {
                         self.haven_lost = lost;
-                    } else if OWING.iter().any(|&(c, _)| c == card) && !lost {
+                    } else if OWING.iter().any(|&(c, _)| c == card) && !lost && other != Some(i) {
                         // Tactician's and Barge's are owed by what follows the play.
                         let later = card == id::TACTICIAN || card == id::BARGE;
                         let n = if later { 1 } else { 1 + i64::from(reckless_pile(s) == Some(card)) };
@@ -6913,7 +6915,7 @@ impl Game {
         self.steps += 1;
         self.decisions += (legal >= 2) as u64;
         *self.kinds.entry(kind_name(d)).or_default() += 1;
-        self.owed.read(s, call.is_some(), &log);
+        self.owed.read(s, call.is_some(), &log, other);
         self.counts.read(s, &log);
         let counted = self.counts.differs(s, before.turn.number, actions);
         let tallied = self.tallies.differs(judged, &before, s, d, c, (&log, other), &self.beside.causes);
@@ -7083,7 +7085,7 @@ impl Game {
         if let (None, Some(e)) = (&self.failure, favors) {
             self.failure = Some((Failure::Invariant, e));
         }
-        let prophecy = self.prophecy.as_mut().and_then(|r| r.differs((&before, s), d, c, &log, own));
+        let prophecy = self.prophecy.as_mut().and_then(|r| r.differs((&before, s), d, c, &log, (own, other)));
         if let (None, Some(e)) = (&self.failure, prophecy) {
             self.failure = Some((Failure::Invariant, e));
         }
@@ -9879,6 +9881,8 @@ mod tests {
             (&["Groom"][..], id::GROOM, &dear[..], &[id::COPPER][..]),
             (&["Treasure Trove"], id::TREASURE_TROVE, &[], &[id::COPPER]),
             (&["Soothsayer"], id::SOOTHSAYER, &[], &[id::CURSE]),
+            // The other player draws for the Lost City before the Curse comes.
+            (&["Soothsayer", "Lost City"], id::SOOTHSAYER, &[], &[id::LOST_CITY]),
         ] {
             let k = Kingdom::from_names(&[&["Poet"], piles].concat(), &["Growth"]).expect("runs");
             let mut g = fated(k, &[id::POET, hand], &[], &[]);
@@ -11638,7 +11642,7 @@ mod tests {
         let mut watched = Watched { inner: g.rng, journal: Journal::of_plays() };
         let mut steps = Steps::measuring();
         g.s.step_with(Choice::Card(id::CARAVAN), &mut watched, &mut steps).expect("a legal play");
-        record.read(&g.s, false, &watched.journal.in_order_seen_by(Player::P0));
+        record.read(&g.s, false, &watched.journal.in_order_seen_by(Player::P0), None);
         let started = steps.take_started();
         assert_eq!(started.iter().map(|t| t.player).collect::<Vec<_>>(), [Player::P1, Player::P0]);
         let mut forgot = OwedRecord::default();

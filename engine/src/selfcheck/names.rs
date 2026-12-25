@@ -121,7 +121,9 @@ impl NameRecord {
                         curses[player.index()] += count;
                         first[player.index()] = first[player.index()].min(i);
                     }
-                    if attacked && *verb == Verb::Draw {
+                    // A draw before the Curse is another effect's: a Lost City gained for the Gold.
+                    let cursed = curses[player.index()] > 0 || self.to_draw.is_some_and(|c| c.1[player.index()] > 0);
+                    if attacked && cursed && *verb == Verb::Draw {
                         drew[player.index()] += count;
                     }
                 }
