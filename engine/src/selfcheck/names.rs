@@ -388,8 +388,15 @@ mod tests {
         assert!(says(&[play(id::HUNTING_PARTY), shown, take(id::COPPER)]).contains("Hunting Party, with"));
         let curse = moved(P1, Verb::Gain, &[id::CURSE]);
         let owed = moved(P1, Verb::Draw, &[id::COPPER]);
-        assert_eq!(says(&[play(id::SOOTHSAYER), curse.clone(), owed]), "");
-        assert!(says(&[play(id::SOOTHSAYER), curse]).contains("drew 1 fewer"));
+        assert_eq!(says(&[play(id::SOOTHSAYER), curse.clone(), owed.clone()]), "");
+        assert!(says(&[play(id::SOOTHSAYER), curse.clone()]).contains("drew 1 fewer"));
+        // A Lost City its player gains first draws one card for the other, and no more.
+        let city = moved(P0, Verb::Gain, &[id::LOST_CITY]);
+        let played = [play(id::SOOTHSAYER), city, owed.clone()];
+        assert_eq!(says(&[&played[..], &[curse.clone(), owed.clone()]].concat()), "");
+        assert!(says(&[&played[..], &[owed.clone()]].concat()).contains("drew -1 fewer"));
+        assert!(says(&[&played[..], &[curse]].concat()).contains("drew 1 fewer"));
+        assert!(says(&[play(id::SOOTHSAYER), owed]).contains("drew -1 fewer"));
 
         assert_eq!([4, 5, 9, 10].map(fairgrounds), [0, 2, 2, 4]);
         let trashes = |c| horn_trashes(id::HORN_OF_PLENTY, 0, c);

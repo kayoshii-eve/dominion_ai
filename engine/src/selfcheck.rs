@@ -33,6 +33,9 @@ mod ally_scenes;
 mod alone;
 #[path = "selfcheck/beside.rs"]
 mod beside;
+#[cfg(test)]
+#[path = "selfcheck/bound_scenes.rs"]
+mod bound_scenes;
 #[path = "selfcheck/coffers.rs"]
 mod coffers;
 #[cfg(test)]
@@ -9892,6 +9895,63 @@ mod tests {
                 g.drain(c, left);
             }
             assert_eq!(said(g, &[&[id::POET, hand], wanted].concat(), 1), None, "{piles:?}");
+        }
+    }
+
+    /// The second of two Inns draws the cards the first discarded, where the deck was short at the first.
+    #[test]
+    fn a_second_inn_draws_what_the_first_discarded() {
+        let k = Kingdom::from_names(&["Inn", "Throne Room"], &[]).expect("runs");
+        let mut g = fated(k, &[id::INN], &[], &[]);
+        g.arrange(kit::P0, &[id::THRONE_ROOM, id::INN, id::ESTATE, id::DUCHY], &[], &[], &[]);
+        assert_eq!(said(g, &[id::THRONE_ROOM, id::INN], 1), None);
+    }
+
+    /// The last of eight Hunters finds no card to reveal, and the other player's turn starts with a question.
+    #[test]
+    fn a_hunter_that_reveals_nothing_is_done_when_the_turn_ends() {
+        let k = Kingdom::from_names(&["Hunter", "Ratcatcher"], &[]).expect("runs");
+        let mut g = fated(k, &[id::HUNTER], &[], &[]);
+        g.arrange(kit::P0, &[id::HUNTER; 8], &[], &[], &[]);
+        g.to_mat(kit::P1, id::RATCATCHER);
+        for free in [id::COPPER, id::CURSE] {
+            let left = g.s.slot_of(free).map_or(0, |k| g.s.count(Loc::Supply, k));
+            g.drain(free, left);
+        }
+        assert_eq!(said(g, &[id::HUNTER; 8], 2), None);
+    }
+
+    /// What a Market Square or the Hex of a Cursed Village discards before Quest is done is not Quest's, nor
+    /// is the Market Square's Gold.
+    #[test]
+    fn quest_discards_its_own_cards_alone() {
+        let c = kit::card;
+        let hand = [id::SKULK, id::WATCHTOWER, id::MARKET_SQUARE];
+        let k = Kingdom::from_names(&["Skulk", "Watchtower", "Market Square"], &["Quest"]).expect("runs");
+        let wanted = [c(id::QUEST), Choice::Mode(0), c(id::WATCHTOWER), Choice::Mode(0), c(id::MARKET_SQUARE)];
+        assert_eq!(said_choosing(fated(k, &hand, &[], &[]), &wanted, 1), None);
+
+        let hand = [&[id::SKULK; 2][..], &[id::ESTATE; 5]].concat();
+        let k = Kingdom::from_names(&["Poet", "Skulk", "Cursed Village"], &["Growth", "Quest"]).expect("runs");
+        let mut g = fated(k, &hand, &[], &[id::FEAR]);
+        g.set_sun(1);
+        g.run_steps(&[TurnStep::TakeSun { player: kit::P0 }]);
+        let wanted = [c(id::QUEST), Choice::Mode(0), c(id::CURSED_VILLAGE)];
+        assert_eq!(said_choosing(g, &wanted, 1), None);
+    }
+
+    /// The Duchy Growth brings for a Hoard's Gold comes before a Sprawling Castle asks for its own cards.
+    #[test]
+    fn growth_s_duchy_is_not_the_sprawling_castle_s() {
+        let c = kit::card;
+        for castle in [Choice::Mode(1), Choice::Mode(0)] {
+            let k = Kingdom::from_names(&["Poet", "Hoard", "Humble Castle"], &["Growth"]).expect("runs");
+            let mut g = fated(k, &[id::HOARD, id::GOLD, id::GOLD, id::GOLD], &[], &[]);
+            g.set_sun(1);
+            g.run_steps(&[TurnStep::TakeSun { player: kit::P0 }]);
+            g.show_on_pile(id::SPRAWLING_CASTLE);
+            let wanted = [c(id::SPRAWLING_CASTLE), c(id::HOARD), c(id::DUCHY), castle];
+            assert_eq!(said_choosing(g, &wanted, 1), None, "{castle:?}");
         }
     }
 
