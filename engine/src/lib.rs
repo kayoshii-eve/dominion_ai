@@ -64,7 +64,6 @@ mod sizes {
         println!("State {state}");
         println!("Frame {frame}");
         println!("EngineFrame {}", size_of::<crate::turn::EngineFrame>());
-        println!("CardFrame {}", size_of::<crate::cards::CardFrame>());
         println!("Step {}", size_of::<crate::turn::Step>());
         println!("Zones {}", size_of::<crate::zones::Zones>());
         println!("Own {}", size_of::<crate::zones::Own>());

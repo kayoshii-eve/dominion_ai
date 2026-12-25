@@ -394,7 +394,7 @@ fn reacted(
     // below (Hoard's, Skulk's).
     let hoard = before.slot_of(id::HOARD).is_some_and(|k| before.count(Loc::InPlay(before.turn.player), k) > 0);
     let waits = |f: &Frame| match f {
-        Frame::Card(_) => true,
+        f if f.card().is_some() => true,
         Frame::Engine(EngineFrame::Step(Step::Gain { .. }) | EngineFrame::Playing { .. }) => true,
         Frame::Engine(EngineFrame::Resolved { plays_left, .. } | EngineFrame::NextPlay { plays_left, .. }) => {
             *plays_left > 0

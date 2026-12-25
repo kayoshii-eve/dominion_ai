@@ -434,7 +434,7 @@ impl MovingWays {
 /// Whether a First Mate is still asking for copies: it draws up to six in the step that leaves it
 /// none to offer, which can be the step of a Hunting Lodge's new hand.
 fn mate_waits(s: &State) -> bool {
-    s.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(c) if c.card_id() == id::FIRST_MATE))
+    s.stack.as_slice().iter().any(|f| f.card() == Some(id::FIRST_MATE))
 }
 
 /// Whether a play around the four cards' can still follow its instructions: its second pass on
@@ -455,7 +455,7 @@ fn more_from_outside(s: &State) -> bool {
 /// besides the one that asks for a card now.
 fn groom_waits(s: &State) -> bool {
     let asking = usize::from(s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::GROOM)));
-    let groom = |f: &&Frame| matches!(f, Frame::Card(c) if c.card_id() == id::GROOM);
+    let groom = |f: &&Frame| f.card() == Some(id::GROOM);
     s.stack.as_slice().iter().filter(groom).count() > asking
 }
 

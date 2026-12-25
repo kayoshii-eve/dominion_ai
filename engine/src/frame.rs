@@ -5,7 +5,8 @@
 //! next decision that the caller must see.
 
 use crate::card::{Fired, Me};
-use crate::cards::CardFrame;
+use crate::cards::of_frame;
+pub(crate) use crate::cards::Frame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
 use crate::ids::{Boon, CardId, Cost, Player, Slot, Types};
@@ -16,23 +17,21 @@ use crate::turn::{
 };
 use crate::zones::{Counts, Group, Loc, PlayRef};
 
-/// One paused computation: the turn structure's and the engine's steps (`Engine`) or a card's
-/// pause (`Card`). `CardFrame` has one variant per registered card, so a pause struct that is
-/// not listed in its card's `frames!` has no `Into<CardFrame>` and cannot be planned.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Frame {
-    Engine(EngineFrame),
-    Card(CardFrame),
-}
-
 impl Default for Frame {
     fn default() -> Frame {
         Frame::Engine(EngineFrame::Idle)
     }
 }
 
+impl Frame {
+    /// The card whose pause this is; `None` for the engine's frames.
+    pub(crate) fn card(&self) -> Option<CardId> {
+        of_frame!(self, _ => None, f => Some(f.card_id()))
+    }
+}
+
 /// Search copies the stack with every clone. A pause struct that grows `Frame` past this fails
-/// to compile. Of the 12 bytes the engine's tag and the card's take one each, so a card's `enum
+/// to compile. Of the 12 bytes `Frame`'s tag and the card's take one each, so a card's `enum
 /// Frame` has 10: a `Me` takes 5 of them, a handle 2.
 pub(crate) const FRAME_MAX: usize = 12;
 const _: () = assert!(core::mem::size_of::<Frame>() <= FRAME_MAX);
@@ -211,7 +210,7 @@ struct Deferred {
     when: When,
     policy: Policy,
     /// `None`: an entry that only keeps `host` in play (`Plan::hold_until_next_turn`).
-    frame: Option<CardFrame>,
+    frame: Option<Frame>,
 }
 
 impl Steps {
@@ -379,7 +378,7 @@ impl Steps {
         host: Option<PlayRef>,
         when: When,
         policy: Policy,
-        frame: Option<CardFrame>,
+        frame: Option<Frame>,
     ) {
         self.deferred.push(Deferred { owner, host, when, policy, frame });
     }
@@ -549,10 +548,7 @@ pub(crate) fn public<T: Public>(x: &mut T, v: &mut dyn Hidden) {
 
 impl Holds for Frame {
     fn hidden(&mut self, v: &mut dyn Hidden) {
-        match self {
-            Frame::Engine(f) => f.hidden(v),
-            Frame::Card(f) => f.hidden(v),
-        }
+        of_frame!(self, f => f.hidden(v), f => f.hidden(v))
     }
 }
 
@@ -801,20 +797,14 @@ pub(crate) fn apply_pick<C, P: Selects<C>>(p: &P, s: &mut State, c: Choice) -> R
 
 impl Paused for Frame {
     fn asking(&self, s: &State) -> Option<Asking> {
-        match self {
-            Frame::Engine(f) => f.asking(s),
-            Frame::Card(f) => f.asking(s),
-        }
+        of_frame!(self, f => f.asking(s), f => f.asking(s))
     }
 
     /// A decision's own answers, then the token moves allowed now: a Villagers, a Coffers, paying
     /// off Debt. A decision with no answer of its own still ends (or completes its pick) without
     /// asking, so a token never turns an effect with nothing to choose into a decision.
     fn legal(&self, s: &State, out: &mut Legal) {
-        match self {
-            Frame::Engine(f) => f.legal(s, out),
-            Frame::Card(f) => f.legal(s, out),
-        }
+        of_frame!(self, f => f.legal(s, out), f => f.legal(s, out));
         if out.is_empty() {
             return;
         }
@@ -845,46 +835,32 @@ impl Paused for Frame {
             }
             return Ok(Answered::Stays);
         }
-        match self {
-            Frame::Engine(f) => f.answer(s, steps, c),
-            Frame::Card(f) => {
-                let done = f.answer(s, steps, c)?;
-                if let (Some(a), Choice::Mode(mode)) = (asking, c) {
-                    let by = s.actor(a.subject);
-                    s.answers.note(s.stack.as_slice(), f.card_id(), by, mode);
-                }
-                Ok(done)
-            }
+        let done = of_frame!(self, f => f.answer(s, steps, c), f => f.answer(s, steps, c))?;
+        if let (Some(a), Choice::Mode(mode), Some(card)) = (asking, c, self.card()) {
+            let by = s.actor(a.subject);
+            s.answers.note(s.stack.as_slice(), card, by, mode);
         }
+        Ok(done)
     }
 
     fn proceed(self, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
-        match self {
-            Frame::Engine(f) => f.proceed(s, steps, chance),
-            Frame::Card(f) => f.proceed(s, steps, chance),
-        }
+        of_frame!(self, f => f.proceed(s, steps, chance), f => f.proceed(s, steps, chance))
     }
 
     fn deliver(self, s: &State, steps: &mut Steps, d: Delivery) {
-        match self {
-            Frame::Engine(f) => f.deliver(s, steps, d),
-            Frame::Card(f) => f.deliver(s, steps, d),
-        }
+        of_frame!(self, f => f.deliver(s, steps, d), f => f.deliver(s, steps, d))
     }
 
     fn wants(&self, s: &State, f: &Fired) -> bool {
-        match self {
-            Frame::Engine(_) => true,
-            Frame::Card(c) => c.wants(s, f),
-        }
+        of_frame!(self, _ => true, c => c.wants(s, f))
     }
 
     fn is_after(&self) -> bool {
-        matches!(self, Frame::Card(c) if c.is_after())
+        of_frame!(self, _ => false, f => f.is_after())
     }
 
     fn is_pick(&self) -> bool {
-        matches!(self, Frame::Card(c) if c.is_pick())
+        of_frame!(self, _ => false, f => f.is_pick())
     }
 }
 
@@ -1087,7 +1063,7 @@ mod tests {
 
 /// G3 as a property over random sets: the real `pick_legal` and `apply_pick` driven through a
 /// pause with a random source, minimum, maximum and `allows` filter. It is never planned, so it
-/// never becomes a `CardFrame`.
+/// never becomes a `Frame`.
 #[cfg(test)]
 mod set_picks {
     use std::cell::Cell;
@@ -1115,8 +1091,8 @@ mod set_picks {
         allows: u64,
     }
 
-    impl From<Spec> for CardFrame {
-        fn from(_: Spec) -> CardFrame {
+    impl From<Spec> for Frame {
+        fn from(_: Spec) -> Frame {
             unreachable!("the property drives the pick functions directly")
         }
     }

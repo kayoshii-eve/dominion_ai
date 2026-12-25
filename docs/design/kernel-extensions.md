@@ -237,7 +237,7 @@ struct Listener {
     //  uses:  Once | EachTime      L2 が足す: Standing
     count: u16,              // Once では残りの数、EachTime では作られた数
     hosts: HostSet,          // 場に残す札
-    frame: Option<CardFrame>, // 場に残すだけの項目では None
+    frame: Option<Frame>,    // 札の中断。場に残すだけの項目では None
 }
 ```
 

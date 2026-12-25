@@ -241,7 +241,7 @@ impl EventRecord {
                 wrong = Some(format!("Demand gained {gained:?}, not {card:?} onto the deck"));
             }
         }
-        let populating = |f: &Frame| matches!(f, Frame::Card(c) if c.card_id() == id::POPULATE);
+        let populating = |f: &Frame| f.card() == Some(id::POPULATE);
         let phase = asker == Some((Asker::Turn(Phase::Buy), 0));
         if self.piles.is_some() && (phase || !s.stack.as_slice().iter().any(populating)) {
             let piles = self.piles.take().unwrap_or(0);

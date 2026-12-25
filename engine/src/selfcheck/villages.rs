@@ -206,10 +206,10 @@ fn held_back(s: &State) -> u16 {
             _ => false,
         },
         // Below another frame it is the one that waits for the trash.
-        Frame::Card(c) => {
-            c.card_id() == id::MINING_VILLAGE && !(i + 1 == stack.len() && asking == Some(Asker::Card(c.card_id())))
+        f => {
+            f.card() == Some(id::MINING_VILLAGE)
+                && !(i + 1 == stack.len() && asking == Some(Asker::Card(id::MINING_VILLAGE)))
         }
-        _ => false,
     };
     2 * stack.iter().enumerate().filter(|&f| waits(f)).count() as u16
 }
@@ -237,7 +237,7 @@ fn priest_owes_at_most(before: &State, log: &[Entry]) -> i64 {
 
 /// The Priests whose effect for the trashes of the turn waits: plays of one kind are one entry.
 pub(super) fn priests_waiting(s: &State) -> u16 {
-    s.pending.entries().iter().filter(|e| e.frame.is_some_and(|f| f.card_id() == id::PRIEST)).map(|e| e.count).sum()
+    s.pending.entries().iter().filter(|e| e.frame.is_some_and(|f| f.card() == Some(id::PRIEST))).map(|e| e.count).sum()
 }
 
 /// The cards `p` trashed by `log`.
@@ -290,7 +290,6 @@ fn play_gives(card: CardId) -> Option<[u16; 4]> {
 fn no_coins_around(s: &State, c: Choice) -> bool {
     let coinless = |card: CardId| COINLESS.contains(&card) || card == id::MINING_VILLAGE;
     s.stack.as_slice().iter().all(|f| match f {
-        Frame::Card(f) => coinless(f.card_id()),
         Frame::Engine(EngineFrame::Playing { me, follow, .. }) => *follow == 0 || coinless(s.id(me.card())),
         Frame::Engine(EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. }) => {
             *plays_left == 0 || coinless(s.id(me.card()))
@@ -299,7 +298,7 @@ fn no_coins_around(s: &State, c: Choice) -> bool {
             matches!(w.when, When::Gain | When::Trash) || c == Choice::Card(id::ROYAL_CARRIAGE)
         }
         Frame::Engine(EngineFrame::Step(Step::Counter(_))) => false,
-        _ => true,
+        f => f.card().is_none_or(coinless),
     })
 }
 
@@ -335,7 +334,6 @@ fn pays_before_loss(d: Decision) -> bool {
 /// lies under it that would run in the same step.
 fn loses_alone(before: &State) -> bool {
     let quiet = |f: &Frame| match f {
-        Frame::Card(c) => c.card_id() == id::SOUK,
         Frame::Engine(f) => matches!(
             f,
             EngineFrame::ActionPhase(_)
@@ -343,6 +341,7 @@ fn loses_alone(before: &State) -> bool {
                 | EngineFrame::MayAct(_)
                 | EngineFrame::Step(Step::Counter(_))
         ),
+        f => f.card() == Some(id::SOUK),
     };
     reckless_pile(before) != Some(id::SOUK) && before.stack.as_slice().iter().all(quiet)
 }

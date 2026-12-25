@@ -24,7 +24,7 @@ fn three_or_four(s: &State, k: Slot) -> bool {
 fn owed_buys(s: &State, p: Player) -> i64 {
     let listeners = s.pending.entries().iter().filter(|e| e.has_place(p)).enumerate();
     let places: Vec<usize> = listeners
-        .filter(|(_, e)| e.frame.is_some_and(|f| f.card_id() == id::GALLERIA))
+        .filter(|(_, e)| e.frame.is_some_and(|f| f.card() == Some(id::GALLERIA)))
         .map(|(place, _)| place)
         .collect();
     let stack = s.stack.as_slice();
