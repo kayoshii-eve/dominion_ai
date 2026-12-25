@@ -7053,9 +7053,9 @@ impl Game {
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
         let looks = self.looks.stepped(&before, s, d, c, &autos, &log);
         let mut wrong = self.adventures.see(d, c, named);
-        for a in autos {
+        for a in &autos {
             self.counted.auto(a.decision, a.choice, a.card);
-            self.tokens.auto(&a);
+            self.tokens.auto(a);
             plays_of(s, a.decision, a.choice, &mut plays);
             self.traits.see(s, a.decision, a.choice);
             self.trashes.see(a.turn, a.decision, a.choice);
@@ -7301,7 +7301,7 @@ impl Game {
             self.failure = Some((Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.setup_piles) {
-            self.failure = r.differs(&before, s, d, c, (&log, other), &hits).map(|e| (Failure::Invariant, e));
+            self.failure = r.differs(&before, s, d, c, (&log, other, &autos), &hits).map(|e| (Failure::Invariant, e));
         }
         // A step that paid Debt can still play: the one choice it leaves is made inside it.
         if self.failure.is_none() {

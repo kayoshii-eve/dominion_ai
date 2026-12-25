@@ -5,6 +5,7 @@
 
 use super::{cards_of, reckless_pile};
 use crate::decision::{Asker, Choice, Decision};
+use crate::frame::Auto;
 use crate::ids::{id, info, CardId, Class, Player, Slot, Types};
 use crate::state::State;
 use crate::view::{Entry, Play, Verb};
@@ -42,7 +43,7 @@ pub(super) struct SetupRecord {
     /// Draws each player's trashed Overgrown Estates have still to make.
     draws_due: [usize; Player::COUNT],
     /// The cards each player last looked at or revealed on the deck, in the effect under way.
-    looked: [usize; Player::COUNT],
+    looked: [u16; Player::COUNT],
     /// Young Witches that reached each player and are not settled by a reveal or a Curse.
     hits_due: [usize; Player::COUNT],
 }
@@ -94,18 +95,19 @@ impl SetupRecord {
     }
 
     /// The step from `before`, at decision `d` answered `c`, to `s`. `hits` are the players the
-    /// step's Attacks reached; `replaced` is the play of `log` an Enchantress replaced unasked.
+    /// step's Attacks reached; `replaced` is the play of `log` an Enchantress replaced unasked, and
+    /// `autos` are the decisions of the step that the engine answered itself.
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
         d: Decision,
         c: Choice,
-        (log, replaced): (&[Entry], Option<usize>),
+        (log, replaced, autos): (&[Entry], Option<usize>, &[Auto]),
         hits: &[(CardId, Player, bool)],
     ) -> Option<String> {
         let wrong = self.spoils(before, s, d, c, (log, replaced));
-        let wrong = wrong.or(self.hovel(before, s, c, log));
+        let wrong = wrong.or(self.hovel(before, s, c, (log, autos)));
         let wrong = wrong.or(self.overgrown(before, s, d, log));
         wrong.or(self.young_witch(before, s, d, log, hits))
     }
@@ -153,8 +155,9 @@ impl SetupRecord {
     }
 
     /// Each Victory card gained by a player with a Hovel in hand offers it once, and nothing else
-    /// does; taken, one Hovel is trashed.
-    fn hovel(&mut self, before: &State, s: &State, c: Choice, log: &[Entry]) -> Option<String> {
+    /// does; taken, one Hovel is trashed. A Hovel declined may be the one card left for the next
+    /// instruction of the same step to trash (Remake).
+    fn hovel(&mut self, before: &State, s: &State, c: Choice, (log, autos): (&[Entry], &[Auto])) -> Option<String> {
         before.slot_of(id::HOVEL)?;
         let offers = |s: &State| {
             let d = s.decision()?;
@@ -176,7 +179,11 @@ impl SetupRecord {
                     self.hovel_due[p.index()] = self.hovel_due[p.index()].saturating_sub(1);
                 }
                 Choice::Stop => {
-                    if gone != 0 {
+                    let picked = |a: &&Auto| {
+                        let by_card = matches!(a.decision.kind.asker, Asker::Card(_));
+                        by_card && a.decision.subject == p && a.choice == Choice::Card(id::HOVEL)
+                    };
+                    if gone > autos.iter().filter(picked).count() {
                         return Some(format!("{p:?} declined Hovel and {gone} Hovels were trashed"));
                     }
                     self.hovel_due[p.index()] = self.hovel_due[p.index()].saturating_sub(1);
@@ -247,21 +254,33 @@ impl SetupRecord {
                 return Some(format!("{p:?} drew {drawn} for {trashed} trashed Overgrown Estates"));
             }
             // Cards looked at or revealed on a deck lie apart until the effect is done and are not
-            // drawn: after a trash from among them a draw is due only with more cards than those.
+            // drawn: a trash owes a draw only with more cards than those, as the acts before it left them.
+            let mut there = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p));
+            let mut owed = 0;
             for e in log {
-                if let Entry::Moved { player, verb: Verb::Look | Verb::RevealTop, count, .. } = e {
-                    if *player == p {
-                        self.looked[p.index()] = usize::from(*count);
+                let Entry::Moved { player, verb, count, cards, .. } = e else { continue };
+                if *player != p {
+                    continue;
+                }
+                let apart = &mut self.looked[p.index()];
+                match verb {
+                    Verb::Look | Verb::RevealTop => *apart = *count,
+                    Verb::Draw => there = there.saturating_sub(*count),
+                    // Several trashed at once come from the hand or from those that lie apart.
+                    Verb::TrashTogether if *apart == 0 => {}
+                    Verb::TrashFromDeck | Verb::TrashTogether | Verb::TopToHand => {
+                        there = there.saturating_sub(*count);
+                        *apart = apart.saturating_sub(*count);
                     }
+                    Verb::DiscardFromDeck => *apart = apart.saturating_sub(*count),
+                    _ => {}
+                }
+                if TRASHES.contains(verb) && there > *apart {
+                    owed += count_of(cards, id::OVERGROWN_ESTATE);
                 }
             }
-            let left = usize::from(before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)));
             // The -1 Card token takes the draw.
-            let token = usize::from(before.has_minus_card(p));
-            let owed = if left <= self.looked[p.index()] { 0 } else { trashed.saturating_sub(token) };
-            let among = [Verb::TrashFromDeck, Verb::TrashTogether];
-            let gone: usize = moved(log, p, &among).map(<[CardId]>::len).sum();
-            self.looked[p.index()] = self.looked[p.index()].saturating_sub(gone);
+            owed = owed.saturating_sub(usize::from(before.has_minus_card(p)));
             self.draws_due[p.index()] = (self.draws_due[p.index()] + owed).saturating_sub(drawn);
             if s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0 {
                 self.draws_due[p.index()] = 0;

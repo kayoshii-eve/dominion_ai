@@ -792,6 +792,30 @@ mod tests {
         assert!(says(g, &picks, |g| marks(g, P0, 0)).contains("holds"));
     }
 
+    /// What setup adds: a Bandit Camp's one draw takes the card token, and the coins of a Platinum and
+    /// of a Spoils take the coin token.
+    #[test]
+    fn what_setup_adds_takes_the_tokens() {
+        let k = crate::setup::Kingdom::from_names(&["Bandit Camp", "Relic", "Baker"], &[]);
+        let k = k.and_then(crate::setup::Kingdom::with_colony).expect("runs");
+        let cases = [
+            (id::BANDIT_CAMP, CARD, Phase::Action),
+            (id::PLATINUM, COIN, Phase::Treasure),
+            (id::SPOILS, COIN, Phase::Treasure),
+        ];
+        for (c, token, phase) in cases {
+            let mut g = Game::of(k.clone(), Rules::default(), 17);
+            g.arrange(P0, &[c], &[id::COPPER; 12], &[], &[]);
+            g.action_phase();
+            g.until(P0, phase);
+            g.set_tokens(P0, 0, 0, token);
+            g.set_tokens(P1, 0, 0, 0);
+            assert_eq!(says(g, &[Choice::Card(c)], |_| {}), "", "{}", c.name());
+            let kept: fn(&mut Game) = if token == CARD { |g| marks(g, P0, CARD) } else { |g| marks(g, P0, COIN) };
+            assert!(says(g, &[Choice::Card(c)], kept).contains("holds"), "{}", c.name());
+        }
+    }
+
     /// Werewolf gives no coin; played at Night as Way of the Sheep it does, which takes the coin
     /// token. The turn ends in that step, so no coins are seen to have risen.
     #[test]

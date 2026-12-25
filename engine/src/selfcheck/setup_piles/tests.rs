@@ -1,7 +1,7 @@
 use super::*;
-use crate::frame::Steps;
+use crate::frame::{Auto, Steps};
 use crate::selfcheck::kit::{self, *};
-use crate::selfcheck::{Game, CHECKS};
+use crate::selfcheck::{replaced, Game, CHECKS};
 use crate::setup::Kingdom;
 use crate::view::{Journal, Watched};
 use crate::Rules;
@@ -16,12 +16,17 @@ fn kingdom(piles: &[&str], shelters: bool, colony: bool, bane: Option<&str>) -> 
 
 /// Plays the turn in progress under every check and under the setup record alone: the first choice
 /// still in `wanted` that is offered, else Stop, else the first one. Every choice of `wanted` is used.
-fn drive(mut g: kit::Game, wanted: &[Choice]) -> kit::Game {
+fn drive(g: kit::Game, wanted: &[Choice]) -> kit::Game {
+    drive_over(1, g, wanted)
+}
+
+/// `drive` over `turns` turns.
+fn drive_over(turns: u16, mut g: kit::Game, wanted: &[Choice]) -> kit::Game {
     let most = usize::MAX;
     let mut game = Game { failure: None, ..Game::of(&g.s, (most, most, most), CHECKS) };
     let mut alone = record(&g);
     let (mut steps, mut wanted, turn) = (Steps::measuring(), wanted.to_vec(), g.s.turn.number);
-    while g.s.turn.number == turn && g.s.decision().is_some() {
+    while g.s.turn.number < turn + turns && g.s.decision().is_some() {
         let legal = g.legal();
         let other = if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] };
         let c = wanted.iter().position(|c| legal.contains(c)).map(|i| wanted.remove(i)).unwrap_or(other);
@@ -41,6 +46,7 @@ struct Taken {
     d: Decision,
     c: Choice,
     log: Vec<Entry>,
+    autos: Vec<Auto>,
     hits: Vec<(CardId, Player, bool)>,
 }
 
@@ -53,12 +59,14 @@ fn take(g: &mut kit::Game, c: Choice) -> Taken {
     g.s.step_with(c, &mut watched, &mut steps).expect("a legal choice");
     g.rng = watched.inner;
     let log = watched.journal.in_order_seen_by(P0);
-    Taken { before, after: g.s, d, c, log, hits: steps.take_hits() }
+    Taken { before, after: g.s, d, c, log, autos: steps.take_auto(), hits: steps.take_hits() }
 }
 
 impl Taken {
     fn said(&self, record: &mut SetupRecord) -> Option<String> {
-        record.differs(&self.before, &self.after, self.d, self.c, (&self.log, None), &self.hits)
+        let acts = (&self.log[..], self.log.len());
+        let other = replaced(&self.before, &self.after, (self.d, self.c), acts);
+        record.differs(&self.before, &self.after, self.d, self.c, (&self.log, other, &self.autos), &self.hits)
     }
 
     /// The step with `log` in place of its acts.
@@ -404,4 +412,280 @@ fn a_hovel_trashed_for_a_gain_of_way_of_the_rat() {
     let trashed = g.count(Loc::Trash, id::HOVEL);
     let g = drive(g, &cards([id::MILL, id::WAY_OF_THE_RAT, id::COPPER, id::HOVEL]));
     assert_eq!(g.count(Loc::Trash, id::HOVEL), trashed + 1);
+}
+
+/// An Enchantress takes the instructions of a Bandit Camp, beside a Way or without one: no Spoils.
+/// Every question is asked, as in the games of the self-check with an Enchantress.
+#[test]
+fn a_bandit_camp_an_enchantress_replaced_gains_no_spoils() {
+    for ways in [&[][..], &["Way of the Ox"]] {
+        let k = Kingdom::from_names(&["Bandit Camp", "Enchantress", "Village", "Smithy"], ways).expect("runs");
+        let mut g = kit::Game::of(k, Rules { auto_single: false }, 17);
+        g.arrange(P0, &[id::ENCHANTRESS], &[id::COPPER; 10], &[], &[]);
+        g.arrange(P1, &[id::BANDIT_CAMP], &[id::COPPER; 6], &[], &[]);
+        g.action_phase();
+        let g = drive_over(2, g, &cards([id::ENCHANTRESS, id::BANDIT_CAMP, id::ENCHANTRESS]));
+        assert_eq!(g.count(Loc::Supply, id::SPOILS), 15, "{ways:?}");
+    }
+}
+
+/// In the Buy phase Practice plays a Bandit Camp twice: a Way at the first play gains no Spoils, and
+/// the second play gains one.
+#[test]
+fn a_way_at_a_bandit_camp_of_a_practice() {
+    let k = Kingdom::from_names(&["Bandit Camp", "Village"], &["Way of the Ox", "Practice"]).expect("runs");
+    let mut g = at(k, &[id::BANDIT_CAMP, id::GOLD], &[]);
+    g.until(P0, Phase::Treasure);
+    g.step(Choice::Mode(0));
+    g.until(P0, Phase::Buy);
+    let g = drive(g, &cards([id::PRACTICE, id::BANDIT_CAMP, id::WAY_OF_THE_OX]));
+    assert_eq!(g.count(Loc::Supply, id::SPOILS), 14);
+}
+
+/// A Hovel declined is the last card of the hand, which Remake's second instruction trashes at once.
+#[test]
+fn a_hovel_declined_is_trashed_by_remake() {
+    let was = at(shelters(&["Remake", "Village"]), &[id::REMAKE, id::NECROPOLIS, id::HOVEL], &[]);
+    let mut g = was;
+    for c in [id::REMAKE, id::NECROPOLIS] {
+        g.step(card(c));
+    }
+    if g.legal().contains(&card(id::ESTATE)) {
+        g.step(card(id::ESTATE));
+    }
+    let mut r = record(&g);
+    r.victories = [1, 0];
+    r.hovel_due = [1, 0];
+    let declined = take(&mut g, Choice::Stop);
+    assert_eq!(trashed(&was, &g, id::HOVEL), 1);
+    assert_eq!(declined.said(&mut r.clone()), None);
+    let unasked = Taken { autos: Vec::new(), ..declined };
+    assert!(unasked.said(&mut r).is_some(), "a Hovel declined that no card trashed");
+}
+
+/// At the start of a turn: Cobbler gains an Estate and its Hovel goes, and Amulet trashes an Overgrown
+/// Estate, which draws.
+#[test]
+fn a_shelter_trashed_as_a_turn_starts() {
+    let start = |hand: &[CardId], next: CardId| {
+        let mut g = kit::Game::of(shelters(&["Cobbler", "Amulet"]), Rules::default(), 17);
+        g.arrange(P0, hand, &[&[next][..], &[id::COPPER; 9]].concat(), &[], &[]);
+        g.action_phase();
+        g
+    };
+    let mut was = start(&[id::COBBLER], id::HOVEL);
+    was.until(P0, Phase::Night);
+    let g = drive_over(3, was, &cards([id::COBBLER, id::ESTATE, id::HOVEL]));
+    assert_eq!(trashed(&was, &g, id::HOVEL), 1);
+
+    let was = start(&[id::AMULET, id::COPPER], id::OVERGROWN_ESTATE);
+    let trash = Choice::Mode(1);
+    let g = drive_over(3, was, &[card(id::AMULET), trash, trash, card(id::OVERGROWN_ESTATE)]);
+    assert_eq!(trashed(&was, &g, id::OVERGROWN_ESTATE), 1);
+}
+
+/// Every line of `c` played from `g` until it is done, under the setup record alone.
+fn every_line(g: &kit::Game, c: CardId) -> u32 {
+    let mut ended = 0;
+    let mut open = vec![(*g, record(g), card(c), Vec::new())];
+    while let Some((mut g, mut r, c, mut line)) = open.pop() {
+        line.push(c);
+        let taken = take(&mut g, c);
+        assert_eq!(taken.said(&mut r), None, "after {line:?}: {:?}", taken.log);
+        if resolved(&g.s) {
+            ended += 1;
+            continue;
+        }
+        open.extend(g.legal().into_iter().map(|c| (g, r, c, line.clone())));
+    }
+    ended
+}
+
+/// An Overgrown Estate at each place of each small deck, met by the cards that trash from the deck,
+/// also when their instructions are followed twice, and one in hand that Sewers trashes for them: it
+/// draws only what does not lie apart.
+#[test]
+fn an_overgrown_estate_in_every_small_deck_a_trasher_looks_at() {
+    let mut lines = 0;
+    for by in ["Lookout", "Sentry", "Sentinel"] {
+        let c = CardId::by_name(by).expect("a card");
+        for on in [&[][..], &["Reckless"], &["Sewers"], &["Reckless", "Sewers"]] {
+            let k = Kingdom::from_names(&[by, "Village"], on).and_then(Kingdom::with_shelters);
+            let k = if on.contains(&"Reckless") { k.and_then(|k| k.with_trait("Reckless", by)) } else { k };
+            let k = k.expect("runs");
+            for size in 0..=6 {
+                for place in 0..=size {
+                    let mut deck = vec![id::COPPER; size];
+                    let held = place == size;
+                    if !held {
+                        deck[place] = id::OVERGROWN_ESTATE;
+                    }
+                    let mut g = kit::Game::of(k.clone(), Rules::default(), 17);
+                    let hand = [&[c][..], if held { &[id::OVERGROWN_ESTATE] } else { &[] }].concat();
+                    g.arrange(P0, &hand, &deck, &[], &[]);
+                    if on.contains(&"Sewers") {
+                        g.own(P0, id::SEWERS);
+                    }
+                    g.action_phase();
+                    lines += every_line(&g, c);
+                }
+            }
+        }
+    }
+    println!("{lines} lines");
+}
+
+/// The -1 Card token takes the draw of a trashed Overgrown Estate.
+#[test]
+fn a_card_token_takes_an_overgrown_estate_s_draw() {
+    let mut g = at(shelters(&["Chapel", "Relic"]), &[id::CHAPEL, id::OVERGROWN_ESTATE], &[]);
+    g.set_tokens(P0, 0, 0, crate::state::Tokens::MINUS_CARD);
+    let mut stepped = g;
+    stepped.play(id::CHAPEL);
+    stepped.step(card(id::OVERGROWN_ESTATE));
+    stepped.close(id::CHAPEL);
+    assert_eq!((stepped.size(Loc::Hand(P0)), stepped.tokens(P0)), (0, (0, 0, 0)));
+    drive(g, &cards([id::CHAPEL, id::OVERGROWN_ESTATE]));
+}
+
+/// The cards that play a card again, wherever it is by then, or from the deck.
+mod played_again {
+    use super::*;
+
+    /// The Spoils in their pile.
+    fn spoils(g: &kit::Game) -> u8 {
+        g.count(Loc::Supply, id::SPOILS)
+    }
+
+    /// `at`, in the Treasure phase.
+    fn at_treasures(k: Kingdom, hand: &[CardId], top: &[CardId]) -> kit::Game {
+        let mut g = kit::Game::of(k, Rules::default(), 17);
+        g.arrange(P0, hand, &[top, &[id::COPPER; 6]].concat(), &[], &[]);
+        g.action_phase();
+        g.until(P0, Phase::Treasure);
+        g
+    }
+
+    /// A Necropolis costs 1, so a Procession that trashes it gains an Action costing 2, the Bane too.
+    #[test]
+    fn a_procession_on_a_necropolis_gains_a_card_of_the_bane() {
+        let k = kingdom(&["Procession", "Young Witch", "Cellar", "Village"], true, false, Some("Hamlet"));
+        let was = at(k, &[id::PROCESSION, id::NECROPOLIS], &[]);
+        let mut g = was;
+        g.play(id::PROCESSION);
+        g.step(card(id::NECROPOLIS));
+        assert_eq!((g.actions(), offered(&g.legal())), (4, vec![Some("Cellar"), Some("Hamlet")]));
+        let g = drive(was, &cards([id::PROCESSION, id::NECROPOLIS, id::HAMLET]));
+        assert_eq!((trashed(&was, &g, id::NECROPOLIS), g.count(Loc::Supply, id::HAMLET)), (1, 9));
+    }
+
+    /// A Procession trashes a card of the Bane; and one on a Young Witch asks for the Bane at each
+    /// play: shown to the first, it does not answer the second.
+    #[test]
+    fn a_procession_on_the_bane_and_on_its_young_witch() {
+        let piles = ["Procession", "Young Witch", "Village", "Workshop", "Laboratory"];
+        let k = || kingdom(&piles, false, false, Some("Hamlet"));
+        let was = at(k(), &[id::PROCESSION, id::HAMLET], &[]);
+        let g = drive(was, &cards([id::PROCESSION, id::HAMLET, id::VILLAGE]));
+        assert_eq!((trashed(&was, &g, id::HAMLET), g.count(Loc::Supply, id::VILLAGE)), (1, 9));
+
+        let was = at(k(), &[id::PROCESSION, id::YOUNG_WITCH], &[id::HAMLET]);
+        let g = drive(was, &cards([id::PROCESSION, id::YOUNG_WITCH, id::HAMLET]));
+        assert_eq!((trashed(&was, &g, id::YOUNG_WITCH), g.count(Loc::Supply, id::CURSE)), (1, 9));
+        assert_eq!(g.count(Loc::Supply, id::LABORATORY), 9);
+    }
+
+    /// Played twice by a Crown, a Spoils gives its coins twice and goes back once; the second play
+    /// takes no other Spoils with it. In the Action phase a Crown offers none.
+    #[test]
+    fn a_crown_on_spoils() {
+        let k = || Kingdom::from_names(&["Crown", "Bandit Camp", "Village"], &[]).expect("runs");
+        let mut early = at(k(), &[id::CROWN, id::SPOILS], &[]);
+        early.play(id::CROWN);
+        assert_ne!(early.asks().map(|a| a.1), Some(Asker::Card(id::CROWN)));
+
+        let was = at_treasures(k(), &[id::CROWN, id::SPOILS, id::SPOILS], &[]);
+        let mut g = was;
+        g.play(id::CROWN);
+        g.step(card(id::SPOILS));
+        let hand = g.count(Loc::Hand(P0), id::SPOILS);
+        assert_eq!((g.coins(), hand, spoils(&g)), (6, 1, spoils(&was) + 1));
+        assert_eq!(spoils(&drive(was, &cards([id::CROWN, id::SPOILS]))), spoils(&was) + 1);
+
+        let was = at_treasures(k(), &[id::CROWN, id::CROWN, id::SPOILS, id::SPOILS], &[]);
+        let mut g = was;
+        for c in [id::CROWN, id::CROWN, id::SPOILS, id::SPOILS] {
+            g.step(card(c));
+        }
+        assert_eq!((g.coins(), spoils(&g)), (12, spoils(&was) + 2));
+        let g = drive(was, &cards([id::CROWN, id::CROWN, id::SPOILS, id::SPOILS]));
+        assert_eq!(spoils(&g), spoils(&was) + 2);
+    }
+
+    /// A Specialist plays a Spoils in the Action phase, and again though it went back; a copy is not in
+    /// the Supply and is not gained.
+    #[test]
+    fn a_specialist_on_spoils() {
+        let k = || Kingdom::from_names(&["Specialist", "Crown", "Bandit Camp", "Village"], &[]).expect("runs");
+        const AGAIN: Choice = Choice::Mode(0);
+        const COPY: Choice = Choice::Mode(1);
+        for (mode, coins) in [(AGAIN, 6), (COPY, 3)] {
+            let was = at(k(), &[id::SPECIALIST, id::SPOILS, id::SPOILS], &[]);
+            let mut g = was;
+            g.play(id::SPECIALIST);
+            g.step(card(id::SPOILS));
+            g.step(mode);
+            let mine = g.count(Loc::Hand(P0), id::SPOILS) + g.count(Loc::Discard(P0), id::SPOILS);
+            assert_eq!((g.coins(), mine, spoils(&g)), (coins, 1, spoils(&was) + 1), "{mode:?}");
+            let g = drive(was, &[card(id::SPECIALIST), card(id::SPOILS), mode]);
+            assert_eq!(spoils(&g), spoils(&was) + 1, "{mode:?}");
+        }
+        // Each play of a Specialist that a Crown repeats plays a Spoils of its own, and that one again.
+        let was = at(k(), &[id::CROWN, id::SPECIALIST, id::SPOILS, id::SPOILS], &[]);
+        let picks = [card(id::CROWN), card(id::SPECIALIST), card(id::SPOILS), AGAIN, card(id::SPOILS), AGAIN];
+        let mut g = was;
+        picks.into_iter().for_each(|c| g.step(c));
+        assert_eq!((g.coins(), spoils(&g)), (12, spoils(&was) + 2));
+        assert_eq!(spoils(&drive(was, &picks)), spoils(&was) + 2);
+    }
+
+    /// Crystal Ball plays a Necropolis from the deck and no other Shelter; an Overgrown Estate it
+    /// trashes draws the card beneath. A Spoils played from the deck goes back.
+    #[test]
+    fn a_crystal_ball_on_a_shelter_and_on_spoils() {
+        const TRASH: Choice = Choice::Mode(0);
+        const DISCARD: Choice = Choice::Mode(1);
+        const PLAY: Choice = Choice::Mode(2);
+        let looking = |top: CardId| {
+            at_treasures(shelters(&["Crystal Ball", "Bandit Camp", "Village"]), &[id::CRYSTAL_BALL], &[top, id::SILVER])
+        };
+        for (top, plays) in
+            [(id::NECROPOLIS, true), (id::SPOILS, true), (id::HOVEL, false), (id::OVERGROWN_ESTATE, false)]
+        {
+            let was = looking(top);
+            let mut asked = was;
+            asked.play(id::CRYSTAL_BALL);
+            assert_eq!(asked.legal().contains(&PLAY), plays, "{}", top.name());
+            for mode in [TRASH, DISCARD, PLAY].into_iter().filter(|&m| plays || m != PLAY) {
+                let g = drive(was, &[card(id::CRYSTAL_BALL), mode]);
+                assert_eq!(trashed(&was, &g, top), u8::from(mode == TRASH), "{} {mode:?}", top.name());
+                let back = u8::from(top == id::SPOILS && mode == PLAY);
+                assert_eq!(spoils(&g), spoils(&was) + back, "{} {mode:?}", top.name());
+            }
+        }
+        let mut g = looking(id::OVERGROWN_ESTATE);
+        g.play(id::CRYSTAL_BALL);
+        g.step(TRASH);
+        assert_eq!(g.count(Loc::Hand(P0), id::SILVER), 1);
+    }
+
+    /// A Way chosen for a Bandit Camp that Crystal Ball plays in the Buy phase gains no Spoils.
+    #[test]
+    fn a_way_at_a_bandit_camp_of_the_buy_phase() {
+        let k = Kingdom::from_names(&["Crystal Ball", "Bandit Camp", "Village"], &["Way of the Ox"]).expect("runs");
+        let was = at_treasures(k, &[id::CRYSTAL_BALL], &[id::BANDIT_CAMP]);
+        let play = [card(id::CRYSTAL_BALL), Choice::Mode(2)];
+        assert_eq!(spoils(&drive(was, &play)), 14);
+        assert_eq!(spoils(&drive(was, &[&play[..], &[card(id::WAY_OF_THE_OX)]].concat())), 15);
+    }
 }
