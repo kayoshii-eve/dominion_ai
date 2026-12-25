@@ -2,8 +2,8 @@
 //! Shrine, Monkey, Guardian, Haunted Woods, Corsair, Frigate and Road Network.
 
 use super::kit::*;
-use super::tests::{scene, scene_until};
-use super::{run, Agent, Config, LASTING_B_POOL};
+use super::tests::{held, scene, scene_until};
+use super::{run, Agent, Config, Phase, LASTING_B_POOL};
 use crate::setup::Kingdom;
 
 const COPPERS: [CardId; 10] = [id::COPPER; 10];
@@ -573,7 +573,7 @@ fn a_lost_play_of_a_shrine_works_until_the_turn_ends() {
         for c in [id::BAND_OF_MISFITS, id::THRONE_ROOM, id::SECLUDED_SHRINE] {
             g.step(card(c));
         }
-        assert_eq!(g.pending(), 2, "an entry of its own for the lost play");
+        assert_eq!(g.pending(), 1, "the lost play waits in the entry of the other");
         if !now {
             g.next_turn();
             g.next_turn();
@@ -647,9 +647,8 @@ fn a_hand_that_a_shrine_or_an_attack_asks_about_stays_hidden() {
 }
 
 /// A Duration that is not in play as the turn ends leaves nothing for later
-/// (`docs/rules/cards/seaside.md`): no card of these pools takes one out of play yet.
+/// (`docs/rules/cards/seaside.md`).
 #[test]
-#[ignore = "waits for PR 173, which gives a later effect to the card in play that set it up"]
 fn a_card_out_of_play_loses_its_later_half() {
     for (c, ..) in ACTIONS {
         let mut g = start(&[c.name()], &[c], &[]);
@@ -658,6 +657,67 @@ fn a_card_out_of_play_loses_its_later_half() {
         g.run_steps(&[crate::turn::Step::Trash { player: P0, card: slot, from: Loc::InPlay(P0), unheard: None }]);
         assert_eq!(next_start(&mut g), (0, 5), "{c:?}");
         assert_eq!(g.pending(), 0, "{c:?}");
+    }
+}
+
+/// The card that repeated one of these leaves play, in its own turn or in the other player's: what the
+/// repeats left for later goes with it, and the first play's stays (`docs/rules/cards/seaside.md`).
+#[test]
+fn a_repeater_out_of_play_leaves_the_later_half_of_the_first_play() {
+    let trash = |g: &mut Game, c: CardId| {
+        let card = g.slot(c);
+        g.run_steps(&[crate::turn::Step::Trash { player: P0, card, from: Loc::InPlay(P0), unheard: None }]);
+        assert_eq!(g.count(Loc::InPlay(P0), c), 0);
+    };
+    for (c, _, coins, cards) in ACTIONS {
+        for by in [id::THRONE_ROOM, id::CROWN, id::KINGS_COURT] {
+            for theirs in [false, true] {
+                let mut g = start(&[c.name(), by.name()], &[by, c], &[]);
+                g.play(by);
+                g.step(card(c));
+                while g.asks().is_some_and(|a| a.2 != 0) {
+                    g.step(Choice::Stop);
+                }
+                if theirs {
+                    g.next_turn();
+                }
+                trash(&mut g, by);
+                assert_eq!(next_start(&mut g), (coins, 5 + cards), "{c:?} {by:?} {theirs}");
+                assert_eq!(g.count(Loc::InPlay(P0), c), 1, "{c:?} {by:?} {theirs}");
+            }
+        }
+    }
+    // The next gain is heard once; in this turn as often as the card was played.
+    for (c, gained, by, times) in [
+        (id::ABUNDANCE, id::VILLAGE, id::CROWN, 2),
+        (id::ABUNDANCE, id::VILLAGE, id::KINGS_CACHE, 3),
+        (id::SECLUDED_SHRINE, id::SILVER, id::CROWN, 2),
+        (id::SECLUDED_SHRINE, id::SILVER, id::KINGS_COURT, 3),
+    ] {
+        for now in [true, false] {
+            let mut g = start(&[c.name(), by.name(), "Village"], &[by, c], &[]);
+            if c == id::ABUNDANCE {
+                g.until(P0, Phase::Treasure);
+            }
+            g.play(by);
+            g.step(card(c));
+            trash(&mut g, by);
+            if !now {
+                g.next_turn();
+                g.next_turn();
+            }
+            g.buy_phase(P0, &[id::GOLD, id::GOLD]);
+            g.set_buys(3);
+            g.ask_everything();
+            g.step(card(gained));
+            let mut heard = 0;
+            while g.asks().is_some_and(|a| a.2 != 0) {
+                let due = g.legal().contains(&card(c));
+                heard += u8::from(due);
+                g.step(if due { card(c) } else { Choice::Stop });
+            }
+            assert_eq!(heard, if now { times } else { 1 }, "{c:?} {by:?} {now}");
+        }
     }
 }
 
@@ -858,6 +918,93 @@ mod records {
                 g.arrange(P1, hand, &DEEP, &[], &[]);
                 scene_until(g, &[id::FRIGATE, id::CURSED_VILLAGE].map(card), 4);
             }
+        }
+    }
+
+    /// The same for the other Actions whose record counts the hand they leave, and for the card a play that
+    /// an Enchantress replaced draws.
+    #[test]
+    fn a_frigate_that_cuts_the_hand_another_action_leaves() {
+        let rich = [&[id::COPPER; 6][..], &[id::SILVER]].concat();
+        for (by, script) in [
+            (id::FIRST_MATE, vec![card(id::FIRST_MATE), Choice::Stop]),
+            (id::INNKEEPER, vec![card(id::INNKEEPER), Choice::Mode(1), card(id::COPPER), card(id::COPPER)]),
+            (id::INNKEEPER, vec![card(id::INNKEEPER), Choice::Mode(0)]),
+            (id::MARQUIS, vec![card(id::MARQUIS)]),
+            (id::MAROON, vec![card(id::MAROON), card(id::COPPER)]),
+            (id::SWAMP_SHACKS, vec![card(id::SWAMP_SHACKS)]),
+            (id::MONUMENT, vec![card(id::MONUMENT)]),
+            (id::MAGNATE, vec![card(id::MAGNATE)]),
+        ] {
+            for held in [&[id::COPPER; 6][..], &rich] {
+                let mut g = Game::new(&["Frigate", by.name()]);
+                g.arrange(P0, &[id::FRIGATE], &DEEP, &[], &[]);
+                g.arrange(P1, &[&[by], held].concat(), &COPPERS, &[], &[]);
+                scene_until(g, &[&[card(id::FRIGATE)], &script[..]].concat(), 4);
+            }
+        }
+        let mut g = Game::new(&["Frigate", "Enchantress", "Throne Room", "Village"]);
+        g.arrange(P0, &[id::ENCHANTRESS, id::VILLAGE, id::FRIGATE], &DEEP, &[], &[]);
+        g.arrange(P1, &[&[id::VILLAGE][..], &[id::COPPER; 6]].concat(), &COPPERS, &[], &[]);
+        scene_until(g, &[id::VILLAGE, id::FRIGATE, id::ENCHANTRESS, id::VILLAGE].map(card), 4);
+    }
+
+    /// The Shrine that hears a Treasure Map's first Gold trashes between the Golds: over two steps, as its
+    /// player picks one card and then no more.
+    #[test]
+    fn a_shrine_that_trashes_between_the_golds_of_two_maps() {
+        for picks in [&[][..], &[id::ESTATE], &[id::ESTATE, id::COPPER]] {
+            let mut g = Game::traits(&["Secluded Shrine", "Treasure Map", "Village"], &["Tomb"], &[]);
+            let hand = [id::VILLAGE, id::SECLUDED_SHRINE, id::TREASURE_MAP, id::TREASURE_MAP, id::ESTATE, id::COPPER];
+            g.arrange(P0, &hand, &[id::GOLD; 10], &[], &[]);
+            g.ask_everything();
+            let script = [&[id::VILLAGE, id::SECLUDED_SHRINE, id::TREASURE_MAP], picks].concat();
+            let script: Vec<Choice> = script.into_iter().map(card).collect();
+            let trashed = held(&g.s, Loc::Trash, id::ESTATE);
+            let end = scene_until(g, &script, 5);
+            assert_eq!(held(&end, Loc::Trash, id::ESTATE) - trashed, u8::from(!picks.is_empty()));
+        }
+    }
+
+    /// In its owner's turn a Monkey hears the other player's gain before that player is asked about a
+    /// Watchtower.
+    #[test]
+    fn a_watchtower_asked_about_after_a_monkey() {
+        for monkeys in [1, 2] {
+            let mut g = Game::traits(&["Monkey", "Watchtower", "Village", "Throne Room"], &["Bargain"], &[]);
+            let by = if monkeys == 2 { id::THRONE_ROOM } else { id::VILLAGE };
+            g.arrange(P0, &[by, id::MONKEY, id::GOLD, id::GOLD], &DEEP, &[], &[]);
+            g.arrange(P1, &[id::WATCHTOWER, id::ESTATE], &DEEP, &[], &[]);
+            g.ask_everything();
+            let mut script = [by, id::MONKEY].map(card).to_vec();
+            script.extend([Choice::Mode(0), card(id::BARGAIN), card(id::VILLAGE)]);
+            script.extend(vec![card(id::MONKEY); monkeys]);
+            script.extend([card(id::WATCHTOWER), Choice::Mode(0)]);
+            let end = scene_until(g, &script, 3);
+            assert_eq!(held(&end, Loc::Trash, id::HORSE), 1);
+        }
+    }
+
+    /// A Throne Room that a Procession trashes, and a Crown or a King's Cache that a Crypt takes: the records
+    /// follow the repeats that go with them, as the engine's table does.
+    #[test]
+    fn a_repeater_that_leaves_play_takes_what_it_repeated() {
+        for (c, ..) in ACTIONS {
+            let piles = ["Procession", "Throne Room", "Laboratory", "Village", c.name()];
+            let hand = [id::PROCESSION, id::THRONE_ROOM, c, id::VILLAGE, id::VILLAGE];
+            let g = of(&piles, &hand, &[id::VILLAGE, id::COPPER]);
+            let script = [id::PROCESSION, id::THRONE_ROOM, c, id::VILLAGE, id::VILLAGE, id::VILLAGE];
+            let end = scene_until(g, &script.map(card), 7);
+            assert_eq!(held(&end, Loc::Trash, id::THRONE_ROOM), 1, "{c:?}");
+        }
+        for (c, by, gained) in [
+            (id::ABUNDANCE, id::CROWN, id::VILLAGE),
+            (id::ABUNDANCE, id::KINGS_CACHE, id::VILLAGE),
+            (id::SECLUDED_SHRINE, id::CROWN, id::SILVER),
+        ] {
+            let g = of(&["Crypt", by.name(), c.name(), "Village"], &[by, c, id::CRYPT], &[id::VILLAGE]);
+            let [by, c, gained, crypt] = [by, c, gained, id::CRYPT].map(card);
+            scene_until(g, &[by, c, crypt, by, Choice::Mode(0), gained, Choice::Mode(0), gained], 7);
         }
     }
 

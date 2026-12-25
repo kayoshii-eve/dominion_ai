@@ -118,14 +118,15 @@ impl ProsperityRecord {
         }
     }
 
-    /// The first difference of the step from `before` to `s`, taken at decision `d` with `c`.
+    /// The first difference of the step from `before` to `s`, taken at decision `d` with `c`. `cut`: the cards
+    /// Frigates took out of each hand in it, once the Action had resolved.
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
-        d: Decision,
-        c: Choice,
+        (d, c): (Decision, Choice),
         log: &[Entry],
+        cut: [u16; Player::COUNT],
     ) -> Option<String> {
         if matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0 || self.turn != before.turn.number {
             (self.gain, self.vault) = (Gain::None, false);
@@ -151,7 +152,7 @@ impl ProsperityRecord {
         wrong
             .or_else(|| self.gain_missing(before, s))
             .or_else(|| bank(before, s, d, c))
-            .or_else(|| plain_plays(before, s, d, c, log))
+            .or_else(|| plain_plays(before, s, d, c, log, cut))
     }
 
     /// The latest play used a Way: it did not follow its own instructions.
@@ -285,7 +286,14 @@ fn bank(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
 
 /// The counters and the hand after a step that played, from the hand, one card that asks
 /// nothing: once, or several times by the card that picked it.
-fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+fn plain_plays(
+    before: &State,
+    s: &State,
+    d: Decision,
+    c: Choice,
+    log: &[Entry],
+    cut: [u16; Player::COUNT],
+) -> Option<String> {
     let Choice::Card(card) = c else { return None };
     let direct = d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0;
     let repeated = matches!(d.kind.asker, Asker::Card(by) if by == id::THRONE_ROOM || by == id::KINGS_COURT);
@@ -324,7 +332,12 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
     // A First Mate under the card that picked this one can end in the step too, and leaves the
     // stack: it draws up to six from what is left.
     let six = if mate_left(before, s) { hand.max(6.min(hand + to_draw - drawn.min(to_draw))) } else { hand };
-    let got = [s.turn.actions.into(), s.turn.buys.into(), s.turn.coins.into(), i64::from(s.size(Loc::Hand(p)))];
+    let got = [
+        s.turn.actions.into(),
+        s.turn.buys.into(),
+        s.turn.coins.into(),
+        i64::from(s.size(Loc::Hand(p)) + cut[p.index()]),
+    ];
     (got != want && got != [want[0], want[1], want[2], six])
         .then(|| format!("{}: Actions, Buys, coins, hand {got:?}, {want:?} by the card", card.name()))
 }
@@ -344,10 +357,10 @@ mod tests {
         let (before, d, c) = (g.s, g.s.decision().expect("an Action"), Choice::Card(id::MONUMENT));
         g.play(id::MONUMENT);
         let log = [Entry::Played { player: P0, card: id::MONUMENT, how: Play::Entered }];
-        assert_eq!(plain_plays(&before, &g.s, d, c, &log), None);
+        assert_eq!(plain_plays(&before, &g.s, d, c, &log, [0; 2]), None);
         let mut wrong = g.s;
         wrong.turn.coins -= 1;
-        assert!(plain_plays(&before, &wrong, d, c, &log).is_some_and(|m| m.contains("Monument")));
+        assert!(plain_plays(&before, &wrong, d, c, &log, [0; 2]).is_some_and(|m| m.contains("Monument")));
 
         g.until(P0, Phase::Treasure);
         let (before, d, c) = (g.s, g.s.decision().expect("a Treasure"), Choice::Card(id::BANK));
@@ -373,11 +386,11 @@ mod tests {
         assert_eq!(g.size(Loc::Hand(P0)), 6);
         let played = |how| Entry::Played { player: P0, card: id::WORKERS_VILLAGE, how };
         let log = [played(Play::Entered), played(Play::Again), played(Play::Again)];
-        assert_eq!(plain_plays(&before, &g.s, d, c, &log), None);
+        assert_eq!(plain_plays(&before, &g.s, d, c, &log, [0; 2]), None);
         // Two plays draw two: with First Mate's four the hand is the same, but not the Actions.
-        assert!(plain_plays(&before, &g.s, d, c, &log[..2]).is_some());
+        assert!(plain_plays(&before, &g.s, d, c, &log[..2], [0; 2]).is_some());
         g.arrange(P0, &[id::COPPER; 5], &[id::COPPER; 7], &[], &[]);
-        assert!(plain_plays(&before, &g.s, d, c, &log).is_some_and(|m| m.contains("Worker's Village")));
+        assert!(plain_plays(&before, &g.s, d, c, &log, [0; 2]).is_some_and(|m| m.contains("Worker's Village")));
     }
 
     /// With no First Mate, or with one that stays for another Throne Room, a hand of six is not
@@ -401,9 +414,9 @@ mod tests {
             g.step(card(id::WORKERS_VILLAGE));
             let played = |how| Entry::Played { player: P0, card: id::WORKERS_VILLAGE, how };
             let log = [played(Play::Entered), played(Play::Again)];
-            assert_eq!(plain_plays(&before, &g.s, d, c, &log), None, "{mate}");
+            assert_eq!(plain_plays(&before, &g.s, d, c, &log, [0; 2]), None, "{mate}");
             g.arrange(P0, &[id::COPPER; 6], &[id::COPPER; 6], &[], &[]);
-            assert!(plain_plays(&before, &g.s, d, c, &log).is_some(), "{mate}");
+            assert!(plain_plays(&before, &g.s, d, c, &log, [0; 2]).is_some(), "{mate}");
         }
     }
 

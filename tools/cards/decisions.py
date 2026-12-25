@@ -201,7 +201,7 @@ def pauses(text: str) -> list[Pause]:
 def moments(text: str) -> set[str]:
     """The moments at which a card's code puts an effect into a window."""
     whens = set(re.findall(r"\bWhen::(\w+)", text))
-    if re.search(r"\bat_next_turn\(|\bkeep_group\(|\beach_turn\(", text):
+    if re.search(r"\bat_next_turn(_for)?\(|\bkeep_group\(|\beach_turn\(", text):
         whens.add("StartOfTurn")
     if re.search(r"\bwatch_others(_for_good)?\(", text):
         whens.add("Gain")

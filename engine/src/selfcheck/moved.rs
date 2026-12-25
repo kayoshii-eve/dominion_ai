@@ -64,6 +64,9 @@ pub(super) struct MovedRecord {
     /// Tunnels each player discarded since then, less the questions about one and those shuffled into
     /// the deck, which are lost.
     unasked: [i64; Player::COUNT],
+    /// The question about a gain of this player's Watchtower waits: in the other player's turn, what theirs
+    /// do at the gain asks first (W2).
+    tower_waits: [bool; Player::COUNT],
     /// The turn, its coins, and those for the cards Vault or Storeroom discarded, which come once the
     /// windows of those cards have asked; last, the discard windows open under them.
     coins: Option<(u16, (u16, u16), usize)>,
@@ -175,7 +178,7 @@ impl MovedRecord {
 
     /// The decision that follows the step offers what is due and nothing else.
     fn offered(
-        &self,
+        &mut self,
         before: &State,
         s: &State,
         logs: &[Vec<Entry>; Player::COUNT],
@@ -188,16 +191,27 @@ impl MovedRecord {
             // Held before the step, until an act of the player's own log moves one.
             let mut held = before.slot_of(id::WATCHTOWER).is_some_and(|k| before.count(Loc::Hand(p), k) > 0);
             let log = &logs[p.index()];
+            // Nothing comes before the question but the next card of the pile, and in the other
+            // player's turn what theirs draw at the gain.
+            let theirs = |j: usize| before.turn.player != p && super::beside::drawn_at_a_gain(log, causes, j);
+            let next = |from: usize| (from..log.len()).all(|j| matches!(log[j], Entry::TurnedUp { .. }) || theirs(j));
+            let first = asked.is_some_and(|d| d.subject != p && d.subject == s.turn.player)
+                && s.turn.number == before.turn.number
+                && s.asking_window() == Some(When::Gain);
+            let asks = |from: usize| next(from) && (first || offers(p, id::WATCHTOWER));
+            if std::mem::take(&mut self.tower_waits[p.index()]) {
+                if !asks(0) {
+                    return Some(format!(
+                        "{p:?} is not asked for the Watchtower held after the other's window: {log:?}"
+                    ));
+                }
+                self.tower_waits[p.index()] = first;
+            }
             for (i, e) in log.iter().enumerate() {
                 match e {
                     Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } if *player == p => {
-                        // Nothing comes before the question but the next card of the pile, and in the other
-                        // player's turn what theirs draw at the gain: their window is first (W2).
-                        let theirs =
-                            |j: usize| before.turn.player != p && super::beside::drawn_at_a_gain(log, causes, j);
-                        let after = log.iter().enumerate().skip(i + 1);
-                        let next = after.into_iter().all(|(j, e)| matches!(e, Entry::TurnedUp { .. }) || theirs(j));
-                        if held && !(next && offers(p, id::WATCHTOWER)) {
+                        self.tower_waits[p.index()] |= held && first;
+                        if held && !asks(i + 1) {
                             return Some(format!(
                                 "{p:?} gained {cards:?} and is not asked for the Watchtower held: {log:?}"
                             ));

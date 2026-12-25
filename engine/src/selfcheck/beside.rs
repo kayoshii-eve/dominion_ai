@@ -218,7 +218,9 @@ impl Beside {
         if c.is_token_move(d.kind) {
             return;
         }
-        self.picks.clear();
+        // A set is moved together once its last card is picked: the picks before this one belong to it while
+        // the same card asks on.
+        self.picks.retain(|k| Asker::Card(k.by) == d.kind.asker);
         let at = Asked::of(s);
         self.picked(d, c, at.number);
         self.cut_first = d.kind.asker == Asker::Card(id::FRIGATE);
@@ -266,7 +268,7 @@ impl Beside {
         // Cave Dwellers is taken up in the window the turn starts with, where a Boon received before
         // has ended: the card discarded and the one drawn are the Ally's.
         if let (Asker::Turn(_), 1, Choice::Card(id::CAVE_DWELLERS)) = (d.kind.asker, d.kind.step, c) {
-            self.unended = self.close(s, false).err();
+            self.unended = self.close((s, s), false).err();
         }
         if let (Asker::Card(id::CONCLAVE), 0, Choice::Card(_)) = (d.kind.asker, d.kind.step, c) {
             self.conclaves.push(s.stack.as_slice().len() - 1);
@@ -281,15 +283,17 @@ impl Beside {
     }
 
     /// The places in the log of the discards that Frigates made: the last of their player's, as the cut
-    /// comes once the play has resolved, or the first when the step's own choice ended the picks.
-    fn cuts(&mut self, log: &[Entry]) -> Vec<usize> {
+    /// comes once the play has resolved, or the first when the step's own choice ended the picks. `asks`: whom one asks for the next pick,
+    /// so that those since are not moved yet.
+    fn cuts(&mut self, log: &[Entry], asks: Option<Player>) -> Vec<usize> {
         self.cut = [0; Player::COUNT];
         let mut cuts = Vec::new();
         for p in [Player::P0, Player::P1] {
             let left = &mut self.cutting[p.index()];
             let its = |n: u16, e: &Entry| matches!(*e, Entry::Moved { player, verb: Verb::DiscardTogether, count, .. } if player == p && count <= n);
             let first = self.cut_first.then(|| log.iter().position(|e| its(*left, e))).flatten();
-            for i in first.into_iter().chain((0..log.len()).rev().filter(|&i| Some(i) != first)) {
+            let last = (0..log.len()).rev().filter(|&i| Some(i) != first && asks != Some(p));
+            for i in first.into_iter().chain(last) {
                 if let Entry::Moved { count, .. } = log[i] {
                     if *left > 0 && its(*left, &log[i]) {
                         *left -= count;
@@ -345,7 +349,8 @@ impl Beside {
         }
         let ended = s.turn.number != before.turn.number;
         let begins = if ended { log.len() - of_latest } else { log.len() };
-        let cuts = self.cuts(log);
+        let asks = s.decision().filter(|d| d.kind.asker == Asker::Card(id::FRIGATE)).map(|d| d.subject);
+        let cuts = self.cuts(log, asks);
         // The -1 Card token takes the one card of a player's first draw.
         for p in [Player::P0, Player::P1].into_iter().filter(|&p| before.has_minus_card(p)) {
             if let Some(i) = self.drawing.iter().position(|d| d.1 == p) {
@@ -362,18 +367,21 @@ impl Beside {
                     self.picks.retain(|p| p.card != *fate);
                     // A Boon comes while nothing else resolves; a Hex can come of a card another gained.
                     if info(*fate).types.has(Types::BOON) {
-                        self.close(s, false)?;
+                        self.close((before, s), false)?;
                     }
                     // The -1 Card token takes a card of the gift's draw.
                     let lost = 1 - super::cards_due(before, *player, &log[..i], 1);
                     self.received(*player, *fate, lost);
                     self.causes[i] = Some(*fate);
                 }
-                Entry::Played { .. } | Entry::Bought { .. } | Entry::Moved { verb: Verb::Cleanup, .. } => {
+                // Procession trashes a card when its plays are over, all they set off included.
+                Entry::Played { .. }
+                | Entry::Bought { .. }
+                | Entry::Moved { verb: Verb::Cleanup | Verb::TrashThis, .. } => {
                     if let Entry::Played { card, .. } = e {
                         self.picks.retain(|p| p.trash || p.card != *card);
                     }
-                    self.close(s, false)?;
+                    self.close((before, s), false)?;
                 }
                 Entry::Moved { player, count, .. } if cuts.contains(&i) => {
                     self.causes[i] = Some(id::FRIGATE);
@@ -418,7 +426,7 @@ impl Beside {
         }
         let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
         if ended || matches!(asks, None | Some((Asker::Turn(_), 0))) {
-            self.close(s, !ended && s.result.is_none())?;
+            self.close((before, s), !ended && s.result.is_none())?;
         }
         // The Action comes once the card picked has resolved.
         let action = Frame::Engine(EngineFrame::Step(Step::Counter(Counter::Actions(1))));
@@ -664,13 +672,17 @@ impl Beside {
 
     /// Nothing open can move any more. `quiet`: nothing has moved since but what the log shows, so
     /// a player with cards to draw had them.
-    fn close(&mut self, s: &State, quiet: bool) -> Result<(), String> {
+    fn close(&mut self, (before, s): (&State, &State), quiet: bool) -> Result<(), String> {
         self.windows.clear();
         for o in std::mem::take(&mut self.open) {
             let missing = o.to_come.iter().find(|m| {
                 let there = match m.card {
                     Some(c) => s.slot_of(c).is_some_and(|k| s.count(Loc::Supply, k) > 0),
-                    None => quiet && s.size(Loc::Deck(o.player)) + s.size(Loc::Discard(o.player)) > 0,
+                    // A gain of the step can bring the first card to draw after the draw found none.
+                    None => {
+                        let pile = |s: &State| s.size(Loc::Deck(o.player)) + s.size(Loc::Discard(o.player));
+                        quiet && pile(before) > 0 && pile(s) > 0
+                    }
                 };
                 m.required && there
             });
