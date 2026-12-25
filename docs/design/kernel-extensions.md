@@ -61,7 +61,22 @@
 
 テスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が全部の項の最大を足して出す天井は 488 で、上の王国より小さい。廃棄と獲得の項をテストが選んだ王国から取るので、天井になっていない。そのためテストは上の3つの王国も持ち、どれも上限に収まることを確かめる（`cargo test --release --lib no_legal_kingdom_of_the_accepted -- --nocapture`）。
 
-Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる。`moved_bound` が、廃棄で札を得る札と Rats の1枚ごとに段を数えるからである。上の3つの王国の1山を Watchtower に替えた最大は、順に 678、762、1,107 である。Watchtower を残した局所探索（使い捨てのテスト）の最大は、Sewers ありで 1,527、Sewers なしで 746 である。超える王国は準備が拒む（`SetupError::Capacity`）。無作為に引いた Watchtower と Sewers の王国 100,000 個では超えるものがなく、最大は 634 だった（使い捨てのテスト。Inheritance も持つ 100,000 個では 553）。上の3つの王国は、Watchtower がないので、この段を持たない。
+Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる。`moved_bound` が、廃棄で札を得る札の1枚ごとに段を数えるからである。Market Square は、廃棄された Rats が1枚、Cultist が3枚引くので、手札に戻ってまた働く。1回ごとに Gold を1枚得るので、段は Gold の枚数の 30 までである（`Kingdom::squares`）。上の3つの王国の1山を Watchtower に替えた最大は、順に 678、762、1,107 である。Watchtower を残した局所探索（使い捨てのテスト）の最大は、Sewers ありで 1,202 である。Sewers なしでは 746 だった（Market Square の数え方を改める前の版）。超える王国は準備が拒む（`SetupError::Capacity`）。無作為に引いた Watchtower と Sewers の王国 100,000 個では超えるものがなく、最大は 634 だった（使い捨てのテスト。Inheritance も持つ 100,000 個では 553）。上の3つの王国は、Watchtower がないので、この段を持たない。
+
+Growth のある王国は、Priest がなければ、見つけた限りどれも収まる。Priest は廃棄の窓1つに `Marks` を1フレーム足し、Watchtower と Sewers が廃棄を重ねる鎖の1段ごとに効くので、Sewers もある王国は `STACK_CAP`（800）を超えうる。局所探索（使い捨てのテスト。受け入れる王国カードの全部から1山ずつ替え、Trait は Cheap と Reckless の7通りを試す）で見つけた最大は次のとおりである。真の最大の下限なので、証明ではない。
+
+| Growth と一緒にあるもの | 見つけた最大の `stack_bound` |
+|---|---|
+| なし | 675 |
+| Sewers | 803 |
+| Sewers、Tomb、Vassal を置いた Way of the Mouse | 847 |
+| 上の行と Inheritance | 889 |
+| 上の行と Travelling Fair | 922 |
+| Sewers、Way of the Seal、Travelling Fair | 832 |
+| Sewers、Circle of Witches。Poet、Underling、Priest、Cultist、Dame Anna を固定 | 626 |
+| 上の行と、Vassal を置いた Way of the Mouse、Inheritance | 783 |
+
+800 を超える王国は準備が拒む（`SetupError::Capacity`）。どれも Watchtower、Market Square、Rats か Cultist、Priest、Hunting Grounds、Squire、Catacombs と Growth、Sewers を一緒に持つ。テスト `the_largest_bounds_found_with_growth` が、収まる王国と超える王国の Trait なしの値を持つ。無作為に引いた 20,000 個では、拒む王国はない（Growth、Sewers、Poet、Watchtower、Market Square、Cultist、Priest を必ず入れた 20,000 個でも同じで、最大は 636）。数え方の根拠は `Kingdom::growth_bound` の説明にある。手札と山札を並べ、あとは合法な選択だけで積みを深くした鎖（テスト `market_squares_drawn_back_stay_within_the_stack_bound`）は、最も深いもので、上限 496 の王国の 316 フレームである。
 
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
@@ -179,7 +194,23 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### R 持ち主のあるランドスケープ
 
-- Project は、人ごとのビット（ランドスケープの番号）で持ち、窓は `Live::Table` に「持ち主だけ」を足した `Live::Owned` で聞く。Ally は両者の `Live::Table` で、Favor を払える時だけ候補になる。札を使う単位が書くのは、`WANTS` で `State::favors` を読むことと、始めの手順の `Plan::spend_favors` である（engine-architecture.md の「Ally と Favor の単位」）。Prophecy は、Sun が 0 になった後だけ候補になる。どれも表に写さない。
+- Project は、人ごとのビット（ランドスケープの番号）で持ち、窓は `Live::Table` に「持ち主だけ」を足した `Live::Owned` で聞く。Ally は両者の `Live::Table` で、Favor を払える時だけ候補になる。札を使う単位が書くのは、`WANTS` で `State::favors` を読むことと、始めの手順の `Plan::spend_favors` である（engine-architecture.md の「Ally と Favor の単位」）。Prophecy は、最後の Sun を取った時に聞き手のビットが立ち、その時に開いている窓には並ばない（`turn::come_true`、Q-0229、Q-0620）。取った時に働く分は `Behavior::LAST_SUN` に書く。どれも表に写さない。
+- `turn::come_true` が印を付けるのは、開いている窓だけである。一度に動いた札の、まだ開いていない窓（`EngineFrame::WindowEach`）には付けない。廃棄か捨てを聞く Prophecy を足す時は、そこにも付ける。下の表の Prophecy に、廃棄か捨てを聞くものはない。
+- まだ動かない Prophecy に要る動詞:
+
+  | Prophecy | 要るもの |
+  |---|---|
+  | Bureaucracy | 今の動詞で足りる。獲得の窓で、値段が 0 でない札なら Copper を獲得する |
+  | Sickness | 今の動詞で足りる。ターンの始めの窓で、Curse の獲得か 3 枚の捨てを選ぶ |
+  | Progress | 今の動詞で足りる。獲得の窓の `take_moved` で山札の上に置く |
+  | Good Harvest | 今の動詞で足りる。`When::Played` の窓は使用の指示より先に開き、そのターンの種類ごとの使用の数（`played_this_turn`）が最初の1回を見分ける |
+  | Panic | 使用の窓の +2 Buys は今の動詞で足りる。場から捨てる Treasure を元の山に戻す手順がない（`Plan::to_pile` が戻すのは、使った札自身だけである）（X） |
+  | Approaching Army | 準備で加える Attack の山（X）。Attack の使用が終わった後の窓は `When::ActionResolved` で足りる |
+  | Biding Time、Rapid Expansion | 次の自分のターンまで脇に置く群。Rapid Expansion は、その群の札の使用も要る（Z） |
+  | Divine Wind | `LAST_SUN` の中で Supply の山を入れ替える手順。種類の表と容量の確認が対局の途中で変わる |
+  | Enlightenment、Flourishing Trade | 種別と値段の読みが、Prophecy が働いているかを見る項（C）。Flourishing Trade は Action を Buy の代わりに使うことも要る |
+  | Harsh Winter | 山の上の Debt（B） |
+
 - Artifact は持ち主の番号で、`Live::Held` を State と同じ形で使う。
 - 問い: Q-0200、Q-0203、Q-0214、Q-0215、Q-0225、Q-0229。
 - 観測は公開の欄だけである。行のランドスケープの欄に、持ち主とトークンを足す。

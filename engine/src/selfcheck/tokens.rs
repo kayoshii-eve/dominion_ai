@@ -23,11 +23,13 @@ use crate::zones::Loc;
 use super::{coffers, has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 55] = [
+const DRAWS_ONE: [CardId; 57] = [
     id::PLAZA,
     id::SIR_BAILEY,
     id::RUINED_LIBRARY,
     id::UNDERLING,
+    id::POET,
+    id::RUSTIC_VILLAGE,
     id::SETTLERS,
     id::BUSTLING_VILLAGE,
     id::PATRICIAN,

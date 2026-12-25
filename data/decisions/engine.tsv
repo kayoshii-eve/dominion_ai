@@ -438,3 +438,7 @@ Way of the Seal	2	step:Put
 Travelling Fair	1	step:Put		
 Tiara	1	step:Put		
 Tiara	2	step:Choose		
+Growth	1	step:Cheaper		
+Kind Emperor	1	step:GainAction		
+Kind Emperor	2	step:GainAction		
+Rustic Village	1	step:Offer,step:DiscardTwo		

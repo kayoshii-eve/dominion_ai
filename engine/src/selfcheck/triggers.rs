@@ -367,7 +367,8 @@ fn offered_again(s: &State, i: usize, p: Player) -> Option<String> {
 
 /// What is wrong with the answer of `p` that chose the Reaction `REACTIONS[i]`: its discard, then
 /// at once as many of the cards it brings as the pile has, and no more unless another gain waited.
-/// `causes` tells the Gold of a Sir Vander, whose trash the Reaction answers, from the Reaction's.
+/// `causes` tells the Gold of a Sir Vander, whose trash the Reaction answers, and what Growth brings from
+/// the Reaction's.
 fn reacted(
     before: &State,
     s: &State,
@@ -385,6 +386,8 @@ fn reacted(
     // What a possessed player would gain goes to the possessor.
     let gainer = if p == before.turn.player { before.turn.controller } else { p };
     let its = |e: &Entry| of(e, Verb::Gain, brings) && matches!(e, Entry::Moved { player, .. } if *player == gainer);
+    // Growth brings a card of its own for each, before the next.
+    let rest = rest.filter(|(_, &by)| by != Some(id::GROWTH));
     let brought = rest.take_while(|(e, _)| its(e)).filter(|(_, &by)| by != Some(id::SIR_VANDER)).count();
     let due = before.slot_of(brings).map_or(0, |k| usize::from(before.count(Loc::Supply, k))).min(n);
     // The window of the first gain can ask before the next.

@@ -343,8 +343,10 @@ impl AlliesRecord {
                 _ => {}
             }
         }
-        // While a window or the Way choice comes first, nothing is revealed yet.
+        // While a window or the Way choice comes first, nothing is revealed yet. A question of the next turn
+        // is not such a one.
         let waits = self.hunt.as_ref().is_some_and(|h| h.1.is_empty())
+            && s.turn.number == before.turn.number
             && s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step > 0);
         let asks = s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::HUNTER));
         // A card it discarded asks before it takes the others.

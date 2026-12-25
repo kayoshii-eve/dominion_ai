@@ -5,7 +5,7 @@
 //! such a move. What has no cause is an instruction of the card in play.
 //!
 //! The moves and counters of the Boons and Hexes received, what a card they trash or gain does, the
-//! Gold a Market Square, a Tunnel or a gained Skulk brings, and Conclave's Action are taken out of
+//! Gold a Market Square, a Tunnel or a gained Skulk brings, and the Actions of Conclave and Great Leader are taken out of
 //! the log the other records read, and added here (`docs/rules/cards/nocturne.md`). The rest stays
 //! in it: a record that counts a hand, a pile or a run of gains asks here what caused each.
 //! Forum's Buy, which its own gain brings beside whatever gained it, is counted here too.
@@ -47,6 +47,9 @@ const fn draw(n: u16) -> Moves {
 }
 
 const ANY_NUMBER: u16 = u16::MAX;
+
+/// The Prophecies that let a player gain a card: Growth to the discard pile, Kind Emperor to the hand.
+const PROPHECIES: [CardId; 2] = [id::GROWTH, id::KIND_EMPEROR];
 
 /// The moves of each Boon and Hex that takes a card out of or into a hand, a deck, a discard pile
 /// or the trash. The others show or shuffle cards, or move them between deck and discard pile.
@@ -126,13 +129,12 @@ struct Pick {
     turn: u16,
 }
 
-/// Whether `by` gains or trashes `cards` without a question that names them. Every other gain and
-/// trash of an effect that can move any card answers one.
-fn unasked(by: CardId, verb: Verb, cards: &[CardId]) -> bool {
-    let all = |of: &[CardId]| cards.iter().all(|c| of.contains(c));
+/// Whether `by` makes such a move of any card without a question. Every gain and every other trash of an
+/// effect that can move any card answers one: Hunting Grounds and Sprawling Castle gain nothing before
+/// their mode is chosen, which names the card.
+fn unasked(by: CardId, verb: Verb) -> bool {
     match (verb, by) {
         (Verb::Trash, _) => by == id::WAR,
-        (Verb::Gain, id::HUNTING_GROUNDS | id::SPRAWLING_CASTLE) => all(&[id::DUCHY, id::ESTATE]),
         (Verb::Gain, _) => false,
         _ => true,
     }
@@ -164,6 +166,8 @@ pub(super) struct Beside {
     /// The cause of each act of the step's log, in its order: the card whose question named the card
     /// moved, or whose trigger, Boon or Hex moved it. `None`: an instruction of the card in play.
     pub(super) causes: Vec<Option<CardId>>,
+    /// The same for the log without the moves taken out of it, which `read` gives back.
+    pub(super) rest_causes: Vec<Option<CardId>>,
     /// The Hexes still being followed when each act of the log came, a bit each: a card Locusts gains
     /// can bring the next Hex.
     pub(super) under: Vec<u16>,
@@ -189,7 +193,10 @@ pub(super) struct Beside {
     conclaves: Vec<usize>,
     /// How many of them waited on the stack before the step, and wait on it after it.
     pub(super) waiting: (u8, u8),
-    /// Conclave's Actions that came in the step.
+    /// Great Leader's Actions of the step's answers: the turn of each, one for each time it was picked in
+    /// a window.
+    leads: Vec<u16>,
+    /// The Actions of Conclave and of Great Leader that came in the step.
     pub(super) landed: u8,
     /// The Buys of Forum that came in the step to the turn's player, in a turn that went on.
     pub(super) landed_buys: u8,
@@ -207,6 +214,7 @@ impl Beside {
             return;
         }
         self.picks.clear();
+        self.leads.clear();
         self.picked(d, c, s.turn.number);
         // The answer moves the card the window is about, from where it was gained to.
         let about = |by, verb| {
@@ -253,6 +261,9 @@ impl Beside {
 
     /// A choice of the step, the run loop's own too, made in turn `turn`.
     pub(super) fn picked(&mut self, d: Decision, c: Choice, turn: u16) {
+        if let (Asker::Turn(_), 1, Choice::Card(id::GREAT_LEADER)) = (d.kind.asker, d.kind.step, c) {
+            self.leads.push(turn);
+        }
         if let (Asker::Card(by), Choice::Card(card)) = (d.kind.asker, c) {
             let trash = super::TRASHING.contains(&(by, d.kind.step));
             self.picks.push(Pick { by, card, trash, turn });
@@ -276,6 +287,8 @@ impl Beside {
         log: &[Entry],
         of_latest: usize,
     ) -> Result<Option<(Vec<Entry>, usize)>, String> {
+        // Where something is wrong, the whole log is the rest.
+        self.rest_causes = vec![None; log.len()];
         if let Some(wrong) = self.unended.take() {
             return Err(wrong);
         }
@@ -361,9 +374,12 @@ impl Beside {
         let had = self.conclaves.iter().filter(|&&at| before.stack.as_slice().get(at) == Some(&action)).count();
         self.conclaves.retain(|&at| s.stack.as_slice().get(at) == Some(&action));
         self.waiting = (had as u8, self.conclaves.len() as u8);
-        self.landed = (waited - self.conclaves.len()) as u8;
+        let leads = std::mem::take(&mut self.leads);
+        let leads = leads.iter().filter(|&&turn| turn == before.turn.number).count();
+        self.landed = (waited - self.conclaves.len() + leads) as u8;
         self.added[before.turn.player.index()].actions += i64::from(self.landed);
         self.forum(before, s, log, begins);
+        self.rest_causes = (0..log.len()).filter(|i| !taken.contains(i)).map(|i| self.causes[i]).collect();
         let mut at = 0..;
         let mut rest = || log.iter().filter(|_| !taken.contains(&at.next().expect("endless"))).cloned().collect();
         let own = begins - taken.iter().filter(|&&i| i < begins).count();
@@ -469,7 +485,7 @@ impl Beside {
         let trashes = matches!(verb, Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether | Verb::TrashThis);
         // The latest effect makes a move no question names before anything a later question does.
         let at_once = |o: &Open| {
-            let next = |m: &&Moves| fits(m) && (m.card.is_some() || unasked(o.by, verb, cards));
+            let next = |m: &&Moves| fits(m) && (m.card.is_some() || unasked(o.by, verb));
             owner(o) == player && o.to_come.first().filter(next).is_some()
         };
         let asked = (verb == Verb::Gain || trashes) && !self.open.last().is_some_and(at_once);
@@ -479,7 +495,7 @@ impl Beside {
         let named = asked.then(|| self.picks.iter().position(its)).flatten();
         let pick = named.map(|i| self.picks.remove(i).by);
         let found = self.open.iter().enumerate().rev().find_map(|(i, o)| {
-            let its = |m: &Moves| fits(m) && (pick.is_some() || m.card.is_some() || unasked(o.by, verb, cards));
+            let its = |m: &Moves| fits(m) && (pick.is_some() || m.card.is_some() || unasked(o.by, verb));
             let at = o.to_come.iter().position(its).filter(|_| owner(o) == player)?;
             pick.is_none_or(|by| by == o.by).then_some((i, at))
         });
@@ -489,7 +505,10 @@ impl Beside {
         }
         let shown = verb == Verb::Reveal && cards == [id::WATCHTOWER];
         let by = found.map(|(i, _)| self.open[i].by).or(pick).or(shown.then_some(id::WATCHTOWER));
-        let (taken, mut of_trash) = found.map_or((false, false), |(i, _)| (self.open[i].taken, self.open[i].of_trash));
+        // The gain of a Prophecy is one move, which its answer names: nothing is open for it.
+        let prophecy = found.is_none() && by.is_some_and(|by| PROPHECIES.contains(&by));
+        let (taken, mut of_trash) =
+            found.map_or((prophecy, false), |(i, _)| (self.open[i].taken, self.open[i].of_trash));
         let under = match (found, by) {
             (Some((i, _)), _) => self.open[i].under | hex_bit(self.open[i].by),
             // Sewers answers the trash before it; any other card acts in the windows of its own gain or
@@ -542,6 +561,11 @@ impl Beside {
             }
             place
         });
+        if prophecy {
+            let hand = i64::from(by == Some(id::KIND_EMPEROR) || cards == [id::DEN_OF_SIN]);
+            self.add(player, None, Added { hand, left: 1 - hand, ..Added::default() });
+            self.gained.extend_from_slice(cards);
+        }
         if verb == Verb::Gain {
             self.gains.extend(cards.iter().map(|&c| (c, by)));
             if of_trash && !taken {

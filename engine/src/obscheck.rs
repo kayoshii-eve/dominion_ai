@@ -1356,10 +1356,10 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
 
 /// The cards whose instructions show everybody the top cards of a deck and leave them there, and
 /// how many (Dominion-Nocturne-Rules p.9, Seaside2nd p.5, Dominion-Adventures-Rules p.13, Empires
-/// rulebook p.8 as later changed, CornucopiaGuilds-2024 p.4, p.6, `docs/rules/cards/intrigue.md`; Hunter: `docs/rules/cards/allies.md`). Written from the rules, not read
+/// rulebook p.8 as later changed, CornucopiaGuilds-2024 p.4, p.6, `docs/rules/cards/intrigue.md`; Hunter: `docs/rules/cards/allies.md`; Poet: `docs/rules/cards/rising_sun.md`). Written from the rules, not read
 /// from the card files: a card that shows what it should only look at, or shows more, does so in the
 /// steps and in the log alike, and this list is what tells it from a card that may.
-const REVEALS_IN_PLACE: [(CardId, u8); 14] = [
+const REVEALS_IN_PLACE: [(CardId, u8); 15] = [
     (id::PATRICIAN, 1),
     (id::WILL_O_WISP, 1),
     (id::SEA_CHART, 1),
@@ -1374,6 +1374,7 @@ const REVEALS_IN_PLACE: [(CardId, u8); 14] = [
     (id::HUNTING_PARTY, 1),
     (id::HUNTER, 3),
     (id::SEER, 3),
+    (id::POET, 1),
 ];
 
 /// The cards that discard several cards at once and show each of them: Quest, Shepherd, Opulent
@@ -1526,6 +1527,10 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     if let Step::ReceiveHex { hex: Some(hex), .. } = st {
                         by = Some(hex.id());
                     }
+                    // The rest of an Omen runs after the card the last Sun brings, with its questions and
+                    // its Hexes: the reveal is then the Omen's, whose own frame waits under it for the card.
+                    let of_omen = s.stack.last().and_then(|f| f.card()).filter(|&c| info(c).types.has(Types::OMEN));
+                    let by = if matches!(st, Step::RevealInPlace { .. }) { of_omen.or(by) } else { by };
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
                     let e = shown_by(st, &before, s).filter(|_| may_show(st, by, &before));
@@ -2914,6 +2919,72 @@ mod tests {
 
     const PAIRS: u64 = 500;
     const COMPARED: u64 = 40_000;
+
+    /// The card the last Sun brings comes in the middle of a Poet, with the questions and the Hexes of
+    /// its gain: the reveal after them is the Poet's, however it is played. One that Kind Emperor or a
+    /// Rustic Village made is nobody's.
+    #[test]
+    fn the_reveal_after_the_last_sun_s_card_is_the_omen_s() {
+        use crate::selfcheck::kit::{card, Game, P0, P1};
+        let reveal = Frame::Engine(EngineFrame::Step(Step::RevealInPlace { player: P0, n: 1 }));
+        let revealed = |mut g: Game, answers: &[CardId], viewer: Player| -> Vec<Counts> {
+            let mut shown = Vec::new();
+            for &c in answers {
+                shown.extend(step_seen(&mut g.s, card(c), &mut g.rng, viewer).expect("a legal answer"));
+            }
+            shown.iter().filter(|e| e.verb == IN_PLACE).map(|e| e.cards).collect()
+        };
+        let top = [id::COPPER, id::GOLD, id::GOLD, id::GOLD, id::GOLD, id::GOLD];
+        // Kind Emperor's question, with `suns` left before `plays`.
+        let asked = |suns: u8, omen: CardId, plays: &[CardId]| {
+            let piles = [
+                omen.name(),
+                "Village",
+                "Border Village",
+                "Cursed Village",
+                "Throne Room",
+                "Royal Carriage",
+                "Overlord",
+            ];
+            let k = crate::setup::Kingdom::from_names(&piles, &["Kind Emperor"]).expect("cards the loop runs");
+            let mut g = Game::of(k, Rules::default(), 17);
+            let hand = if plays[0] == omen { vec![omen] } else { vec![plays[0], omen] };
+            g.arrange(P0, &hand, &top, &[], &[]);
+            if plays.contains(&id::ROYAL_CARRIAGE) {
+                g.to_mat(P0, id::ROYAL_CARRIAGE);
+            }
+            g.set_hexes(&[id::MISERY]);
+            g.action_phase();
+            g.set_sun(suns);
+            plays.iter().for_each(|&c| g.step(card(c)));
+            assert_eq!(g.asks().map(|a| a.1), Some(Asker::Card(id::KIND_EMPEROR)), "{plays:?}");
+            g
+        };
+        let poet = id::POET;
+        for viewer in [P0, P1] {
+            let g = asked(1, poet, &[poet]);
+            let gold = vec![one(g.slot(id::GOLD))];
+            for answers in [&[id::VILLAGE][..], &[id::BORDER_VILLAGE, id::SILVER], &[id::CURSED_VILLAGE]] {
+                assert_eq!(revealed(g, answers, viewer), gold, "{answers:?}");
+            }
+            for (suns, plays) in [
+                (1, [id::THRONE_ROOM, poet]),
+                (2, [id::THRONE_ROOM, poet]),
+                (2, [poet, id::ROYAL_CARRIAGE]),
+                (1, [id::OVERLORD, poet]),
+            ] {
+                // The second Poet of a Throne Room whose first took the last Sun is in the step too.
+                let times = if suns == 1 && plays[0] == id::THRONE_ROOM { 2 } else { 1 };
+                let seen = revealed(asked(suns, poet, &plays), &[id::VILLAGE], viewer);
+                assert_eq!(seen, gold.repeat(times), "{plays:?}");
+            }
+            let mut wrong = asked(1, id::RUSTIC_VILLAGE, &[id::RUSTIC_VILLAGE]);
+            let ask = wrong.s.stack.pop().expect("the Emperor asks");
+            wrong.s.stack.push(reveal);
+            wrong.s.stack.push(ask);
+            assert_eq!(revealed(wrong, &[id::VILLAGE], viewer), []);
+        }
+    }
 
     /// Only the cards of `DISCARDS_FACE_UP` may show the cards they discard at once.
     #[test]

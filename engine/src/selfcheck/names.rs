@@ -71,7 +71,8 @@ impl NameRecord {
 
     /// The first difference between what the log of the step to `s` shows and what the plays in
     /// it should have done, save the one at `other` (`replaced`). A kingdom with a Way is not read: the
-    /// Way's choice stands between a play and its instructions. `asks`: for each question of a Shop in the step, how many of the
+    /// Way's choice stands between a play and its instructions. `causes`: the cause of each entry of the
+    /// log (`Beside::rest_causes`). `asks`: for each question of a Shop in the step, how many of the
     /// step's plays came before it.
     pub(super) fn differs(
         &mut self,
@@ -79,6 +80,7 @@ impl NameRecord {
         s: &State,
         d: Decision,
         (log, other): (&[Entry], Option<usize>),
+        causes: &[Option<CardId>],
         asks: &[u16],
     ) -> Option<String> {
         let drew_up = std::mem::take(&mut self.drew_up);
@@ -121,7 +123,8 @@ impl NameRecord {
                         curses[player.index()] += count;
                         first[player.index()] = first[player.index()].min(i);
                     }
-                    if attacked && *verb == Verb::Draw {
+                    // A draw with a cause of its own is that card's: a Lost City's, gained for the Gold.
+                    if attacked && *verb == Verb::Draw && causes[i].is_none() {
                         drew[player.index()] += count;
                     }
                 }
@@ -323,7 +326,7 @@ mod tests {
             let shown = moved(Verb::RevealHand, &[id::COPPER, id::COPPER]);
             let log = [play, shown, moved(Verb::Draw, &[]), moved(Verb::Draw, &[])];
             let mut record = NameRecord { drew_up: true, ..NameRecord::default() };
-            assert_eq!(record.differs(&g.s, &g.s, d, (&log, None), &[]).is_none(), silent, "{held}");
+            assert_eq!(record.differs(&g.s, &g.s, d, (&log, None), &[None; 4], &[]).is_none(), silent, "{held}");
         }
     }
 
@@ -367,7 +370,7 @@ mod tests {
         let d = g.s.decision().expect("a decision");
         let says = |log: &[Entry]| {
             let mut r = NameRecord { turn: g.s.turn.number, ..NameRecord::default() };
-            r.differs(&g.s, &g.s, d, (log, None), &[]).unwrap_or_default()
+            r.differs(&g.s, &g.s, d, (log, None), &vec![None; log.len()], &[]).unwrap_or_default()
         };
         let play = |card| Entry::Played { player: P0, card, how: crate::view::Play::Entered };
         let moved = |player, verb, cards: &[CardId]| {
@@ -386,8 +389,17 @@ mod tests {
         assert!(says(&[play(id::HUNTING_PARTY), shown, take(id::COPPER)]).contains("Hunting Party, with"));
         let curse = moved(P1, Verb::Gain, &[id::CURSE]);
         let owed = moved(P1, Verb::Draw, &[id::COPPER]);
-        assert_eq!(says(&[play(id::SOOTHSAYER), curse.clone(), owed]), "");
-        assert!(says(&[play(id::SOOTHSAYER), curse]).contains("drew 1 fewer"));
+        assert_eq!(says(&[play(id::SOOTHSAYER), curse.clone(), owed.clone()]), "");
+        assert!(says(&[play(id::SOOTHSAYER), curse.clone()]).contains("drew 1 fewer"));
+        // The draw of a Lost City gained for the Gold is not its own.
+        let log = [play(id::SOOTHSAYER), owed.clone(), curse, owed.clone()];
+        let caused = |causes: [Option<CardId>; 4]| {
+            let mut r = NameRecord { turn: g.s.turn.number, ..NameRecord::default() };
+            r.differs(&g.s, &g.s, d, (&log, None), &causes, &[]).unwrap_or_default()
+        };
+        assert_eq!(caused([None, Some(id::LOST_CITY), None, None]), "");
+        assert!(caused([None; 4]).contains("drew -1 fewer"));
+        assert!(says(&[play(id::SOOTHSAYER), owed]).contains("drew -1 fewer"));
 
         assert_eq!([4, 5, 9, 10].map(fairgrounds), [0, 2, 2, 4]);
         let trashes = |c| horn_trashes(id::HORN_OF_PLENTY, 0, c);

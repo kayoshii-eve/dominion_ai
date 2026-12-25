@@ -568,7 +568,7 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 26] = [
+const NO_FIELD: [(CardId, &str); 28] = [
     (id::ENCHANTRESS, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::LIGHTHOUSE, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::SWAMP_HAG, "encoding version 8 has no field for the effects that last until a player's next turn"),
@@ -589,6 +589,8 @@ const NO_FIELD: [(CardId, &str); 26] = [
     (id::WATCHTOWER, WINDOW_CARD),
     (id::TUNNEL, WINDOW_CARD),
     (id::DEN_OF_SIN, WINDOW_CARD),
+    (id::RUSTIC_VILLAGE, "encoding version 8 has no field for the Suns left on the Prophecy"),
+    (id::POET, "encoding version 8 has no field for the Suns left on the Prophecy"),
     (id::TRACKER, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::TIARA, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::PROCESSION, "encoding version 8 has no field for the trash and the gain that wait for a play to end"),
@@ -618,6 +620,7 @@ const LOOTERS: [CardId; 1] = [id::CULTIST];
 /// says what waits below a play of theirs, or which card a Specialist asks about. Crown and Crystal
 /// Ball are refused until rows of a Buy phase with Actions in it are checked.
 /// a card gained that the row does not name. The other Allies are accepted: `favors` holds what pays them.
+/// The Omens are refused, and with them the Prophecies: no field holds the Suns left.
 /// Asceticism is refused: no field holds the number agreed to so far.
 /// Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.

@@ -425,7 +425,7 @@ Vassal は、捨てた後の捨て札の札を使うので、見ている札を�
 - **札が動く順。** カードの文が何枚かを捨てる時は、1つの手順で一度に捨てる（`discard_shown`、`discard_from_top`、`discard_aside`、`discard_selected`）。文がその前に別の札を動かす時は、それを先に計画する。窓は手順の間に開くので、1枚ずつ捨てると、まだ捨てていない札が残った所で Tunnel が尋ね、順を入れ替えると、手札に入るはずの Watchtower がまだない所で尋ねる。
 - **大きさ。** この仕組みで `State` は増えない（`print_sizes`）。
 - **手順と動詞。** `Step::TakeMoved`（`take_moved`: 山札の上、手札、廃棄置き場、待つ効果の群へ。廃棄は廃棄の窓を開く）、`PlayMoved`（`play_moved`）、`RevealMoved`（`reveal_moved`）、`GainFromTrash`（`gain_from_trash`）。札が動かせるかは `Fired::lies` が前もって答える。札自身の獲得先は `Behavior::GAINED_TO`（Den of Sin の手札）。`play_moved`、`gain_from_trash`、`take_moved` の手札と群への行き先は、まだ使うカードがなく、テストの中だけの振る舞いが確かめる。
-- **上限。** `Kingdom::moved_bound` が、Watchtower が窓の中で廃棄して次の廃棄と獲得の窓が開く段と、一度に捨てた札の窓が待つ段を、積みの上限に足す。廃棄で札を得る種類は1段ずつで、Market Square は1枚につき1段で足りる。働いた後の段は Gold の獲得と廃棄だけで、それを聞いて札を引くか捨てる札がなく、使った Market Square が窓の中で手札に戻ることはないからである（テスト `nothing_that_hears_a_gold_draws_or_discards` が、聞く札が増えると落ちる）。Sewers がある時は、段に Sewers の問いと廃棄の窓を足し、廃棄で札を得る札は1枚ごとに1段と、何も得ない最後の1段を数える。Sewers が手札から廃棄した Rats の引きは、使った Market Square を手札に戻せるので、Rats の1枚ごとにも1段を数える（テスト `market_squares_redrawn_through_sewers_and_rats_stay_within_the_stack_bound`）。Watchtower と Cursed Village がある時は、Hex（Locusts と War）が段を最初から起こし直す分を足す。Hex は解決中はどちらの山にもないので、入れ子は `TRASHING_HEXES`（2）までである。その段の間の獲得の能力（Border Village、Farmland、Souk）の深さ（`gain_bound_again`）は、Sewers の輪と、Cheap で重なる Souk の枚数を入れない（どちらも `gain_bound` が1度数える）。Watchtower がない王国には、この段を足さない。そこで Locusts が Cursed Village を得て Hex が入れ子になる分は、`gain_bound` も数えていない（大きな余りのある上限に任せていて、証明はない）。王国 20,000 の最大は、積み、待つ効果の群、1種の `each` の順に、プール 58 で (280, 16, 3)、プール 63 で (272, 12, 3)、プール 64 で (339, 16, 3)、プール 75 で (276, 18, 5)、プール 0 で (371, 14, 3) で（テスト `the_bounds_of_the_listeners_that_act_each_time`）、`STACK_CAP` は 800 である。無作為に引いた王国で拒むものはない。探して作った Watchtower と Sewers の王国には、`STACK_CAP` を超えて準備が拒むものがある（[kernel-extensions.md](kernel-extensions.md)）。
+- **上限。** `Kingdom::moved_bound` が、Watchtower が窓の中で廃棄して次の廃棄と獲得の窓が開く段と、一度に捨てた札の窓が待つ段を、積みの上限に足す。廃棄で札を得る種類は1段ずつで、Market Square は1枚につき1段で足りる。働いた後の段は Gold の獲得と廃棄だけで、それを聞いて札を引くか捨てる札がなく、使った Market Square が窓の中で手札に戻ることはないからである（テスト `nothing_that_hears_a_gold_draws_or_discards` が、聞く札が増えると落ちる）。Sewers がある時は、段に Sewers の問いと廃棄の窓を足し、廃棄で札を得る札は1枚ごとに1段と、何も得ない最後の1段を数える。Sewers が手札から廃棄した Rats と Cultist の引きは、使った Market Square を手札に戻せるので、引く札の1枚ごと（Rats は1枚、Cultist は3枚。`TRASH_DRAWS`）にも1段を数える。Market Square の段は、1回ごとに得る Gold の枚数の 30 を超えない（`Kingdom::squares`、テスト `market_squares_drawn_back_stay_within_the_stack_bound`）。Watchtower と Cursed Village がある時は、Hex（Locusts と War）が段を最初から起こし直す分を足す。Hex は解決中はどちらの山にもないので、入れ子は `TRASHING_HEXES`（2）までである。その段の間の獲得の能力（Border Village、Farmland、Souk）の深さ（`gain_bound_again`）は、Sewers の輪と、Cheap で重なる Souk の枚数を入れない（どちらも `gain_bound` が1度数える）。Watchtower がない王国には、この段を足さない。そこで Locusts が Cursed Village を得て Hex が入れ子になる分は、`gain_bound` も数えていない（大きな余りのある上限に任せていて、証明はない）。王国 20,000 の最大は、積み、待つ効果の群、1種の `each` の順に、プール 58 で (280, 16, 3)、プール 63 で (272, 12, 3)、プール 64 で (339, 16, 3)、プール 75 で (276, 18, 5)、プール 0 で (371, 14, 3) で（テスト `the_bounds_of_the_listeners_that_act_each_time`）、`STACK_CAP` は 800 である。無作為に引いた王国で拒むものはない。探して作った Watchtower と Sewers の王国には、`STACK_CAP` を超えて準備が拒むものがある（[kernel-extensions.md](kernel-extensions.md)）。
 - **速さ。** この仕組みのない main（5ce6fb1）と比べた命令数（`/usr/bin/time -l`、新しい札のない対局）は、`speed play` のプール 26 で +0.58%、プール 46 で +0.64%、プール 58 で +0.71%、`speed state` のプール 58 で +0.09% である。
 - **自己検査。** プール 64（`MOVED_POOL`）はプール 58 と Groom、Watchtower、Den of Sin、Tunnel である。独立の記録（`MovedRecord`、`selfcheck/moved.rs`）は、公開のログと答えから、答え1つが札を1度だけ動かすこと、答えなしに札が動かないことを確かめる。Watchtower を手札に持つ人の獲得は、必ずその直後に Watchtower を尋ね、答えが動かした札については尋ねない。捨てた Tunnel は1度だけ尋ね、シャッフルで山札に入った Tunnel は尋ねない。捨て札に獲得し、シャッフルで山札に入った札についても、Watchtower を尋ねない。
 - **獲得した札を使う札の組。** Tracker、Way of the Seal、Travelling Fair、Tiara は「このターンの獲得した札を山札の上に置いてよい」を1つの宣言（`may_deck!`、`cards/menagerie/way_of_the_seal.rs`）で持ち、`each_time` で立てる。札がまだ獲得した所にある時だけ尋ね、立った数だけ尋ねる（Q-0540）。Ghost Town と Night Watchman は手札に獲得する。プール 75（`MOVED_B_POOL`）は Intrigue のプール 52 にこの6種と Watchtower、Den of Sin、Tunnel、Haggler、Highway、Hoard を足す。記録（`MovedBRecord`、`selfcheck/moved_b.rs`）は、立っている効果の数を公開のログと Way の選択から数え、獲得した札がそれより多く尋ねられないこと、捨て札にある間は少なくもないことを確かめる。獲得した札が手札に入る種類は、自己検査が `GAINED_TO_HAND` に1か所で持つ。`Beside` は、Boon や Hex や廃棄された札の能力が獲得したその札を手札に数え、4種の「置く」を Watchtower の答えと同じに原因として読む。
@@ -1450,7 +1450,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 - 山とプレイヤーのトークン: `Pile::tokens` と `Tokens`。+1 カードなどの山のトークンは `When::Played` で働く。核の変更なし。
 - 交換する Traveller: 場から捨てる時の窓と、交換の手順。核の変更なし。
-- Ally と Prophecy: 窓では `Source::Landscape` で名前を持つ。Ally は両者の `Live::Table` で Favor を払える時だけ、Prophecy は Sun が 0 になった後だけ候補にする。
+- Ally と Prophecy: 窓では `Source::Landscape` で名前を持つ。Ally は両者の `Live::Table` で Favor を払える時だけ、Prophecy は最後の Sun を取った後だけ候補にする。
 - Villager と Coffers: `Tokens` の数。使うのはアクションと財宝の段のモード。核の変更なし。
 - Exile: `Loc::Exile` と `Counts` をプレイヤーごとに。列挙の値を足す。
 - Horse: 非 Supply の山と、山へ戻す手順。核の変更なし。
@@ -1727,9 +1727,22 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Ally: `Live::Table` の任意のトリガーで、`WANTS` が `State::favors` を読み、払える人にだけ並ぶ。1つの窓で1度だけ選べる。何度でも使える Cave Dwellers は、1度選んだ後に自分で「もう1つ払うか」を尋ねる（Q-0490）。払った後に、することがなくてもよい。
 - `When::ActionResolved` は、それを聞く Ally のある対局では、Treasure の使用、置いたまま使った札の使用、Royal Carriage の使い直しの後にも開く。その窓（`About::InPlace`）は Ally だけを出し、酒場マットの札は出さない（`Window::for_an_ally`）。
 - `When::HandCleanup` は、手札を捨てる直前の時点で、それを聞く Ally のある対局だけで開く。`Plan::keep_selected` が印を付けた手札は、`Move::Cleanup` が手札に残す。Possession のターンでは、手札を見て選んだ相手は、残った札を知ったままである。
-- 積みの上限: 使い直しは Ally の窓を下に残すので、使用を聞くランドスケープがある時（`Kingdom::landscape_hears`。窓を開く側の `turn::landscape_hears` と同じ問い）、`Kingdom::under_levels` が Royal Carriage の1枚に1段を足す（テスト `an_ally_that_hears_each_play_adds_a_window_for_each_replay`）。
+- 積みの上限: 使い直しは Ally の窓を下に残すので、使用を聞くランドスケープがある時（`Kingdom::landscape_hears`。窓を開く側の `turn::landscape_hears` と同じ問い）、`Kingdom::under_levels` が Royal Carriage の1枚に1段を足す（テスト `a_landscape_that_hears_each_play_adds_a_window_for_each_replay`）。
 - 自己検査の独立の記録は `selfcheck/favors.rs` で、選択と、各決定が出す選択肢と、ログから、払った Favor が買ったものを1度ずつ確かめる。スタックから読むのは、見ている間デッキの脇にある札の数（`apart`）だけである。払える人に Ally が出ないまま時点が過ぎたことも、4枚のどれについても報告する（`not_offered`）。Favor の数は `TokenRecord` がほかのトークンと一緒に数える。
 - 自己検査のプール 72（`FAVOR_POOL`）: プール 63（`VILLAGE_POOL`）の札、Baker と、この5枚。
+
+## Omen と Prophecy の単位
+
+規則は [cards/rising_sun.md](../rules/cards/rising_sun.md) にある。動く札は Omen の Rustic Village と Poet、Prophecy の Great Leader、Growth、Kind Emperor である。
+
+- 準備: Omen のある対局には Prophecy がちょうど1枚ある。Omen は、何種類かの札でできた山の中の札と、Way of the Mouse の脇の札も数える。足りない時、余る時、2枚ある時は `SetupError::Prophecy` が札の名前で断る。
+- Sun: `Landscapes::sun` の数で、公開である。5 で始まり、`Plan::take_sun`（`Step::TakeSun`）が1つ取る。Omen の `PLAY` の最初の手順なので、使用の指示に従うたびに1つ取る。Reckless の山の Omen は2つ取り、Way を使えば取らない。
+- 最後の Sun: `turn::come_true` が聞き手のビットを立て、取った人のために `Behavior::LAST_SUN` を動かす。その時に開いている窓には Prophecy は並ばない（Q-0229、Q-0620）。その後は、ふつうの `Live::Table` のトリガーとして働く。
+- `When::ActionResolved` の窓は、Ally と同じ問い（`landscape_hears`）で開くので、Great Leader は、置いたまま使った札と使い直しの後にも働く。
+- 積みの上限: Growth は、獲得した Treasure より安い札を獲得させる。`Kingdom::links_from` がその列の長さを値段から数え、`Kingdom::growth_bound` が、列の途中で高い札がまた手に入る所を1つずつ足す。Skulk の Gold、Farmland の獲得、Cursed Village の Hex、廃棄で働く Market Square、Squire、Catacombs がそれに当たる。獲得の窓はどれも別の札のものなので、窓の数は Supply の山の枚数でも抑える。Hex は、入れ子の途中になりうるもの（`LEADING_HEXES` と、Tunnel を捨てさせる Poverty）だけを数え、テスト `the_hexes_that_lead_to_a_gain` が12枚を1枚ずつ確かめる。獲得した時に働く札が増えると、テスト `every_card_that_acts_as_it_is_gained_is_judged_for_growth` が落ちる。
+- 符号化: 版 8 には残りの Sun の欄がないので、`encode::check_setup` は Omen のある対局を拒む。
+- 自己検査の独立の記録は `selfcheck/prophecy.rs` で、選択と公開のログから、取った Sun、Growth の獲得、Great Leader の Action、Kind Emperor の獲得を数える。Sun が残る間に働くこと、働かないこと、2度働くことを報告する。
+- 自己検査のプール 79（`OMEN_POOL`）: プール 72（`FAVOR_POOL`）の札と、この5枚。
 
 ## Dark Ages の単位
 
