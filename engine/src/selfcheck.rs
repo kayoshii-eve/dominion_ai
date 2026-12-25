@@ -49,6 +49,9 @@ mod mats;
 mod names;
 #[path = "selfcheck/nocturne.rs"]
 mod nocturne;
+#[cfg(test)]
+#[path = "selfcheck/omen_scenes.rs"]
+mod omen_scenes;
 #[path = "selfcheck/owned.rs"]
 mod owned;
 #[path = "selfcheck/prophecy.rs"]
@@ -14465,6 +14468,12 @@ pub(crate) mod kit {
         /// Test setup: `p` gains `c` onto the deck, in sight of both.
         pub(crate) fn onto_deck(&mut self, p: Player, c: CardId) {
             self.gain(p, c, GainTo::DeckTop);
+        }
+
+        /// Test setup, as a shuffle can leave it: a `c` of `p`'s discard pile is the top card of the deck.
+        pub(crate) fn from_discard_to_top(&mut self, p: Player, c: CardId) {
+            let k = self.slot(c);
+            assert_eq!(self.mv(p, Move::DiscardToDeck(k)).moved, 1, "the discard pile has a {}", c.name());
         }
 
         /// Test setup: the top `n` positions of `p`'s deck become known to both players.

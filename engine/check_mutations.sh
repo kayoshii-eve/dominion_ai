@@ -3432,14 +3432,23 @@ expect great_leader_hears_a_treasure "test result: FAILED" \
   "edit src/cards/rising_sun/great_leader.rs 's/s\.types_of\(p\.card\(\)\)\.has\(Types::ACTION\)/[Types::ACTION, Types::TREASURE].iter().any(|&t| s.types_of(p.card()).has(t))/'" \
   "the_last_sun_is_taken_by_an_omen_played_in_any_way"
 expect growth_s_bound_forgets_the_skulk "test result: FAILED" \
-  "edit src/setup.rs 's/copies\(id::SKULK\) \* chain\(gold\)/0 * chain(gold)/'" \
+  "edit src/setup.rs 's/times\(with_gold\(id::SKULK, 0\), copies\(id::SKULK\)\)/times(with_gold(id::SKULK, 0), 0 * copies(id::SKULK))/'" \
   "the_bound_holds_the_chains_that_start_anew"
 expect growth_s_bound_forgets_what_a_trash_gains "test result: FAILED" \
-  "edit src/setup.rs 's/gained \+ trashed \+ if times/gained + 0 * trashed + if times/'" \
+  "edit src/setup.rs 's/times\(gains, copies\(c\) \+ again\)/times(gains, 0 * (copies(c) + again))/'" \
   "the_bound_holds_the_chains_that_start_anew"
 expect growth_s_bound_forgets_the_chain "test result: FAILED" \
   "edit src/setup.rs 's/marks \* self\.links_from\(\|_, _\| true\) \+ r\.on_gain/0 * marks + r.on_gain/'" \
-  "growth_s_bound_refuses_only_kingdoms_made_for_it"
+  "no_kingdom_found_with_growth_passes_the_stack_cap"
+expect growth_s_bound_forgets_the_supply "test result: FAILED" \
+  "edit src/setup.rs 's/\.map\(by_chains\)\.sum::<usize>\(\)\.min\(by_supply\)/.map(by_chains).sum::<usize>().max(by_supply)/'" \
+  "no_kingdom_found_with_growth_passes_the_stack_cap"
+expect growth_s_bound_counts_a_hex_too_few "test result: FAILED" \
+  "edit src/setup.rs 's/const LEADING_HEXES: usize = 4;/const LEADING_HEXES: usize = 3;/'" \
+  "the_hexes_that_lead_to_a_gain"
+expect prophecy_record_gives_the_emperor_s_card_to_anyone "test result: FAILED" \
+  "edit src/selfcheck/prophecy.rs 's/if a\.d\.subject != p \|\| /if a.d.subject != p \&\& false \&\& /'" \
+  "the_record_reports_the_last_sun_s_card_given_to_the_other_player"
 expect prophecy_record_gives_an_answer_a_later_treasure "test result: FAILED" \
   "edit src/selfcheck/prophecy.rs 's/given\.peek\(\) == Some\(&\(p, card\)\) &&/false \&\& given.peek() == Some(\&(p, card)) \&\&/'" \
   "a_treasure_gained_after_growth_s_answer_waits_for_its_own"
