@@ -1237,7 +1237,7 @@ expect cartographer_looks_at_three "test result: FAILED" \
   "edit src/cards/hinterlands/cartographer.rs 's/look_top\(me\.owner\(\), 4\)/look_top(me.owner(), 3)/'" \
   "cards::hinterlands::cartographer::"
 expect scrap_record_reads_the_printed_cost "test result: FAILED" \
-  "edit src/selfcheck/menagerie.rs 's/\(Asker::Card\(id::SCRAP\), 0, Choice::Card\(_\)\) => \{/(Asker::Card(id::SCRAP), 0, Choice::Card(card)) => {\n let named = info(card).cost.map(|x| (info(card).types, x));/'" \
+  "edit src/selfcheck/menagerie.rs 's/\(Asker::Card\(id::SCRAP\), 0, Choice::Card\(_\)\) => \{/(Asker::Card(id::SCRAP), 0, Choice::Card(card)) => {\n let named = crate::ids::info(card).cost.map(|x| (crate::ids::info(card).types, x));/'" \
   "a_scrap_after_a_highway_owes_one_pick_less"
 expect turn_counts_blind_to_ways "test result: FAILED" \
   "edit src/selfcheck.rs 's/self\.prices\.see\(s, c\);//'" \
@@ -1295,7 +1295,7 @@ expect moved_record_asks_a_shuffled_inn_for_its_place "test result: FAILED" \
   "edit src/selfcheck/moved.rs 's/&& !shuffled //'" \
   "an_inn_put_on_the_deck_is_shuffled_in_the_same_step"
 expect village_record_reads_the_costs_after_the_turn "test result: FAILED" \
-  "edit src/selfcheck/villages.rs 's/let at = if ended \{ before \} else \{ s \};/let at = s;/'" \
+  "edit src/selfcheck/villages.rs 's/let at = super::prices::priced\(before, s\);/let at = s;/'" \
   "a_border_village_that_costs_nothing_brings_no_card"
 expect a_kept_mining_village_ends_in_no_window "test result: FAILED" \
   "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 10\] = \[/const MOVES_ITSELF: [CardId; 11] = [\n    id::MINING_VILLAGE,/'" \
@@ -2265,6 +2265,12 @@ expect growth_s_chain_forgets_the_quarries "test result: FAILED" \
 expect a_crypt_holds_no_curses "test result: FAILED" \
   "edit src/setup.rs 's/types\.with\(made\(\*c\)\)/types/'" \
   "a_charlatan_s_curses_are_among_the_treasures"
+expect a_step_is_judged_at_the_costs_of_the_next_phase "test result: FAILED" \
+  "edit src/selfcheck/prices.rs 's/ && PriceRecord::buy_phase\(before\) == PriceRecord::buy_phase\(s\)//'" \
+  "a_step_into_the_next_phase_is_judged"
+expect butterfly_reads_the_cost_in_play "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_butterfly.rs 's/s\.cost_of\(self\.returned\)\.plus\(1\)/crate::ids::Cost::coins(5)/'" \
+  "a_peddler_sent_back_is_read_at_its_cost_out_of_play"
 expect the_record_forgets_the_quarries "test result: FAILED" \
   "edit src/selfcheck/prices.rs 's/\(id::QUARRY, \[0, 2\]\)/(id::QUARRY, [0, 0])/'" \
   "selfcheck::prices::"

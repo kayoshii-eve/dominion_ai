@@ -226,9 +226,10 @@ impl ListenerRecord {
         }
         // An effect of Haggler's that let nothing be picked found no cheaper card.
         let cheaper = |b: CardId| {
-            let limit = s.slot_of(b).map(|k| s.cost_of(k)).unwrap_or_default();
+            let at = super::prices::priced(before, s);
+            let limit = s.slot_of(b).map(|k| at.cost_of(k)).unwrap_or_default();
             let mut kinds = s.kinds.slots().filter(|&k| s.in_supply(k) && s.count(Loc::Supply, k) > 0);
-            kinds.any(|k| s.cost_of(k).lt(limit) && !s.types_of(k).has(Types::VICTORY))
+            kinds.any(|k| at.cost_of(k).lt(limit) && !s.types_of(k).has(Types::VICTORY))
         };
         let (n, picks) = (acted[HAGGLER], picked.len() as u64);
         if !over && picks != n && bought.is_some_and(cheaper) {

@@ -273,6 +273,7 @@ impl AlliesRecord {
         if ended {
             return None;
         }
+        let at = super::prices::priced(before, s);
         let cost = |c: CardId| before.slot_of(c).map_or(Cost::default(), |k| before.cost_of(k));
         let types = |c: CardId| before.slot_of(c).map_or(Types::default(), |k| before.types_of(k));
         if let (Some(p), false) = (courier, offered) {
@@ -283,12 +284,12 @@ impl AlliesRecord {
             }
         }
         if let Some(card) = gain {
-            if !piles(s, |k| s.cost_of(k).le(cost(card).plus(2))).is_empty() {
+            if !piles(s, |k| at.cost_of(k).le(cost(card).plus(2))).is_empty() {
                 return Some(format!("Modify gains nothing for {}", card.name()));
             }
         }
         let (_, card) = owed?;
-        let cheaper = piles(s, |k| s.cost_of(k).lt(cost(card)) && s.types_of(k).has(types(card)));
+        let cheaper = piles(s, |k| at.cost_of(k).lt(cost(card)) && s.types_of(k).has(types(card)));
         (!cheaper.is_empty()).then(|| format!("Barbarian gives nothing for {}", card.name()))
     }
 

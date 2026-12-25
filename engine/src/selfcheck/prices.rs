@@ -94,7 +94,7 @@ impl PriceRecord {
         matches!(s.stack.as_slice().first(), Some(Frame::Engine(EngineFrame::Treasures(_) | EngineFrame::Buys(_))))
     }
 
-    fn cost(&self, s: &State, k: Slot, types: Types, cuts: [u16; 2], actions: u16) -> Cost {
+    fn cost(s: &State, k: Slot, types: Types, cuts: [u16; 2], actions: u16) -> Cost {
         let card = s.id(k);
         let printed = info(card).cost.unwrap_or_default();
         let own = if card == id::PEDDLER { 2 * actions } else { 0 };
@@ -106,16 +106,20 @@ impl PriceRecord {
 
     /// The types of each kind and its cost in `s`.
     fn all(&self, s: &State) -> Vec<(Slot, Types, Cost)> {
+        Self::with(s, self.cuts(s), None)
+    }
+
+    /// `all` with these cuts, and without one card of the turn's player's in play, `gone`.
+    fn with(s: &State, cuts: [u16; 2], gone: Option<Slot>) -> Vec<(Slot, Types, Cost)> {
         let p = s.turn.player;
         let types = |k: Slot| tallies::types(s, p, s.id(k));
-        let in_play = |k: Slot| u16::from(s.count(Loc::InPlay(p), k));
+        let in_play = |k: Slot| u16::from(s.count(Loc::InPlay(p), k).saturating_sub((gone == Some(k)).into()));
         let actions = if s.slot_of(id::PEDDLER).is_some() && Self::buy_phase(s) {
             s.kinds.slots().filter(|&k| types(k).has(Types::ACTION)).map(in_play).sum()
         } else {
             0
         };
-        let cuts = self.cuts(s);
-        s.kinds.slots().map(|k| (k, types(k), self.cost(s, k, types(k), cuts, actions))).collect()
+        s.kinds.slots().map(|k| (k, types(k), Self::cost(s, k, types(k), cuts, actions))).collect()
     }
 
     /// What is wrong with the types and costs of `s`, at a decision or at the end of the game, when a
@@ -156,6 +160,24 @@ impl PriceRecord {
             let wrong = has && !want || want && !has && alone(k);
             wrong.then(|| format!("a purchase offers {}: {has}, {want} by the rules", card.name()))
         })
+    }
+}
+
+/// The cost of `k` in `s` once `gone` has left the play area of the turn's player: a Peddler costs more
+/// then.
+pub(super) fn cost_without(s: &State, gone: Slot, k: Slot) -> Cost {
+    let cuts = [s.turn.cheaper.into(), s.turn.cheaper_actions.into()];
+    PriceRecord::with(s, cuts, Some(gone)).into_iter().find(|c| c.0 == k).map_or(Cost::default(), |c| c.2)
+}
+
+/// The state whose costs the end of a step from `before` to `s` is judged by. A step can run on into the
+/// next phase or turn, where a Peddler costs something else and the turn's reductions are gone.
+pub(super) fn priced<'a>(before: &'a State, s: &'a State) -> &'a State {
+    let same = super::turn_goes_on(before, s) && PriceRecord::buy_phase(before) == PriceRecord::buy_phase(s);
+    if same {
+        s
+    } else {
+        before
     }
 }
 
@@ -294,6 +316,40 @@ mod tests {
         assert_eq!(held(&scene(g, &script), Loc::Discard(P1), id::KINGS_COURT), 0, "as turn 2 starts");
         let (_, _, then) = super::super::tests::records_until(g, &script, 3);
         assert_eq!(held(&then.s, Loc::Discard(P1), id::KINGS_COURT), 1);
+    }
+
+    /// A step that ends the Action phase or the Buy phase changes what a Peddler costs, and what the step
+    /// did is judged at the cost it had: no Action cheaper than the Underling a Barbarian trashed, though
+    /// a Peddler is in the Buy phase that follows, and none than a free Peddler bought beside a Haggler,
+    /// though it costs eight in the Night that follows.
+    #[test]
+    fn a_step_into_the_next_phase_is_judged_at_the_costs_of_its_own() {
+        let [village, barbarian] = [id::VILLAGE, id::BARBARIAN].map(card);
+        let mut g = Game::new(&["Barbarian", "Underling", "Peddler", "Village"]);
+        g.arrange(P1, &[], &[id::UNDERLING], &COPPERS, &[]);
+        let g = ready(g, &[id::VILLAGE, id::VILLAGE, id::BARBARIAN], &[]);
+        assert_eq!(held(&scene(g, &[village, village, barbarian]), Loc::Trash, id::UNDERLING), 1);
+
+        let g = Game::new(&["Haggler", "Peddler", "Village", "Crypt"]);
+        let g = ready(g, &[id::VILLAGE, id::VILLAGE, id::VILLAGE, id::HAGGLER, id::CRYPT], &[]);
+        let then = scene(g, &[village, village, village, card(id::HAGGLER), card(id::PEDDLER)]);
+        assert_eq!(held(&then, Loc::Discard(P0), id::PEDDLER), 1);
+    }
+
+    /// A Peddler played in the Buy phase and sent back by Way of the Butterfly is no longer in play when
+    /// the card is gained: it costs six with one other Action there, and brings a Bank, not a card of five.
+    #[test]
+    fn a_peddler_sent_back_is_read_at_its_cost_out_of_play() {
+        let [village, toil, peddler, way] = [id::VILLAGE, id::TOIL, id::PEDDLER, id::WAY_OF_THE_BUTTERFLY].map(card);
+        for (dear, banks) in [("Bank", 1), ("Moat", 0)] {
+            let piles = ["Peddler", "Village", "Laboratory", "Market", dear];
+            let g = Game::traits(&piles, &["Toil", "Way of the Butterfly"], &[]);
+            let mut g = ready(g, &[id::VILLAGE, id::PEDDLER], &[]);
+            g.add_coins(2);
+            let then = scene(g, &[village, STOP, toil, peddler, way, Choice::Mode(0)]);
+            assert_eq!(held(&then, Loc::Discard(P0), id::BANK), banks);
+            assert_eq!(held(&then, Loc::Discard(P0), id::PEDDLER) + held(&then, Loc::Hand(P0), id::PEDDLER), 0);
+        }
     }
 
     /// Curses under the records of what counts, trashes and plays Treasures.

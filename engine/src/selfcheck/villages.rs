@@ -104,8 +104,8 @@ impl VillageRecord {
     }
 
     /// Both picks are required while a card fits. Read once the turn's own decision is back, or the turn
-    /// has ended: none of its windows is open then, whatever the next one asks first. That step took its
-    /// cost cuts along, and can have put cards back on their piles: the costs, and the piles that were
+    /// has ended: none of its windows is open then, whatever the next one asks first. That step, or one
+    /// into the next phase, took its cost cuts along, and can have put cards back on their piles: the costs, and the piles that were
     /// empty, are then those before it.
     fn required(&mut self, before: &State, s: &State) -> Option<String> {
         let ended = !super::turn_goes_on(before, s);
@@ -119,7 +119,7 @@ impl VillageRecord {
             return Some(format!("{souks} Souks gained trashed {trashed} cards"));
         }
         let two_more = self.two_more.take();
-        let at = if ended { before } else { s };
+        let at = super::prices::priced(before, s);
         let pile = |fits: &dyn Fn(Slot) -> bool| {
             let left = |k| s.count(Loc::Supply, k) > 0 && before.count(Loc::Supply, k) > 0;
             let mut kinds = s.kinds.slots().filter(|&k| s.in_supply(k) && left(k));
