@@ -1718,8 +1718,14 @@ expect any_card_that_left_a_deck_explains_any_mark "test result: FAILED" \
   "edit src/obscheck.rs 's/x\.get\(k\) <= y\.get\(k\) \+ lost_y\.get\(k\) && y\.get\(k\) <= x\.get\(k\) \+ lost_x\.get\(k\)/{ let _ = (x.get(k), y.get(k), lost_x, lost_y); true }/'" \
   "a_discard_from_the_deck_that_was_shuffled_away_explains_the_card_that_stayed"
 expect a_mark_of_a_waiting_card_is_its_own_evidence "test result: FAILED" \
-  "edit src/obscheck.rs 's/if p != viewer && x != y && !acts/if false \&\& p != viewer \&\& x != y \&\& !acts/'" \
+  "edit src/obscheck.rs 's/if p != viewer && unlike && !acts/if false \&\& p != viewer \&\& unlike \&\& !acts/'" \
   "a_waiting_card_only_the_marks_show_fails_the_pair"
+expect a_mark_must_stay_when_its_card_left_unseen "test result: FAILED" \
+  "edit src/obscheck.rs 's/in_x > in_y \+ left_y\.saturating_sub\(left_x\) \|\| in_y > in_x \+ left_x\.saturating_sub\(left_y\)/{ let _ = (left_x, left_y); in_x != in_y }/'" \
+  "a_card_that_leaves_a_group_unseen_takes_a_mark_of_its_kind"
+expect a_mark_of_a_waiting_card_goes_with_any_card "test result: FAILED" \
+  "edit src/obscheck.rs 's/in_x > in_y \+ left_y\.saturating_sub\(left_x\)/false/'" \
+  "a_card_that_leaves_a_group_unseen_takes_a_mark_of_its_kind"
 expect a_mark_of_a_waiting_card_tells_the_worlds_apart "test result: FAILED" \
   "edit src/obscheck.rs 's/&& groups\(waiting\) == groups\(&other\.waiting\)/\&\& groups(waiting) == groups(\&other.waiting) \&\& waiting == \&other.waiting/'" \
   "a_waiting_card_only_the_marks_show_fails_the_pair"
@@ -1799,8 +1805,11 @@ expect the_last_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
   "edit src/obscheck.rs 's/ == 1 && !unshown\[player\.index\(\)\];/ == 1 \&\& (!unshown[player.index()] || true);/'" \
   "the_order_of_two_cards_put_back_is_not_read"
 expect a_card_put_back_alone_forgotten_on_the_deck "test result: FAILED" \
-  "edit src/obscheck.rs 's/LOOK \| IN_PLACE \| PUT_BACK \| TOP_TO_DECK => e\.at\.map_or\(Place::Rest, Place::Deck\),/LOOK | IN_PLACE | TOP_TO_DECK => e.at.map_or(Place::Rest, Place::Deck),\n            PUT_BACK => Place::Nowhere,/'" \
+  "edit src/obscheck.rs 's/LOOK \| IN_PLACE \| PUT_BACK \| TOP_TO_DECK \| SHOWN_TO_DECK =>/PUT_BACK => Place::Nowhere,\n            LOOK | IN_PLACE | TOP_TO_DECK | SHOWN_TO_DECK =>/'" \
   "a_card_put_back_alone_that_stays_on_the_deck_is_compared"
+expect a_card_shown_to_the_deck_not_read_there "test result: FAILED" \
+  "edit src/obscheck.rs 's/ \| TOP_TO_DECK \| SHOWN_TO_DECK =>/ | TOP_TO_DECK =>/'" \
+  "a_card_shown_on_its_way_from_the_discard_pile_is_read_on_the_deck"
 expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
   "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
   "a_card_revealed_on_the_deck_is_read_where_it_lies"
@@ -2667,7 +2676,7 @@ expect token_record_counts_no_coffers "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/let counted = .*/let counted = true;/'" \
   "selfcheck::tokens::"
 expect token_record_misses_way_of_the_sheep "test result: FAILED" \
-  "edit src/selfcheck/tokens.rs 's/if \[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE\]\.contains\(&way\) \{/if false {/'" \
+  "edit src/selfcheck/tokens.rs 's/if \[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE, id::WAY_OF_THE_SEAL\]\.contains\(&way\) \{/if false {/'" \
   "selfcheck::tokens::"
 expect token_record_misses_a_card_that_gives_coins "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/    id::VASSAL,/    id::VILLAGE,/'" \
@@ -2829,11 +2838,17 @@ expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/gives\.silvers \+ others\)/gives.silvers + 0 * others)/'" \
   "the_silver_of_a_castle_trashed_comes_after_sewers"
 expect beside_without_the_watchtower "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/=> about\(Verb::Trash, from_hand\)/=> None/'" \
+  "edit src/selfcheck/beside.rs 's/=> about\(id::WATCHTOWER, Verb::Trash\)/=> None/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
 expect farmland_record_waits_for_the_next_turn_s_window "test result: FAILED" \
-  "edit src/selfcheck/villages.rs 's/\(k\.step == 0 \|\| ended\)/k.step == 0/'" \
+  "edit src/selfcheck/villages.rs 's/if !ended && !s/if (!ended || s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)))) \&\& !s/'" \
   "a_farmland_s_gain_is_judged_at_the_costs_of_its_own_turn"
+expect farmland_record_waits_for_a_card_s_question_of_the_next_turn "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/if !ended && !s/if (!ended || s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Card(_)))) \&\& !s/'" \
+  "a_farmland_s_gain_is_judged_when_its_turn_ends_at_a_card_s_question"
+expect followed_record_reads_the_log_at_its_question_only "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/\[id::AMASS, id::GATHER\]\.iter\(\)\.any\(\|&e\| super::has_landscape\(s, e\)\)/s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Card(id::AMASS | id::GATHER)))/'" \
+  "the_experiment_after_the_one_of_an_amass_is_read"
 expect an_answer_of_the_next_turn_names_a_gain "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ \&\& p\.turn <= turn/ \&\& p.turn < turn + 9/'" \
   "a_card_the_next_turn_returns_names_no_gain_of_this_one"
@@ -2856,8 +2871,8 @@ expect way_record_without_the_gains_of_a_trashed_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/\.chain\(\&beside\.gained_by_trashed\)//'" \
   "what_a_watchtower_s_trash_brings_is_not_the_way_s"
 expect way_record_leaves_out_a_den_of_sin "test result: FAILED" \
-  "edit src/selfcheck.rs 's/id::LOST_CITY \} else \{ id::DEN_OF_SIN \}/id::LOST_CITY } else { id::LOST_CITY }/'" \
-  "a_den_of_sin_a_copy_brings_comes_to_the_hand_of_the_way"
+  "edit src/selfcheck.rs 's/else \{ GAINED_TO_HAND\.contains\(&card\) \}/else { false }/'" \
+  "a_card_a_copy_brings_comes_to_the_hand_of_the_way"
 expect old_witch_record_asks_for_a_curse_sewers_took "test result: FAILED" \
   "edit src/selfcheck/tallies.rs 's/f\.holds = their_curses > 0;\n(\s*\}\n\s*let Some\(f\))/let _ = f;\n\$1/'" \
   "an_old_witch_asks_once_the_gain_s_windows_have_closed"
@@ -3296,6 +3311,61 @@ expect mint_trashes_durations "test result: FAILED" \
 expect investment_gives_two_coins "test result: FAILED" \
   "edit src/cards/prosperity/investment.rs 's/p\.add_coins\(1\);/p.add_coins(2);/'" \
   "selfcheck::trash_b::"
+# Unit m2-moved-b: the cards that use the card just gained.
+expect a_gain_offered_to_the_deck_once_the_card_has_left "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_seal.rs 's/f\.lies$/true/m'" \
+  "selfcheck::moved_b::"
+expect the_yes_to_the_deck_moves_nothing "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_seal.rs 's/h\.plan\(\)\.take_moved\(TakeTo::DeckTop\);//'" \
+  "selfcheck::moved_b::"
+expect tracker_registers_nothing "test result: FAILED" \
+  "edit src/cards/nocturne/tracker.rs 's/p\.each_time\(me\.owner\(\), When::Gain, Gained\);/p.add_coins(0);/'" \
+  "selfcheck::moved_b::"
+expect pouch_without_its_buy "test result: FAILED" \
+  "edit src/cards/nocturne/pouch.rs 's/p\.add_buys\(1\);//'" \
+  "selfcheck::moved_b::"
+expect travelling_fair_with_one_buy "test result: FAILED" \
+  "edit src/cards/adventures/travelling_fair.rs 's/add_buys\(2\)/add_buys(1)/'" \
+  "selfcheck::moved_b::"
+expect tiara_plays_its_treasure_three_times "test result: FAILED" \
+  "edit src/cards/prosperity/tiara.rs 's/Some\(self\.me\), 2\)/Some(self.me), 3)/'" \
+  "selfcheck::moved_b::"
+expect ghost_town_draws_two "test result: FAILED" \
+  "edit src/cards/nocturne/ghost_town.rs 's/draw\(f\.player, 1\)/draw(f.player, 2)/'" \
+  "selfcheck::moved_b::"
+expect night_watchman_looks_at_four "test result: FAILED" \
+  "edit src/cards/nocturne/night_watchman.rs 's/look_top\(me\.owner\(\), 5\)/look_top(me.owner(), 4)/'" \
+  "selfcheck::moved_b::"
+expect beside_without_the_yes_to_the_deck "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/=> about\(by, Verb::TakeMoved\)/=> None/'" \
+  "a_tracker_moves_a_lost_city_before_its_draw"
+expect the_moved_record_lets_any_number_of_questions "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/\.filter\(\|&i\| self\.open\[i\]\.asked < self\.open\[i\]\.due\)//'" \
+  "the_record_reports_a_question_too_many"
+expect the_moved_record_gives_a_question_to_any_gain_of_the_name "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/ && g\.window == window;/;/'" \
+  "the_record_reports_a_question_too_many"
+expect the_moved_record_asks_the_first_gain_first "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/ && g\.window == window;/;/; s/\.rposition\(asked_about\)/.position(asked_about)/'" \
+  "two_gains_of_one_name_are_asked_about_apart"
+expect the_moved_record_misses_no_question "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/g\.asked < g\.due && g\.piled/false \&\& g.piled/'" \
+  "the_record_reports_a_question_missing"
+expect the_moved_record_drops_a_gain_a_watchtower_left "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/Some\(i\) if m == 0 =>/Some(i) =>/'" \
+  "the_record_keeps_a_gain_a_watchtower"
+expect sewers_bound_hears_no_landscape "test result: FAILED" \
+  "edit src/setup.rs 's/usize::from\(self\.rows\(table\)\.any/usize::from(rows().any/'" \
+  "sewers_loop_counts_the_marks"
+expect night_watchman_shows_its_discards "test result: FAILED" \
+  "edit src/cards/nocturne/night_watchman.rs 's/discard_selected\(sel\)/discard_selected_shown(sel)/'" \
+  "selfcheck::moved_b_scenes::"
+expect any_card_may_discard_face_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/by\.is_some_and\(\|c\| DISCARDS_FACE_UP\.contains\(&c\)\)/true/'" \
+  "a_discard_of_several_is_face_up"
+expect a_boon_s_gain_counted_onto_the_discard_pile "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/m\.hand == 0 \{ to_hand \}/m.hand == 0 { 0 }/'" \
+  "a_boon_gains_a_card_to_the_hand_as_the_turn_starts"
 
 # Unit T: where a moved card goes.
 expect watchtower_puts_on_the_deck_what_it_should_trash "test result: FAILED" \

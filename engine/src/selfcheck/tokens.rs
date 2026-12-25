@@ -99,8 +99,10 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 80] = [
+const GIVES_COINS: [CardId; 82] = [
     id::ROGUE,
+    id::POUCH,
+    id::TRACKER,
     id::EMPORIUM,
     id::HUMBLE_CASTLE,
     id::OPULENT_CASTLE,
@@ -183,7 +185,7 @@ const GIVES_COINS: [CardId; 80] = [
 ];
 
 /// The Durations whose later effect draws one card, and those whose later effect gives coins.
-const DRAWS_ONE_LATER: [CardId; 2] = [id::CARAVAN, id::ROPE];
+const DRAWS_ONE_LATER: [CardId; 3] = [id::CARAVAN, id::ROPE, id::GHOST_TOWN];
 const GIVES_COINS_LATER: [CardId; 5] = [id::RAIDER, id::AMULET, id::ASTROLABE, id::FISHING_VILLAGE, id::MERCHANT_SHIP];
 
 /// Whether a one-less token lies before its player, as far as the choices and the log tell.
@@ -333,7 +335,7 @@ impl TokenRecord {
             }
             // The Ways that give coins, and the one that draws one card: the card played with it
             // may do neither of its own.
-            if [id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE].contains(&way) {
+            if [id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE, id::WAY_OF_THE_SEAL].contains(&way) {
                 self.coin[d.subject.index()] = Lies::No;
             }
             if way == id::WAY_OF_THE_PIG {
@@ -751,7 +753,7 @@ mod tests {
             &GIVES_COINS[..],
             &GIVES_COINS_LATER,
             &[id::COPPER, id::SILVER, id::GOLD, id::MERCHANT, id::INVESTMENT],
-            &[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE],
+            &[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE, id::WAY_OF_THE_SEAL],
             &[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::DESPERATION, id::KEY],
         ]
         .concat();

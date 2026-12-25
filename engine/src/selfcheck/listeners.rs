@@ -177,7 +177,7 @@ impl ListenerRecord {
                     // checks it).
                     let onto = top.is_some_and(|t| cards.contains(&t))
                         || cards.contains(&id::INN)
-                        || cards.contains(&id::DEN_OF_SIN)
+                        || cards.iter().any(|c| super::GAINED_TO_HAND.contains(c))
                         || plain.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::DiscardToDeckShown, .. }));
                     self.gains.extend(cards.iter().map(|&card| (card, onto)));
                 }

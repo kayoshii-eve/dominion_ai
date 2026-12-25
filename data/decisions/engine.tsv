@@ -389,3 +389,11 @@ Investment	1	step:TrashOne
 Investment	2	step:Choose		
 Mint	1	step:Show		
 Mint	forced	step:Treasures		cannot matter: every Treasure in play that is no Duration goes
+Night Watchman	1	step:DiscardLooked		
+Night Watchman	2	step:Place		
+Tracker	1	step:Put		
+Way of the Seal	1	turn:ChooseWay		
+Way of the Seal	2	step:Put		
+Travelling Fair	1	step:Put		
+Tiara	1	step:Put		
+Tiara	2	step:Choose		
