@@ -12359,6 +12359,29 @@ mod tests {
         }
     }
 
+    /// A Crumbling Castle that a Rope or an Amulet trashes as a turn starts brings a Silver to the
+    /// discard pile, which the next Rope draws from an empty deck, whether or not a Tomb answers the
+    /// trash too.
+    #[test]
+    fn a_castle_trashed_as_a_turn_starts_leaves_a_silver_to_draw() {
+        use kit::*;
+        let castle = card(id::CRUMBLING_CASTLE);
+        let rope = vec![card(id::ROPE), card(id::ROPE), castle];
+        let [coin, trash] = [0, 1].map(Choice::Mode);
+        let amulet = vec![card(id::AMULET), coin, card(id::ROPE), card(id::AMULET), trash, castle];
+        for (first, script) in [(id::ROPE, rope), (id::AMULET, amulet)] {
+            for more in [&[][..], &["Tomb"]] {
+                let k = Kingdom::from_names(&["Rope", "Amulet", "Humble Castle"], more).expect("a kingdom");
+                let mut g = Game::of(k, Rules { auto_single: false }, 17);
+                g.drain(id::HUMBLE_CASTLE, 1);
+                g.arrange(P0, &[first, id::ROPE, id::CRUMBLING_CASTLE], &[], &[], &[]);
+                let silvers = g.count(Loc::Supply, id::SILVER);
+                let s = scene_until(g, &script, 4);
+                assert_eq!(silvers - held(&s, Loc::Supply, id::SILVER), 1, "{first:?} {more:?}");
+            }
+        }
+    }
+
     /// Rope draws and trashes a Curse as the turn starts, and Sewers the last card of the hand, which
     /// the run loop picks; with nothing to play or buy the turn ends in the same step.
     #[test]
