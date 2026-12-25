@@ -496,8 +496,10 @@ impl TokenRecord {
                             self.card[player.index()] = Lies::No;
                         }
                         // Acting Troupe's trash is no choice.
-                        // Neither is Raze's trash of itself, whose choice names no card.
-                        Verb::TrashThis if cards.contains(&id::ACTING_TROUPE) || cards.contains(&id::RAZE) => {
+                        // Neither is Spell Scroll's, nor Raze's trash of itself, whose choice names no card.
+                        Verb::TrashThis
+                            if [id::ACTING_TROUPE, id::RAZE, id::SPELL_SCROLL].iter().any(|c| cards.contains(c)) =>
+                        {
                             trashes.by[player.index()] += 1;
                             self.reckless_gone += u64::from(reckless_pile(s).is_some_and(|c| cards.contains(&c)));
                             trashes.possessed += u64::from(before.turn.kind == TurnKind::Possessed && turn == player);

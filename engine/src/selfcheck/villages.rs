@@ -423,7 +423,10 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
         // have run.
         let asking = card == id::MINING_VILLAGE && s.decision().is_some_and(|d| d.kind.asker == Asker::Card(card));
         let attacks = [id::CULTIST, id::YOUNG_WITCH].contains(&card) || super::knights::KNIGHTS.contains(&card);
-        let unsaid = card == id::INN || attacks || card == id::MINING_VILLAGE && !asking;
+        // The gain of a Spoils can ask (Watchtower) before the Bandit Camp's second pass.
+        let gaining = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain);
+        let stopped = card == id::BANDIT_CAMP && s.stack.as_slice().iter().any(gaining);
+        let unsaid = card == id::INN || attacks || stopped || card == id::MINING_VILLAGE && !asking;
         // A Souk's loss waits while its player has Debt to pay with the coins it gave.
         let waits = card == id::SOUK && s.decision().is_some_and(pays_before_loss);
         if again && unsaid || draws > 0 && card == id::SOUK {

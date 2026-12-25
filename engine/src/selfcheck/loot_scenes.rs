@@ -55,9 +55,10 @@ fn thirty_cards_of_which_none_is_known() {
 fn the_pile_comes_with_a_card_that_gains_one() {
     assert_eq!(Game::new(&["Village"]).s.slot_of(id::AMPHORA), None);
     let egg = Kingdom::from_names(&["Jewelled Egg"], &[]);
-    assert_eq!(egg, Err(SetupError::NotRunYet(id::JEWELLED_EGG)));
+    let missing = &[id::JEWELS, id::PUZZLE_BOX];
+    assert_eq!(egg, Err(SetupError::LootsMissing { card: id::JEWELLED_EGG, missing }));
     let looting = Kingdom::from_names(&["Village"], &["Looting"]);
-    assert_eq!(looting, Err(SetupError::NotRunYet(id::LOOTING)));
+    assert_eq!(looting, Err(SetupError::LootsMissing { card: id::LOOTING, missing }));
     for c in [id::JEWELLED_EGG, id::LOOTING] {
         assert_eq!(Impl::of(c).expect("a card file").companions(), LOOT);
     }

@@ -190,7 +190,12 @@ impl ListenerRecord {
                         || cards.contains(&id::INN)
                         || cards.iter().any(|c| super::GAINED_TO_HAND.contains(c))
                         || plain.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::DiscardToDeckShown, .. }));
-                    self.gains.extend(cards.iter().map(|&card| (card, onto)));
+                    // A Jewelled Egg trashed in the purchase brings a Loot, which `LootRecord` counts, as it
+                    // does the Gold of a Doubloons.
+                    let loot = |c: &CardId| info(*c).types.has(Types::LOOT);
+                    self.gains.extend(cards.iter().filter(|c| !loot(c)).map(|&card| (card, onto)));
+                    let doubloons = cards.iter().filter(|&&c| c == id::DOUBLOONS);
+                    self.of_trash.extend(doubloons.map(|_| id::GOLD));
                 }
                 _ => {}
             }

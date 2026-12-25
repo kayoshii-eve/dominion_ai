@@ -157,7 +157,7 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 ### M 順のある山
 
 - 単位 M1 のコードがある。分割された山と Castle の山は下から上への種類の列（`PileOrder::Column`、1つの山は 16 枚まで）で、戻した札は一番上に載るので、同じ種類が離れて並ぶことがある。順は公開である。形は [engine-architecture.md](engine-architecture.md) の「順のある山」にある。Settlers、Bustling Village、Patrician、Emporium、8種の Castle が動く。Catapult/Rocks と Sauna/Avanto は、同じ表に行を足す形で後の単位が作る。
-- 単位 M2 の Ruins と Knights は、同じ列（`PileOrder::Column`）に、裏向きの枚数（`Column::hidden`）を足した山である。列は表になった札だけを持ち、最後の 1 枚が離れた時に、次の札を `Chance`（`DrawKind::Pile`）が、まだ見えていない札から選ぶ（山札の不明な位置と同じ）。戻した札は、見えている札の上に載る。単位 M3 の Loot は一番上も見えないので、見えている札のない列（`Column::covered`）である。獲得の手順（`Step::GainTop`、動詞は `Plan::gain_top`）が山を指し、獲得の時に `Chance` が残りから1枚を選ぶ。戻した札だけが上に見え、次の獲得はそれを取る。Ruins の5種、Cultist、Knights の10種が動く。山の上のトークン（単位 B）は山に1つなので、この山でも同じ場所に付く。トークンを置く札はまだない。
+- 単位 M2 の Ruins と Knights は、同じ列（`PileOrder::Column`）に、裏向きの枚数（`Column::hidden`）を足した山である。列は表になった札だけを持ち、最後の 1 枚が離れた時に、次の札を `Chance`（`DrawKind::Pile`）が、まだ見えていない札から選ぶ（山札の不明な位置と同じ）。戻した札は、見えている札の上に載る。単位 M3 の Loot は一番上も見えないので、見えている札のない列（`Column::covered`）である。獲得の手順（`Step::GainTop`、動詞は `Plan::gain_top`）が山を指し、獲得の時に `Chance` が残りから1枚を選ぶ。戻した札だけが上に見え、次の獲得はそれを取る。Loot の 13 種、Jewelled Egg、Looting が動く。Jewels は、待つ効果が自分の札を山札の下へ動かす手順を、Puzzle Box は、ターンの終わりに戻る脇の札を待つ。その間、Loot を獲得する札を使う対局は作れない。Ruins の5種、Cultist、Knights の10種が動く。山の上のトークン（単位 B）は山に1つなので、この山でも同じ場所に付く。トークンを置く札はまだない。
 - 値段と種別を読む「山」は、今の一番上の札である。空の山は、列が空の山である。Trait は、始めに一番上にある種類の名前で山に付く。
 - 種類の数: 452 の王国の山から 10 を選ぶ王国 1,000,000 個で、山と一緒に入る札を足した種類は最も多くて 48 だった（使い捨てのスクリプトの実測。Loot を使う Event は足していない）。基本の札と Shelter、Platinum、Horse などの 14 を足しても 63 に収まる。Black Market と、わざと選んだ王国は `TooManyKinds` で拒む。
 - 問い: Q-0080、Q-0217。

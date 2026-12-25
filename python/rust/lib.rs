@@ -100,6 +100,10 @@ fn setup_message(e: &SetupError) -> String {
         SetupError::UnknownName(name) => format!("no card named '{name}'"),
         SetupError::NotImplemented(c) => format!("{} has no implementation in the engine", c.name()),
         SetupError::NotRunYet(c) => format!("the engine does not run {} yet", c.name()),
+        SetupError::LootsMissing { card, missing } => {
+            let missing: Vec<_> = missing.iter().map(|c| c.name()).collect();
+            format!("{} gains Loots, and the engine does not run {} yet", card.name(), missing.join(" and "))
+        }
         SetupError::NotAKingdomPile(c) => format!("{} is not a kingdom pile", c.name()),
         SetupError::NotALandscape(c) => format!("{} is not a landscape", c.name()),
         SetupError::Duplicate(c) => format!("{} is named twice", c.name()),

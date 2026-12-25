@@ -53,6 +53,11 @@ pub enum SetupError {
     /// Has a card file, but the engine does not yet run what the card needs. The run loop runs
     /// the cards that have a row in `RUNS`; a unit that runs another card adds its row.
     NotRunYet(CardId),
+    /// Runs, but brings the pile of Loots, of which `missing` do not do all they say yet.
+    LootsMissing {
+        card: CardId,
+        missing: &'static [CardId],
+    },
     NotAKingdomPile(CardId),
     NotALandscape(CardId),
     /// The same pile or landscape named twice.
@@ -992,7 +997,7 @@ const RUNS: [Runs; 396] = [
 /// The rows of the Loots and of the cards that gain them, for a kingdom made by `Kingdom::on_trial`
 /// alone: a game with one of them holds all fifteen Loots, and until each of those runs, with its
 /// bounds and the self-check's record, `RUNS` does not have them and `from_names` refuses the cards
-/// (`NotRunYet`). Then the rows move there, and `on_trial` goes.
+/// (`LootsMissing`). Then the rows move there, and `on_trial` goes.
 const LOOT_RUNS: [Runs; LOOTS.len() + 2] = [
     // The coin, the Buy. Trashed: the gain's window over the trash's.
     row(id::JEWELLED_EGG, 2, 0, 0).on_trash(1),
@@ -1031,6 +1036,10 @@ const LOOT_RUNS: [Runs; LOOTS.len() + 2] = [
     // The coins, the Buy, the attack; the victim's pick.
     row(id::SWORD, 3, 1, 0),
 ];
+
+/// The Loots that only pay. Jewels has to go under its player's deck at the next start, moved by the
+/// effect that waits on it; Puzzle Box sets a card aside until the turn ends.
+const LOOTS_TO_COME: [CardId; 2] = [id::JEWELS, id::PUZZLE_BOX];
 
 /// `RUNS` and `LOOT_RUNS`.
 static WITH_LOOTS: [Runs; RUNS.len() + LOOT_RUNS.len()] = {
@@ -1187,7 +1196,7 @@ const COLUMN_PILES: [ColumnPile; 6] = [
 ];
 
 /// The Loots, whose pile lies beside the Supply when a card gains one (`card::LOOT`).
-const LOOTS: [CardId; 15] = [
+pub(crate) const LOOTS: [CardId; 15] = [
     id::AMPHORA,
     id::DOUBLOONS,
     id::ENDLESS_CHALICE,
@@ -2126,7 +2135,10 @@ impl Kingdom {
                 return Err(SetupError::NotImplemented(c));
             }
             if find(self.table(), c).is_none() {
-                return Err(SetupError::NotRunYet(c));
+                return Err(match find(&LOOT_RUNS, c) {
+                    Some(_) => SetupError::LootsMissing { card: c, missing: &LOOTS_TO_COME },
+                    None => SetupError::NotRunYet(c),
+                });
             }
         }
         for &(by, pile) in self.added.as_slice() {
@@ -2866,7 +2878,11 @@ mod tests {
                 accepted.push(c.name());
                 continue;
             }
-            assert_eq!(got, Err(SetupError::NotRunYet(c)), "{}", c.name());
+            let why = match find(&LOOT_RUNS, c) {
+                Some(_) => SetupError::LootsMissing { card: c, missing: &LOOTS_TO_COME },
+                None => SetupError::NotRunYet(c),
+            };
+            assert_eq!(got, Err(why), "{}", c.name());
             refused += 1;
             let mut k = Kingdom::EMPTY;
             k.add_pile(c, 1).expect("room");

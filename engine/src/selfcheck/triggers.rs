@@ -23,9 +23,10 @@ const TRASHED: [(CardId, Option<u8>); 5] = [
 const GAINED: [CardId; 7] = [id::LOST_CITY, id::PORT, id::NOMADS, id::BORDER_VILLAGE, id::FARMLAND, id::INN, id::SOUK];
 /// Those of the piles of several kinds, whose effects `ColumnRecord` counts, Cultist, Sir Vander and Overgrown Estate: only
 /// that each trigger fires once a move is compared here.
-const TRASHED_APART: [CardId; 5] =
-    [id::CRUMBLING_CASTLE, id::CULTIST, id::SIR_VANDER, id::SILK_MERCHANT, id::OVERGROWN_ESTATE];
-const GAINED_APART: [CardId; 13] = [
+const TRASHED_APART: [CardId; 6] =
+    [id::JEWELLED_EGG, id::CRUMBLING_CASTLE, id::CULTIST, id::SIR_VANDER, id::SILK_MERCHANT, id::OVERGROWN_ESTATE];
+const GAINED_APART: [CardId; 14] = [
+    id::DOUBLOONS,
     id::LACKEYS,
     id::SPICES,
     id::SILK_MERCHANT,
@@ -288,7 +289,8 @@ impl TriggerRecord {
             return;
         }
         // The report counts the nine cards only. What a card of `GAINED_APART` does at a gain is
-        // judged elsewhere: Skulk's Gold by `OwedRecord`, Cursed Village's Hex by `HexRecord`.
+        // judged elsewhere: Skulk's Gold by `OwedRecord`, Cursed Village's Hex by `HexRecord`,
+        // Doubloons' Gold by `LootRecord`.
         if GAINED_APART.contains(&c) {
             self.due[1][p.index()] += 1;
             return;
