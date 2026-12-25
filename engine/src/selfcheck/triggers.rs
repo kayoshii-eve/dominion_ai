@@ -184,10 +184,18 @@ impl TriggerRecord {
         if let Some(e) = drew_a_card_looked_at(before, s, log) {
             return Some(e);
         }
+        let mut lodged = false;
         for (i, e) in log.iter().enumerate() {
             let Entry::Moved { player, verb, cards, .. } = e else { continue };
-            // The gainer's yes to put the Lost City on the deck comes before the other player's draw.
-            let put = *verb == Verb::TakeMoved && causes[i].is_some();
+            // Trappers' Lodge acts in the window of the Lost City's own gain: on that card, for the
+            // player who gained it. The draw comes after it, in the same windows.
+            let lodge = *verb == Verb::TakeMoved
+                && cards[..] == [id::LOST_CITY]
+                && self.city[player.other().index()] > 0
+                && super::has_landscape(before, id::TRAPPERS_LODGE);
+            lodged |= lodge;
+            // The gainer's yes to another card that puts the Lost City on the deck comes before it too.
+            let put = lodge || *verb == Verb::TakeMoved && causes[i].is_some();
             if *verb != Verb::Shuffle && !put {
                 if *verb == Verb::Draw && self.city[player.index()] > 0 {
                     self.city[player.index()] -= 1;
@@ -215,7 +223,7 @@ impl TriggerRecord {
             return None;
         }
         // Without a listener the draw may still come as the next step's first move.
-        if listened {
+        if listened || lodged {
             if let Some(e) = self.city_owes(before, s, log) {
                 return Some(e);
             }

@@ -11,7 +11,7 @@ use crate::state::{
     FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, Tokens, EACH_TIME_CAP, GROUPS_CAP, MAX_KINDS,
     PENDING_CAP, STACK_CAP,
 };
-use crate::turn::{EngineFrame, ExtraTurns, Turn, When, STAYING_CAP};
+use crate::turn::{hears, EngineFrame, ExtraTurns, Turn, When, STAYING_CAP};
 use crate::zones::{Counts, Move, Zones, DECK_CAP, IN_PLAY_CAP, WAITING_CAP};
 
 /// Kingdom piles in one game: ten and a bane. `from_names` refuses more.
@@ -76,6 +76,13 @@ pub enum SetupError {
     /// A Way the engine does not run in this kingdom (`why`): a second Way, or Way of the Rat
     /// with Inheritance.
     Way {
+        card: CardId,
+        why: &'static str,
+    },
+    /// A kingdom with a Liaison and no Ally (`card` is the Liaison), an Ally with no Liaison, or a
+    /// second Ally: a game has exactly one Ally when a Liaison is in it, the card of Way of the
+    /// Mouse too, and none otherwise (Allies-2023 p.2).
+    Ally {
         card: CardId,
         why: &'static str,
     },
@@ -206,7 +213,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 345] = [
+const RUNS: [Runs; 350] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -858,6 +865,18 @@ const RUNS: [Runs; 345] = [
     // The ask, or the window of the card it trashes, in which other triggers fire again
     // (`Kingdom::sewers_bound`).
     row(id::SEWERS, 0, 0, 0).trashes(1).on_trash(1),
+    row(id::UNDERLING, 3, 0, 0),
+    // Allies have no play, and a game with one has a Liaison: Underling, whose play reaches 6 frames.
+    // The discard, the draw and `More`, or the draw's shuffle window and the draw again over `More`:
+    // over `START` those are 6 too, so the value sets no bound.
+    row(id::CAVE_DWELLERS, 0, 0, 0).starts(3),
+    // The payment and the Curse. The window of its gain lies where the two did, over the play's
+    // `NextPlay` and the window: 3 frames under `gain_bound`, and Underling's play has 4.
+    row(id::CIRCLE_OF_WITCHES, 0, 0, 2),
+    // The payment and the move, over a gain's window; the move opens none.
+    row(id::TRAPPERS_LODGE, 0, 0, 0).on_gain(2),
+    // In Clean-up, over its window and `CleanupDiscard`: the pick, or the payment and the marks.
+    row(id::COASTAL_HAVEN, 0, 0, 0),
     // The Villagers, then the trash: it runs last, so its window is within a running step's two.
     row(id::ACTING_TROUPE, 2, 0, 0).trashes(1),
     // An Event: the gain over the second ask.
@@ -1030,7 +1049,8 @@ fn beside_size(c: CardId) -> u8 {
 /// and the shuffle window (4); a purchase: the Buy decision under the gain window and `gain`; and the
 /// start-of-turn window when it fires a later effect: the
 /// Action decision and `SetPhase` below it, the window again, and the effect's `starts` frames
-/// (the deepest of the kingdom's kinds).
+/// (the deepest of the kingdom's kinds). `gain` is not added to these, so the row of a landscape
+/// that gains a card at the start of a turn needs that term here first.
 fn stack_bound_of(r: &Runs, fires: usize, starts: usize, trash: usize, gain: usize, again: bool) -> usize {
     const STEP_OPENS: usize = 2;
     const CLEANUP: usize = 4;
@@ -1407,10 +1427,15 @@ impl Kingdom {
     }
 
     /// The frames that cards keep below the plays they start (`Runs::under`), one set for each
-    /// level of a chain that can be a play of theirs.
+    /// level of a chain that can be a play of theirs. With a landscape that hears each play, a
+    /// replay keeps its window below it, over the window that offered Royal Carriage
+    /// (`Step::Replay`): one frame more for each copy, which is called once a turn.
     fn under_levels(&self, table: &[Runs]) -> usize {
-        let rows = self.kingdom_kinds().filter_map(|c| find(table, c));
-        rows.filter(|r| r.under > 0).map(|r| r.under * self.levels_of(r.card, table)).sum()
+        let rows = || self.kingdom_kinds().filter_map(|c| find(table, c));
+        let kept: usize = rows().filter(|r| r.under > 0).map(|r| r.under * self.levels_of(r.card, table)).sum();
+        let heard = self.landscape_hears(When::ActionResolved);
+        let replays = if heard && self.has(id::ROYAL_CARRIAGE) { kingdom_pile_size(id::ROYAL_CARRIAGE) } else { 0 };
+        kept + usize::from(replays)
     }
 
     /// The levels Inheritance adds to a chain of plays. An Estate's play plays the card under
@@ -1453,6 +1478,30 @@ impl Kingdom {
     /// (Dominion-Menagerie-Rules p.14).
     fn has_type(&self, t: Types) -> bool {
         self.kingdom_kinds().chain(self.mouse).any(|c| info(c).types.has(t))
+    }
+
+    /// The first Liaison of the kingdom, a kind in a pile of several and Way of the Mouse's card
+    /// too: with one the game has an Ally and Favors (Allies-2023 p.2).
+    pub(crate) fn liaison(&self) -> Option<CardId> {
+        self.kingdom_kinds().chain(self.mouse).find(|&c| info(c).types.has(Types::LIAISON))
+    }
+
+    /// Whether a landscape has a window of its own at `when` (`turn::landscape_hears`).
+    fn landscape_hears(&self, when: When) -> bool {
+        self.landscapes.as_slice().iter().any(|&c| hears(c, when))
+    }
+
+    fn allies(&self) -> impl Iterator<Item = CardId> + '_ {
+        self.landscapes.as_slice().iter().copied().filter(|&c| info(c).types.has(Types::ALLY))
+    }
+
+    /// The Favors each player starts with: one, or five in all with Importer (Allies-2023 p.2, p.5).
+    fn first_favors(&self) -> u16 {
+        match self.liaison() {
+            None => 0,
+            Some(_) if self.has(id::IMPORTER) => 5,
+            Some(_) => 1,
+        }
     }
 
     /// Whether the game has the Boons: a Fate card (Dominion-Nocturne-Rules p.3).
@@ -1759,6 +1808,9 @@ impl Kingdom {
         if let (Some(_), Some(card)) = (ways.next(), ways.next()) {
             return Err(SetupError::Way { card, why: "a second Way: at most one a game" });
         }
+        if let Some(card) = self.allies().nth(1) {
+            return Err(SetupError::Ally { card, why: "a second Ally: exactly one with a Liaison" });
+        }
         // The play of the card under the Estate token asks no Way (`turn::offers_way`), so the
         // copy of that card could not be gained.
         if self.has_inheritance() && self.ways().any(|w| w == id::WAY_OF_THE_RAT) {
@@ -1816,11 +1868,17 @@ impl Kingdom {
     /// takes the first turn; which agent sits at `P0` is the caller's random choice.
     ///
     /// A kingdom with Way of the Mouse and no card for it is refused here and not by
-    /// `from_names`, so that `with_mouse` can follow it; so is a Trait with no pile.
+    /// `from_names`, so that `with_mouse` can follow it; so is a Trait with no pile, and a Liaison
+    /// without an Ally or an Ally without a Liaison, either of which can still be added.
     pub fn start(&self, rules: Rules, chance: &mut dyn Chance) -> Result<State, SetupError> {
         self.check()?;
         if self.has_mouse_way() && self.mouse.is_none() {
             return Err(SetupError::Mouse { card: None, why: "the Way has no card named" });
+        }
+        match (self.liaison(), self.allies().next()) {
+            (Some(card), None) => return Err(SetupError::Ally { card, why: "a Liaison, and no Ally is named" }),
+            (None, Some(card)) => return Err(SetupError::Ally { card, why: "no Liaison is in the game" }),
+            _ => {}
         }
         let on_a_pile = |l: CardId| self.traits.as_slice().iter().any(|&(t, _)| t == l);
         let is_trait = |l: CardId| Impl::of(l).and_then(Impl::trait_rule).is_some();
@@ -1972,7 +2030,7 @@ impl Kingdom {
             answers: Answers::default(),
             landscapes,
             fate,
-            tokens: [Tokens { coffers, ..Tokens::default() }; 2],
+            tokens: [Tokens { coffers, favors: self.first_favors(), ..Tokens::default() }; 2],
             rules,
             result: None,
         };
@@ -2031,11 +2089,12 @@ impl Kingdom {
         let mut cards = self.bounded();
         cards.extend(self.ways());
         let rows = || cards.iter().filter_map(|&c| find(table, c));
-        let fires = rows().map(|r| r.fires).max().unwrap_or(0);
+        let landscapes = || self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
+        let fires = rows().chain(landscapes()).map(|r| r.fires).max().unwrap_or(0);
         let trash = |r: &Runs| self.trash_bound(table, r);
         let gain = self.gain_bound(table);
-        let landscapes = self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
-        let starts = rows().chain(landscapes).filter(|r| r.starts > 0).map(|r| r.starts + trash(r)).max().unwrap_or(0);
+        let starts =
+            rows().chain(landscapes()).filter(|r| r.starts > 0).map(|r| r.starts + trash(r)).max().unwrap_or(0);
         // A Boon is received under the play of a Fate card, a Hex under that of a Doom card, which
         // may be the one followed twice.
         let twice = |r: &Runs| {
@@ -2044,8 +2103,7 @@ impl Kingdom {
             self.follows_twice().any(|c| c == r.card || gives(c))
         };
         let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), gain, twice(r)));
-        let events = self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
-        let bought = events.filter(|r| r.plan > 0).map(|r| bought_bound_of(r, trash(r), gain));
+        let bought = landscapes().filter(|r| r.plan > 0).map(|r| bought_bound_of(r, trash(r), gain));
         let deepest = deepest.chain(bought).max().unwrap_or(0);
         // The kingdom piles: no basic card plays a card, and an Estate's play under Inheritance
         // counts in `heir_levels`.
@@ -2276,10 +2334,9 @@ mod tests {
 
     /// A game with the piles that hold `cards`.
     fn start(cards: &[&str], seed: u64) -> State {
-        Kingdom::from_names(&piles_of(cards), &[])
-            .expect("cards the loop runs")
-            .start(Rules::default(), &mut crate::selfcheck::Capped::test(seed))
-            .expect("setup")
+        let k = Kingdom::from_names(&piles_of(cards), &[]).expect("cards the loop runs");
+        let ally = k.liaison().map(|_| k.clone().with_landscape("Circle of Witches").expect("an Ally"));
+        ally.unwrap_or(k).start(Rules::default(), &mut crate::selfcheck::Capped::test(seed)).expect("setup")
     }
 
     fn slot(s: &State, c: CardId) -> Slot {
@@ -2419,7 +2476,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 292, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 297, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2535,10 +2592,10 @@ mod tests {
             let states = [StateCard::Deluded, StateCard::Miserable, StateCard::LostInTheWoods].map(StateCard::card);
             let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS];
             let landmark = info(r.card).types.has(Types::LANDMARK);
-            let owned = [Types::PROJECT, Types::ARTIFACT].into_iter().any(|t| info(r.card).types.has(t));
+            let owned = [Types::PROJECT, Types::ARTIFACT, Types::ALLY].into_iter().any(|t| info(r.card).types.has(t));
             if landmark || owned || others.iter().chain(&states).chain(&events).any(|&c| c == r.card) {
                 // An Event: no `PLAY` hook (the row's comment counts its `BUY` hook's frames). A
-                // Trait: no hook at all. A Landmark, a Project, a State or an Artifact: triggers, a score
+                // Trait: no hook at all. A Landmark, a Project, an Ally, a State or an Artifact: triggers, a score
                 // or a fact the engine reads.
                 continue;
             }
@@ -2631,13 +2688,16 @@ mod tests {
                 _ if r.card == id::HORSE => vec![bringer(id::HORSE)],
                 _ if [id::TOMB, id::SEWERS].contains(&r.card) => vec!["Chapel"],
                 _ if r.card == id::FLAG => vec!["Flag Bearer"],
+                _ if info(r.card).types.has(Types::ALLY) => vec!["Underling"],
                 _ => vec![],
             };
             // Tomb's windows count only over a card that trashes.
             let tomb: &[&str] = if r.trashes > 0 || r.card == id::TOMB { &["Tomb"] } else { &[] };
-            // An Event whose row counts its purchase is bought in its kingdom, and so is a Project.
+            // An Event whose row counts its purchase is bought in its kingdom, and so is a Project;
+            // an Ally is in its own with a Liaison.
             let types = info(r.card).types;
-            let event = (types.has(Types::EVENT) && r.plan > 0 || types.has(Types::PROJECT)).then(|| r.card.name());
+            let event = (types.has(Types::EVENT) && r.plan > 0 || types.has(Types::PROJECT) || types.has(Types::ALLY))
+                .then(|| r.card.name());
             let on: Vec<&str> = tomb.iter().copied().chain(event).collect();
             let k = Kingdom::from_names(&piles_of(&piles), &on).expect("runs");
             let columns: [(&str, usize, fn(&mut Runs)); 10] = [
@@ -3102,6 +3162,7 @@ mod tests {
             "Fair starts",
             "Sewers on_trash",
             "Sewers trashes",
+            "Cave Dwellers starts",
             "Acting Troupe trashes",
             "Acting Troupe plan",
             "Night Watchman cont",
@@ -3529,11 +3590,12 @@ mod tests {
         let chapel = k(&["Chapel", "Collection", "Village"]);
         assert_eq!(trash(&chapel, &RUNS), 0);
         assert_eq!(trash(&chapel, &table), 3 * 2 + 2 + 2, "four windows, the first in the row of Chapel");
-        // Setup refuses none of 20,000 kingdoms of pools 58, 63 and 64, nor of all the cards it accepts.
+        // Setup refuses none of 20,000 kingdoms of pools 58, 63, 64 and 72, nor of all the cards it accepts.
         let pools = [
             (58, &crate::selfcheck::LISTENER_POOL[..]),
             (63, &crate::selfcheck::VILLAGE_POOL),
             (64, &crate::selfcheck::MOVED_POOL),
+            (72, &crate::selfcheck::FAVOR_POOL),
             (75, &crate::selfcheck::MOVED_B_POOL),
             (0, &crate::selfcheck::EVERY_CARD),
         ];
@@ -4059,10 +4121,19 @@ mod tests {
     /// its first copies opened, and has to be counted there before it is added here.
     #[test]
     fn nothing_that_hears_a_gold_draws_or_discards() {
-        // Watchtower moves the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
+        // Watchtower and Trappers' Lodge move the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
         // card, Collection an Action. Sewers draws nothing itself, but the Rats it trashes from the
         // hand does, which `moved_bound` counts a level each.
-        let known = [id::MARKET_SQUARE, id::WATCHTOWER, id::TOMB, id::HAGGLER, id::HOARD, id::COLLECTION, id::SEWERS];
+        let known = [
+            id::MARKET_SQUARE,
+            id::WATCHTOWER,
+            id::TOMB,
+            id::HAGGLER,
+            id::HOARD,
+            id::COLLECTION,
+            id::SEWERS,
+            id::TRAPPERS_LODGE,
+        ];
         // These four only put the gained card on the deck.
         let onto = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA];
         let moves = [When::Gain, When::Trash, When::Discard];
@@ -4741,6 +4812,46 @@ mod tests {
         assert!(plays.iter().all(|&n| n > 0), "Band of Misfits and Caravan were played: {plays:?}");
         assert!(m.stack <= stack && m.pinned <= pinned && m.pending <= pending, "{m:?}");
         assert!(m.stack > declined.stack, "the calls deepen the stack: {m:?} {declined:?}");
+    }
+
+    /// One chain of replays under an Ally that hears each play and under one that hears none: each replay
+    /// keeps a window of the Ally below it, which the bound counts once for each copy.
+    #[test]
+    fn an_ally_that_hears_each_play_adds_a_window_for_each_replay() {
+        use crate::selfcheck::kit::{card, Choice, Game};
+        let piles = ["Royal Carriage", "Throne Room", "Underling"];
+        let run = |ally: &str| {
+            let k = Kingdom::from_names(&piles, &[ally]).expect("runs");
+            let bound = k.stack_bound();
+            let mut g = Game::of(k, Rules::default(), 17);
+            for _ in 0..10 {
+                g.to_mat(P0, id::ROYAL_CARRIAGE);
+            }
+            g.arrange(P0, &[id::THRONE_ROOM; 10], &[], &[id::COPPER; 6], &[]);
+            g.action_phase();
+            g.play(id::THRONE_ROOM);
+            // A Throne Room plays nothing until a Royal Carriage replays it: then it plays the next one,
+            // so each replay goes on inside the last.
+            let mut replayed = false;
+            for _ in 0..20_000 {
+                if matches!(g.asks(), Some((p, Asker::Turn(_), 0)) if p == P0) {
+                    break;
+                }
+                let legal = g.legal();
+                let wish = card(if replayed { id::THRONE_ROOM } else { id::ROYAL_CARRIAGE });
+                let c = if legal.contains(&wish) { wish } else { Choice::Stop };
+                replayed = c == card(id::ROYAL_CARRIAGE);
+                g.step(c);
+            }
+            assert_eq!(g.count(Loc::Tavern(P0), id::ROYAL_CARRIAGE), 0, "every copy was called");
+            println!("{ally}: stack {}/{bound}", g.max.stack);
+            assert!(g.max.stack <= bound, "{ally}: {:?}", g.max);
+            (g.max.stack, bound)
+        };
+        let (heard, unheard) = (run("Circle of Witches"), run("Cave Dwellers"));
+        assert!(heard.0 >= unheard.0 + 8, "a window for each replay under the deepest: {heard:?} {unheard:?}");
+        // One for each copy, and the frame by which Circle's trigger is deeper than Royal Carriage's.
+        assert_eq!(heard.1, unheard.1 + 10 + 1);
     }
 
     /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card

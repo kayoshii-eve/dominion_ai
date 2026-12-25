@@ -786,6 +786,11 @@ impl Observation {
         self.masked.villagers(p)
     }
 
+    /// `p`'s Favors: public to both players.
+    pub fn favors(&self, p: Player) -> u16 {
+        self.masked.favors(p)
+    }
+
     /// Whether `p` holds their -1 Card token.
     pub fn minus_card(&self, p: Player) -> bool {
         self.masked.has_minus_card(p)

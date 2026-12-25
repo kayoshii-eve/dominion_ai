@@ -945,7 +945,9 @@ pub(crate) enum Move {
     /// Clean-up: the hand and every card in play that does not stay, to the discard pile at
     /// once. The payload is the hosts of pending effects; what stays is `Zones::staying` of it.
     /// TopOnly, the top drawn from all the cards discarded (assumption, Q-0004). The whole hand
-    /// goes, so the other player's marks on it move to the discard pile.
+    /// goes, so the other player's marks on it move to the discard pile. The cards selected in the
+    /// hand stay there (`Plan::keep_selected`); the others then leave one by one, and the other
+    /// player no longer knows which of the cards seen before went. Takes the selection.
     Cleanup(HostSet),
     /// Clean-up: the owner's cards of this kind in play that do not stay, to their Supply pile
     /// (Reckless). The payload names the hosts as `Cleanup`'s does. Public.
@@ -2416,7 +2418,17 @@ impl Zones {
         for ix in leaving.iter() {
             played.add(self.play.cards[ix].card);
         }
-        let hand = self.own[p.index()].hand;
+        let kept = core::mem::take(&mut self.own[p.index()].selected);
+        let mut hand = self.own[p.index()].hand;
+        for (card, n) in kept.iter() {
+            // A selection holds cards of the hand; of one that does not, nothing is kept.
+            (0..n).for_each(|_| _ = hand.remove(card));
+        }
+        let o = &mut self.own[p.index()];
+        if l.by(p.other()) {
+            // The possessor saw the hand they chose from, so they know what stays in it too.
+            o.hand_seen = o.hand;
+        }
         let mut moving = hand;
         moving.add_all(&played);
         let Some(top) = pick.top(p, &moving) else { return NONE };
@@ -2424,8 +2436,21 @@ impl Zones {
             self.release(ix);
         }
         self.play.settled[p.index()] = Counts::default();
+        if kept.total() > 0 {
+            let o = &mut self.own[p.index()];
+            o.discard.add_all(&played);
+            o.discard_seen.add_all(&played);
+            for (card, n) in hand.iter() {
+                for i in 0..n {
+                    let shown = card == top && i == 0 && played.get(top) == 0;
+                    self.take_one(Loc::Hand(p), 0, card, if shown { Seen::BOTH } else { l }, Loc::Discard(p));
+                }
+            }
+            self.own[p.index()].show_top(top);
+            return did(moving.total(), Some(top));
+        }
         let o = &mut self.own[p.index()];
-        let known = if l.by(p.other()) { hand } else { o.hand_seen };
+        let known = o.hand_seen;
         o.hand = Counts::default();
         o.hand_seen = Counts::default();
         o.discard.add_all(&moving);

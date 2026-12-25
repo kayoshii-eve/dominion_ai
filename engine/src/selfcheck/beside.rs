@@ -1,5 +1,5 @@
 //! What comes in a step beside the card another record counts. A gain or a trash opens a window, in
-//! which other effects move the same card on (Watchtower, Tracker) or more cards (Sewers), and each
+//! which other effects move the same card on (Watchtower, Tracker, Trappers' Lodge) or more cards (Sewers), and each
 //! of those moves opens the next. So every act of the public log is given its cause here, once: the card
 //! whose question named the moved card, or the trigger, Boon or Hex that is still open and makes
 //! such a move. What has no cause is an instruction of the card in play.
@@ -137,7 +137,7 @@ fn unasked(by: CardId, verb: Verb, cards: &[CardId]) -> bool {
 
 /// Whether `by` moves a card just gained, by an answer.
 fn moves_on(by: CardId) -> bool {
-    by == id::WATCHTOWER || PUTTERS.contains(&by)
+    matches!(by, id::WATCHTOWER | id::TRAPPERS_LODGE) || PUTTERS.contains(&by)
 }
 
 /// The bit of a Hex in a set of them; none for another card.
@@ -176,6 +176,8 @@ pub(super) struct Beside {
     /// The answers of the step that name a card, the run loop's own too, less those whose move has
     /// come.
     picks: Vec<Pick>,
+    /// What a Boon had still to do when Cave Dwellers was taken up.
+    unended: Option<String>,
     /// The River's Gifts of the turn in progress when the step ended the one before.
     next_rivers: Option<[u16; Player::COUNT]>,
     /// Conclave's Actions to come: where each waits on the stack.
@@ -213,6 +215,8 @@ impl Beside {
             (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(0)) => about(id::WATCHTOWER, Verb::Trash),
             (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(_)) => about(id::WATCHTOWER, Verb::TakeMoved),
             (Asker::Card(by), _, Choice::Mode(1)) if PUTTERS.contains(&by) => about(by, Verb::TakeMoved),
+            // Taken up, it is paid: that is its answer.
+            (Asker::Turn(_), 1, Choice::Card(id::TRAPPERS_LODGE)) => about(id::TRAPPERS_LODGE, Verb::TakeMoved),
             _ => None,
         };
         if let Some((by, to_come)) = started {
@@ -222,6 +226,11 @@ impl Beside {
         }
         if let (Asker::Card(by), Choice::Stop) = (d.kind.asker, c) {
             self.open.retain(|o| o.by != by);
+        }
+        // Cave Dwellers is taken up in the window the turn starts with, where a Boon received before
+        // has ended: the card discarded and the one drawn are the Ally's.
+        if let (Asker::Turn(_), 1, Choice::Card(id::CAVE_DWELLERS)) = (d.kind.asker, d.kind.step, c) {
+            self.unended = self.close(s, false).err();
         }
         if let (Asker::Card(id::CONCLAVE), 0, Choice::Card(_)) = (d.kind.asker, d.kind.step, c) {
             self.conclaves.push(s.stack.as_slice().len() - 1);
@@ -253,6 +262,9 @@ impl Beside {
         log: &[Entry],
         of_latest: usize,
     ) -> Result<Option<(Vec<Entry>, usize)>, String> {
+        if let Some(wrong) = self.unended.take() {
+            return Err(wrong);
+        }
         (self.added, self.trashed) = Default::default();
         self.by_trashed = Default::default();
         self.gained.clear();

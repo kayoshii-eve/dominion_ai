@@ -81,10 +81,10 @@ mod sizes {
         println!("Observation {}", size_of::<crate::observe::Observation>());
         println!("Legal {}", size_of::<crate::decision::Legal>());
         assert!(frame <= crate::frame::FRAME_MAX);
-        // 19,172 bytes, with 800 frames, 256 in-play records, a deck of 1,024, 344 cards waiting and
+        // 19,180 bytes, with 800 frames, 256 in-play records, a deck of 1,024, 344 cards waiting and
         // 120 groups. The budget adds the mechanisms not built yet, as summed in
         // docs/design/kernel-extensions.md. The time of a copy follows the bytes: a unit that
         // passes the budget first weighs what it adds, or another capacity.
-        assert!(state <= 19_785, "State grew past its budget: revisit the capacity table");
+        assert!(state <= 19_789, "State grew past its budget: revisit the capacity table");
     }
 }
