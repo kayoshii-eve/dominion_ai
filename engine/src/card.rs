@@ -252,8 +252,12 @@ impl Live {
 /// in a frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Fired {
-    /// Whose trigger: the reacting player, the trasher for Tomb, the player of a pending effect.
+    /// Whose trigger: the reacting player, the trasher for Tomb, the player who registered a
+    /// pending effect.
     pub(crate) player: Player,
+    /// Whose event it is: who gained, trashed, discarded or played the card, or whose turn starts.
+    /// Another player than `player` only for a listener that hears the others (Swamp Hag).
+    pub(crate) subject: Player,
     pub(crate) source: Source,
     /// `AttackPlayed`: the Attack the reaction answers. Only `Plan::unaffected` takes it, so a
     /// reaction cannot pin, move or replay the attacker's card.
@@ -469,6 +473,11 @@ impl<'a, C> Hook<'a, C> {
     pub(in crate::kernel) fn way(self, way: CardId, me: Me) {
         let ran = crate::cards::Impl::of(way).is_some_and(|w| w.way(self.s, self.steps, me));
         assert!(ran, "{} is offered as a Way and has a `WAY` hook", way.name());
+    }
+
+    /// Runs the later effect `f`, which replaces the instructions of a play (`turn::ChooseWay`).
+    pub(in crate::kernel) fn instead(self, f: Frame, fired: Fired) {
+        crate::frame::Paused::deliver(f, self.s, self.steps, crate::frame::Delivery::Fired(fired));
     }
 
     /// Ends reading and starts writing steps.
@@ -1182,11 +1191,17 @@ impl<'a, C> Plan<'a, C> {
     //
     // Which verb: what happens once at the start of the next turn, `at_next_turn`; "the next
     // time", or once at a named moment of this turn, `this_turn`; "this turn, each time you gain
-    // (or trash, or discard) a card", `each_time`. The condition on the event is the frame's
-    // `Later::wants`. Not built (unit L2 adds each as a value of `state::Policy` and a verb here):
-    // a listener for another player's events (`Hears`), one that stands in another player's window
-    // (`Acts`), one that lasts until its owner's next turn or while its card is in play (`Life`),
-    // and a standing fact that no window offers (`Uses`). ------------------------------------
+    // (or trash, or discard) a card", `each_time`. "Until your next turn, when another player ..":
+    // `each_time_for_others` when it happens to them (they gain, they discard) and
+    // `watch_others` when it happens to the card's owner. "Until your next turn, Attacks other
+    // players play don't affect you", `unaffected_until_next_turn`. "Until your next turn, their
+    // first .. does this instead of what it says", `instead_for_others`. "The next time you ..",
+    // in this turn or a later one, `next_time`; "at the start of each of your turns for the rest
+    // of the game", `each_turn`. The condition on the event is the frame's `Later::wants`.
+    //
+    // An Attack registers from its `Victim::hit`, so that a player it does not affect is not
+    // heard; the hook runs after `PLAY`, where `Hook::lasts` says whether what lasts past the turn
+    // stands: a play for which it does not makes no such attack (Swamp Hag). ------------------
 
     /// A Duration's later half: run `t` at the start of `me`'s owner's next turn. `me.host`
     /// stays in play until it has run.
@@ -1198,7 +1213,72 @@ impl<'a, C> Plan<'a, C> {
     /// else: the entry is never offered in a window, and it is used up when that turn starts
     /// (Outpost, Seaside2nd p.5).
     pub(crate) fn hold_until_next_turn(&mut self, me: Me) {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::NEXT_START, None);
+        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::HOLD, None);
+    }
+
+    /// Until `me`'s owner's next turn starts, run `t` after every `when` of another player that
+    /// `t.wants`, once a registration (Swamp Hag, Haunted Woods, Blockade). It stands in the window
+    /// of the player it happens to, `Fired::subject`, who picks its order among their own;
+    /// `Fired::player` is `me`'s owner. `me.host` stays in play until then. List `t` as `each`. For
+    /// `Gain` and `Trash` the row in `RUNS` needs `on_gain` or `on_trash`, as for `each_time`. A
+    /// window of a play (`Played`, `ActionResolved`: Corsair, Frigate) would keep marks below it,
+    /// which `Kingdom::stack_bound` does not count: the first card that needs one adds them.
+    pub(crate) fn each_time_for_others<L>(&mut self, me: Me, when: When, t: L)
+    where
+        L: Later<C> + EachTime + Into<Frame>,
+    {
+        debug_assert!(marks_counted(when), "the stack bound counts no marks at {when:?}");
+        self.steps.defer(me.owner, Some(me.host), when, Policy::OTHERS_EACH_TIME, Some(t.into()));
+    }
+
+    /// Until `me`'s owner's next turn starts, run `t` for `me`'s owner after every gain of another
+    /// player that `t.wants`, once a registration (Monkey). It stands in a window of its own, after
+    /// the gainer's when the turn is the gainer's (W2), and `me`'s owner is asked what it asks.
+    /// The frames that wait below that window are the turn player's: one of them that names a card
+    /// `me`'s owner may not know must settle before the gain. `me.host` stays in play until then.
+    /// List `t` as `each`.
+    #[expect(dead_code, reason = "Monkey's unit; `gain_bound` then counts the second window and its marks")]
+    pub(crate) fn watch_others<L>(&mut self, me: Me, t: L)
+    where
+        L: Later<C> + EachTime + Into<Frame>,
+    {
+        self.steps.defer(me.owner, Some(me.host), When::Gain, Policy::WATCH_OTHERS, Some(t.into()));
+    }
+
+    /// Until `me`'s owner's next turn starts, no Attack another player plays affects them, as if
+    /// they had shown a Moat to each (Lighthouse, Guardian). An Attack played before is not
+    /// touched. `me.host` stays in play until then. The card's `RUNS` row says `holds`.
+    pub(crate) fn unaffected_until_next_turn(&mut self, me: Me) {
+        self.steps.defer(me.owner, Some(me.host), When::AttackPlayed, Policy::OTHERS_STANDING, None);
+    }
+
+    /// Until `me`'s owner's next turn starts, a play of another player that `t.wants` runs `t`
+    /// instead of the card's instructions, once however many copies wait (Enchantress,
+    /// Highwayman). `t.wants` is asked as the card is played, before the play counts
+    /// (`State::first_action`), with the play in `Fired::play` and its player in `Fired::subject`.
+    /// A game with a Way lets that player use the Way in its place. `me.host` stays in play until
+    /// then. List `t` as `later`. The self-check's records tell the play by `asks_way` and `replaced`
+    /// (`selfcheck.rs`), which know the first Action of a turn: another condition goes there.
+    pub(crate) fn instead_for_others<L: Later<C> + Into<Frame>>(&mut self, me: Me, t: L) {
+        self.steps.defer(me.owner, Some(me.host), When::Instructions, Policy::OTHERS_STANDING, Some(t.into()));
+    }
+
+    /// Run `t` for `me`'s owner at the next `when` of theirs that `t.wants`, in this turn or any
+    /// later one; `me.host` stays in play until then (Secluded Shrine, Abundance). Two copies
+    /// both answer the one event.
+    #[expect(dead_code, reason = "for the card units that wait for it (Secluded Shrine, Abundance)")]
+    pub(crate) fn next_time<L: Later<C> + Into<Frame>>(&mut self, me: Me, when: When, t: L) {
+        self.steps.defer(me.owner, Some(me.host), when, Policy::NEXT_TIME, Some(t.into()));
+    }
+
+    /// Run `t` at the start of each later turn of `me`'s owner, for the rest of the game; `me.host`
+    /// stays in play (Hireling, Samurai). List `t` as `each`.
+    #[expect(dead_code, reason = "Hireling's and Samurai's units; `setup::START` then counts the window's marks")]
+    pub(crate) fn each_turn<L>(&mut self, me: Me, t: L)
+    where
+        L: Later<C> + EachTime + Into<Frame>,
+    {
+        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::EACH_TURN, Some(t.into()));
     }
 
     /// A delayed effect for the rest of this turn, with no card kept in play: run `t` for
@@ -1222,7 +1302,7 @@ impl<'a, C> Plan<'a, C> {
     where
         L: Later<C> + EachTime + Into<Frame>,
     {
-        debug_assert!(matches!(when, When::Gain | When::Trash | When::Discard), "{when:?} has no marks (`turn::open`)");
+        debug_assert!(marks_counted(when), "the stack bound counts no marks at {when:?}");
         self.steps.defer(owner, None, when, Policy::EACH_TIME, Some(t.into()));
     }
 }
@@ -1318,6 +1398,11 @@ pub(crate) fn pick_answer<C, P: Selects<C>>(
     });
     let _spent = p.take(Hook::new(&*s, steps), Selection { from: spec.from, count });
     Ok(Answered::Done)
+}
+
+/// Whether `Kingdom::stack_bound` counts the marks a window at `when` keeps below it.
+fn marks_counted(when: When) -> bool {
+    matches!(when, When::Gain | When::Trash | When::Discard)
 }
 
 /// A pause struct listed as `each`: setup counts it against `state::EACH_TIME_CAP`.

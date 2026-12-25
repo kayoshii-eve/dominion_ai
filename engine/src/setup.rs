@@ -129,7 +129,8 @@ struct Runs {
     /// hosts its later effect and for a card that plays cards, which pin only themselves; 0 for
     /// the rest.
     pins: usize,
-    /// Its hook registers an entry that only keeps it in play (Outpost).
+    /// Its hook registers an entry without a frame: one that only keeps it in play (Outpost), or
+    /// under which no Attack affects its player (Lighthouse).
     holds: bool,
     /// Its hook plays a Supply card where it lies (Band of Misfits): in a chain of plays that
     /// play is a level of its own, below whatever the Supply card plays.
@@ -213,7 +214,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 385] = [
+const RUNS: [Runs; 388] = [
     // The draw, the attack, the ask; the answer's play is the nested play's own level. Victim: the
     // gain's window over the ask (2). Trashed: the draw, or the shuffle window over the draw again.
     row(id::CULTIST, 3, 2, 0).pins(1).on_trash(2),
@@ -282,6 +283,11 @@ const RUNS: [Runs; 385] = [
     // The flag, then the three-card Clean-up and the extra turn when it works; it holds itself
     // in play until its owner's next turn starts.
     row(id::OUTPOST, 3, 0, 0).pins(1).holds(),
+    row(id::LIGHTHOUSE, 2, 0, 0).starts(2).pins(1).holds(),
+    // Above the play it replaces: the draw and the Action.
+    row(id::ENCHANTRESS, 1, 2, 0).starts(2).pins(1),
+    // The Curse of a purchase, over the gain window: the window again, and the gain.
+    row(id::SWAMP_HAG, 1, 1, 0).on_gain(2).starts(2).pins(1),
     // As Band of Misfits: the ask, whose answer is the play in place, a level of its own.
     row(id::OVERLORD, 1, 1, 0).pins(1).in_place(),
     row(id::POACHER, 4, 1, 0),
@@ -1338,7 +1344,7 @@ impl Kingdom {
     }
 
     /// Whether a kingdom pile holds copies of `c`.
-    fn has(&self, c: CardId) -> bool {
+    pub(crate) fn has(&self, c: CardId) -> bool {
         self.kinds.as_slice().contains(&c)
     }
 
@@ -2257,10 +2263,10 @@ impl Kingdom {
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
     /// frame is zero-sized and identical ones merge: each player can hold one entry per
     /// `later` struct of each kind and Boon (`Impl::later_frames`: Merchant 1, Caravan 1, The
-    /// River's Gift 1). The entries that only keep a card in play are one value per player
-    /// whatever card registered them, so a kingdom with a kind that holds (Outpost) adds one per
-    /// player. A play that follows its instructions twice (Reckless) registers the same entries
-    /// again, which merge.
+    /// River's Gift 1), whoever's events it hears and in whoever's window it stands. The entries
+    /// without a frame are one value per player for each of their two kinds (`Runs::holds`), so a
+    /// kind that registers one (Outpost, Lighthouse) adds at most one per player. A play that follows its
+    /// instructions twice (Reckless) registers the same entries again, which merge.
     ///
     /// The effects of set-aside groups are apart (`groups_bound`).
     pub(crate) fn pending_bound(&self) -> usize {
@@ -2270,13 +2276,15 @@ impl Kingdom {
     fn pending_bound_in(&self, table: &[Runs]) -> usize {
         let kinds = self.registering();
         let later: usize = kinds.iter().filter_map(|&c| Impl::of(c)).map(Impl::later_frames).sum();
-        let holds = kinds.iter().filter_map(|&c| find(table, c)).any(|r| r.holds) as usize;
+        let holds = kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.holds).count();
         (later + holds) * Player::COUNT
     }
 
     /// Distinct `EachTime` entries that stand in one player's windows (`state::Marks` has a byte for
-    /// each): as `pending_bound`, of the `each` structs only. An entry stands in the windows of the
-    /// player who registered it (`Acts::Owner`), so the other player's are not counted.
+    /// each): as `pending_bound`, of the `each` structs only. A struct is registered with one policy, and
+    /// each player's entry of it stands in the windows of one player, two players' in those of two
+    /// (`Listener::acts_for`): in the windows of who registered it (`Acts::Owner`), or in those of the
+    /// other (`Acts::Subject` of `Hears::Others`). So one player's windows hold one of the two.
     pub(crate) fn each_time_bound(&self) -> usize {
         self.registering().iter().filter_map(|&c| Impl::of(c)).map(Impl::each_frames).sum()
     }
@@ -2588,7 +2596,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 318, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 321, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2914,6 +2922,14 @@ mod tests {
             "Moneylender trashes",
             "Moneylender plan",
             "Moneylender cont",
+            "Lighthouse plan",
+            "Lighthouse starts",
+            "Enchantress plan",
+            "Enchantress cont",
+            "Enchantress starts",
+            "Swamp Hag plan",
+            "Swamp Hag cont",
+            "Swamp Hag starts",
             "Overlord plan",
             "Overlord cont",
             "Poacher cont",
@@ -4304,7 +4320,7 @@ mod tests {
     fn nothing_that_hears_a_gold_draws_or_discards() {
         // Watchtower and Trappers' Lodge move the card. Tomb gives a token. Haggler hears a card bought, Hoard and
         // Groundskeeper a Victory card, Collection an Action, Galleria a card of 3 or 4. Priest gives coins. Sewers draws nothing itself, but the Rats it trashes from the
-        // hand does, which `moved_bound` counts a level each.
+        // hand does, which `moved_bound` counts a level each. Swamp Hag gives a Curse for a card bought.
         let known = [
             id::MARKET_SQUARE,
             id::WATCHTOWER,
@@ -4317,6 +4333,7 @@ mod tests {
             id::GALLERIA,
             id::GROUNDSKEEPER,
             id::PRIEST,
+            id::SWAMP_HAG,
         ];
         // These four only put the gained card on the deck.
         let onto = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA];
@@ -4440,20 +4457,24 @@ mod tests {
         assert_eq!(refused, 0);
     }
 
-    /// The kingdoms of pool 67: setup refuses none.
+    /// The kingdoms of pools 67 and 70: setup refuses none.
     #[test]
-    fn debt_pool_bounds_and_the_kingdoms_setup_refuses() {
-        let mut rng = Rng::new(67);
-        let (mut refused, mut worst) = (0u32, 0);
-        for _ in 0..20_000 {
-            let k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::DEBT_POOL);
-            match k.capacity() {
-                Ok(()) => worst = worst.max(k.stack_bound()),
-                Err(_) => refused += 1,
+    fn debt_and_lasting_pool_bounds_and_the_kingdoms_setup_refuses() {
+        for pool in [67, 70] {
+            let cards = crate::selfcheck::pool(pool).expect("a pool");
+            let mut rng = Rng::new(pool as u64);
+            let (mut refused, mut worst) = (0u32, [0; 4]);
+            for _ in 0..20_000 {
+                let k = crate::selfcheck::random_kingdom_of(&mut rng, cards);
+                let bounds = [k.stack_bound(), k.pending_bound(), k.each_time_bound(), k.pinned_bound()];
+                match k.capacity() {
+                    Ok(()) => worst.iter_mut().zip(bounds).for_each(|(w, b)| *w = b.max(*w)),
+                    Err(_) => refused += 1,
+                }
             }
+            println!("20,000 kingdoms of pool {pool}: refused {refused}; worst accepted stack, pending, each, pinned {worst:?}");
+            assert_eq!(refused, 0);
         }
-        println!("20,000 kingdoms of pool 67: refused {refused}; worst accepted stack bound {worst}");
-        assert_eq!(refused, 0);
     }
 
     /// The kingdoms of pool 68: setup refuses none.

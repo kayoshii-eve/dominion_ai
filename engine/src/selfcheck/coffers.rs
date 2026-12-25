@@ -99,7 +99,7 @@ mod tests {
             g.s.step_with(c, &mut watched, &mut steps).expect("a legal choice");
             g.rng = watched.inner;
             let log = watched.journal.in_order_seen_by(P0);
-            r.read(&before, &g.s, d, c, &log, &mut TrashRecord::default(), 0);
+            r.read(&before, &g.s, d, c, &log, None, &mut TrashRecord::default(), 0);
             steps.take_auto().iter().for_each(|a| r.auto(a));
             assert_eq!(r.differs(&before, &g.s, 0), None, "{c:?}");
         }

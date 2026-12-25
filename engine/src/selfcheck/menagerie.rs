@@ -38,6 +38,8 @@ pub(super) struct MenagerieRecord {
     /// The latest play of the log whose instructions have not been seen to run: a Way's set-aside
     /// card played next replaces them.
     held: Option<(CardId, bool)>,
+    /// Enchantress replaced a Horse's play: that copy is still in play for a later play of it.
+    replaced_horse: bool,
     /// A Scrap's picks: the benefits picked so far and the picks to go.
     scrap: Option<(u8, u8)>,
     /// The Scrap trashes of cards of six coins or more that still give all six, once the trash's
@@ -66,6 +68,12 @@ impl MenagerieRecord {
     pub(super) fn of(s: &State) -> MenagerieRecord {
         let pile = s.slot_of(id::HORSE).map(|_| 30);
         MenagerieRecord { pile, ..MenagerieRecord::default() }
+    }
+
+    /// A test's arranged game may have taken Horses from the pile before the records began.
+    #[cfg(test)]
+    pub(super) fn begin_at(&mut self, s: &State) {
+        self.pile = s.slot_of(id::HORSE).map(|k| s.count(Loc::Supply, k));
     }
 
     fn take_horses(&mut self, n: u8) {
@@ -104,7 +112,10 @@ impl MenagerieRecord {
         self.events.see(s, d, c, named);
         match (d.kind.asker, d.kind.step, c) {
             // A plain Way runs in place of the play's instructions and logs no play of its own.
-            (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => self.held = None,
+            (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => {
+                self.replaced_horse |= way == id::ENCHANTRESS && matches!(self.held, Some((id::HORSE, _)));
+                self.held = None;
+            }
             // Called between two plays of one card, the second runs in the step of the call.
             (Asker::Turn(_), 1, Choice::Card(id::COIN_OF_THE_REALM)) => self.called += 2,
             (Asker::Card(id::SCRAP), 0, Choice::Card(_)) => {
@@ -190,15 +201,17 @@ impl MenagerieRecord {
         gave: u16,
     ) -> Option<String> {
         // A card put into play is there to go back. One played again may have gone back the first
-        // time; only a Way can have kept it, and then each play asks for the Way and the question
-        // names the copy.
+        // time, unless its first play did not run: by a Way, and then each play asks for the Way and
+        // the question names the copy, or replaced by Enchantress.
         let waiting_copy_in_play = matches!(s.stack.as_slice().last(),
             Some(Frame::Engine(EngineFrame::ChooseWay(w)))
                 if s.still_in_play(w.me));
         let last = log.iter().rposition(|e| matches!(e, Entry::Played { .. }));
         for (i, e) in log.iter().enumerate() {
             let Entry::Played { card, how, .. } = *e else { continue };
-            let goes_back = how == Play::Entered || (Some(i) == last && waiting_copy_in_play);
+            let kept = card == id::HORSE && std::mem::take(&mut self.replaced_horse);
+            let goes_back =
+                how == Play::Entered || (how == Play::Again && kept) || (Some(i) == last && waiting_copy_in_play);
             if how != Play::Aside {
                 if let Some((held, goes_back)) = self.held.take() {
                     self.ran(s, before, held, goes_back);

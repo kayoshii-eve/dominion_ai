@@ -568,7 +568,10 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 19] = [
+const NO_FIELD: [(CardId, &str); 22] = [
+    (id::ENCHANTRESS, "encoding version 8 has no field for the effects that last until a player's next turn"),
+    (id::LIGHTHOUSE, "encoding version 8 has no field for the effects that last until a player's next turn"),
+    (id::SWAMP_HAG, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::PRIEST, "encoding version 8 has no field for the effects that act on each trash of the turn"),
     (id::GALLERIA, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::ISLAND, "encoding version 8 has no field for the Island mats"),

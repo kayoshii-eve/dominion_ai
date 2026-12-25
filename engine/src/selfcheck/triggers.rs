@@ -141,8 +141,9 @@ impl TriggerRecord {
     }
 
     /// The first difference after the step from `before` to `s`, whose acts are `log`, with their
-    /// `causes` (`Beside`). `fired`: the engine's measurements of the game so far. `listened`: an effect that acts in gain
-    /// windows has been made this turn (`ListenerRecord::made_in`).
+    /// `causes` (`Beside`). `fired`: the engine's measurements of the game so far. `listened`: an
+    /// effect that acts in gain windows has been made this turn (`ListenerRecord::made_in`), or the
+    /// other player left one (`cursing`).
     pub(super) fn differs(
         &mut self,
         before: &State,

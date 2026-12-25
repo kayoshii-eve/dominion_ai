@@ -2,7 +2,7 @@
 //! record of the self-check.
 
 use super::kit::*;
-use super::tests::stepped;
+use super::tests::{scene, stepped};
 use crate::setup::Kingdom;
 
 const LODGE: CardId = id::TRAPPERS_LODGE;
@@ -496,4 +496,117 @@ fn an_inherited_card_gives_its_token_once() {
         let g = stepped(g, &[card(id::ESTATE)]);
         assert_eq!((g.favors()[0], g.tokens(P0).0), (favors, coffers), "{}", heir.name());
     }
+}
+
+/// P0 plays `lasting` and ends the turn; P1, with `hand` over Coppers, takes `script`, every record
+/// beside it. The game as the script leaves it.
+fn against(lasting: CardId, piles: &[&str], on: &[&str], hand: &[CardId], script: &[Choice]) -> Game {
+    let k = Kingdom::from_names(&[&[lasting.name()], piles].concat(), on).expect("cards the loop runs");
+    let mut g = Game::of(k, Rules { auto_single: lasting != id::ENCHANTRESS }, 17);
+    g.arrange(P0, &[lasting], &[id::SILVER; 12], &[], &[]);
+    g.arrange(P1, hand, &[id::COPPER; 12], &[], &[]);
+    let script = [&[card(lasting), Choice::Stop][..], script].concat();
+    scene(g, &script);
+    g.action_phase();
+    // What the script does not name is declined, or the one answer there is, as in `scene`.
+    let mut left = script.iter().peekable();
+    while left.peek().is_some() {
+        let legal = g.legal();
+        let other = if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] };
+        g.step(left.next_if(|&c| legal.contains(c)).copied().unwrap_or(other));
+    }
+    assert_eq!(g.turn().0, P1, "{script:?}");
+    g
+}
+
+/// A Lighthouse keeps off the Attacks of the units that meet it here; what each gives its own player
+/// comes all the same.
+#[test]
+fn a_lighthouse_keeps_the_new_attacks_off() {
+    let piles = ["Villain", "Snake Witch", "Cultist", "Dame Anna", "Village"];
+    let play = |attack: CardId, more: &[Choice]| {
+        let hand = [attack, id::VILLAGE, id::ESTATE];
+        against(id::LIGHTHOUSE, &piles, &[], &hand, &[&[card(attack)][..], more].concat())
+    };
+    let unhurt = |g: &Game| {
+        assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Discard(P0)), g.count(Loc::Trash, id::SILVER)), (5, 0, 0));
+    };
+    let g = play(id::VILLAIN, &[]);
+    unhurt(&g);
+    assert_eq!(g.tokens(P1).0, 2);
+    // It goes back to its pile, and gives no Curse.
+    let g = play(id::SNAKE_WITCH, &[NO]);
+    unhurt(&g);
+    assert_eq!((g.count(Loc::Supply, id::SNAKE_WITCH), g.count(Loc::Supply, id::CURSE)), (10, 10));
+    let g = play(id::CULTIST, &[]);
+    unhurt(&g);
+    assert_eq!(g.size(Loc::Hand(P1)), 4);
+    let g = play(id::DAME_SYLVIA, &[]);
+    unhurt(&g);
+    assert_eq!(g.coins(), 2);
+}
+
+/// Swamp Hag's Curse and Trappers' Lodge in the window of a card bought: the one Favor goes to the
+/// card bought or to the Curse. A card that Credit gains is not bought, and brings no Curse.
+#[test]
+fn trappers_lodge_beside_a_swamp_hag() {
+    let on = ["Trappers' Lodge", "Credit"];
+    let [hag, lodge, silver] = [id::SWAMP_HAG, LODGE, id::SILVER].map(card);
+    let gold = card(id::GOLD);
+    // Another Buy keeps the turn open.
+    let buys = |rest: &[Choice]| {
+        let hand = [id::FESTIVAL, id::GOLD];
+        let script = [&[card(id::FESTIVAL), gold][..], rest].concat();
+        against(id::SWAMP_HAG, &["Underling", "Festival"], &on, &hand, &script)
+    };
+    let on_deck = |g: &Game| [id::SILVER, id::CURSE].map(|c| g.count(Loc::Deck(P1), c));
+    // Left alone, the Curse comes by itself.
+    let g = buys(&[silver, lodge]);
+    assert_eq!((on_deck(&g), g.count(Loc::Discard(P1), id::CURSE), g.favors()[1]), ([1, 0], 1, 0));
+    let g = buys(&[silver, hag, lodge]);
+    assert_eq!((on_deck(&g), g.count(Loc::Discard(P1), id::SILVER), g.favors()[1]), ([0, 1], 1, 0));
+    let g = buys(&[card(id::CREDIT), silver, lodge]);
+    assert_eq!((on_deck(&g), g.count(Loc::Supply, id::CURSE), g.debt(P1)), ([1, 0], 10, 3));
+}
+
+/// Enchantress takes the first Action of the turn: an Underling gives no Favor then, a Candlestick
+/// Maker no Coffers, a Groundskeeper no tokens, a Tracker offers nothing, and a Knight attacks nobody.
+#[test]
+fn an_enchantress_replaces_the_new_actions() {
+    let witch = card(id::ENCHANTRESS);
+    let first = |action: CardId, piles: &[&str], on: &[&str], hand: &[CardId], rest: &[Choice]| {
+        let script = [&[card(action), witch][..], rest].concat();
+        against(id::ENCHANTRESS, piles, on, &[&[action], hand].concat(), &script)
+    };
+    let under = card(id::UNDERLING);
+    let g = first(id::UNDERLING, &["Underling"], &["Circle of Witches"], &[id::UNDERLING, id::ESTATE], &[]);
+    assert_eq!((g.favors()[1], g.actions(), g.size(Loc::Hand(P1))), (1, 1, 3));
+    let g = first(id::UNDERLING, &["Underling"], &["Circle of Witches"], &[id::UNDERLING, id::ESTATE], &[under]);
+    assert_eq!((g.favors()[1], g.actions()), (2, 1), "the second follows its own instructions");
+    let g = first(id::CANDLESTICK_MAKER, &["Candlestick Maker", "Village"], &[], &[id::ESTATE, id::VILLAGE], &[]);
+    assert_eq!((g.tokens(P1).0, g.buys()), (0, 1));
+    let g = first(id::SIR_MARTIN, &["Dame Anna"], &[], &[id::ESTATE], &[]);
+    assert_eq!((g.buys(), g.size(Loc::Discard(P0)), g.count(Loc::Trash, id::SILVER)), (1, 0, 0));
+    let bought = [card(id::GOLD), card(id::COPPER), Choice::Stop, card(id::MILL)];
+    let hand = [id::GOLD, id::FESTIVAL];
+    let keeper = [&[card(id::FESTIVAL)][..], &bought].concat();
+    let g = first(id::GROUNDSKEEPER, &["Groundskeeper", "Mill", "Festival"], &[], &hand, &keeper);
+    assert_eq!((g.vp_tokens()[1], g.count(Loc::Discard(P1), id::MILL)), (0, 1));
+}
+
+/// Practice plays the first Action of the turn in the Buy phase: Enchantress takes the first of its
+/// two plays, and the second gives what the card says.
+#[test]
+fn an_enchantress_takes_one_play_of_a_practice() {
+    let hand = [id::UNDERLING, id::GOLD, id::SILVER];
+    let script = [
+        Choice::Stop,
+        card(id::GOLD),
+        card(id::SILVER),
+        card(id::PRACTICE),
+        card(id::UNDERLING),
+        card(id::ENCHANTRESS),
+    ];
+    let g = against(id::ENCHANTRESS, &["Underling"], &["Practice", "Coastal Haven"], &hand, &script);
+    assert_eq!((g.favors()[1], g.actions(), g.size(Loc::Hand(P1))), (2, 3, 2));
 }
