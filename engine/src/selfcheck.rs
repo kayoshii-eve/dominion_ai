@@ -11617,6 +11617,17 @@ mod tests {
         assert_eq!(held(&s, Loc::Supply, id::SMITHY), 1);
     }
 
+    /// A Cheap Raze that trashes itself looks at one card and takes it. With nothing to discard between,
+    /// the draws of the First Mate that played it, up to six cards, follow at once.
+    #[test]
+    fn a_first_mate_s_draws_are_not_cards_a_raze_took() {
+        use kit::*;
+        let mut g = Game::traits(&["First Mate", "Raze"], &["Cheap"], &[("Cheap", "Raze")]);
+        g.arrange(P0, &[id::FIRST_MATE, id::RAZE, id::ESTATE], &[id::COPPER; 12], &[], &[]);
+        let g = stepped(g, &[card(id::FIRST_MATE), card(id::RAZE), Choice::Mode(0)]);
+        assert_eq!(g.size(Loc::Hand(P0)), 6);
+    }
+
     /// The second Experiment comes a step after the one Amass gains, in a game whose log no other record
     /// reads.
     #[test]
