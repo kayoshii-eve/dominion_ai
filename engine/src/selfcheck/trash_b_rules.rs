@@ -604,7 +604,6 @@ fn mint_bought_in_a_possessed_turn_is_the_possessor_s_and_leaves_the_treasures()
 /// two plays it added with it at the end of the turn (`docs/rules/cards/seaside.md`, a Duration out
 /// of play; `docs/rules/cards/prosperity.md`, Mint). A kingdom that setup refuses has no such play.
 #[test]
-#[ignore = "waits for the rule of a repeater that left play, from m2/k-a"]
 fn a_mint_that_trashes_king_s_cache_ends_the_plays_it_added() {
     let piles = ["Mint", "King's Cache", "Astrolabe"];
     if Kingdom::from_names(&piles, &[]).is_err() {
@@ -625,6 +624,99 @@ fn a_mint_that_trashes_king_s_cache_ends_the_plays_it_added() {
     g.next_turn();
     g.next_turn();
     assert_eq!((g.turn().0, g.coins(), g.buys()), (P0, 1, 2), "one play of the Astrolabe is left");
+}
+
+// ---- Cards of other units that touch these
+
+/// Priest pays for a card its player trashes by Lurker from the Supply, by Investment and by
+/// Maelstrom's set.
+#[test]
+fn priest_pays_for_the_trashes_of_lurker_investment_and_maelstrom() {
+    let mut g = game(&["Priest", "Lurker", "Village", "Investment"], &["Maelstrom"]);
+    let hand = [id::VILLAGE, id::PRIEST, id::LURKER, id::INVESTMENT, id::ESTATE, id::ESTATE, id::ESTATE];
+    g.arrange(P0, &hand, &COPPERS, &[], &[]);
+    g.action_phase();
+    g.play(id::VILLAGE);
+    g.play(id::PRIEST);
+    g.step(card(id::ESTATE));
+    assert_eq!(g.coins(), 2, "its own trash pays nothing");
+    g.play(id::LURKER);
+    g.step(FIRST);
+    g.step(card(id::VILLAGE));
+    assert_eq!((g.coins(), g.count(Loc::Trash, id::VILLAGE)), (4, 1));
+    g.until(P0, Phase::Treasure);
+    g.play(id::INVESTMENT);
+    g.step(card(id::ESTATE));
+    assert_eq!(g.coins(), 6);
+}
+
+/// Dame Molly trashes the other player's Feodum: its owner gains three Silvers, and Dame Molly,
+/// which trashed no Knight, stays.
+#[test]
+fn a_knight_that_trashes_a_feodum_gives_its_owner_the_silvers() {
+    let mut g = game(&["Dame Anna", "Feodum"], &[]);
+    g.show_on_pile(id::DAME_MOLLY);
+    g.arrange(P0, &[id::DAME_MOLLY], &COPPERS, &[], &[]);
+    g.arrange(P1, &[], &[id::FEODUM, id::COPPER, id::COPPER], &[], &[]);
+    g.action_phase();
+    g.play(id::DAME_MOLLY);
+    if g.asks().is_some_and(|a| a.1 == Asker::Card(id::DAME_MOLLY)) {
+        g.step(card(id::FEODUM));
+    }
+    assert_eq!((g.count(Loc::Trash, id::FEODUM), g.count(Loc::Discard(P1), id::SILVER)), (1, 3));
+    assert_eq!(g.count(Loc::InPlay(P0), id::DAME_MOLLY), 1);
+}
+
+/// Practice plays Lurker twice in the Buy phase: the Village the first play trashes, the second
+/// gains.
+#[test]
+fn practice_plays_lurker_twice() {
+    let mut g = game(&["Lurker", "Village"], &["Practice"]);
+    g.buy_phase(P0, &[id::LURKER, id::GOLD, id::GOLD]);
+    g.step(card(id::PRACTICE));
+    if g.legal().contains(&card(id::LURKER)) {
+        g.step(card(id::LURKER));
+    }
+    g.step(FIRST);
+    g.step(card(id::VILLAGE));
+    g.step(SECOND);
+    if g.count(Loc::Trash, id::VILLAGE) == 1 {
+        g.step(card(id::VILLAGE));
+    }
+    assert_eq!((g.count(Loc::Trash, id::VILLAGE), g.count(Loc::Discard(P0), id::VILLAGE)), (0, 1));
+}
+
+/// Procession plays Lurker twice, trashes it, and gains an Action costing one more.
+#[test]
+fn procession_plays_lurker_twice_and_trashes_it() {
+    let mut g = game(&["Procession", "Lurker", "Village"], &[]);
+    g.arrange(P0, &[id::PROCESSION, id::LURKER], &COPPERS, &[], &[]);
+    g.action_phase();
+    g.play(id::PROCESSION);
+    g.step(card(id::LURKER));
+    g.step(FIRST);
+    g.step(card(id::VILLAGE));
+    g.step(SECOND);
+    if g.count(Loc::Trash, id::VILLAGE) == 1 {
+        g.step(card(id::VILLAGE));
+    }
+    if g.asks().is_some_and(|a| a.1 == Asker::Card(id::PROCESSION)) {
+        g.step(card(id::VILLAGE));
+    }
+    assert_eq!((g.count(Loc::Trash, id::LURKER), g.count(Loc::Discard(P0), id::VILLAGE)), (1, 2));
+}
+
+/// Raid's token takes the one card Capital City would draw.
+#[test]
+fn raid_s_token_takes_capital_city_s_draw() {
+    let mut g = game(&["Capital City"], &["Raid"]);
+    g.arrange(P1, &[id::CAPITAL_CITY], &COPPERS, &[], &[]);
+    g.buy_phase(P0, &[id::GOLD, id::SILVER, id::SILVER]);
+    g.step(card(id::RAID));
+    g.until(P1, Phase::Action);
+    let deck = g.size(Loc::Deck(P1));
+    g.play(id::CAPITAL_CITY);
+    assert_eq!((g.size(Loc::Hand(P1)), g.size(Loc::Deck(P1)), g.actions()), (0, deck, 2));
 }
 
 // ---- Investment
@@ -1114,7 +1206,6 @@ mod small_runs {
     /// play fails at game 1502 of the Uniform agent while a Mint leaves the plays King's Cache
     /// added. If setup comes to refuse the three together, this pool has no kingdom and goes.
     #[test]
-    #[ignore = "waits for the rule of a repeater that left play, from m2/k-a"]
     fn selfcheck_runs_clean_with_a_mint_beside_king_s_cache() {
         clean(
             &[
