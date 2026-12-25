@@ -13,7 +13,7 @@ use crate::turn::{Phase, When};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::{is_landscape, reckless_pile};
+use super::is_landscape;
 
 /// Attacks whose every play that follows its instructions reaches the other player, unless a Moat
 /// or a Lighthouse keeps it off.
@@ -162,7 +162,7 @@ impl LastingRecord {
             }
         }
         self.latest = Some((p, self.holds, self.due.len()));
-        let times = 1 + u8::from(reckless_pile(s) == Some(card));
+        let times = 1 + u8::from(super::follows_twice(s, card));
         if card == id::LIGHTHOUSE {
             self.holds.shields[p.index()] = true;
         }

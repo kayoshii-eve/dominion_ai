@@ -568,7 +568,7 @@ impl TokenRecord {
     /// The Coffers, Villagers and Favors a play of `card` gives `p`.
     fn gave(&mut self, s: &State, p: Player, card: CardId) {
         self.latest = None;
-        let follows = 1 + i64::from(reckless_pile(s) == Some(card));
+        let follows = 1 + i64::from(super::follows_twice(s, card));
         let gives = match card {
             id::BAKER | id::DUCAT | id::CANDLESTICK_MAKER => [follows, 0, 0],
             id::BUTCHER | id::VILLAIN => [2 * follows, 0, 0],

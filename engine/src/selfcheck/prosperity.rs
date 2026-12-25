@@ -167,7 +167,7 @@ impl ProsperityRecord {
         }
         self.latest = None;
         if gives_tokens(card) {
-            let follows = 1 + i64::from(reckless_pile(s) == Some(card));
+            let follows = 1 + i64::from(super::follows_twice(s, card));
             self.tokens[player.index()] += follows;
             (self.latest, self.latest_tokens) = (Some(player), follows);
         }
@@ -291,7 +291,7 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
     let repeated = matches!(d.kind.asker, Asker::Card(by) if by == id::THRONE_ROOM || by == id::KINGS_COURT);
     let counted = [id::MONUMENT, id::WORKERS_VILLAGE, id::CITY, id::MAGNATE].contains(&card);
     let judged = (direct || repeated) && counted && !ran_on(before, s, card);
-    if !judged || reckless_pile(before) == Some(card) || super::asks_way(before, before.turn.player) {
+    if !judged || super::follows_twice(before, card) || super::asks_way(before, before.turn.player) {
         return None;
     }
     let plays = log.iter().filter(|e| matches!(e, Entry::Played { .. }));

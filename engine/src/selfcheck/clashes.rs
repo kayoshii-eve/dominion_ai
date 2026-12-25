@@ -293,6 +293,7 @@ impl ClashRecord {
 #[cfg(test)]
 mod tests {
     use super::super::kit::*;
+    use super::super::tests::{scene, scene_until};
     use super::super::Watched;
     use super::*;
     use crate::frame::Steps;
@@ -413,5 +414,78 @@ mod tests {
         says(judged(&mut g.clone(), &mut r.clone(), buy, |_| (), less), "brought 1 Golds, 2 piles");
         let more = |log: &mut Vec<Entry>| log.insert(gold(log), log[gold(log)].clone());
         says(judged(&mut g, &mut r, buy, |_| (), more), "brought 3 Golds, 2 piles");
+    }
+
+    fn game(piles: &[&str], lands: &[&str], on: &[(&str, &str)], mine: &[CardId], theirs: &[CardId]) -> Game {
+        let mut g = Game::traits(piles, lands, on);
+        g.arrange(P0, mine, &[id::COPPER; 12], &[], &[]);
+        g.arrange(P1, theirs, &[id::COPPER; 12], &[], &[]);
+        g.set_actions(4);
+        g
+    }
+
+    /// Reckless on the Clashes follows each of them twice, whichever is played, and they go back in the
+    /// order they were played, the Warlord a turn later than the rest: on top of a pile that was turned
+    /// meanwhile.
+    #[test]
+    fn a_reckless_clash_is_followed_twice_and_goes_back_on_top() {
+        let on = [("Reckless", "Battle Plan")];
+        let g = game(&["Battle Plan", "Village"], &["Reckless"], &on, &[id::WARLORD, id::BATTLE_PLAN], &[]);
+        let picks = [id::WARLORD, id::BATTLE_PLAN, id::BATTLE_PLAN, id::ARCHER].map(card);
+        let g = scene_until(g, &picks, 4);
+        assert_eq!(g.zones.play_order().count(), 0);
+        let g = game(&["Battle Plan", "Village"], &["Reckless"], &on, &[id::ARCHER], &[id::COPPER; 5]);
+        scene_until(g, &[card(id::ARCHER)], 3);
+    }
+
+    /// A Territory that Farmland brings has its Golds, beside those a purchase of its own brings.
+    #[test]
+    fn farmland_brings_a_territory_and_its_golds() {
+        let mut g =
+            game(&["Battle Plan", "Farmland", "Village", "Militia"], &[], &[], &[id::MILITIA, id::GOLD, id::GOLD], &[]);
+        g.drain(id::VILLAGE, 10);
+        [(id::BATTLE_PLAN, 4), (id::ARCHER, 4), (id::WARLORD, 4), (id::TERRITORY, 3)]
+            .into_iter()
+            .for_each(|(c, n)| g.drain(c, n));
+        let golds = g.count(Loc::Supply, id::GOLD);
+        let s = scene(g, &[id::GOLD, id::GOLD, id::FARMLAND, id::MILITIA, id::TERRITORY].map(card));
+        assert_eq!(s.count(Loc::Supply, s.slot_of(id::GOLD).expect("Gold")), golds - 2);
+    }
+
+    /// Warlord and Skirmisher under Throne Room, King's Court and a Royal Carriage, and an Archer beside
+    /// a Militia: every record follows.
+    #[test]
+    fn the_attacks_played_again_keep_every_record() {
+        let theirs = [id::ESTATE, id::ESTATE, id::COPPER, id::SILVER, id::GOLD];
+        let piles =
+            ["Battle Plan", "Skirmisher", "Throne Room", "King's Court", "Royal Carriage", "Militia", "Workshop"];
+        for by in [id::THRONE_ROOM, id::KINGS_COURT] {
+            for played in [id::WARLORD, id::SKIRMISHER, id::ARCHER] {
+                let g = game(&piles, &[], &[], &[by, played, id::WORKSHOP], &theirs);
+                scene_until(g, &[by, played, id::WORKSHOP, id::MILITIA].map(card), 3);
+            }
+        }
+        for played in [id::WARLORD, id::SKIRMISHER, id::ARCHER] {
+            let mut g = game(&piles, &[], &[], &[played, id::WORKSHOP], &theirs);
+            g.to_mat(P0, id::ROYAL_CARRIAGE);
+            scene_until(g, &[played, id::ROYAL_CARRIAGE, id::WORKSHOP, id::MILITIA].map(card), 3);
+        }
+        let g = game(&piles, &[], &[], &[id::ARCHER, id::MILITIA], &theirs);
+        scene(g, &[id::ARCHER, id::GOLD, id::SILVER, id::MILITIA].map(card));
+    }
+
+    /// Lighthouse keeps each of the three Attacks off.
+    #[test]
+    fn a_lighthouse_keeps_them_off() {
+        for played in [id::WARLORD, id::SKIRMISHER, id::ARCHER] {
+            let piles = ["Battle Plan", "Skirmisher", "Lighthouse", "Militia"];
+            let mut g = game(&piles, &[], &[], &[], &[id::LIGHTHOUSE]);
+            g.action_phase();
+            g.next_turn();
+            g.arrange(P1, &[id::LIGHTHOUSE], &[id::COPPER; 9], &[], &[]);
+            g.arrange(P0, &[played, id::COPPER, id::COPPER], &[], &[id::COPPER; 9], &[]);
+            let s = scene_until(g, &[card(id::LIGHTHOUSE), card(played)], 4);
+            assert_eq!(s.size(Loc::Hand(P1)), 5, "{}", played.name());
+        }
     }
 }

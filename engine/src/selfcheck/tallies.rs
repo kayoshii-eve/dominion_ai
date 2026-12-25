@@ -11,7 +11,7 @@
 
 use core::cell::Cell;
 
-use super::{cards_due, coins_due, goes_on_around, mate_left, reckless_pile, TRIGGERS};
+use super::{cards_due, coins_due, goes_on_around, mate_left, TRIGGERS};
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::state::{Heir, State};
@@ -134,7 +134,7 @@ impl Tallies {
     pub(super) fn judges(&self, s: &State, d: Decision, c: Choice) -> Option<Judged> {
         let Choice::Card(card) = c else { return None };
         let judged = |card, times, spent, trashed| Some(Judged { card, times, spent, trashed });
-        let again = |card| 1 + u8::from(reckless_pile(s) == Some(card));
+        let again = |card| 1 + u8::from(super::follows_twice(s, card));
         let way = super::asks_way(s, s.turn.player);
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Action), 0) if !way && [id::ARISTOCRAT, id::ARTIST].contains(&card) => {
@@ -256,7 +256,7 @@ impl Tallies {
                     let followed = *player == p
                         && other != Some(i)
                         && [id::HIDEOUT, id::SCHOLAR, id::OLD_WITCH].contains(card)
-                        && reckless_pile(s) != Some(*card);
+                        && !super::follows_twice(s, *card);
                     hideouts += u8::from(followed && *card == id::HIDEOUT);
                     others |= !(followed && *card == id::HIDEOUT);
                     after_scholar = None;

@@ -2256,13 +2256,13 @@ impl TurnCounts {
     fn see(&mut self, s: &State, c: Choice) {
         if c != Choice::Stop && chooses_way(s).is_some() {
             if let Some(card) = self.cut_last {
-                self.cuts -= 1 + u8::from(reckless_pile(s) == Some(card));
+                self.cuts -= 1 + u8::from(follows_twice(s, card));
             }
         }
     }
 
     fn read(&mut self, s: &State, log: &[Entry]) {
-        let times = |card| 1 + u8::from(reckless_pile(s) == Some(card));
+        let times = |card| 1 + u8::from(follows_twice(s, card));
         for e in log {
             let Entry::Played { card, .. } = *e else { continue };
             self.cut_last = [id::HIGHWAY, id::BRIDGE, id::INVENTOR].contains(&card).then_some(card);
@@ -2681,7 +2681,7 @@ impl OwedRecord {
                     } else if OWING.iter().any(|&(c, _)| c == card) && !lost {
                         // Tactician's and Barge's are owed by what follows the play.
                         let later = card == id::TACTICIAN || card == id::BARGE;
-                        let n = if later { 1 } else { 1 + i64::from(reckless_pile(s) == Some(card)) };
+                        let n = if later { 1 } else { 1 + i64::from(follows_twice(s, card)) };
                         let owed = if later { 0 } else { n };
                         if !later {
                             *self.by[player.index()].entry(card).or_default() += n;
@@ -3285,7 +3285,7 @@ impl DebtRecord {
     fn differs(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
         let player = before.turn.player;
         let controller = if before.turn.kind == TurnKind::Possessed { player.other() } else { player };
-        let times = |card| 1 + i64::from(reckless_pile(s) == Some(card));
+        let times = |card| 1 + i64::from(follows_twice(s, card));
         let mut wrong = None;
         if c == Choice::PAY_DEBT {
             self.0[player.index()] -= 1;
@@ -3783,6 +3783,12 @@ impl Traits {
 fn reckless_pile(s: &State) -> Option<CardId> {
     let on = s.landscapes.traits.as_slice().iter().find(|&&(_, i)| s.landscape_id(i) == id::RECKLESS);
     on.map(|&(pile, _)| s.id(pile))
+}
+
+/// Whether a play of `card` follows its instructions twice: Reckless is on its pile, whichever kind
+/// of the pile it is.
+fn follows_twice(s: &State, card: CardId) -> bool {
+    reckless_pile(s) == Some(columns::heading(card))
 }
 
 /// What the choices of one game say its plays did, counted apart from the engine's run of them:

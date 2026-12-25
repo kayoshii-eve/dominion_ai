@@ -73,6 +73,11 @@ fn acts(verb: Verb) -> bool {
     matches!(verb, Verb::Gain | Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck)
 }
 
+/// The Warlords of `p` that stay in play as `s` stands, after the Clean-up of the step to it.
+fn stays(s: &State, p: Player) -> usize {
+    s.slot_of(id::WARLORD).map_or(0, |k| s.count(Loc::InPlay(p), k).into())
+}
+
 #[derive(Clone, Debug)]
 struct Pile {
     /// The card that names it.
@@ -174,11 +179,18 @@ impl ColumnRecord {
     }
 
     /// A card of `p` goes back from play as `c`: the pile gets the first played, whatever the
-    /// engine's log says went.
-    fn returned(&mut self, p: Player, c: CardId) -> Option<String> {
+    /// engine's log says went. The latest `stay` Warlords do not go.
+    fn returned(&mut self, p: Player, c: CardId, stay: usize) -> Option<String> {
         self.pile(c)?;
         let played = &mut self.played[p.index()];
-        let Some(i) = played.iter().position(|&k| heading(k) == heading(c)) else {
+        let lords = played.iter().filter(|&&k| k == id::WARLORD).count();
+        let mut goes = lords.saturating_sub(stay);
+        let i = played.iter().position(|&k| {
+            let leaves = k != id::WARLORD || goes > 0;
+            goes -= usize::from(k == id::WARLORD && goes > 0);
+            leaves && heading(k) == heading(c)
+        });
+        let Some(i) = i else {
             return Some(format!("{} went back to its pile and was not in play", c.name()));
         };
         let first = played.remove(i);
@@ -260,15 +272,14 @@ impl ColumnRecord {
                         Verb::TrashThis => cards.iter().for_each(|&c| self.left_play(*player, c)),
                         Verb::ReturnFromPlay => {
                             for &c in cards {
-                                wrong = wrong.or(self.returned(*player, c));
+                                wrong = wrong.or(self.returned(*player, c, stays(s, *player)));
                             }
                         }
                         // Of the cards of these piles only a Warlord stays, and no play comes between the
                         // Clean-up and `s`.
                         Verb::Cleanup => {
-                            let stay = s.slot_of(id::WARLORD).map_or(0, |k| s.count(Loc::InPlay(*player), k));
                             let lords = self.played[p].iter().filter(|&&c| c == id::WARLORD).count();
-                            self.played[p] = vec![id::WARLORD; lords.min(stay.into())];
+                            self.played[p] = vec![id::WARLORD; lords.min(stays(s, *player))];
                         }
                         _ => {}
                     }
