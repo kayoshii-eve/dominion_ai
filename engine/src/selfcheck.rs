@@ -2632,7 +2632,7 @@ impl OwedRecord {
     fn started(&mut self, s: &State, t: &Started) -> Option<String> {
         self.picks.clear();
         let next = t.player;
-        self.repeats.turn_started(next);
+        self.repeats.turn_started();
         let mut owed = std::mem::take(&mut self.by[next.index()]);
         owed.retain(|_, n| *n != 0);
         let mut held = BTreeMap::new();

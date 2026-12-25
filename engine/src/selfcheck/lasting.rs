@@ -262,7 +262,7 @@ impl LastingRecord {
         if !started.is_empty() {
             let gone = std::mem::take(&mut self.gone);
             self.holds.0.retain(|h| h.3.is_none_or(|by| !gone.contains(&by)));
-            started.iter().for_each(|t| self.repeats.turn_started(t.player));
+            self.repeats.turn_started();
             (self.acted, self.charmed, self.counted) = (false, false, false);
             (self.first_answer, self.answers) = (None, 0);
             (self.latest, self.lost) = (None, None);
