@@ -252,6 +252,40 @@ mod tests {
         assert_eq!(g.actions(), 4);
     }
 
+    /// The cards that play a card again take an Estate of the buyer as the Action it is, a Crystal
+    /// Ball from the deck too. Each play plays the Village under the token, which stays there. The
+    /// Procession trashes the Estate, for an Action of three; the Specialist's copy is an Estate.
+    #[test]
+    fn the_cards_that_play_again_or_from_the_deck_play_an_estate() {
+        let piles = ["Village", "Crown", "Procession", "Specialist", "Crystal Ball", "Workshop"];
+        for by in [id::CROWN, id::PROCESSION, id::SPECIALIST] {
+            let mut g = heir(&piles, "Village", &[by, id::ESTATE], &[id::COPPER; 6]);
+            let trash = g.count(Loc::Trash, id::ESTATE);
+            g.play(by);
+            g.step(card(id::ESTATE));
+            if by == id::SPECIALIST {
+                let mut copy = g;
+                copy.step(Choice::Mode(1));
+                assert_eq!((copy.count(Loc::Discard(P0), id::ESTATE), copy.actions()), (1, 2));
+                g.step(Choice::Mode(0));
+            }
+            assert_eq!((g.actions(), g.size(Loc::Hand(P0))), (4, 2), "{}", by.name());
+            let gone = u8::from(by == id::PROCESSION);
+            assert_eq!(g.count(Loc::Trash, id::ESTATE) - trash, gone);
+            assert_eq!(g.count(Loc::InPlay(P0), id::ESTATE), 1 - gone);
+            if gone > 0 {
+                let mut names = offered(&g.legal());
+                names.sort_unstable();
+                assert_eq!(names, [Some("Village"), Some("Workshop")]);
+            }
+        }
+        let mut g = heir(&piles, "Village", &[id::CRYSTAL_BALL], &[id::ESTATE, id::SILVER, id::COPPER]);
+        g.until(P0, Phase::Treasure);
+        g.play(id::CRYSTAL_BALL);
+        g.step(Choice::Mode(2));
+        assert_eq!((g.count(Loc::InPlay(P0), id::ESTATE), g.count(Loc::Hand(P0), id::SILVER)), (1, 1));
+    }
+
     /// Vassal plays an Estate it discards; the Estate plays the set-aside card.
     #[test]
     fn vassal_plays_an_estate() {

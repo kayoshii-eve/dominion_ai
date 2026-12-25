@@ -80,7 +80,7 @@ Black Cat、Falconer、Sheepdog、Village Green は、下の段の能力で、�
 - Duration を Throne Room などで2回使い、後の使用の Way が札を場から動かすと、札はターンの終わりに場にないので、前の使用が後に残した効果も失う（E25表。灯台のページは、Throne Room の2回目を Way of the Horse にした例を挙げる）。
 - 対局で Way を選んだことと、どの Way かは両方が知る。
 
-エンジンは1局に Way を2つ以上入れる準備を拒む（2025 年の版のルールブックの p.2 は、1局に1つまでを勧める）。王国に Action の Duration と札を使い直す札（Throne Room、King's Court、Royal Carriage）がある時の Way of the Horse と Way of the Butterfly も拒む（[seaside.md](seaside.md) の「場を離れた Duration」）。
+エンジンは1局に Way を2つ以上入れる準備を拒む（2025 年の版のルールブックの p.2 は、1局に1つまでを勧める）。王国に Action の Duration と、それを使い直せる札（Throne Room、King's Court、Royal Carriage、Crown、Specialist）か Event の Practice がある時の Way of the Horse と Way of the Butterfly も、まだ拒む（理由は [seaside.md](seaside.md) の「場を離れた Duration」）。
 
 ## Way of the Mouse
 
