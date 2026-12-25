@@ -2,6 +2,7 @@
 //! card files.
 
 use super::kit::*;
+use super::tests::scene;
 use crate::setup::Kingdom;
 
 const FIRST: Choice = Choice::Mode(0);
@@ -717,6 +718,36 @@ fn raid_s_token_takes_capital_city_s_draw() {
     let deck = g.size(Loc::Deck(P1));
     g.play(id::CAPITAL_CITY);
     assert_eq!((g.size(Loc::Hand(P1)), g.size(Loc::Deck(P1)), g.actions()), (0, deck, 2));
+}
+
+/// The records take Investment's trash of itself for its own, with Procession in the kingdom.
+#[test]
+fn the_records_take_investment_s_own_trash_beside_procession() {
+    let mut g = game(&["Investment", "Procession"], &[]);
+    g.arrange(P0, &[id::INVESTMENT, id::ESTATE, id::COPPER], &COPPERS, &[], &[]);
+    g.action_phase();
+    g.until(P0, Phase::Treasure);
+    scene(g, &[card(id::INVESTMENT), card(id::ESTATE), SECOND]);
+}
+
+/// A gain from the trash is a gain to Trappers' Lodge.
+#[test]
+fn the_records_take_the_lodge_offered_at_a_gain_from_the_trash() {
+    let mut g = game(&["Lurker", "Underling", "Village"], &["Trappers' Lodge"]);
+    g.arrange(P0, &[id::UNDERLING, id::LURKER], &COPPERS, &[], &[]);
+    g.drain(id::VILLAGE, 1);
+    g.action_phase();
+    scene(g, &[card(id::UNDERLING), card(id::LURKER), SECOND]);
+}
+
+/// A Forum gained from the trash gives its Buy.
+#[test]
+fn the_records_count_the_buy_of_a_forum_gained_from_the_trash() {
+    let mut g = game(&["Rogue", "Forum"], &[]);
+    g.arrange(P0, &[id::ROGUE], &COPPERS, &[], &[]);
+    g.drain(id::FORUM, 1);
+    g.action_phase();
+    scene(g, &[card(id::ROGUE)]);
 }
 
 // ---- Investment
