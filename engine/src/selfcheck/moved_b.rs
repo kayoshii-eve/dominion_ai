@@ -144,7 +144,7 @@ impl MovedBRecord {
         // A turn that ends in the step: its gains are those before the Clean-up.
         let ended = s.turn.number != before.turn.number;
         let cleanup = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. });
-        let (log, after) = log.split_at(log.iter().position(|e| ended && cleanup(e)).unwrap_or(log.len()));
+        let (log, _) = log.split_at(log.iter().position(|e| ended && cleanup(e)).unwrap_or(log.len()));
         if over {
             *self = MovedBRecord { counts: self.counts, ..Default::default() };
             return None;
@@ -188,15 +188,12 @@ impl MovedBRecord {
         let (judged, open): (Vec<_>, Vec<_>) =
             self.open.drain(..).partition(|g| ended || quiet || asking && windows(s, g.by) == 0);
         self.open = open;
-        // The copies on the discard pile without those the Clean-up put there.
+        // The Clean-up of a turn that ended put cards on the pile that the log does not name: a card
+        // its player then held or had in play cannot be told from the gained one.
         let lying = |g: &Gain| {
-            let cleaned = after.iter().map(|e| match e {
-                Entry::Moved { player, verb: Verb::Cleanup, cards, .. } if *player == g.by => {
-                    cards.iter().filter(|&&c| c == g.card).count() as u8
-                }
-                _ => 0,
-            });
-            discarded(s, g.by, g.card).saturating_sub(cleaned.sum())
+            let held = |k| before.count(Loc::Hand(g.by), k) + before.count(Loc::InPlay(g.by), k);
+            let hidden = ended && before.slot_of(g.card).is_some_and(|k| held(k) > 0);
+            if hidden { 0 } else { discarded(s, g.by, g.card) }
         };
         let missed = judged.into_iter().find(|g| g.asked < g.due && g.piled.is_some_and(|n| n > 0 && lying(g) >= n));
         if ended {
@@ -616,16 +613,16 @@ mod tests {
     /// taken for the gained one, which had left the pile.
     #[test]
     fn the_record_reports_a_question_missing_when_the_turn_ends() {
-        let mut g = Game::new(&["Tracker"]);
-        g.arrange(P0, &[], &[id::COPPER; 12], &[], &[id::SILVER]);
-        g.action_phase();
-        let before = g.s;
-        g.next_turn();
-        let cleaned = Entry::Moved { player: P0, verb: Verb::Cleanup, count: 1, cards: vec![id::SILVER], top: None };
-        for (log, missing) in [(vec![], true), (vec![cleaned], false)] {
+        let cleaned = Entry::Moved { player: P0, verb: Verb::Cleanup, count: 1, cards: vec![], top: None };
+        for (hand, pile, missing) in [(&[][..], &[id::SILVER][..], true), (&[id::SILVER][..], &[][..], false)] {
+            let mut g = Game::new(&["Tracker"]);
+            g.arrange(P0, hand, &[id::COPPER; 12], &[], pile);
+            g.action_phase();
+            let before = g.s;
+            g.next_turn();
             let open = vec![super::Gain { by: P0, card: id::SILVER, window: 1, asked: 0, due: 1, piled: Some(1) }];
             let mut r = super::MovedBRecord { open, ..Default::default() };
-            assert_eq!(r.differs(&before, &g.s, &log).is_some(), missing, "{log:?}");
+            assert_eq!(r.differs(&before, &g.s, std::slice::from_ref(&cleaned)).is_some(), missing, "{hand:?}");
         }
     }
 

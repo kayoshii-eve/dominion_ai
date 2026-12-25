@@ -3569,6 +3569,9 @@ expect a_raze_discard_before_its_take_unread "test result: FAILED" \
 expect gains_dropped_as_the_turn_ends "test result: FAILED" \
   "edit src/selfcheck/moved_b.rs 's/let ended = s\.turn\.number != before\.turn\.number;/let ended = false;/'" \
   "the_record_reports_a_question_missing_when_the_turn_ends"
+expect a_copy_the_clean_up_discards_taken_for_the_gained_one "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/let hidden = ended \&\& /let hidden = false \&\& ended \&\& /'" \
+  "the_record_reports_a_question_missing_when_the_turn_ends"
 expect a_gain_judged_only_at_a_phase_s_question "test result: FAILED" \
   "edit src/selfcheck/moved_b.rs 's/asking \&\& windows\(s, g\.by\) == 0/asking \&\& g.by != g.by/'" \
   "the_record_reports_a_question_missing_once_the_window_is_gone"
