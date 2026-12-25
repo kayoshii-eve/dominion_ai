@@ -517,7 +517,10 @@ fn the_order_under_haunted_woods_is_the_buyer_s_secret() {
             shop(&mut g, &[id::GOLD]);
             let more = if bought == held { &[id::ESTATE][..] } else { &[id::ESTATE, held] };
             g.arrange(P1, more, &COPPERS, &[], &[]);
+            // Else the run loop puts the last card, and the window is gone with it.
+            g.ask_everything();
             g.step(card(bought));
+            g.step(card(id::HAUNTED_WOODS));
             g
         });
         assert_eq!(hand(&worlds[0], P1), 2);
