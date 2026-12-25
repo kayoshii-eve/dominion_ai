@@ -94,7 +94,6 @@ names=()
 patterns=()
 filters=()
 indexes=()
-files=()
 
 # expect NAME PATTERN EDIT [TEST FILTERS]: with test filters, the copy is built and those unit
 # tests run instead of cargo check, and the output must hold PATTERN (a failing test).
@@ -126,7 +125,6 @@ expect() {
   patterns+=("$pattern")
   filters+=("$filter")
   indexes+=("$index")
-  [[ $edit =~ src/[A-Za-z0-9_/]+ ]] && files+=("${BASH_REMATCH[0]}") || files+=(-)
   cp -R "$clean" "$dir"
   (cd "$dir/engine" && eval "$edit")
   local outside
@@ -3804,15 +3802,6 @@ threads=${CHECK_THREADS:-$((cores < 12 ? cores : 12))}
 workers=${MUTATION_JOBS:-$((threads < 6 ? threads : 6))}
 ((workers > threads)) && workers=$threads
 jobs=$((threads / workers))
-# A build compiles again what the line's edit changes and what the edit before it had changed. Lines
-# that edit one file therefore follow each other in a worker, lines of one kind before the other.
-order=()
-while read -r _ _ i; do
-  order+=("$i")
-done < <(for i in "${!names[@]}"; do
-  if [[ -n ${filters[i]} ]]; then kind=test; else kind=check; fi
-  echo "$kind ${files[i]} $i"
-done | LC_ALL=C sort -k1,1 -k2,2 -k3,3n)
 echo "check_mutations: $workers workers x $jobs cargo jobs = $((workers * jobs)) threads (CHECK_THREADS $threads)"
 for ((w = 0; w < workers; w++)); do
   (
@@ -3830,7 +3819,7 @@ for ((w = 0; w < workers; w++)); do
     ln -s "$data" "$work/.worker-$w/data"
     mine=()
     for ((i = w; i < ${#names[@]}; i += workers)); do
-      mine+=("${order[$i]}")
+      mine+=("$i")
     done
     ((${#mine[@]})) || exit 0
     all_filters=""
@@ -3858,7 +3847,7 @@ mutations=${#names[@]}
 # A worker that stopped early leaves verdicts that the second clean pass never confirmed.
 for ((i = 0; i < mutations; i++)); do
   [[ -e "$work/.worker-$((i % workers))/verified" ]] ||
-    echo "FAIL ${names[order[i]]}: its worker stopped before the clean pass after the last mutation" >"$work/${names[order[i]]}.result"
+    echo "FAIL ${names[i]}: its worker stopped before the clean pass after the last mutation" >"$work/${names[i]}.result"
 done
 for name in "${names[@]}"; do
   if [[ -e "$work/$name.result" ]]; then
