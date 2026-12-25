@@ -9805,6 +9805,36 @@ mod tests {
         }
     }
 
+    /// A Specialist plays a Cursed Village and gains a copy, whose Hex takes a card of the six from the
+    /// hand: the Village drew all it had to. One that stopped at five is reported as the Specialist asks.
+    #[test]
+    fn a_cursed_village_is_judged_before_the_copy_a_specialist_gains() {
+        let k =
+            Kingdom::from_names(&["Specialist", "Cursed Village"], &["Way of the Ox"]).expect("cards the loop runs");
+        let g = fated(k, &[id::SPECIALIST, id::CURSED_VILLAGE], &[], &[id::HAUNTING]);
+        let (own, village) = (Choice::Stop, kit::card(id::CURSED_VILLAGE));
+        let script = [kit::card(id::SPECIALIST), own, village, own, Choice::Mode(1), kit::card(id::COPPER)];
+        let (game, _) = checked(g, &script, 1);
+        assert_eq!(game.failure, None);
+        let mut short = g;
+        let mut r = nocturne::NocturneRecord::of(&g.s).expect("a record");
+        let mut said = None;
+        for (i, &c) in script[..4].iter().enumerate() {
+            let before = short.s;
+            let d = before.decision().expect("a decision");
+            r.see(Some(&before), d, c);
+            let mut watched = Watched { inner: short.rng, journal: Default::default() };
+            short.s.step_with(c, &mut watched, &mut Steps::measuring()).expect("legal");
+            if i == 3 {
+                let (player, card, from) = (kit::P0, short.slot(id::COPPER), Loc::Hand(kit::P0));
+                short.run_steps(&[crate::turn::Step::Discard { player, card, from }]);
+            }
+            assert_eq!(said, None);
+            said = r.differs(&before, &short.s, (&watched.journal.seen_by(kit::P0), None));
+        }
+        assert_eq!(said.as_deref(), Some("5 cards in hand after Cursed Village"));
+    }
+
     /// With Debt the step of Shepherd's discards can run through the next hand's draw and ask which
     /// of The River's Gift and Way of the Squirrel draws first: those cards are not Shepherd's.
     #[test]
