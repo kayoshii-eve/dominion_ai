@@ -1020,8 +1020,22 @@ fn runs(c: CardId) -> Option<&'static Runs> {
 }
 
 fn find(table: &[Runs], c: CardId) -> Option<&Runs> {
-    table.iter().find(|r| r.card == c)
+    let row = table.get(usize::from(PLACES[usize::from(c.0)]))?;
+    debug_assert_eq!(row.card, c, "a table has the rows of `RUNS`, each in its place");
+    Some(row)
 }
+
+/// The place in `RUNS` of each card's row, or one past every row. The bounds look rows up some hundred
+/// times for each kingdom drawn, which made a longer table a slower setup.
+static PLACES: [u16; crate::ids::CARD_COUNT] = {
+    let mut places = [u16::MAX; crate::ids::CARD_COUNT];
+    let mut i = 0;
+    while i < RUNS.len() {
+        places[RUNS[i].card.0 as usize] = i as u16;
+        i += 1;
+    }
+    places
+};
 
 /// The base piles of a two-player game, always in the Supply, and their sizes: every Copper,
 /// Silver and Gold of the set (60, 40, 30), from which the Coppers the players start with come
