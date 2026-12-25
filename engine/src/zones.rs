@@ -1030,6 +1030,8 @@ impl Move {
         matches!(
             self,
             Move::LeavePlay(..)
+                | Move::Cleanup(..)
+                | Move::ReturnFromPlay(..)
                 | Move::SelectedToWaiting(Loc::InPlay(_), ..)
                 | Move::Trash(_, Loc::InPlay(_))
                 | Move::Discard(_, Loc::InPlay(_))

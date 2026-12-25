@@ -361,7 +361,7 @@ const EMPIRES: [&str; 13] = [
 ];
 
 /// The Events `with_ways` draws by their number, after every other landscape.
-const EVENTS: [&str; 32] = joined(
+const EVENTS: [&str; 33] = joined(
     &joined::<24>(
         &[
             "Delve",
@@ -380,7 +380,7 @@ const EVENTS: [&str; 32] = joined(
         ],
         &MENAGERIE_EVENTS,
     ),
-    &["Expedition", "Quest", "Scouting Party", "Credit", "Asceticism", "Practice", "Annex", "Donate"],
+    &["Expedition", "Quest", "Scouting Party", "Credit", "Asceticism", "Practice", "Annex", "Donate", "Mirror"],
 );
 
 /// `INTRIGUE_POOL` and the Menagerie Events that needed next to nothing new of the kernel: pool
@@ -465,7 +465,16 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 334] = joined(&EVERY_CARD_BUT_BORDERS, &BORDERS);
+pub const EVERY_CARD: [&str; 338] = joined(&EVERY_CARD_BUT_NEXT_GAIN, &NEXT_GAIN);
+
+/// The cards that act on the next event of a turn or on one their player chooses, and the one that goes
+/// back onto the deck as its later effect.
+const NEXT_GAIN: [&str; 4] = ["Mining Road", "Crew", "Kiln", "Mirror"];
+
+/// `BORDERS_POOL` and those cards: pool 86.
+pub const NEXT_GAIN_POOL: [&str; 122] = joined(&BORDERS_POOL, &NEXT_GAIN);
+
+const EVERY_CARD_BUT_NEXT_GAIN: [&str; 334] = joined(&EVERY_CARD_BUT_BORDERS, &BORDERS);
 
 /// The cards that act at the borders of the phases, as the Buy phase ends or a card leaves play, and
 /// those that each needed a small rule of their own.
@@ -966,8 +975,9 @@ fn has_both(cards: &[&str]) -> bool {
 /// Coffers and Villagers with their partners (73, `COFFERS_POOL`), those of 52 and the cards around Debt
 /// and the rest of the turn (74, `REST_OF_TURN_POOL`), those of 52 and the cards that use the
 /// card just gained (75, `MOVED_B_POOL`), those of 70 and the cards that play a card again or from
-/// the deck (77, `PLAYED_AGAIN_POOL`), or those of 77 and the cards that act at the borders of the
-/// phases (89, `BORDERS_POOL`). Each draws, seed for seed,
+/// the deck (77, `PLAYED_AGAIN_POOL`), those of 77 and the cards that act at the borders of the
+/// phases (89, `BORDERS_POOL`), or those of 89 and the cards that act on the next gain or play
+/// (86, `NEXT_GAIN_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -1019,6 +1029,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         73 => Some(&COFFERS_POOL),
         74 => Some(&REST_OF_TURN_POOL),
         77 => Some(&PLAYED_AGAIN_POOL),
+        86 => Some(&NEXT_GAIN_POOL),
         89 => Some(&BORDERS_POOL),
         _ => None,
     }
@@ -2415,7 +2426,7 @@ impl TurnCounts {
 /// (`docs/rules/cards/menagerie.md`), and Outpost owes none. Haven is not here: it owes one card
 /// back to the hand for each card it sets aside. Amulet
 /// owes a choice (`docs/rules/cards/adventures.md`).
-const OWING: [(CardId, [i64; 5]); 24] = [
+const OWING: [(CardId, [i64; 5]); 25] = [
     // Before the start: the hand made anew, which `OwedRecord::opened` follows.
     (id::DONATE, [0, 0, 0, 0, 0]),
     (id::SWAMP_HAG, [0, 0, 3, 0, 0]),
@@ -2446,6 +2457,8 @@ const OWING: [(CardId, [i64; 5]); 24] = [
     // (`docs/rules/cards/renaissance.md`).
     (id::BARRACKS, [1, 0, 0, 0, 0]),
     (id::FAIR, [0, 1, 0, 0, 0]),
+    // It goes onto the deck, once however often it was played (`OwedRecord::opened`).
+    (id::CREW, [0, 0, 0, 0, 0]),
 ];
 
 /// A Duration a Throne Room, King's Court, Crown, Specialist or King's Cache in play picked: it stays with the card it played
@@ -2994,7 +3007,9 @@ impl OwedRecord {
         for (card, _) in OWING {
             let taken = acts.iter().filter(|&&act| act == Act::Took(card)).count() as i64;
             let n = owed.get(&card).copied().unwrap_or(0);
-            if taken != n {
+            // How many plays one Crew had is not told from the counts.
+            let once = card == id::CREW && (1..n).contains(&taken);
+            if taken != n && !once {
                 return Some(format!("turn {number} took {taken} effects of {}, {n} owed", card.name()));
             }
         }
@@ -3047,6 +3062,7 @@ impl OwedRecord {
                 }
                 Act::Took(id::RATCATCHER | id::TRANSMOGRIFY) | Act::Trash => hand -= hand.min(1),
                 Act::Took(id::HAVEN) => hand += 1,
+                Act::Took(id::CREW) => left += 1,
                 Act::Took(card) if groups::CARDS.contains(&card) => {
                     let Some(n) = self.returns.counts.pop_front() else {
                         return Some(format!("turn {number}: a group of {} gave nothing back", card.name()));
@@ -4026,9 +4042,13 @@ impl TraitRecord {
         let reckless = reckless_pile(s);
         let on = |card: CardId| Some(columns::heading(card)) == reckless;
         match (d.kind.asker, d.kind.step, c) {
-            // Out of play for the deck, and off the mat, neither goes back to the pile.
+            // Out of play for the deck, and off the mat, none goes back to the pile.
             (Asker::Turn(Phase::Cleanup), 1, Choice::Card(card @ id::TREASURY))
+            | (Asker::Turn(Phase::Start), 1, Choice::Card(card @ id::CREW))
             | (Asker::Turn(_), 1, Choice::Card(card @ id::WINE_MERCHANT)) => self.sent += u64::from(on(card)),
+            (Asker::Turn(_), 1, Choice::Card(id::MINING_ROAD)) => {
+                self.entered += u64::from(crate::turn::takes(s).is_some_and(|(_, k)| on(s.id(k))));
+            }
             (Asker::Turn(_), 2, Choice::Card(_)) => {
                 self.ways += 1;
                 self.reckless_ways += u64::from(chooses_way(s).is_some_and(|k| on(s.id(k))));
@@ -6219,6 +6239,11 @@ fn plays_of(s: &State, d: Decision, c: Choice, out: &mut BTreeMap<CardId, u64>) 
     match (d.kind.asker, d.kind.step, c) {
         (Asker::Turn(Phase::Action | Phase::Treasure | Phase::Night), 0, Choice::Card(id)) => {
             played(s, p, id, 1, out);
+        }
+        // In the window of a gain: the Treasure gained.
+        (Asker::Turn(_), 1, Choice::Card(id::MINING_ROAD)) => {
+            let (p, card) = crate::turn::takes(s).expect("the Treasure lies where it was gained");
+            played(s, p, s.id(card), 1, out);
         }
         // The Way choice: Way of the Mouse plays its set-aside card once (Dominion-Menagerie-Rules
         // p.14), one play of that card's kind; the card that used the Way was counted already.

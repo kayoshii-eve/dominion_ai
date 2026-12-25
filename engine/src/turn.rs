@@ -3600,7 +3600,7 @@ fn played_in_place(s: &State, owner: Player, card: Slot, how: Play, chance: &mut
 }
 
 /// Turn-structure 7.2 to 7.6 for one play of `me`, a play of `played` (its record's kind, or the
-/// card played where it lies): the Attack window of the other player, the `Played` window, the
+/// card played where it lies): the `Played` window, the Attack window of the other player, the
 /// instructions (or the Way choice), then `Resolved`. Each play counts in the turn's plays of
 /// its kind. The Attack window names `me.host`; the play waiting below it holds
 /// whether the other player is unaffected. `lasts`:
@@ -5320,5 +5320,50 @@ mod marks_tests {
         assert_eq!(owed(&g), []);
         g.run_steps(&[Step::TrashHand { player: P0 }]);
         assert_eq!(owed(&g), [(id::MILITIA, 2)]);
+    }
+}
+
+/// A pending effect knows the card whose play registered it (`Fired::me`), and one of this turn alone
+/// does not keep it in play (`Plan::once_this_turn_for`).
+#[cfg(test)]
+mod hanging_tests {
+    use super::When;
+    use crate::card::{Me, This};
+    use crate::selfcheck::kit::*;
+    use crate::state::{Policy, Share};
+    use crate::turn::{GainTo, Step};
+
+    #[test]
+    fn a_choice_of_this_turn_names_its_card_and_does_not_keep_it() {
+        let mut g = Game::new(&["Mining Road", "Village"]);
+        g.arrange(P0, &[id::MINING_ROAD, id::VILLAGE, id::VILLAGE], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        let mut played = g;
+        played.play(id::MINING_ROAD);
+        let frame = played.s.pending.entries()[0].frame;
+        let hosts = [(); 2].map(|()| g.to_play(P0, id::MINING_ROAD));
+        let road = g.slot(id::MINING_ROAD);
+        let me = |h| Me::new(P0, h, This::InPlay, road);
+        for me in [me(hosts[0]), me(hosts[1]).repeated_by(Some(hosts[0]))] {
+            g.s.pending.add(P0, When::Gain, Policy::CHOSEN, Some(Share::of(me, None, true)), frame);
+        }
+        assert_eq!((g.s.pending.len(), g.s.hanging_on(0)), (1, Some(me(hosts[0]))));
+        assert_eq!((g.s.pending.named().len(), g.s.pending.hosts().len()), (2, 0));
+
+        let silver = g.slot(id::SILVER);
+        let gain = Step::Gain { player: P0, card: silver, to: GainTo::Discard, own: true, bought: false };
+        let mut used = g;
+        used.run_steps(&[gain]);
+        used.step(card(id::MINING_ROAD));
+        let second = me(hosts[1]).repeated_by(Some(hosts[0]));
+        assert_eq!(used.s.hanging_on(0), Some(second), "the first one's copy is used");
+
+        // The second one hangs on the first too, which repeated its play.
+        used.run_steps(&[Step::MoveThis { me: me(hosts[0]), to: Loc::Trash }]);
+        assert_eq!((used.s.pending.len(), used.s.hanging_on(0)), (1, None));
+        used.next_turn();
+        assert_eq!((used.count(Loc::InPlay(P0), id::MINING_ROAD), used.s.pending.len()), (0, 0));
+        g.next_turn();
+        assert_eq!((g.count(Loc::InPlay(P0), id::MINING_ROAD), g.s.pending.len()), (0, 0));
     }
 }

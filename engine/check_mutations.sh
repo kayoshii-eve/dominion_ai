@@ -970,7 +970,7 @@ expect native_village_mat_shown_to_the_other_player "test result: FAILED" \
   "edit src/observe.rs 's/let hidden_village = hide_mat\(&mut o\.village, &o\.village_seen, &mut unknown\);/let hidden_village = 0;/'" \
   "the_card_on_the_mat_is_hidden_from_the_other_player"
 expect haven_returns_in_the_possessor_s_turn "test result: FAILED" \
-  "edit src/turn.rs 's/if owes && e\.stands_in\(self\) && e\.frame\.is_some_and/let p = if matches!(e.frame, Some(f) if f.card() == Some(id::HAVEN)) { s.turn.controller } else { self.player };\n            if owes \&\& e.player == p \&\& e.when == self.when \&\& e.frame.is_some_and/'" \
+  "edit src/turn.rs 's/e\.stands_in\(self\) && e\.frame\.is_some_and\(wants\)/let p = if matches!(e.frame, Some(f) if f.card() == Some(id::HAVEN)) { s.turn.controller } else { self.player };\n        e.player == p \&\& e.when == self.when \&\& e.frame.is_some_and(wants)/'" \
   "cards::seaside::haven::"
 expect haven_card_set_aside_face_up "test result: FAILED" \
   "edit src/zones.rs 's/\n            \| Move::SetAsideDown\(\.\.\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::SetAsideDown(..) => Vis::Public,/'" \
@@ -2296,11 +2296,30 @@ expect first_mate_s_next_pick_ends_no_play "test result: FAILED" \
 
 # Listeners for the turn (m2-k-l1): the marks of an event, the purchase, and the three cards.
 expect each_listener_acts_twice "test result: FAILED" \
-  "edit src/state.rs 's/= u8::try_from\(e\.count\)\s*\.expect\([^)]*\);/= 2 * e.count as u8;/'" \
+  "edit src/state.rs 's/\{ e\.count\.min\(1\) \} else \{ e\.count \}/{ 1 } else { 2 * e.count }/'" \
   "cards::prosperity::hoard::"
 expect equal_listeners_act_as_one "test result: FAILED" \
-  "edit src/state.rs 's/= u8::try_from\(e\.count\)\s*\.expect\([^)]*\);/= 1;/'" \
+  "edit src/state.rs 's/\{ e\.count\.min\(1\) \} else \{ e\.count \}/{ 1 } else { 1 }/'" \
   "cards::prosperity::collection::"
+# The next event, the event chosen, and a waiting effect that knows its card (m2-k-g).
+expect the_next_gain_is_any_open_one "test result: FAILED" \
+  "edit src/state.rs 's/const NEXT: Policy = Policy \{ uses: Uses::Next,/const NEXT: Policy = Policy { uses: Uses::Once,/'" \
+  "cards::plunder::mirror::"
+expect a_choice_used_inside_a_window_is_still_offered_in_it "test result: FAILED" \
+  "edit src/turn.rs 's/!s\.pending\.use_one\(i\) \{\s*forget\(s, i\);/!s.pending.use_one(i) {/'" \
+  "one_registered_in_the_window_does_not_hear_its_gain"
+expect a_gain_is_offered_twice "test result: FAILED" \
+  "edit src/state.rs 's/\{ e\.count\.min\(1\) \} else/{ e.count } else/'" \
+  "two_play_two_treasures_and_not_one_twice"
+expect a_choice_of_the_turn_keeps_its_card_in_play "test result: FAILED" \
+  "edit src/state.rs 's/\|e\| e\.policy\.life != Life::ThisTurn\)/|_| true)/'" \
+  "a_choice_of_this_turn_names_its_card_and_does_not_keep_it"
+expect the_first_card_acts_for_every_copy "test result: FAILED" \
+  "edit src/state.rs 's/        self\.take_share\(i\);\n//'" \
+  "a_choice_of_this_turn_names_its_card_and_does_not_keep_it"
+expect a_moat_answers_before_the_first_abilities "test result: FAILED" \
+  "edit src/cards/menagerie/kiln.rs 's/When::Played, NextPlay/When::ActionResolved, NextPlay/'" \
+  "the_copy_of_an_attack_comes_before_a_moat"
 expect marks_shared_by_the_windows_of_one_move "test result: FAILED" \
   "edit src/turn.rs 's/stack\.swap\(i - 1, top - 1\);//'" \
   "the_marks_stay_with_their_window"

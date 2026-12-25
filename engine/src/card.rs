@@ -1350,8 +1350,10 @@ impl<'a, C> Plan<'a, C> {
     // observe it before the hook returns. A later frame carries nothing of its own; it takes
     // its player from `Fired::player` (`frames!` checks that it is zero-sized).
     //
-    // Which verb: what happens once at the start of the next turn, `at_next_turn`; "the next
-    // time", or once at a named moment of this turn, `this_turn`; "this turn, each time you gain
+    // Which verb: what happens once at the start of the next turn, `at_next_turn`; once at a named
+    // moment of this turn, or at the first of its kind, `this_turn`; "the next time you gain (or
+    // play) .. this turn", `next_time_this_turn`; "once this turn, when you gain .., you may",
+    // `once_this_turn`; "this turn, each time you gain
     // (or trash, or discard) a card", `each_time`. "Until your next turn, when another player ..":
     // `each_time_for_others` when it happens to them (they gain, they discard) and
     // `watch_others` when it happens to the card's owner. "Until your next turn, Attacks other
@@ -1371,12 +1373,22 @@ impl<'a, C> Plan<'a, C> {
     //   Merchant Camp, Tent (optional), Capital (not optional: its player may not leave it unnamed).
     //   Horn: `Live::Held`, optional; `WANTS` is not asked for one held, so its unit adds that. Way of
     //   the Frog, Scheme, Herbalist: an effect of this turn, which the window takes as one that must
-    //   act. Scheme and Herbalist may decline and then wait for a later card (Q-0070): the verb that
-    //   unit G builds for gains serves if it takes the timing as `each_time` does, and `heard_leaving`
-    //   then reads from the entry that it is optional;
+    //   act. Scheme and Herbalist may decline and then wait for a later card (Q-0070): `once_this_turn`
+    //   at `LeavesPlay`, which `heard_leaving` takes as one its player may leave;
     // - Clean-up starts, `When::CleanupStart`: Alchemist and Walled Village are `Live::InPlay` with a
     //   `WANTS`; Improve registers `this_turn`; Friendly is a Trait and Encampment waits set aside,
     //   neither of which this window lists yet.
+    //
+    // The cards that use a gain of this turn or their own card later, still to come:
+    // - Rush: `next_time_this_turn` at `Gain`, `t.wants` an Action whether or not it lies there, then
+    //   `play_moved`: of two, the first plays the card and the second finds it gone, both used up;
+    // - Charm: `next_time_this_turn` at `Gain`, and `t` asks which card, or none;
+    // - Sailor: `once_this_turn` at `Gain` for a Duration that lies there, then `play_moved`;
+    // - Cargo Ship: `once_this_turn_for`, then `take_moved` to a free group and `keep_group` with
+    //   `Fired::me`, which alone keeps it in play;
+    // - Cabin Boy: `at_next_turn`, then `trash_this` of `Fired::me`, for which it wants no card when
+    //   that is `None`.
+    // Each that plays a gained card says which in its row in `RUNS` (`plays_gained`).
     //
     // An Attack registers from its `Victim::hit`, so that a player it does not affect is not
     // heard; the hook runs after `PLAY`, where `Hook::lasts` says whether what lasts past the turn
@@ -1474,7 +1486,9 @@ impl<'a, C> Plan<'a, C> {
     }
 
     /// A delayed effect for the rest of this turn, with no card kept in play: run `t` for
-    /// `owner` each time `when` happens and `t.wants` it (Merchant, The River's Gift). It
+    /// `owner` once a registration when `when` happens and `t.wants` it (Merchant, The River's Gift).
+    /// It stands in every open window it wants, the inner one of two too: for a gain or a play that
+    /// can happen inside another, `next_time_this_turn`. It
     /// expires once this turn is over, after the `TurnEnd` window.
     pub(crate) fn this_turn<L: Later<C> + Into<Frame>>(&mut self, owner: Player, when: When, t: L) {
         self.steps.defer_this_turn(owner, when, Policy::THIS_TURN, Some(t.into()));
@@ -1510,7 +1524,7 @@ impl<'a, C> Plan<'a, C> {
 
     /// `once_this_turn`, for a `t` that needs its own card, `Fired::me` (Cargo Ship). It does not keep
     /// the card in play: what `t` sets up does (`keep_group`).
-    #[expect(dead_code, reason = "Cargo Ship's unit; `Kingdom::shares_bound` counts a Duration's `each` too")]
+    #[allow(dead_code, reason = "Cargo Ship's unit; `Kingdom::shares_bound` counts a Duration's `each` too")]
     pub(crate) fn once_this_turn_for<L>(&mut self, me: Me, when: When, t: L)
     where
         L: Later<C> + EachTime + Into<Frame>,
