@@ -6848,7 +6848,7 @@ impl Game {
         let mut asks = Vec::new();
         // A choice with one legal answer is made by the run loop inside the step: Band of
         // Misfits' choice of a pile has no Stop, so the play it starts is counted from it here.
-        let looks = self.looks.stepped(&before, s, d, c, &autos, &log);
+        let looks = self.looks.stepped(&before, s, d, c, &autos, (&log, &self.beside.causes));
         let mut wrong = self.adventures.see(d, c, named);
         for a in autos {
             self.counted.auto(a.decision, a.choice, a.card);
@@ -6954,7 +6954,8 @@ impl Game {
         }
         let started = before.turn.played.total();
         asks.iter_mut().for_each(|n| *n = n.saturating_sub(started));
-        let names = offered.or_else(|| self.names.differs(&before, s, d, (plain, plain_other), &asks));
+        let names = offered
+            .or_else(|| self.names.differs(&before, s, d, (plain, plain_other), &self.beside.rest_causes, &asks));
         self.adventures.beside = self.beside.gained_beside(id::SILVER, &[]).into();
         self.failure = (self.checks.step)(s, &self.totals, self.bounds)
             .or_else(|| (self.checks.plays)(s, &before, &plays))
@@ -9579,9 +9580,9 @@ mod tests {
         let discards = log.iter().filter(|e| matches!(e, Entry::Moved { verb: Verb::Discard, .. })).count();
         assert_eq!(discards, 2, "the Curse and the returned Village: {log:?}");
         let mut once = record;
-        assert_eq!(once.stepped(&before, &g.s, bought, c, &[], &log), None);
+        assert_eq!(once.stepped(&before, &g.s, bought, c, &[], (&log, &vec![None; log.len()])), None);
         log.insert(0, log[0].clone());
-        let wrong = record.stepped(&before, &g.s, bought, c, &[], &log);
+        let wrong = record.stepped(&before, &g.s, bought, c, &[], (&log, &vec![None; log.len()]));
         assert!(wrong.as_deref().is_some_and(|w| w.ends_with("discarded 2, 1 by its text")), "{wrong:?}");
     }
 

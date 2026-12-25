@@ -3666,7 +3666,7 @@ expect growth_s_bound_forgets_the_skulk "test result: FAILED" \
   "edit src/setup.rs 's/times\(with_gold\(id::SKULK, 0\), copies\(id::SKULK\)\)/times(with_gold(id::SKULK, 0), 0 * copies(id::SKULK))/'" \
   "the_bound_holds_the_chains_that_start_anew"
 expect growth_s_bound_forgets_what_a_trash_gains "test result: FAILED" \
-  "edit src/setup.rs 's/times\(gains, copies\(c\) \+ again\)/times(gains, 0 * (copies(c) + again))/'" \
+  "edit src/setup.rs 's/times\(gains, first\)\.chain/times(gains, 0 * first).chain/'" \
   "the_bound_holds_the_chains_that_start_anew"
 expect growth_s_bound_forgets_the_chain "test result: FAILED" \
   "edit src/setup.rs 's/marks \* self\.links_from\(\|_, _\| true\) \+ r\.on_gain/0 * marks + r.on_gain/'" \
@@ -3710,9 +3710,24 @@ expect the_bound_of_replays_asks_the_allies_alone "test result: FAILED" \
 expect prophecy_record_takes_a_sun_for_a_replaced_omen "test result: FAILED" \
   "edit src/selfcheck/prophecy.rs 's/ \|\| other == Some\(i\) \{/ || other == Some(usize::MAX) {/'" \
   "an_omen_under_enchantress_takes_no_sun"
-expect soothsayer_record_counts_a_draw_before_the_curse "test result: FAILED" \
-  "edit src/selfcheck/names.rs 's/if attacked && cursed && /if attacked \&\& (cursed || true) \&\& /'" \
+expect soothsayer_record_counts_a_lost_city_s_draw "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/ && causes\[i\]\.is_none\(\) \{/ {/'" \
   "growth_brings_what_the_card_it_follows_gains_too"
+expect soothsayer_record_excuses_each_draw_before_the_curse "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/ && causes\[i\]\.is_none\(\) \{/ \&\& curses[player.index()] > 0 {/'" \
+  "the_names_record_reports_each_difference"
+expect village_record_forgets_what_the_first_inn_discarded "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/there \+= count;/let _ = count;/'" \
+  "a_second_inn_draws_what_the_first_discarded"
+expect quest_record_counts_what_a_window_discards "test result: FAILED" \
+  "edit src/selfcheck/looks.rs 's/cause\.is_some_and\(\|by\| by != b\.event\)/cause.is_some_and(|by| by != b.event \&\& false)/'" \
+  "quest_discards_its_own_cards_alone"
+expect a_castle_gains_before_its_mode_is_chosen "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/\(Verb::Gain, _\) => false/(Verb::Gain, _) => by == id::SPRAWLING_CASTLE/'" \
+  "growth_s_duchy_is_not_the_sprawling_castle_s"
+expect hunter_record_waits_across_the_turn_s_end "test result: FAILED" \
+  "edit src/selfcheck/allies.rs 's/\n\s+&& s\.turn\.number == before\.turn\.number\n(\s+&& s\.decision\(\)\.is_some_and\(\|d\| matches!\(d\.kind\.asker, Asker::Turn\(_\)\) && d\.kind\.step > 0)/\n\${1}/'" \
+  "a_hunter_that_reveals_nothing_is_done_when_the_turn_ends"
 expect owed_record_lets_a_replaced_play_owe "test result: FAILED" \
   "edit src/selfcheck.rs 's/ && !lost && other != Some\(i\) \{/ \&\& !lost \&\& other != Some(usize::MAX) {/'" \
   "a_replaced_play_owes_nothing_and_takes_nothing_back"
@@ -3726,8 +3741,14 @@ expect growth_s_bound_forgets_the_marks_of_a_landscape "test result: FAILED" \
   "edit src/setup.rs 's/self\.rows\(table\)\.any\(\|r\| acts_each_time\(r\.card\) && r\.on_gain > 0\);\n(\s+let marks = if each)/kinds.iter().filter_map(|\&c| find(table, c)).any(|r| acts_each_time(r.card) \&\& r.on_gain > 0);\n\${1}/'" \
   "growth_s_bound_reads_landscapes_and_cultists"
 expect growth_s_bound_forgets_a_cultist_s_draw "test result: FAILED" \
-  "edit src/setup.rs 's/copies\(id::RATS\) \+ copies\(id::CULTIST\)/copies(id::RATS)/'" \
-  "growth_s_bound_reads_landscapes_and_cultists"
+  "edit src/setup.rs 's/\(id::CULTIST, 3\)\]/(id::CULTIST, 1)]/'" \
+  "growth_s_bound_reads_landscapes_and_cultists" "every_card_that_hears_a_trash_says_what_it_gains"
+expect moved_bound_forgets_the_squares_drawn_back "test result: FAILED" \
+  "edit src/setup.rs 's/self\.squares\(sewers\)\.0/self.squares(false).0/'" \
+  "market_squares_drawn_back_stay_within_the_stack_bound"
+expect a_cultist_frees_its_levels_for_each_card_it_draws "test result: FAILED" \
+  "edit src/setup.rs 's/ChainStart \{ free: 0, \.\.gains \}/gains/'" \
+  "the_largest_bounds_found_with_growth"
 expect hex_record_forgets_the_card_shown_on_the_deck "test result: FAILED" \
   "edit src/selfcheck.rs 's/placed\.pop\(\);\n\s+placed\.push\(top\);/_ = top;/'" \
   "a_poet_shows_the_deck_that_famine_shuffled_before"

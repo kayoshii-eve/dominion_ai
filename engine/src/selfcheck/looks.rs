@@ -52,7 +52,7 @@ fn pile(s: &State, p: Player) -> u16 {
 
 impl LooksRecord {
     /// The first difference after the choice `c` of `d`, made in `before`, led to `s` through the
-    /// answers `autos`.
+    /// answers `autos`. `causes`: the cause of each act of `log` (`Beside::causes`).
     pub(super) fn stepped(
         &mut self,
         before: &State,
@@ -60,7 +60,7 @@ impl LooksRecord {
         d: Decision,
         c: Choice,
         autos: &[Auto],
-        log: &[Entry],
+        (log, causes): (&[Entry], &[Option<CardId>]),
     ) -> Option<String> {
         let player = before.turn.player;
         let gainer = if before.turn.kind == TurnKind::Possessed { player.other() } else { player };
@@ -129,8 +129,12 @@ impl LooksRecord {
             // that: what is discarded after the buyer draws is not the purchase's.
             let cleanup = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. });
             let mut drawn = false;
-            for e in log.iter().take_while(|e| !cleanup(e)) {
+            for (e, cause) in log.iter().zip(causes).take_while(|(e, _)| !cleanup(e)) {
                 let Entry::Moved { player: p, verb, count, cards, .. } = e else { continue };
+                // What a window, a Boon or a Hex moves beside it is none of its text.
+                if cause.is_some_and(|by| by != b.event) {
+                    continue;
+                }
                 drawn |= *p == b.buyer && *verb == Verb::Draw;
                 if !drawn && *p == b.buyer && matches!(verb, Verb::Discard | Verb::DiscardTogether) {
                     b.discarded += count;
@@ -145,8 +149,7 @@ impl LooksRecord {
                 self.bought = Some(b);
             } else if b.discarded != b.discards {
                 wrong = Some(format!("{:?} discarded {}, {} by its text", b.event, b.discarded, b.discards));
-            } else if b.gained < b.golds || b.gained > b.golds && before.slot_of(id::TUNNEL).is_none() {
-                // A Tunnel among the discards brings a Gold of its own.
+            } else if b.gained != b.golds {
                 wrong = Some(format!("{:?} gained {} Gold, {} by its text", b.event, b.gained, b.golds));
             }
         }
