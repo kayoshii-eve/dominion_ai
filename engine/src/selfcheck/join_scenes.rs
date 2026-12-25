@@ -610,3 +610,16 @@ fn an_enchantress_takes_one_play_of_a_practice() {
     let g = against(id::ENCHANTRESS, &["Underling"], &["Practice", "Coastal Haven"], &hand, &script);
     assert_eq!((g.favors()[1], g.actions(), g.size(Loc::Hand(P1))), (2, 3, 2));
 }
+
+/// The player a Soothsayer curses keeps the Favor and draws, in the step in which the other's turn,
+/// with Debt and no coin, runs to its end.
+#[test]
+fn a_draw_for_a_curse_comes_after_trappers_lodge_is_declined() {
+    let hand = [id::LITTER, id::SOOTHSAYER];
+    let mut g = game(&["Litter", "Soothsayer", "Underling"], &["Trappers' Lodge"]);
+    g.arrange(P0, &hand, &[id::ESTATE; 7], &[], &[]);
+    let held = g.size(Loc::Hand(P1));
+    // P0 declines the Lodge for the Gold, P1 for the Curse.
+    let g = stepped(g, &[card(id::LITTER), card(id::SOOTHSAYER), Choice::Stop, Choice::Stop]);
+    assert_eq!((g.turn().0, g.size(Loc::Hand(P1)), g.count(Loc::Discard(P1), id::CURSE)), (P1, held + 1, 1));
+}

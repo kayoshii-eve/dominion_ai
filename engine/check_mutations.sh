@@ -3668,6 +3668,9 @@ expect a_way_is_not_told_of_gallerias_buy "test result: FAILED" \
 expect a_second_play_in_the_step_is_counted_to_the_one_replaced "test result: FAILED" \
   "edit src/selfcheck/lasting.rs 's/answered \&\& !again \&\& c ==/answered \&\& { _ = again; true } \&\& c ==/'" \
   "an_enchantress_takes_one_play_of_a_practice"
+expect an_empty_buy_phase_ends_a_soothsayers_play "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/ \&\& named\.is_some\(\) \{/ {/'" \
+  "a_draw_for_a_curse_comes_after_trappers_lodge_is_declined"
 
 if [[ $list == yes ]]; then
   exit 0
