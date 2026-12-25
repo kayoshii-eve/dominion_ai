@@ -120,6 +120,28 @@ mod tests {
         assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::Hand(P0), id::DUCHY)), (4, 1));
     }
 
+    /// What acts as Clean-up starts comes before the hand is asked about: a card it draws can be kept. No
+    /// accepted card acts there yet, so the draw of a Way stands in.
+    #[test]
+    fn a_card_drawn_as_clean_up_starts_can_be_kept() {
+        use crate::cards::menagerie::way_of_the_squirrel::{DrawAtEnd, WayOfTheSquirrel};
+        use crate::turn::When;
+        let k = Kingdom::from_names(&["Underling"], &["Coastal Haven", "Way of the Squirrel"]);
+        let mut g = Game::of(k.expect("cards the loop runs"), Rules::default(), 37);
+        g.arrange(P0, &[id::ESTATE], &[id::GOLD, id::SILVER], &[id::COPPER; 10], &[]);
+        g.set_favors(P0, 1);
+        g.action_phase();
+        g.run_plan::<WayOfTheSquirrel>(|mut p| p.this_turn(P0, When::CleanupStart, DrawAtEnd));
+        g.until(P0, Phase::Buy);
+        assert_eq!(g.size(Loc::Hand(P0)), 1);
+        g.step(Choice::Stop);
+        g.accepted(&[HAVEN, Choice::Stop]);
+        assert_eq!((g.size(Loc::Hand(P0)), g.size(Loc::Discard(P0))), (3, 0));
+        g.step(HAVEN);
+        g.step(card(id::GOLD));
+        assert_eq!((g.turn().0, g.count(Loc::Hand(P0), id::GOLD), g.size(Loc::Hand(P0))), (P1, 1, 6));
+    }
+
     /// The other player learns how many cards stay and not which, also of a card they had seen; the
     /// possessor of the turn chooses them.
     #[test]

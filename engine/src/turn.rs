@@ -1378,11 +1378,12 @@ pub(crate) struct Window {
     pub(crate) player: Player,
     pub(crate) about: About,
     /// Hand and in-play sources already used in this window, a bit for each kind of the game with
-    /// such a trigger (`KindTable::staying_place`). Assumption (Q-0005): a reaction kind that stays in hand is offered once per window. A source that
-    /// leaves its place when chosen (not `Live::stays`) is not marked: the count there limits it, and
-    /// a second copy, one drawn in this window too, can be chosen (Dominion-Adventures-Rules p.5,
-    /// p.11). Pending effects are not marked here either: a copy of a `Once` entry resolves once
-    /// and is gone, and what an entry of another kind owes is in the frame below (`Marks`).
+    /// such a trigger (`KindTable::staying_place`). Assumption (Q-0005): a reaction kind that stays in
+    /// hand is offered once per window. A source that leaves its place when chosen (not `Live::stays`) is not
+    /// marked: the count there limits it, and a second copy, one drawn in this window too, can be chosen
+    /// (Dominion-Adventures-Rules p.5, p.11). Pending effects are not marked here either: a copy of a
+    /// `Once` entry resolves once and is gone, and what an entry of another kind owes is in the frame below
+    /// (`Marks`).
     pub(crate) used: [u8; STAYING_CAP / 8],
     /// Landscape sources already used, a bit per landscape index, `ARTIFACT_USED` and `STAYING_STATE`.
     pub(crate) used_landscapes: u8,

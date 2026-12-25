@@ -304,11 +304,15 @@ impl NocturneRecord {
         if let Some((p, owed, waited)) = self.shepherd {
             let whens = [When::Discard, When::Gain];
             let outer = waited.unwrap_or_else(|| whens.map(|w| super::outer_windows(before, s, w)));
-            if whens.into_iter().zip(outer).any(|(w, n)| super::asks_above(s, w, n)) {
+            // A window of its discards opens before its draws. Once they are in the log it is about something
+            // later: a Souk gained for the trashed Shepherd.
+            let asks = whens.into_iter().zip(outer).any(|(w, n)| super::asks_above(s, w, n));
+            let wrong = wrong_draws(before, s, p, owed, waited.is_some(), log);
+            if asks && wrong.is_some() {
                 self.shepherd = Some((p, owed, Some(outer)));
             } else if s.selected_count(p) == 0 {
                 self.shepherd = None;
-                if let Some((drawn, want)) = wrong_draws(before, s, p, owed, waited.is_some(), log) {
+                if let Some((drawn, want)) = wrong {
                     return Some(format!("Shepherd drew {drawn}, {want} owed by its discards"));
                 }
             }
