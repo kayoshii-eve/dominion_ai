@@ -381,3 +381,11 @@ Priest	1	step:TrashOne
 Recruiter	1	step:TrashOne		
 Sculptor	1	step:GainToHand		
 Villain	1	step:Discard		
+Night Watchman	1	step:DiscardLooked		
+Night Watchman	2	step:Place		
+Tracker	1	step:Put		
+Way of the Seal	1	turn:ChooseWay		
+Way of the Seal	2	step:Put		
+Travelling Fair	1	step:Put		
+Tiara	1	step:Put		
+Tiara	2	step:Choose		

@@ -1920,9 +1920,13 @@ mod tests {
             "Salt the Earth",
             "Settlers",
             "Skulk",
+            "Tiara",
             "Tomb",
+            "Tracker",
+            "Travelling Fair",
             "Tunnel",
             "Watchtower",
+            "Way of the Seal",
             "Wedding",
             "Werewolf",
         ];
