@@ -288,8 +288,8 @@ impl MatRecord {
         if before.turn.number != s.turn.number {
             let next = s.turn.player;
             let passed = [next.other(), next].into_iter().skip(usize::from(s.turn.number - before.turn.number < 2));
-            passed.clone().for_each(|q| self.repeats[at].turn_started(q));
-            if passed.clone().any(|q| q == p) {
+            self.repeats[at].turn_started();
+            if passed.into_iter().any(|q| q == p) {
                 self.held_by[at].clear();
             }
             if let Some(c) = self.to_strand[at].pop() {
@@ -317,7 +317,7 @@ impl MatRecord {
             }
         }
         let waits = |e: &&crate::state::Listener| {
-            e.player == p && e.policy.life == Life::NextStart && matches!(e.frame, Some(f) if f.card_id() == id::HAVEN)
+            e.player == p && e.policy.life == Life::NextStart && e.frame.is_some_and(|f| f.card() == Some(id::HAVEN))
         };
         let to_come: i32 = s.pending.entries().iter().filter(waits).map(|e| i32::from(e.count)).sum();
         let asked = s.decision().is_some_and(|d| (d.kind.asker, d.kind.step, d.subject) == (HOLD, RETURN, p));

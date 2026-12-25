@@ -49,7 +49,7 @@
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,704 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 20,317 バイトである。上限は、今の大きさに、下の表のうちまだ作っていない分を足した値で、和は表の下に書く。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,772 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 20,378 バイトである。下の表のうちまだ作っていない分の和は、表の下に書く。
 
 フレームの積みの上限は `STACK_CAP` = 800 である。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
 
@@ -69,19 +69,19 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 | T 動いた札の行き先 | `Moved` に「まだそこにある」の印。獲得先を変える手順 | 0 | 動いた札の使用で、獲得の窓の上に使用1回分の段 |
 | C 値段と種別 | `Turn` に種別ごとの値引き、種別を変える印 | +4 | なし |
 | P フェイズの境目 | `When` に 2 つ、`Turn` に獲得の数と印 2 つ（`flags` の空き） | +1 | Buy の終わりの窓 4 段、場を離れる札の窓 5 段と、その効果。戻る時は Buy のフレームを積み残さない |
-| K トークンと支払い | `Tokens` に Coffers、Villagers、Favors、印の 1 バイト | +8 | 過払いの決定 1 段 |
+| K トークンと支払い | `Tokens` に Coffers、Villagers、Favors、印の 1 バイト | +12（Favors は人ごとの `u16` で、`Tokens` の並びの余りを入れて 8） | 過払いの決定 1 段 |
 | Z 脇の札と追放 | 追放のマット（人ごとの `Counts`）。脇は今の `Waiting` の束と、束ごとの効果の表 `GroupEffect` | +126、脇は +1,246（実測） | 使用ごとに束の効果が1項目（5 バイト）、最も悪い王国で 120 |
-| M 順のある山 | 山ごとの表向きの順 134、隠れた山の一番上 3 | +137 | なし |
+| M 順のある山 | 山ごとの知っている札の列と場の札を使った順 244（M1、計算）。裏向きの枚数、Ruins の列、`WAITING_CAP` の 8 枚 60（M2、実測） | +304 | なし |
 | B 山とランドスケープのトークン | 山は今の `Pile::tokens`。人ごとの 6 つのトークンの場所、ランドスケープごとの数 | +18 | 使用の前の足し 1 段 |
 | X 準備で加わる山、返却、交換 | `Companion` に種類を足す。準備の選択 | +4 | 種類が増える（上限 63） |
 | R 持ち主のあるランドスケープ | 人ごとのキューブのビット、Artifact の持ち主、聞き手のあるランドスケープのビット、Sun | +16（実測、Sun を除く） | ランドスケープの聞き手は表に入れない |
 | O 手番でない人の使用 | なし。数を足す手順にプレイヤーを付ける | 0 | 相手の使用の段が、手番の使用の上に積まれる |
 | H ターンの記録 | 今のターンの獲得の `Counts`、各人の前のターンの獲得の `Counts`、小さい数 3 | +192 | なし |
-| A 使い直しと別の場所からの使用 | `Step::Play` の `from` を広げる。保留効果の登録を、Duration の札と使い直した札の組ごとに持つ（`Share`） | +484（実測。項目の `hosts` の 768 を除いた差） | `Impl::plays_cards` の段が増える |
+| A 使い直しと別の場所からの使用 | `Step::Play` の `from` を広げる。保留効果の登録を、Duration の札と使い直した札の組ごとに持つ（`Share`） | +436（実測。項目の `hosts` の 768 を除いた差） | `Impl::plays_cards` の段が増える |
 | D 山札の順と名指し | Shadow の裏面の印（位置ごとに 1 ビット、2人分） | +256 | なし |
 | E 追加ターンと終わり | `TurnKind` を足し、飛ばす数と終わりの一巡 | +4 | 追加ターンの列の容量 4 を数え直す |
 
-L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、K の Favors の 4（人ごとの `u16`）、Z の追放のマットの 126、M の隠れた山の一番上の 3、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 613 バイトである（計算。Favors と Sun は見積り）。全部を作ると `State` は 20,317 バイトになる。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
+L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、Z の追放のマットの 126、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 606 バイトである（計算。Sun は見積り）。全部を作ると `State` は 20,378 バイトになり、`print_sizes` の上限はこの和である。見積りより大きいのは M で、見積りは M1 が 134、M2 が 3 だった。M1 の 244 は列 222 と使った順 22 の和（計算）、M2 の 60 は列に足した 44 と待つ札の 16 の和で、実測とも合う。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
 
 以下、仕組みごとに、データ、手順、窓、誰が決めるか、誰が見るか、検査が覚えることを書く。
 
@@ -120,7 +120,7 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### P フェイズの境目
 
-作った（Villa、Wine Merchant、Treasury）。手順は [turn-structure.md](../rules/turn-structure.md) の 4、5、6、8、10 にある。後のカードの単位が使う動詞は、`card.rs` の「Later effects」に札ごとに1行で書いた。
+作った（Villa、Wine Merchant、Treasury と、小さい決まりが1つずつ要る Fortress、Snowy Village、Animal Fair、Annex、Donate、Shaman）。手順は [turn-structure.md](../rules/turn-structure.md) の 4、5、6、8、10 にある。後のカードの単位が使う動詞は、`card.rs` の「Later effects」に札ごとに1行で書いた。
 
 - **Buy フェイズの終わり。** `Buys` の Stop が `When::BuyPhaseEnd` の窓を、Night または Clean-up の前に開く。フェイズはまだ Buy である。何も買わないターンにも開く。獲得した枚数は `Turn::gained` が数え（`State::gained_in_buy_phase`）、Buy フェイズが始まるたびに 0 に戻る。勝利点カードを獲得したことはターンの印 `Flag::VictoryGained` に残る。どちらも手番のプレイヤーの獲得だけで、Possession のターンの獲得は入らない。
 - **Action フェイズに戻る。** `Step::ReturnToAction` は、自分のターンの Buy フェイズ（財宝を出す間も含む）でだけ働く。`BuyPhaseEnd` の窓を開き、閉じた後に `SetPhase(Action)` がフェイズを変え、積みの一番下の Buy フェイズのフレーム（`Treasures`、`Buys`）をその場で `ActionPhase` に替え、`PlayAll` を終わらせる（`turn::leave_buy_phase`）。後で読む印は置かない。上に待つもの（獲得の窓の残り、Continue が使う札）は、もう Action フェイズで動く。フレームを替えるので、戻る回数で積みは深くならず、Buy フェイズを続けるフレームがフェイズを読む必要もない。
@@ -128,11 +128,17 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 - **場を離れる札。** `When::LeavesPlay` は `Discard` とは別の時点なので、Tunnel や `each_time(Discard)` は Clean-up を聞かない。Clean-up は、いま場を離れる札のうち聞き手のあるもの（自分のトリガー、このターンの保留効果、持っている Artifact）がある間、`Leaving` の決定で次に捨てる札を1枚ずつ尋ねる。選んだ札だけが捨て札に行き、窓が開き、効果は `take_moved` で取る。Stop は残りをまとめて捨てる。必須の効果が待つ間、Stop は出さない。聞き手があるかは、その札の窓を開いたとしたら何が並ぶかで決める（`heard_leaving`）。場に残る写しは候補にしない。聞き手のない対局は、前と同じ動きをし、`Chance` を同じだけ引く。
 - **Reckless。** 聞き手のある札は、窓の後に、まだ捨て札にあれば山に戻る（`Step::ReturnDiscarded`）。`Step::Discard` は場からの捨てを Clean-up の外でも同じ手順で行う（Highwayman がこれを使う）。何種類かの山の聞き手のある札は、持ち主が捨てた順に戻る。受け入れた札にはまだない。
 - **Clean-up の始め。** `Live::InPlay` のトリガーは、選ぶとその札を場から動かすので、使った印を付けない。同じ札の2枚とも選べる（Walled Village、Alchemist）。
+- **ターンの始めより前。** `Plan::before_next_turn` は `When::TurnBegins` の窓で働く効果を登録する。窓は、その効果が待つ時だけ `StartOfTurn` の窓より先に開く（Donate）。`Live::Pile` は、対局に山がある札の決まりを、誰も持っていなくてもターンの始めの窓に並べる（Shaman）。廃棄置き場に取れる札がない時も並び、先に選べば何も起きない。
+- **Action を得なくなる。** `Flag::NoMoreActions` は `turn::gain_actions` だけが読み、Action を得る道はすべてここを通る（Snowy Village）。
+- **払い方。** `Behavior::PRICE` は、コインの代わりの払い方を持つ札が書く。購入の答えはどちらかで払えれば出て、両方できる時だけ尋ねる（Animal Fair）。
+- **ターンの印。** `Turn::flags` は 8 個のうち 7 個を使う。
+- **速さ。** `KindTable::heard` は、対局の札の種類が聞く時点の集まりである。`turn::listens` は Buy フェイズの終わりごとと Clean-up ごとに呼ばれるので、トリガーのあるランドスケープがない時と、State も Artifact も持つ人がいない時は、それらを見ない。
+- **検査。** 自己検査の `selfcheck/borders.rs` は、フェイズの順、戻る時に残るもの、Buy フェイズの終わりごとの Wine Merchant、場から捨てる Treasury、Snowy Village の後の Action、ターンの始めの Donate と Shaman を、選択と公開の記録だけから数える。受け入れた札との出会いは `borders_scenes.rs` にある。
 - 問い: Q-0070、Q-0084、Q-0121、Q-0134、Q-0200。
 
 まだないもの。
 
-- 符号化の欄: Event を買ったターンか、Buy フェイズで勝利点を獲得したターンか、窓が尋ねる札。`check_setup` は Villa と Treasury のある対局を拒む。Wine Merchant は足りない欄がない。
+- 符号化の欄: Event を買ったターンか、Buy フェイズで勝利点を獲得したターンか、もう Action を得ないターンか、窓が尋ねる札。`check_setup` は Villa、Treasury、Snowy Village のある対局を拒む。ほかの6枚は足りない欄がない。
 - `Live::Held` のトリガーは `WANTS` を尋ねない。Horn の単位が足す。
 - Scheme、Herbalist は断っても後の札に残る（Q-0070 の A）。単位 G の「このターンに1度」の動詞が時点を引数に取れば、そのまま使える。`heard_leaving` は保留効果を必須と読むので、任意であることを項目に書く欄が要る。
 
@@ -161,14 +167,14 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 - Grotto: 群から捨て札への移動が要る。
 - Quartermaster: 置き場が空でも効果が続き、置き場は札1枚に1つである。今は群が空になると効果が終わり、番号が空く。
 - ターンの始めに手札から使う最初の札に働く効果: 群の順で結果が変わりうる。順を尋ねない条件（`Window::order_matters`）を一緒に変える。
-- `WAITING_CAP` は 344 である。王国を変えながら探して見つかった最大で、証明ではない。これを超える王国は準備が断る。
+- `WAITING_CAP` は 352 である。王国を変えながら探して見つかった最大で、証明ではない。これを超える王国は準備が断る。
 - 問い: Q-0114。Delay の札が表向きかは出典で決まっていない（[menagerie.md](../rules/cards/menagerie.md)）。
 - 検査: 裏向きの束は、今の Haven の決まりで足りる。Crypt と Research は枚数が公開で、中身は持ち主だけが知る。
 
 ### M 順のある山
 
 - 単位 M1 のコードがある。分割された山と Castle の山は下から上への種類の列（`PileOrder::Column`、1つの山は 16 枚まで）で、戻した札は一番上に載るので、同じ種類が離れて並ぶことがある。順は公開である。形は [engine-architecture.md](engine-architecture.md) の「順のある山」にある。Settlers、Bustling Village、Patrician、Emporium、8種の Castle が動く。Catapult/Rocks と Sauna/Avanto は、同じ表に行を足す形で後の単位が作る。
-- Knights、Ruins、Loot（単位 M2）は `PileOrder::Shuffled` で、見えている一番上だけを持ち、次の札は、めくる時に `Chance` が残りの枚数から選ぶ（山札の不明な位置と同じ）。Loot は一番上も見えない。
+- 単位 M2 の Ruins と Knights は、同じ列（`PileOrder::Column`）に、裏向きの枚数（`Column::hidden`）を足した山である。列は表になった札だけを持ち、最後の 1 枚が離れた時に、次の札を `Chance`（`DrawKind::Pile`）が、まだ見えていない札から選ぶ（山札の不明な位置と同じ）。戻した札は、見えている札の上に載る。Loot は一番上も見えないので、見えている札のない列になる（後の単位）。Ruins の5種、Cultist、Knights の10種が動く。山の上のトークン（単位 B）は山に1つなので、この山でも同じ場所に付く。トークンを置く札はまだない。
 - 値段と種別を読む「山」は、今の一番上の札である。空の山は、列が空の山である。Trait は、始めに一番上にある種類の名前で山に付く。
 - 種類の数: 452 の王国の山から 10 を選ぶ王国 1,000,000 個で、山と一緒に入る札を足した種類は最も多くて 48 だった（使い捨てのスクリプトの実測。Loot を使う Event は足していない）。基本の札と Shelter、Platinum、Horse などの 14 を足しても 63 に収まる。Black Market と、わざと選んだ王国は `TooManyKinds` で拒む。
 - 問い: Q-0080、Q-0217。
@@ -190,7 +196,7 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### R 持ち主のあるランドスケープ
 
-- Project は、人ごとのビット（ランドスケープの番号）で持ち、窓は `Live::Table` に「持ち主だけ」を足した `Live::Owned` で聞く。Ally は両者の `Live::Table` で、Favor を払える時だけ候補になる。Prophecy は、Sun が 0 になった後だけ候補になる。どれも表に写さない。
+- Project は、人ごとのビット（ランドスケープの番号）で持ち、窓は `Live::Table` に「持ち主だけ」を足した `Live::Owned` で聞く。Ally は両者の `Live::Table` で、Favor を払える時だけ候補になる。札を使う単位が書くのは、`WANTS` で `State::favors` を読むことと、始めの手順の `Plan::spend_favors` である（engine-architecture.md の「Ally と Favor の単位」）。Prophecy は、Sun が 0 になった後だけ候補になる。どれも表に写さない。
 - Artifact は持ち主の番号で、`Live::Held` を State と同じ形で使う。
 - 問い: Q-0200、Q-0203、Q-0214、Q-0215、Q-0225、Q-0229。
 - 観測は公開の欄だけである。行のランドスケープの欄に、持ち主とトークンを足す。
@@ -249,7 +255,7 @@ struct Listener {
     //  life:  ThisTurn | NextStart | UntilMyTurn | Game  場にある間（WhileInPlay）は Champion の単位が足す
     //  uses:  Once | EachTime | Standing
     count: u16,              // Once では残りの数、EachTime では作られた数。場に残す札は Share が持つ
-    frame: Option<CardFrame>, // 場に残すだけの項目では None
+    frame: Option<Frame>,    // 札の中断。場に残すだけの項目では None
 }
 ```
 
@@ -264,11 +270,11 @@ struct Listener {
 - Horse と Butterfly の準備の拒否（`setup.rs`）を外す単位（HB）に残る仕事は、Duration 自身が戻る場合を自己検査の記録（`OwedRecord`、`LastingRecord`、`GroupRecord`、`MatRecord`）に数えさせることと、拒否を外して変わる古いプールの対局の扱いである。エンジンは足りている。
 - 獲得、廃棄、使用の後には、出来事の本人でない人の窓も開く。上に来るのは手番の人の窓である（W2）。本人の trigger（`Moved::own`）は本人の窓だけが持つ。相手の窓は、相手の表の項目が今それを聞いている時だけ積む（`turn::open_both`）。まとめて動いた札の窓は1人のもので、2つ目を持たない。
 
-大きさ（実測。`print_sizes`）: 項目は 18 バイト、24 項目の表は 434 バイト、`Share` は 300 組で 1,202 バイトである。
+大きさ（実測。`print_sizes`）: 項目は 20 バイト、24 項目の表は 482 バイト、`Share` は 300 組で 1,202 バイトである。
 
 ### 待つ効果の欄（提案）
 
-行はどの待つ効果も持たない。`check_setup` は、待つことを知らないと手の値を誤る札（Swamp Hag、Lighthouse、Enchantress、Haggler、Hoard）を拒む。版 7 では拒んだままにする。
+行はどの待つ効果も持たない。`check_setup` は、待つことを知らないと手の値を誤る札（Swamp Hag、Lighthouse、Enchantress、Haggler、Hoard）を拒む。版 8 では拒んだままにする。
 
 どの札にも同じ1つの欄で足りる。カード番号が、何を聞いて何をするかを決めるからである。
 
@@ -278,7 +284,7 @@ struct Listener {
   - いつまでか: 0 はこのターンの終わり、1 はその人の次のターンの始めに働いて終わる、2 はその人の次のターンが始まるまで、3 は対局の終わりか、待つ出来事まで
   - 数
 - 読み手は表を (札、人、いつまで) でまとめ、カード番号の順に並べる。Swamp Hag は、2（Curse）と 1（3 コイン）の2項目になる。Moat を見せられた Swamp Hag は 1 だけである。
-- 費用: `int16` 96 個、192 バイトで、行（3,456 個）の 2.8 パーセント（計算）。種類ごとの欄（63 種 × 2人 × 4つの寿命 = 504 個、14.6 パーセント）は、Boon とランドスケープを持てない上に大きい。ネットワークの費用は測っていない。
+- 費用: `int16` 96 個、192 バイトで、行（3,458 個）の 2.8 パーセント（計算）。種類ごとの欄（63 種 × 2人 × 4つの寿命 = 504 個、14.6 パーセント）は、Boon とランドスケープを持てない上に大きい。ネットワークの費用は測っていない。
 - 見えるもの: 登録は公開の使用から決まるので、2人の行で同じになる。
 - 足すと拒まなくてよい札: 上の5枚。Caravan や Merchant のように今も受け入れている札が待つことも、方策に見えるようになる。脇の束（`GroupEffect`）は、束の中身の欄と一緒に別に要る。
 

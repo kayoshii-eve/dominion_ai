@@ -231,6 +231,9 @@ enum Act {
         player: Player,
         artifact: Artifact,
     },
+    TurnedUp {
+        card: CardId,
+    },
 }
 
 /// How a card was played. Every play is public, so every viewer sees it in full.
@@ -280,6 +283,9 @@ pub enum Entry {
     /// `player` took an Artifact they did not hold, from the other player when they held it.
     /// Public.
     Took { player: Player, artifact: Artifact },
+    /// The next card of a shuffled Supply pile (Ruins, Knights), turned up when the one above it left,
+    /// or at setup. Public.
+    TurnedUp { card: CardId },
 }
 
 /// The acts of a game in full, in the order the engine performed them, kept while a `Chance`
@@ -288,6 +294,8 @@ pub enum Entry {
 #[derive(Clone, Default, Debug)]
 pub struct Journal {
     acts: Vec<Act>,
+    /// A card a move has turned up on a Supply pile: its act follows the move's.
+    turned: Option<CardId>,
     /// How many of the acts came before the latest turn began.
     before_turn: usize,
     /// Keeps no act that moves a card (`Journal::of_plays`).
@@ -385,6 +393,17 @@ impl Journal {
             knows = [true; Player::COUNT];
         }
         self.acts.push(Act::Moved { player: owner, verb, sight, knows, count: out.moved, cards, top, pile: changed });
+        self.acts.extend(self.turned.take().map(|card| Act::TurnedUp { card }));
+    }
+
+    /// `card` is turned up on its Supply pile, by a move whose own act comes next (`moved`).
+    pub(crate) fn turned_up(&mut self, card: CardId) {
+        self.turned = Some(card);
+    }
+
+    /// Setup has laid a shuffled pile: the card turned up on it belongs to no move.
+    pub(crate) fn pile_laid(&mut self) {
+        self.acts.extend(self.turned.take().map(|card| Act::TurnedUp { card }));
     }
 
     pub(crate) fn fate(&mut self, deck: FateDeck, index: u8) {
@@ -592,7 +611,8 @@ fn sort_moved(entries: &mut [Entry]) {
         | Entry::Bought { .. }
         | Entry::Received { .. }
         | Entry::State { .. }
-        | Entry::Took { .. } => (false, 0, 0),
+        | Entry::Took { .. }
+        | Entry::TurnedUp { .. } => (false, 0, 0),
     });
 }
 
@@ -650,6 +670,7 @@ fn seen(a: &Act, viewer: Player) -> Option<Entry> {
         &Act::Received { player, fate } => Entry::Received { player, fate },
         &Act::State { player, state, taken } => Entry::State { player, state, taken },
         &Act::Took { player, artifact } => Entry::Took { player, artifact },
+        &Act::TurnedUp { card } => Entry::TurnedUp { card },
     })
 }
 

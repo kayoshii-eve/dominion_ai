@@ -13,7 +13,7 @@ Empires の札のうち、2人戦の対局に入るもの全部を、私たち�
 - 「寄付ページ」は、手元の日本語のドミニオン wiki の「寄付」（Donate）のページ、「無謀なページ」は「無謀な」（Reckless）のページである。どのページもリポジトリに入れない。
 - 「W墓標」は、手元に保存した日本語のドミニオン wiki の「墓標」のページである。
 
-エンジンは得点だけを持つ Landmark（Bandit Fort、Fountain、Keep、Museum、Obelisk、Orchard、Palace、Tower、Triumphal Arch、Wall、Wolf Den）と、Overlord、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Advance、Banquet、Debt、Tomb を動かす。Engineer と Forum も動く。分割された山と Castle の山では、Settlers、Bustling Village、Patrician、Emporium と8種の Castle が動く。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
+エンジンは得点だけを持つ Landmark（Bandit Fort、Fountain、Keep、Museum、Obelisk、Orchard、Palace、Tower、Triumphal Arch、Wall、Wolf Den）と、Overlord、City Quarter、Royal Blacksmith、Sacrifice、Chariot Race、Delve、Windfall、Dominate、Ritual、Wedding、Salt the Earth、Legionary、Advance、Banquet、Debt、Tomb を動かす。Engineer、Forum、Groundskeeper も動く。分割された山と Castle の山では、Settlers、Bustling Village、Patrician、Emporium と8種の Castle が動く。設計は [engine-architecture.md](../../design/engine-architecture.md) の「Overlord と Debt の単位」と「Tomb と Pooka の単位」に、置いたまま使うモデルと性質は [play-in-place.md](../../design/play-in-place.md) にある。
 - 「読み」は、出典に直接は書かれず、出典から推した解釈である。コインの記号の中の数字は、EM の札の画像では読めないことがある。そうした数は EM21 の札の画像を高い解像度で読み、項にページを添えた。
 
 ## 共通の決まり
@@ -485,8 +485,8 @@ Q-0007（Overlord の今の文面）と Q-0008（「より安い」と Debt の�
 
 ### Obelisk（Landmark、EM p.13）
 
-- 準備: Action の山を1つ無作為に選ぶ。全員に見える。
-- 終了時、その山の札 1 枚につき 2 点。分割された山なら両方の札を数える（EM p.13）。
+- 準備: Action の山を1つ無作為に選ぶ。全員に見える。Ruins の山がある対局では、それも選ばれうる（EM p.13）。
+- 終了時、その山の札 1 枚につき 2 点。分割された山なら両方の札を、Ruins の山なら5種の全部を数える（EM p.13）。
 - Action の山がない王国では、どの山も選ばず、点はない（読み）。
 
 ### Orchard（Landmark、EM p.14）

@@ -13,19 +13,24 @@
 //! `next_hand`, which take the two tokens off.
 
 use crate::decision::{Asker, Choice, Decision};
-use crate::ids::{id, Artifact, CardId, Player};
+use crate::frame::{Auto, Frame};
+use crate::ids::{id, info, Artifact, CardId, Player, Types};
 use crate::state::{Heir, State};
-use crate::turn::{Flag, Phase, TurnKind};
+use crate::turn::{EngineFrame, Flag, Phase, TurnKind};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::{has_landscape, reckless_pile, OwedRecord, TrashRecord};
+use super::{coffers, has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 51] = [
+const DRAWS_ONE: [CardId; 58] = [
     id::SNOWY_VILLAGE,
     id::FORTRESS,
     id::TREASURY,
+    id::PLAZA,
+    id::SIR_BAILEY,
+    id::RUINED_LIBRARY,
+    id::UNDERLING,
     id::SETTLERS,
     id::BUSTLING_VILLAGE,
     id::PATRICIAN,
@@ -74,6 +79,9 @@ const DRAWS_ONE: [CardId; 51] = [
     id::WILL_O_WISP,
     id::WISHING_WELL,
     id::WORKERS_VILLAGE,
+    id::CAPITAL_CITY,
+    id::SNAKE_WITCH,
+    id::GROUNDSKEEPER,
 ];
 
 /// The cards a play of which may draw one card for its player, by what is chosen or counted.
@@ -102,12 +110,16 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 88] = [
+const GIVES_COINS: [CardId; 95] = [
     id::SHAMAN,
     id::ANIMAL_FAIR,
     id::TREASURY,
     id::VILLA,
     id::WINE_MERCHANT,
+    id::SPICES,
+    id::PRIEST,
+    id::DAME_SYLVIA,
+    id::ABANDONED_MINE,
     id::POUCH,
     id::TRACKER,
     id::EMPORIUM,
@@ -191,6 +203,9 @@ const GIVES_COINS: [CardId; 88] = [
     id::TREASURE_TROVE,
     id::VASSAL,
     id::VAULT,
+    id::CHANGE,
+    id::GALLERIA,
+    id::CAPITAL_CITY,
 ];
 
 /// The Durations whose later effect draws one card, and those whose later effect gives coins.
@@ -288,16 +303,29 @@ pub(super) struct TokenRecord {
     pub(super) reckless_gone: u64,
     /// The -1 Card token of the player whose Clean-up came last, as it lay when that began.
     pub(super) at_cleanup: Lies,
+    /// The turn whose Clean-up began last.
+    begun: Option<u16>,
     coffers: [i64; Player::COUNT],
     villagers: [i64; Player::COUNT],
+    favors: [i64; Player::COUNT],
     card: [Lies; Player::COUNT],
     coin: [Lies; Player::COUNT],
     /// A Relic was played at this player, who has not got its token yet.
     attacked: Option<Player>,
-    /// The Coffers and Villagers the latest play of the log gave, which a Way used instead takes
-    /// back.
-    latest: Option<(Player, i64, i64)>,
+    /// The Coffers, Villagers and Favors the latest play of the log gave, which a Way used instead
+    /// takes back.
+    latest: Option<(Player, [i64; 3])>,
     wrong: Option<String>,
+}
+
+/// The Favors each player starts with (`docs/rules/cards/allies.md`), read from the kinds of the game.
+fn first_favors(s: &State) -> i64 {
+    let liaison = s.kinds.slots().any(|k| info(s.id(k)).types.has(Types::LIAISON));
+    match (liaison, s.slot_of(id::IMPORTER)) {
+        (false, _) => 0,
+        (true, None) => 1,
+        (true, Some(_)) => 5,
+    }
 }
 
 fn to_draw(s: &State, p: Player) -> u16 {
@@ -309,6 +337,7 @@ impl TokenRecord {
         let start = i64::from(s.slot_of(id::BAKER).is_some());
         TokenRecord {
             coffers: [start; Player::COUNT],
+            favors: [first_favors(s); Player::COUNT],
             card: [Player::P0, Player::P1].map(|p| Lies::told(s.has_minus_card(p))),
             coin: [Player::P0, Player::P1].map(|p| Lies::told(s.has_minus_coin(p))),
             ..TokenRecord::default()
@@ -323,8 +352,17 @@ impl TokenRecord {
 
     /// Whether a game of `s` can hold a token, and so needs the log's moves.
     pub(super) fn reads_moves(s: &State) -> bool {
-        [id::BAKER, id::DUCAT, id::RELIC, id::ACTING_TROUPE].into_iter().any(|c| s.slot_of(c).is_some())
-            || has_landscape(s, id::BALL)
+        let tokens = [id::BAKER, id::DUCAT, id::RELIC, id::ACTING_TROUPE, id::UNDERLING];
+        tokens.into_iter().chain(coffers::CARDS).any(|c| s.slot_of(c).is_some()) || has_landscape(s, id::BALL)
+    }
+
+    /// An answer the run loop gave inside the step of the agent's choice.
+    pub(super) fn auto(&mut self, a: &Auto) {
+        if let Asker::Card(by) = a.decision.kind.asker {
+            let (coffers, villagers) = coffers::chosen(a.decision, by, a.choice, a.card, a.turn);
+            self.coffers[a.decision.subject.index()] += coffers;
+            self.villagers[a.decision.subject.index()] += villagers;
+        }
     }
 
     /// Follows the tokens through the step in which the choice `c` of `d` led from `before` to
@@ -346,13 +384,22 @@ impl TokenRecord {
         let same_turn = s.turn.number == before.turn.number;
         if c.is_token_move(d.kind) && c != Choice::PAY_DEBT {
             // A token move can leave one other choice, or none: the step then goes on (A1).
-            // Where the step went on, a later question can be the same decision again.
-            let stayed = s.decision() == Some(d) && s.stack.len() == before.stack.len();
+            // Where the step went on, a later question can be the same decision again, of another window.
+            let stayed = s.decision() == Some(d) && s.stack.as_slice() == before.stack.as_slice();
             self.spent(before, s, c, log.is_empty() && stayed && same_turn);
         }
+        if let (Asker::Card(by), Choice::Card(_) | Choice::Mode(_)) = (d.kind.asker, c) {
+            let (coffers, villagers) = coffers::chosen(d, by, c, before.named(c), before.turn.kind);
+            self.coffers[d.subject.index()] += coffers;
+            self.villagers[d.subject.index()] += villagers;
+        }
         if let (Asker::Turn(_), 2, Choice::Card(way)) = (d.kind.asker, d.kind.step, c) {
-            if way != id::WAY_OF_THE_MOUSE {
-                self.take_back();
+            self.take_back();
+            // The Mouse's card is followed in place of the one played, with no play of its own.
+            if way == id::WAY_OF_THE_MOUSE {
+                if let Some(mouse) = before.mouse_card() {
+                    self.gave(s, d.subject, before.id(mouse));
+                }
             }
             // The Ways that give coins, and the one that draws one card: the card played with it
             // may do neither of its own.
@@ -378,7 +425,11 @@ impl TokenRecord {
         let mut taken = if takes { u16::from(before.looked(d.subject)) } else { looked_taken };
         // The step can stop in the Clean-up, once the next hand is drawn (The River's Gift).
         let ended = !same_turn || s.result.is_some() || s.turn.phase == Phase::Cleanup;
-        let mut cleaned = before.turn.phase == Phase::Cleanup;
+        // Effects that act before the hand goes (Coastal Haven) ask in Clean-up too.
+        let to_discard = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::DiscardRest));
+        let begun = self.begun == Some(before.turn.number);
+        let mut cleaned =
+            begun || before.turn.phase == Phase::Cleanup && !before.stack.as_slice().iter().any(to_discard);
         // A card called from the Tavern mat shows as played, and does not follow its instructions.
         let mut called = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(card)) => Some(card),
@@ -391,11 +442,11 @@ impl TokenRecord {
                     if how == Play::Aside {
                         self.take_back();
                     }
-                    self.gave(s, player, card);
                     let card = match (card, s.inherited(player)) {
                         (id::ESTATE, Heir::Bought(Some(k))) => s.id(k),
                         _ => card,
                     };
+                    self.gave(s, player, card);
                     if other != Some(i) {
                         self.played(before.has_way(), player, card);
                     }
@@ -417,35 +468,40 @@ impl TokenRecord {
                 } if player != turn && cards.contains(&id::NOMADS) => {
                     self.coin[player.index()] = Lies::No;
                 }
-                Entry::Moved { player, verb, count, ref cards, .. } => match verb {
-                    Verb::Draw if player == d.subject && taken > 0 => taken -= count.min(taken),
-                    Verb::Draw if count > 0 => {
-                        // With nothing in hand or play Clean-up moves no card before its draw.
-                        if player == turn && !cleaned && ended {
-                            self.begin_cleanup(before, turn);
+                Entry::Moved { player, verb, count, ref cards, .. } => {
+                    let (coffers, villagers) = coffers::moved(before, s, verb, cards);
+                    self.coffers[player.index()] += coffers;
+                    self.villagers[player.index()] += villagers;
+                    match verb {
+                        Verb::Draw if player == d.subject && taken > 0 => taken -= count.min(taken),
+                        Verb::Draw if count > 0 => {
+                            // With nothing in hand or play Clean-up moves no card before its draw.
+                            if player == turn && !cleaned && ended {
+                                self.begin_cleanup(before, turn);
+                                cleaned = true;
+                            }
+                            self.card[player.index()] = Lies::No;
+                        }
+                        Verb::Cleanup => {
+                            self.begin_cleanup(before, player);
                             cleaned = true;
                         }
-                        self.card[player.index()] = Lies::No;
+                        Verb::Gain | Verb::GainFromTrash if cards.contains(&id::LOST_CITY) => {
+                            self.card[player.other().index()] = Lies::No
+                        }
+                        Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether if cards.contains(&id::RATS) => {
+                            self.card[player.index()] = Lies::No;
+                        }
+                        // Acting Troupe's trash is no choice.
+                        // Neither is Raze's trash of itself, whose choice names no card.
+                        Verb::TrashThis if cards.contains(&id::ACTING_TROUPE) || cards.contains(&id::RAZE) => {
+                            trashes.by[player.index()] += 1;
+                            self.reckless_gone += u64::from(reckless_pile(s).is_some_and(|c| cards.contains(&c)));
+                            trashes.possessed += u64::from(before.turn.kind == TurnKind::Possessed && turn == player);
+                        }
+                        _ => {}
                     }
-                    Verb::Cleanup => {
-                        self.begin_cleanup(before, player);
-                        cleaned = true;
-                    }
-                    Verb::Gain | Verb::GainFromTrash if cards.contains(&id::LOST_CITY) => {
-                        self.card[player.other().index()] = Lies::No
-                    }
-                    Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether if cards.contains(&id::RATS) => {
-                        self.card[player.index()] = Lies::No;
-                    }
-                    // Acting Troupe's trash is no choice.
-                    // Neither is Raze's trash of itself, whose choice names no card.
-                    Verb::TrashThis if cards.contains(&id::ACTING_TROUPE) || cards.contains(&id::RAZE) => {
-                        trashes.by[player.index()] += 1;
-                        self.reckless_gone += u64::from(reckless_pile(s).is_some_and(|c| cards.contains(&c)));
-                        trashes.possessed += u64::from(before.turn.kind == TurnKind::Possessed && turn == player);
-                    }
-                    _ => {}
-                },
+                }
                 Entry::Received { player, fate: id::THE_SEAS_GIFT } => self.card[player.index()] = Lies::No,
                 Entry::Received { player, fate: id::THE_FIELDS_GIFT | id::THE_FORESTS_GIFT } => {
                     self.coin[player.index()] = Lies::No;
@@ -457,8 +513,9 @@ impl TokenRecord {
                 _ => {}
             }
         }
-        // Clean-up can stop to ask which card leaves play before it has moved any (`Leaving`).
-        if same_turn && s.turn.phase == Phase::Cleanup && !cleaned {
+        // Clean-up can stop to ask which card leaves play before it has moved any (`Leaving`), after those
+        // effects.
+        if same_turn && s.turn.phase == Phase::Cleanup && !cleaned && !s.stack.as_slice().iter().any(to_discard) {
             self.begin_cleanup(before, turn);
         }
         // A purchase can cost more than the Nomads bought gives back.
@@ -476,6 +533,7 @@ impl TokenRecord {
     /// Clean-up of `p` began in the step from `before`: the token as it lay then. With no card
     /// to draw, an earlier draw of the step may have taken it and shown nothing.
     fn begin_cleanup(&mut self, before: &State, p: Player) {
+        self.begun = Some(before.turn.number);
         self.at_cleanup = self.card[p.index()];
         if to_draw(before, p) == 0 {
             self.at_cleanup.may_go();
@@ -524,18 +582,29 @@ impl TokenRecord {
         }
     }
 
-    /// The Coffers and Villagers a play of `card` gives `p`.
+    /// The Favors the answer `c` pays the Ally.
+    pub(super) fn paid(&mut self, d: Decision, c: Choice) {
+        let n = super::favors::paid(d, c);
+        self.favors[d.subject.index()] -= i64::from(n);
+        // Cave Dwellers draws a card for each, if there is one to draw.
+        if n > 0 && (c == Choice::Card(id::CAVE_DWELLERS) || d.kind.asker == Asker::Card(id::CAVE_DWELLERS)) {
+            self.card[d.subject.index()].may_go();
+        }
+    }
+
+    /// The Coffers, Villagers and Favors a play of `card` gives `p`.
     fn gave(&mut self, s: &State, p: Player, card: CardId) {
         self.latest = None;
         let follows = 1 + i64::from(reckless_pile(s) == Some(card));
-        let (coffers, villagers) = match card {
-            id::BAKER | id::DUCAT => (follows, 0),
-            id::ACTING_TROUPE => (0, 4 * follows),
+        let gives = match card {
+            id::BAKER | id::DUCAT | id::CANDLESTICK_MAKER => [follows, 0, 0],
+            id::BUTCHER | id::VILLAIN => [2 * follows, 0, 0],
+            id::ACTING_TROUPE => [0, 4 * follows, 0],
+            id::UNDERLING => [0, 0, follows],
             _ => return,
         };
-        self.coffers[p.index()] += coffers;
-        self.villagers[p.index()] += villagers;
-        self.latest = Some((p, coffers, villagers));
+        self.add(p, gives, 1);
+        self.latest = Some((p, gives));
     }
 
     /// A Coffers or a Villager spent: one coin or one Action more, compared when the step did that
@@ -584,6 +653,9 @@ impl TokenRecord {
             let i = p.index();
             let (coffers, villagers) = (i64::from(s.coffers(p)), i64::from(s.villagers(p)));
             let (card, coin) = (s.has_minus_card(p), s.has_minus_coin(p));
+            if i64::from(s.favors(p)) != self.favors[i] {
+                return Some(format!("{p:?} holds {} Favors, {} due", s.favors(p), self.favors[i]));
+            }
             let counted = (coffers, villagers) == (self.coffers[i], self.villagers[i]);
             if !counted || !self.card[i].fits(card) || !self.coin[i].fits(coin) {
                 let has = (coffers, villagers, card, coin);
@@ -597,10 +669,15 @@ impl TokenRecord {
 
     fn take_back(&mut self) {
         self.attacked = None;
-        if let Some((p, coffers, villagers)) = self.latest.take() {
-            self.coffers[p.index()] -= coffers;
-            self.villagers[p.index()] -= villagers;
+        if let Some((p, gave)) = self.latest.take() {
+            self.add(p, gave, -1);
         }
+    }
+
+    fn add(&mut self, p: Player, [coffers, villagers, favors]: [i64; 3], sign: i64) {
+        self.coffers[p.index()] += sign * coffers;
+        self.villagers[p.index()] += sign * villagers;
+        self.favors[p.index()] += sign * favors;
     }
 }
 
@@ -780,15 +857,16 @@ mod tests {
         ]
         .concat();
         // Lost City when gained, Sea Trade when bought, the Way at its choice, The Sea's Gift when
-        // received, The River's Gift after a next hand that took the token; the last three draw
-        // two or more, or none. Enchantress in place of another card's play (`TokenRecord::read`).
+        // received, The River's Gift after a next hand that took the token; the next three draw
+        // two or more, or none; Cave Dwellers at its payment (`paid`).
+        // Enchantress in place of another card's play (`TokenRecord::read`).
         let draws = [
             &DRAWS_ONE[..],
             &MAY_DRAW_ONE,
             &OTHER_DRAWS_ONE,
             &DRAWS_ONE_LATER,
             &[id::LOST_CITY, id::SEA_TRADE, id::WAY_OF_THE_PIG, id::THE_SEAS_GIFT, id::THE_RIVERS_GIFT],
-            &[id::CATACOMBS, id::MAROON, id::SHEPHERD, id::ENCHANTRESS],
+            &[id::CATACOMBS, id::MAROON, id::SHEPHERD, id::CAVE_DWELLERS, id::ENCHANTRESS],
         ]
         .concat();
         let sets = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cards")).expect("the cards");

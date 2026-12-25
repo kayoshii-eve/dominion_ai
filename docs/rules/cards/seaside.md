@@ -40,16 +40,16 @@ Seaside 第2版の王国カード 27 種の裁定を、カードごとに短く�
   - Corsair: 次のターンの1枚も、相手の財宝の廃棄もなくなる（コルセアのページ）。
   - Blockade: 脇の札は脇に置かれたままになり、手札に戻らない。相手は Curse を獲得しなくなる。脇の札は持ち主の札として終了時に数える（封鎖のページ）。
   - Caravan と、ほかの Duration の次のターンの効果も失う。Outpost の追加ターンも失うと読む（一般の決まりの当てはめで、Outpost を名指しする出典はない）。
-- 使い直した分とは、場の札が Duration を2回目から後に使わせた使用である。1回目の使用は Duration 自身のもので、使い直した札が場を離れても残る。Procession が Caravan を2回使った Throne Room を廃棄すると、次の手札は 7 枚でなく 6 枚である。King's Court でも 6 枚になる。
+- 使い直した分とは、場の札が Duration を2回目から後に使わせた使用である。1回目の使用は Duration 自身のもので、使い直した札が場を離れても残る。Procession が Caravan を2回使った Throne Room を廃棄すると、次の手札は 7 枚でなく 6 枚である。King's Court でも 6 枚になる。Practice は Event で、場を離れる札ではないので、Practice が2回使った Duration は2回分を残す（[rising_sun.md](rising_sun.md)）。
 - 使い直しが重なる時は、その Duration を直接使い直した札だけを見る。
-  - 内側の札が場を離れると、内側の札が使い直した分を、内側の札の何回目の使用でしたものでも、全部失う。Procession が使った Throne Room が Caravan を2枚、2回ずつ使って廃棄されると、2枚は1回分ずつ残り、次の手札は 7 枚になる。
-  - 外側の札が場を離れても、何も失わない。外側の札が使い直したのは内側の札で、Duration ではない。上の「Duration と場に残る期間」で外側の Throne Room をふつうに捨てる時に、2枚の Caravan が4枚を引くことと同じである。規則の文はこの場合を名指ししないので、この決まりは上の2つからの導きである。
+  - 内側の札が場を離れると、内側の札が使い直した分を、内側の札の何回目の使用でしたものでも、全部失う。これはエラッタの文がそのまま言う。Procession が使った Throne Room が Caravan を2枚、2回ずつ使って廃棄されると、2枚は1回分ずつ残り、次の手札は 7 枚になる。
+  - 外側の札が場を離れても、何も失わない。これはエラッタの文にはなく、私たちの導きである。外側の札が使い直したのは内側の札で、Duration ではない。Throne Room で Throne Room を使い、2枚の Caravan を2回ずつ使った後で、外側の Throne Room だけが廃棄されると、次の手札は 9 枚のままである。内側の2回目の使用も外側の札の使い直した分と読むと 7 枚になるが、そう読むと、外側の Throne Room を使ったターンの Clean-up でふつうに捨てる上の「Duration と場に残る期間」の例でも、4枚を引けなくなる。
 - 場を離れる道は問わない。Procession の廃棄、Way of the Horse と Way of the Butterfly、Night に Crypt の下に置かれる King's Cache、Tiara、Crown（どれも Duration でない Treasure）が、今の札にある。
 - 「ターンの終わり」は、だれのターンの終わりでもよいと読む（仮定、[Q-0581](../open-questions.md)）。相手のターンに King's Cache が場から廃棄されると、前の自分のターンに使い直した分は、その相手のターンの終わりに失われる。
 - 失った効果しか残らない Duration は、そのターンの Clean-up で捨てると読む（仮定、[Q-0580](../open-questions.md)）。
-- Haven の失った使用で脇に置いた札は、脇に置かれたままになる。戻るのは、残った使用が脇に置いたその札である。Gear と Archive は、失った使用の束が脇に残る。
-- エンジンでは、保留効果の登録が、登録した Duration の記録と、それを使い直した札の記録を、組ごとの数と一緒に持つ（`engine/src/state.rs` の `Share` と `GroupEffect`）。どちらかが場を離れた時に印を付け、Clean-up の始めに、印のある分を保留効果から引く（`Pending::next_lost`、`engine/src/turn.rs` の `lose_lasting`）。それまでは働く。
-- Way of the Horse と Way of the Butterfly は、王国に Action の Duration と札を使い直す札（Throne Room、King's Court、Royal Carriage、Crown、Specialist）があると、まだ準備で拒む（`setup.rs`）。エンジンの答えは合っている（テスト `a_duration_sent_back_in_its_second_play_loses_its_effect`）。拒否が残る理由は、自己検査の記録が Duration 自身の戻る場合を数えないことと、外すと古いプールの対局が変わることである。Treasure の Duration は Way で戻せず、Crown と Specialist が戻る場合はテストと自己検査が確かめるので、拒まない。
+- Haven の失った使用で脇に置いた札は、どれも脇に置かれたままになる。戻るのは、残った使用が脇に置いたその札である。King's Court が使った Haven が Duchy、Gold、Gold を脇に置き、King's Court が場を離れると、戻るのは Duchy で、Gold は2枚とも残る。Gear と Archive は、失った使用の束が脇に残る。
+- エンジンでは、保留効果の登録が、登録した Duration の記録と、それを使い直した札の記録を、組ごとの数と一緒に持つ（`engine/src/state.rs` の `Share` と `GroupEffect`）。Haven の使用は、同じ札を置いた2回も1つの組にまとめない。まとめると、相手に見える組の数から、裏向きの2枚が同じ札だと分かる。どちらかが場を離れた時に印を付け、Clean-up の始めに、印のある分を保留効果から引く（`Pending::next_lost`、`engine/src/turn.rs` の `lose_lasting`）。それまでは働く。
+- Way of the Horse と Way of the Butterfly は、王国に Action の Duration と札を使い直す札（Throne Room、King's Court、Royal Carriage、Crown、Specialist）か Event の Practice があると、まだ準備で拒む（`setup.rs`）。エンジンの答えは合っている（テスト `a_duration_sent_back_in_its_second_play_loses_its_effect`）。拒否が残る理由は、自己検査の記録が Duration 自身の戻る場合を数えないことと、外すと古いプールの対局が変わることである。Treasure の Duration は Way で戻せず、Crown と Specialist が戻る場合はテストと自己検査が確かめるので、拒まない。
 
 ### 次のターンの始めの効果
 

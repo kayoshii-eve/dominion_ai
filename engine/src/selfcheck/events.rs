@@ -47,9 +47,9 @@ struct Due {
 pub(super) struct EventRecord {
     /// The turn in which Desperation was bought last.
     desperate: Option<u16>,
-    /// The turn, and the Buys and coins Desperation leaves once the window of its gain has asked,
-    /// with the gain windows open under it.
-    leaves: Option<(u16, (u8, u16), usize)>,
+    /// The turn, the Buys, and the coins held and still to come, that Desperation leaves once the
+    /// window of its gain has asked, with the gain windows open under it.
+    leaves: Option<(u16, u8, (u16, u16), usize)>,
     /// The gains a purchase is still to make.
     due: Option<Due>,
     /// Populate: the piles to take from, a bit per slot, and those picked.
@@ -100,6 +100,9 @@ impl EventRecord {
         let possessed = before.turn.kind == TurnKind::Possessed;
         let gainer = if possessed { buyer.other() } else { buyer };
         let same_turn = super::turn_goes_on(before, s);
+        if let (Some((_, _, (coins, _), _)), true) = (&mut self.leaves, c.is_token_move(d.kind)) {
+            *coins = super::after_token(before, c, *coins);
+        }
         let left = |card: CardId| before.slot_of(card).map_or(0, |k| before.count(Loc::Supply, k));
         let gained: Vec<(Player, CardId)> = log
             .iter()
@@ -196,8 +199,9 @@ impl EventRecord {
                 }
             }
         }
-        if let Some((turn, want, _)) = self.leaves.filter(|l| !super::asks_above(s, When::Gain, l.2)) {
+        if let Some((turn, buys, (coins, due), _)) = self.leaves.filter(|l| !super::asks_above(s, When::Gain, l.3)) {
             self.leaves = None;
+            let want = (buys, coins + super::coins_due(before, due));
             let has = (s.turn.buys, s.turn.coins);
             if turn == s.turn.number && has != want {
                 wrong = Some(format!("Desperation left {has:?} Buys and coins, {want:?} by its text"));
@@ -208,10 +212,11 @@ impl EventRecord {
         if let (Asker::Card(id::DESPERATION), 0, true) = (d.kind.asker, d.kind.step, answered) {
             let got = c == Choice::Card(id::CURSE) && !possessed && left(id::CURSE) > 0;
             let has = (s.turn.buys, s.turn.coins);
-            let want =
-                (before.turn.buys + u8::from(got), before.turn.coins + super::coins_due(before, 2 * u16::from(got)));
+            let (buys, coins, due) = (before.turn.buys + u8::from(got), before.turn.coins, 2 * u16::from(got));
+            let want = (buys, coins + super::coins_due(before, due));
             if super::opened(before, s, When::Gain) {
-                self.leaves = Some((s.turn.number, want, super::outer_windows(before, s, When::Gain)));
+                let outer = super::outer_windows(before, s, When::Gain);
+                self.leaves = Some((s.turn.number, buys, (coins, due), outer));
             } else if has != want {
                 wrong = Some(format!("Desperation left {has:?} Buys and coins, {want:?} by its text"));
             }
@@ -244,7 +249,7 @@ impl EventRecord {
                 wrong = Some(format!("Demand gained {gained:?}, not {card:?} onto the deck"));
             }
         }
-        let populating = |f: &Frame| matches!(f, Frame::Card(c) if c.card_id() == id::POPULATE);
+        let populating = |f: &Frame| f.card() == Some(id::POPULATE);
         let phase = asker == Some((Asker::Turn(Phase::Buy), 0));
         if self.piles.is_some() && (phase || !s.stack.as_slice().iter().any(populating)) {
             let piles = self.piles.take().unwrap_or(0);

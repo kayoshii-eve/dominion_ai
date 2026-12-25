@@ -262,7 +262,7 @@ impl LastingRecord {
         if !started.is_empty() {
             let gone = std::mem::take(&mut self.gone);
             self.holds.0.retain(|h| h.3.is_none_or(|by| !gone.contains(&by)));
-            started.iter().for_each(|t| self.repeats.turn_started(t.player));
+            self.repeats.turn_started();
             (self.acted, self.charmed, self.counted) = (false, false, false);
             (self.first_answer, self.answers) = (None, 0);
             (self.latest, self.lost) = (None, None);
@@ -271,7 +271,9 @@ impl LastingRecord {
         let same_turn = started.is_empty() && settled(s) && s.turn.phase == before.turn.phase;
         // Asked by the turn: a card can offer Enchantress in a step of the same number (Swindler).
         let answered = matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 2));
-        let replaced = same_turn && answered && c == Choice::Card(id::ENCHANTRESS);
+        // Practice plays the card again in the same step, and that play follows its instructions.
+        let again = log.iter().any(|e| matches!(e, Entry::Played { .. }));
+        let replaced = same_turn && answered && !again && c == Choice::Card(id::ENCHANTRESS);
         wrong.or_else(|| if settled(s) { self.table_differs(s) } else { None }).or_else(|| {
             if replaced {
                 gave_differs(before, s)
@@ -317,7 +319,7 @@ impl LastingRecord {
         let entries = s.pending.entries();
         let has = [Player::P0, Player::P1].map(|p| {
             let of = |c: CardId, when: When| {
-                let named = move |e: &&crate::state::Listener| e.frame.is_some_and(|f| f.card_id() == c);
+                let named = move |e: &&crate::state::Listener| e.frame.is_some_and(|f| f.card() == Some(c));
                 entries.iter().filter(move |e| e.player == p && e.when == when).filter(named)
             };
             let hags = of(id::SWAMP_HAG, When::Gain).map(|e| u64::from(e.count)).sum::<u64>();

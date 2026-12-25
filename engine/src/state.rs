@@ -2,7 +2,7 @@
 
 use crate::answers::Answers;
 use crate::card::{Me, TraitRule};
-use crate::cards::{CardFrame, Impl};
+use crate::cards::Impl;
 use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
 use crate::ids::{id, info, Artifact, CardId, Cost, Held, Player, Slot, StateCard, Types};
@@ -368,6 +368,13 @@ impl State {
         self.zones.in_supply(k)
     }
 
+    /// The Ruins that can be gained now: the card on top of their pile, `None` when it is empty or not
+    /// in the game. Every gain of one turns up the next, so a card that gives two asks again after
+    /// the first (`Plan::then`).
+    pub(crate) fn top_ruins(&self) -> Option<Slot> {
+        self.zones.column(self.slot_of(id::ABANDONED_MINE)?)?.last().copied()
+    }
+
     /// The kind that names the pile of `k`, for what belongs to the whole pile (a Trait, Obelisk's
     /// choice, a pile gained from already): of a split pile the card on top as the game starts.
     pub(crate) fn pile_of(&self, k: Slot) -> Slot {
@@ -385,12 +392,12 @@ impl State {
         p == self.turn.player && matches!(self.turn.phase, Phase::Treasure | Phase::Buy)
     }
 
-    /// The coins the turn has left to spend.
     /// Whether the turn's coins and Potions cover a cost. Its Debt needs nothing.
     pub(crate) fn affords(&self, c: Cost) -> bool {
         u16::from(c.coins) <= self.turn.coins && (!c.potion || self.turn.potions > 0)
     }
 
+    /// The coins the turn has left to spend.
     pub(crate) fn coins(&self) -> u16 {
         self.turn.coins
     }
@@ -450,6 +457,12 @@ impl State {
 
     pub(crate) fn villagers(&self, p: Player) -> u16 {
         self.tokens[p.index()].villagers
+    }
+
+    /// What `p` can pay the Ally (`Plan::spend_favors`): an Ally's `WANTS` asks it, so that the
+    /// window offers the Ally only to a player who can.
+    pub(crate) fn favors(&self, p: Player) -> u16 {
+        self.tokens[p.index()].favors
     }
 
     pub(crate) fn has_minus_card(&self, p: Player) -> bool {
@@ -780,7 +793,7 @@ pub(crate) struct Listener {
     pub(crate) policy: Policy,
     /// Copies merged into this entry; plays of one kind in one turn stay far below its limit.
     pub(crate) count: u16,
-    pub(crate) frame: Option<CardFrame>,
+    pub(crate) frame: Option<Frame>,
 }
 
 impl Listener {
@@ -859,7 +872,7 @@ pub(crate) struct Share {
     /// again when none did. A lost share names neither.
     host: u8,
     by: u8,
-    /// The card these copies' play set aside in the group its card's plays share (Haven), as its `Slot`, or
+    /// The card this copy's play set aside in the group its card's plays share (Haven), as its `Slot`, or
     /// `NO_CARD`; `HIDDEN` in the observation of a player who may not know it; `LOST`.
     aside: u8,
 }
@@ -1061,7 +1074,7 @@ impl Pending {
         when: When,
         policy: Policy,
         share: Option<Share>,
-        frame: Option<CardFrame>,
+        frame: Option<Frame>,
     ) {
         let same = |e: &Listener| e.player == player && e.when == when && e.policy == policy && e.frame == frame;
         let entry = match self.listeners.as_slice().iter().position(same) {
@@ -1084,8 +1097,11 @@ impl Pending {
         }
     }
 
+    /// A copy that set a card aside is a share of its own: a loss leaves one card for each, and a share
+    /// of two copies would tell the other player that their cards are the same.
     fn hold(&mut self, one: Share) {
-        let same = |e: &Share| Share { copies: one.copies, ..*e } == one && e.entry() == one.entry();
+        let alone = one.aside().is_some();
+        let same = |e: &Share| !alone && Share { copies: one.copies, ..*e } == one && e.entry() == one.entry();
         let room = |e: &Share| e.copies.checked_add(Share::ONE).is_some();
         if let Some(e) = self.shares.as_mut_slice().iter_mut().find(|e| same(e) && room(e)) {
             e.copies += Share::ONE;
@@ -1135,6 +1151,11 @@ impl Pending {
         }
         let at = self.shares.as_slice().iter().position(|e| e.is_lost())?;
         let share = self.shares.as_slice()[at];
+        debug_assert_eq!(
+            self.shares.as_slice().iter().filter(|e| e.entry() == share.entry()).map(|e| e.count()).sum::<u16>(),
+            self.entries()[share.entry()].count,
+            "the shares of an entry are not its copies"
+        );
         self.shares.remove(at);
         let e = &mut self.listeners.as_mut_slice()[share.entry()];
         let player = e.player;
@@ -1215,7 +1236,7 @@ impl Pending {
     /// The card that registered entry `i`. Only an entry with a frame is named in a window.
     pub(crate) fn card_id(&self, i: u8) -> CardId {
         match self.listeners.as_slice()[i as usize].frame {
-            Some(f) => f.card_id(),
+            Some(f) => f.card().expect("only a card's frame waits"),
             None => unreachable!("a window names only entries with a card's frame"),
         }
     }
@@ -1326,6 +1347,8 @@ pub(crate) struct Tokens {
     pub(crate) coffers: u16,
     /// Villagers: a token is one Action, returned in its player's own Action phase.
     pub(crate) villagers: u16,
+    /// Favors: what the game's Ally is paid with, and nothing else. Without an Ally nobody has any.
+    pub(crate) favors: u16,
     /// The tokens a player has one of at most, a bit each: `MINUS_CARD`, `MINUS_COIN`,
     /// `JOURNEY_DOWN`.
     pub(crate) marks: u8,

@@ -88,7 +88,7 @@ impl GroupRecord {
             // The turn before has passed, and its start-of-turn window with it, though no step may
             // have ended between the two (a turn in which nothing is asked).
             self.give_back();
-            self.repeats.turn_started(t.player);
+            self.repeats.turn_started();
             for g in self.groups.iter_mut().flatten().filter(|g| g.lost) {
                 (g.taken, g.lost) = (g.placed, false);
             }

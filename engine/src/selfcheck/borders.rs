@@ -96,6 +96,8 @@ struct Turn {
     declined: bool,
     /// Treasuries discarded from play whose question has not been answered.
     unasked: u8,
+    /// The rest of the cards in play go at once, by the choice of their player.
+    rest: bool,
     /// A Snowy Village's instructions were followed.
     snow: bool,
     /// The latest play is a Snowy Village whose Way choice is open.
@@ -272,6 +274,7 @@ impl BorderRecord {
         let turn = &mut self.turn;
         let was_offered = |c| offers(t.before, c);
         match (t.d.kind.asker, t.d.kind.step, t.c) {
+            (Asker::Turn(Phase::Cleanup), 0, Choice::Stop) => turn.rest = true,
             (Asker::Turn(Phase::Buy), 0, Choice::Stop) => (turn.ending, turn.declined) = (true, false),
             (Asker::Turn(Phase::Cleanup), 1, Choice::Card(id::TREASURY) | Choice::Stop)
                 if was_offered(id::TREASURY) =>
@@ -539,13 +542,12 @@ impl BorderRecord {
         }
         let p = t.before.turn.player;
         self.window_closed(t, t.s.turn.number + 1)?;
-        let stops = (t.d.kind.asker, t.d.kind.step, t.c) == (Asker::Turn(Phase::Cleanup), 0, Choice::Stop);
         let left = holds(t.before, Loc::InPlay(p), id::TREASURY);
         let picked = u8::from(
             (t.d.kind.asker, t.d.kind.step, t.c) == (Asker::Turn(Phase::Cleanup), 0, Choice::Card(id::TREASURY)),
         );
         self.counts.kept_off += u64::from(self.turn.victory == Victory::Yes && left > 0);
-        if self.turn.victory == Victory::No && !stops && left > picked {
+        if self.turn.victory == Victory::No && !self.turn.rest && left > picked {
             return Err(format!("{left} Treasuries went from play with nobody asked"));
         }
         Ok(())

@@ -1,5 +1,5 @@
 //! What comes in a step beside the card another record counts. A gain or a trash opens a window, in
-//! which other effects move the same card on (Watchtower, Tracker) or more cards (Sewers), and each
+//! which other effects move the same card on (Watchtower, Tracker, Trappers' Lodge) or more cards (Sewers), and each
 //! of those moves opens the next. So every act of the public log is given its cause here, once: the card
 //! whose question named the moved card, or the trigger, Boon or Hex that is still open and makes
 //! such a move. What has no cause is an instruction of the card in play.
@@ -73,10 +73,13 @@ const MARKET_SQUARE: &[Moves] =
 const TUNNEL: &[Moves] = &[Moves { card: Some(id::TUNNEL), ..moves(Verb::RevealDiscarded, 1, 0, 0) }, gain(id::GOLD)];
 
 /// The moves a card makes when it is trashed (`docs/rules/cards/dark_ages.md`).
-const TRASHED: [(CardId, Moves); 6] = [
+const TRASHED: [(CardId, Moves); 9] = [
     (id::FORTRESS, Moves { card: Some(id::FORTRESS), ..moves(Verb::TakeMoved, 1, 1, 0) }),
+    (id::SIR_VANDER, gain(id::GOLD)),
     (id::CRUMBLING_CASTLE, gain(id::SILVER)),
     (id::RATS, Moves { required: false, ..draw(1) }),
+    (id::CULTIST, Moves { required: false, ..draw(3) }),
+    (id::CULTIST, Moves { required: false, ..draw(3) }),
     (id::SQUIRE, moves(Verb::Gain, 1, 0, 1)),
     (id::CATACOMBS, moves(Verb::Gain, 1, 0, 1)),
     (id::HUNTING_GROUNDS, moves(Verb::Gain, 3, 0, 1)),
@@ -138,7 +141,7 @@ fn unasked(by: CardId, verb: Verb, cards: &[CardId]) -> bool {
 
 /// Whether `by` moves a card just gained, by an answer.
 fn moves_on(by: CardId) -> bool {
-    by == id::WATCHTOWER || PUTTERS.contains(&by)
+    matches!(by, id::WATCHTOWER | id::TRAPPERS_LODGE) || PUTTERS.contains(&by)
 }
 
 /// The bit of a Hex in a set of them; none for another card.
@@ -172,11 +175,15 @@ pub(super) struct Beside {
     /// What the cards trashed added to each player's hand, and the cards they gained: left in the
     /// log.
     pub(super) by_trashed: [i64; Player::COUNT],
-    pub(super) gained_by_trashed: Vec<CardId>,
+    pub(super) gained_by_trashed: Vec<(Player, CardId)>,
     open: Vec<Open>,
+    /// The first gain of the step by another player than its effect's.
+    wrong: Option<String>,
     /// The answers of the step that name a card, the run loop's own too, less those whose move has
     /// come.
     picks: Vec<Pick>,
+    /// What a Boon had still to do when Cave Dwellers was taken up.
+    unended: Option<String>,
     /// The River's Gifts of the turn in progress when the step ended the one before.
     next_rivers: Option<[u16; Player::COUNT]>,
     /// Conclave's Actions to come: where each waits on the stack.
@@ -217,6 +224,8 @@ impl Beside {
             (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(0)) => about(id::WATCHTOWER, Verb::Trash),
             (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(_)) => about(id::WATCHTOWER, Verb::TakeMoved),
             (Asker::Card(by), _, Choice::Mode(1)) if PUTTERS.contains(&by) => about(by, Verb::TakeMoved),
+            // Taken up, it is paid: that is its answer.
+            (Asker::Turn(_), 1, Choice::Card(id::TRAPPERS_LODGE)) => about(id::TRAPPERS_LODGE, Verb::TakeMoved),
             _ => None,
         };
         if let Some((by, to_come)) = started {
@@ -224,8 +233,22 @@ impl Beside {
             let under = self.windows.last().map_or(0, |w| w.1);
             self.open.push(Open { by, player: d.subject, to_come, place: None, taken, of_trash: false, under });
         }
+        // The Duchy or the Estates, as far as the pile has them.
+        if let (Asker::Card(by @ (id::HUNTING_GROUNDS | id::SPRAWLING_CASTLE)), Choice::Mode(m)) = (d.kind.asker, c) {
+            let lands = if m == 0 { gain(id::DUCHY) } else { Moves { most: 3, ..gain(id::ESTATE) } };
+            let asks =
+                |o: &&mut Open| o.by == by && o.player == d.subject && o.to_come.iter().any(|x| x.card.is_none());
+            if let Some(o) = self.open.iter_mut().rev().find(asks) {
+                o.to_come = vec![lands];
+            }
+        }
         if let (Asker::Card(by), Choice::Stop) = (d.kind.asker, c) {
             self.open.retain(|o| o.by != by);
+        }
+        // Cave Dwellers is taken up in the window the turn starts with, where a Boon received before
+        // has ended: the card discarded and the one drawn are the Ally's.
+        if let (Asker::Turn(_), 1, Choice::Card(id::CAVE_DWELLERS)) = (d.kind.asker, d.kind.step, c) {
+            self.unended = self.close((s, s), false).err();
         }
         if let (Asker::Card(id::CONCLAVE), 0, Choice::Card(_)) = (d.kind.asker, d.kind.step, c) {
             self.conclaves.push(s.stack.as_slice().len() - 1);
@@ -257,6 +280,9 @@ impl Beside {
         log: &[Entry],
         of_latest: usize,
     ) -> Result<Option<(Vec<Entry>, usize)>, String> {
+        if let Some(wrong) = self.unended.take() {
+            return Err(wrong);
+        }
         (self.added, self.trashed) = Default::default();
         self.by_trashed = Default::default();
         self.gained.clear();
@@ -300,12 +326,28 @@ impl Beside {
                 Entry::Moved { player, verb, count, cards, .. } => {
                     let token = |p| 1 - super::cards_due(before, p, &log[..i], 1);
                     let turn = if i < begins { before.turn.number } else { s.turn.number };
+                    let last = log[..i].last().and_then(|e| match e {
+                        Entry::Moved { player: p, verb, cards, .. } if p == player => Some((*verb, &cards[..])),
+                        _ => None,
+                    });
+                    // War trashes the card it has just turned up, or none.
+                    let turns_up = matches!(verb, Verb::RevealTop | Verb::Shuffle);
+                    if !turns_up && last != Some((Verb::RevealTop, &cards[..])) {
+                        self.open.iter_mut().filter(|o| o.by == id::WAR).for_each(|o| o.to_come.clear());
+                    }
                     let (cause, takes, under) = self.takes(before, (*player, turn), *verb, *count, cards, token);
                     (self.causes[i], self.under[i]) = (cause, under);
                     // A Watchtower's move of one is its own (`see`).
                     if *verb == Verb::TakeMoved && cards[..] == [id::VILLA] && cause.is_none() {
                         self.villas.push((*player, turn));
                         self.add(*player, None, Added { hand: 1, left: -1, ..Added::default() });
+                    }
+                    let own_turn = [before.turn.player, before.turn.controller] == [*player; 2];
+                    let castle = last == Some((Verb::Gain, &[id::HAUNTED_CASTLE])) && i < begins && !own_turn;
+                    if castle && cause.is_none() && (*verb, &cards[..]) == (Verb::Gain, &[id::GOLD]) {
+                        return Err(format!(
+                            "{player:?} gained a Gold for a Haunted Castle on the other player's turn"
+                        ));
                     }
                     if takes {
                         taken.push(i);
@@ -316,6 +358,9 @@ impl Beside {
         }
         if ended && begins == log.len() {
             self.begin_turn();
+        }
+        if let Some(wrong) = self.wrong.take() {
+            return Err(wrong);
         }
         let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
         // An effect of the next turn's start can ask in the step that ended the last (Shaman's rule).
@@ -437,6 +482,10 @@ impl Beside {
             let at = o.to_come.iter().position(its).filter(|_| owner(o) == player)?;
             pick.is_none_or(|by| by == o.by).then_some((i, at))
         });
+        let waits = |o: &Open| pick == Some(o.by) && o.to_come.iter().any(fits);
+        if verb == Verb::Gain && found.is_none() && self.open.iter().any(waits) && self.wrong.is_none() {
+            self.wrong = Some(format!("{player:?} gained {cards:?}, the pick of the other player's {pick:?}"));
+        }
         let shown = verb == Verb::Reveal && cards == [id::WATCHTOWER];
         let by = found.map(|(i, _)| self.open[i].by).or(pick).or(shown.then_some(id::WATCHTOWER));
         let (taken, mut of_trash) = found.map_or((false, false), |(i, _)| (self.open[i].taken, self.open[i].of_trash));
@@ -496,7 +545,7 @@ impl Beside {
             // Those that left a pile of the Supply.
             self.gains.extend(cards.iter().filter(|_| piled).map(|&c| (c, by)));
             if of_trash && !taken {
-                self.gained_by_trashed.extend_from_slice(cards);
+                self.gained_by_trashed.extend(cards.iter().map(|&c| (player, c)));
                 self.by_trashed[player.index()] += to_hand;
             }
         }
@@ -516,7 +565,7 @@ impl Beside {
         for &c in cards {
             if let Some(&(_, m)) = TRASHED.iter().find(|t| trashes && t.0 == c) {
                 // The start-of-turn record reads the others from the choices.
-                let place = place.filter(|_| c == id::RATS && by != Some(id::THE_FLAMES_GIFT));
+                let place = place.filter(|_| super::draws_when_trashed(c) > 0 && by != Some(id::THE_FLAMES_GIFT));
                 opens(c, player, m, place, taken);
             }
             if verb != Verb::Gain {
@@ -640,8 +689,9 @@ mod tests {
     #[test]
     fn every_trigger_at_a_trash_is_read_or_known() {
         // Market Square is read at the window it is chosen in (`see`); Tomb, Flag Bearer and Nomads
-        // move no card, and Nomads' coins are `villages::gave`'s; Sewers trashes at a choice of its own.
-        let known = [id::MARKET_SQUARE, id::TOMB, id::NOMADS, id::FLAG_BEARER, id::SEWERS];
+        // move no card, and Nomads' coins are `villages::gave`'s; Sewers trashes at a choice of its own;
+        // Silk Merchant moves no card, and `TokenRecord` reads its tokens.
+        let known = [id::MARKET_SQUARE, id::TOMB, id::NOMADS, id::FLAG_BEARER, id::SEWERS, id::SILK_MERCHANT];
         for c in (0..crate::CARD_COUNT as u16).map(CardId) {
             let at_a_trash = |card: Impl| (0..).map_while(|i| card.trigger(i)).any(|t| t.when == When::Trash);
             if Impl::of(c).is_some_and(at_a_trash) {

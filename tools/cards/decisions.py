@@ -205,6 +205,8 @@ def moments(text: str) -> set[str]:
         whens.add("StartOfTurn")
     if re.search(r"\bbefore_next_turn\(", text):
         whens.add("TurnBegins")
+    if "HandCleanup" in whens:  # Clean-up has a second window, right before the hand is discarded
+        whens.add("CleanupStart")
     return {m for m, w in MOMENTS.items() if whens.intersection(w.split())}
 
 

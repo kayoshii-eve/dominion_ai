@@ -26,7 +26,8 @@ pub(super) struct Repeats {
     picks: Vec<Pick>,
     /// The cards Specialists picked and have not yet asked about, the latest last.
     once: Vec<CardId>,
-    /// The cards in play that have picked one.
+    /// The cards in play that have picked one, and those Clean-up has discarded since: a Duration may
+    /// last for several turns (Archive), and its repeater with it.
     hosts: Vec<(Player, CardId, PlayRef)>,
     /// The latest act put a Royal Carriage, or an Estate that may be one, into play: a play again right
     /// after it is its own.
@@ -60,7 +61,9 @@ impl Repeats {
         };
         let host = play.and_then(Me::in_play);
         self.picks.push(Pick { player: d.subject, card, by: host, left: times, entered });
-        if let Some(host) = host.filter(|&h| self.hosts.iter().all(|&(.., other)| other != h)) {
+        if let Some(host) = host {
+            // An old card's handle can come round again.
+            self.hosts.retain(|h| h.2 != host);
             self.hosts.push((d.subject, by, host));
         }
     }
@@ -105,12 +108,10 @@ impl Repeats {
         }
     }
 
-    /// A turn of `p` starts: the plays of the one before are over, and what `p`'s cards repeated has
-    /// lasted. The other player's cards may still leave play, in this turn as in their own.
-    pub(super) fn turn_started(&mut self, p: Player) {
+    /// A turn starts: the plays of the one before are over. What they repeated may last.
+    pub(super) fn turn_started(&mut self) {
         self.picks.clear();
         self.once.clear();
-        self.hosts.retain(|h| h.0 != p);
     }
 
     /// Whether a game of `s` has a card that repeats one and a way for it to leave play, so that the log

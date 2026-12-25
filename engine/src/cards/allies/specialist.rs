@@ -106,14 +106,6 @@ holds!(Choose { me });
 holds!(Played { me });
 holds!(AgainOrCopy { me, play });
 
-/// The card the question of `f` is about: for the self-check's count of plays.
-pub(crate) fn asked_about(f: &crate::cards::CardFrame) -> Option<Slot> {
-    match f {
-        crate::cards::CardFrame::Specialist(Frame::AgainOrCopy(a)) => Some(a.play.card()),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::selfcheck::kit::*;

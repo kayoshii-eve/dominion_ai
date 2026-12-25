@@ -709,3 +709,128 @@ fn an_annex_keeps_the_treasury_from_going_back() {
     }
     assert_eq!((t.g.debt(P0), t.g.top_of_discard(P0).is_some()), (8, true));
 }
+
+/// Priest pays for each later trash of a Fortress, which is in the hand again each time, and not for the
+/// trash of its own.
+#[test]
+fn a_priest_and_a_fortress_that_comes_back() {
+    let mut t = plain(&["Priest", "Fortress", "Chapel"], &[id::PRIEST, id::CHAPEL, id::FORTRESS], 0, 1);
+    t.g.set_actions(3);
+    t.r = super::tests::records_of(&t.g);
+    t.step(card(id::PRIEST));
+    t.step(card(id::FORTRESS));
+    assert_eq!((t.g.coins(), t.g.count(Loc::Hand(P0), id::FORTRESS)), (2, 1));
+    t.all(&[card(id::CHAPEL), card(id::FORTRESS)]);
+    while !t.at(Phase::Action) {
+        let c = t.g.legal()[0];
+        t.step(c);
+    }
+    assert_eq!((t.g.coins(), t.g.count(Loc::Hand(P0), id::FORTRESS)), (4, 1));
+}
+
+/// A Knight and a Ruins lie in the trash as any card does: Shaman's rule offers both by their own cost. A
+/// Lackeys gained there gives its Villagers.
+#[test]
+fn shaman_takes_a_knight_a_ruins_or_a_lackeys() {
+    let mut g = Game::new(&["Shaman", "Dame Anna", "Cultist", "Lackeys"]);
+    let knight = [id::DAME_ANNA, id::DAME_JOSEPHINE, id::DAME_MOLLY].into_iter().find(|&k| g.s.slot_of(k).is_some());
+    let ruins = [id::ABANDONED_MINE, id::RUINED_LIBRARY, id::RUINED_MARKET, id::RUINED_VILLAGE, id::SURVIVORS];
+    let ruins = ruins.into_iter().find(|&k| g.s.slot_of(k).is_some()).expect("a Ruins");
+    let knight = knight.expect("a Knight");
+    g.empty_the_trash();
+    let all = [knight, ruins, id::LACKEYS];
+    for lies in [&all[..], &all[..1], &all[1..2], &all[2..]] {
+        let mut g = g;
+        lies.iter().for_each(|&c| g.drain(c, 1));
+        let mut t = Table::of(g);
+        t.over();
+        assert_eq!(t.g.turn().0, P1);
+        if let &[one] = lies {
+            // The one card is gained without a question.
+            let villagers = if one == id::LACKEYS { 2 } else { 0 };
+            assert_eq!((t.g.count(Loc::Trash, one), t.g.tokens(P1).1), (0, villagers), "{one:?}");
+        } else {
+            assert!(lies.iter().all(|&c| t.offers(c)), "{:?} {:?}", t.g.asks(), t.g.legal());
+        }
+    }
+}
+
+/// Coffers and Villagers over a return: a coin of a Coffers buys the Villa, and a Villagers may be spent
+/// again in the Action phase that comes back.
+#[test]
+fn coffers_and_villagers_over_a_return() {
+    let mut g = Game::new(&["Villa", "Wine Merchant", "Village", "Lackeys", "Spices"]);
+    g.arrange(P0, &[id::VILLAGE], &[id::COPPER; 9], &[], &[]);
+    g.to_mat(P0, id::WINE_MERCHANT);
+    g.action_phase();
+    g.add_coins(9);
+    g.set_buys(4);
+    let mut t = Table::of(g);
+    t.until(Phase::Buy);
+    t.all(&[card(id::LACKEYS), card(id::VILLA)]);
+    // Two Villagers of the Lackeys; three coins are left.
+    assert!(t.hears(id::WINE_MERCHANT), "{:?}", t.g.asks());
+    t.step(card(id::WINE_MERCHANT));
+    assert!(t.at(Phase::Action));
+    let had = t.g.actions();
+    t.step(Choice::SPEND_VILLAGER);
+    assert_eq!((t.g.actions(), t.g.tokens(P0).1), (had + 1, 1));
+    t.over();
+}
+
+/// Practice in the Buy phase plays a Treasury twice and a Snowy Village twice: each Treasury is asked
+/// about once, and the Snowy Village gives its Actions once.
+#[test]
+fn practice_on_a_treasury_and_on_a_snowy_village() {
+    let k = kingdom(&["Treasury", "Snowy Village"], &["Practice"]);
+    let mut t = table(k, &[id::TREASURY, id::SNOWY_VILLAGE], &[], 6, 2);
+    t.until(Phase::Buy);
+    t.step(card(id::PRACTICE));
+    t.step(card(id::TREASURY));
+    assert_eq!(t.g.count(Loc::InPlay(P0), id::TREASURY), 1);
+    let had = t.g.actions();
+    t.step(card(id::PRACTICE));
+    if t.offers(id::SNOWY_VILLAGE) {
+        t.step(card(id::SNOWY_VILLAGE));
+    }
+    assert_eq!(t.g.actions(), had + 4);
+    t.until(Phase::Cleanup);
+    send(&mut t, true);
+    assert!(!t.at(Phase::Cleanup), "{:?}", t.g.asks());
+}
+
+/// The cards in play are asked about first, then Coastal Haven which cards stay in the hand: the Treasury
+/// put back is in the next hand beside the card kept, and one left to go with the rest is asked no more.
+#[test]
+fn coastal_haven_and_a_treasury_in_one_clean_up() {
+    for back in [true, false] {
+        let k = kingdom(&["Treasury", "Underling"], &["Coastal Haven"]);
+        let mut t = table(k, &[id::TREASURY, id::GOLD], &[], 0, 1);
+        t.step(card(id::TREASURY));
+        t.until(Phase::Cleanup);
+        if back {
+            send(&mut t, true);
+        } else {
+            t.step(Choice::Stop);
+        }
+        assert!(t.hears(id::COASTAL_HAVEN), "{:?} {:?}", t.g.asks(), t.g.legal());
+        t.step(card(id::COASTAL_HAVEN));
+        t.step(card(id::GOLD));
+        assert_eq!(t.g.turn().2, 2, "{:?}", t.g.asks());
+        let hand = [id::GOLD, id::TREASURY].map(|c| t.g.count(Loc::Hand(P0), c));
+        assert_eq!((hand, t.g.size(Loc::Hand(P0))), ([1, u8::from(back)], 6));
+    }
+}
+
+/// Trappers' Lodge hears a card gained from the trash as the turn starts.
+#[test]
+fn trappers_lodge_takes_the_card_shaman_s_rule_gains() {
+    let mut g = Game::of(kingdom(&["Shaman", "Underling"], &["Trappers' Lodge"]), Rules::default(), 17);
+    g.empty_the_trash();
+    g.drain(id::GOLD, 1);
+    let mut t = Table::of(g);
+    t.over();
+    assert!(t.hears(id::TRAPPERS_LODGE), "{:?} {:?}", t.g.asks(), t.g.legal());
+    t.step(card(id::TRAPPERS_LODGE));
+    assert_eq!((t.g.count(Loc::Deck(P1), id::GOLD), t.g.size(Loc::Trash)), (1, 0));
+}

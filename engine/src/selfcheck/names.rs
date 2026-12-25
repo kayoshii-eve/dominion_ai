@@ -33,8 +33,9 @@ impl NameRecord {
     /// What was asked, and the types and cost the card its choice names had then.
     pub(super) fn see(&mut self, d: Decision, named: Option<(Types, Cost)>) {
         // What a purchase gains is no play's: in a possessed turn a Curse bought goes to the
-        // possessor, the other player.
-        if d.kind.asker == Asker::Turn(Phase::Buy) {
+        // possessor, the other player. A Buy phase with nothing to buy can pass in the step that ends
+        // the window of a Soothsayer's Curse, whose draw the log has still to show.
+        if d.kind.asker == Asker::Turn(Phase::Buy) && named.is_some() {
             self.latest = None;
         }
         if let (Asker::Card(id::REMAKE), 0, Some((_, cost))) = (d.kind.asker, d.kind.step, named) {

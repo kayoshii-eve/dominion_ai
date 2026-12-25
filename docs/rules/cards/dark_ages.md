@@ -1,6 +1,6 @@
 # Dark Ages のカード（2人戦で使う全種）
 
-Dark Ages の札のうち2人戦で使うものの裁定を、私たちの言葉で短く書く。王国の山は 35 種（Knights の山は 1 種と数え、中身の 10 枚を個別に書く）で、ほかに Ruins の 5 種、Shelters の 3 種、Spoils、Madman、Mercenary がある。カードの文面は写さない。エンジンが動かすのはこのうち Altar、Armory、Band of Misfits、Beggar、Catacombs、Count、Forager、Hunting Grounds、Ironmonger、Junk Dealer、Market Square、Poor House、Rats、Sage、Scavenger、Squire、Storeroom、Vagrant、Wandering Minstrel で（テストは `engine/src/cards/dark_ages/<名前>.rs` にある）、ほかの項は実装の拠り所になる。
+Dark Ages の札のうち2人戦で使うものの裁定を、私たちの言葉で短く書く。王国の山は 35 種（Knights の山は 1 種と数え、中身の 10 枚を個別に書く）で、ほかに Ruins の 5 種、Shelters の 3 種、Spoils、Madman、Mercenary がある。カードの文面は写さない。エンジンが動かすのはこのうち Altar、Armory、Band of Misfits、Beggar、Catacombs、Count、Forager、Hunting Grounds、Ironmonger、Junk Dealer、Market Square、Poor House、Rats、Sage、Scavenger、Squire、Storeroom、Vagrant、Wandering Minstrel、Cultist、10 種の Knights、5 種の Ruins で（テストは `engine/src/cards/dark_ages/<名前>.rs` にある）、ほかの項は実装の拠り所になる。
 
 ## 出典
 
@@ -52,8 +52,9 @@ DA より後の変更と、DA で決まらない点は、日本語のドミニ�
 - 買うことも獲得することもできるのは一番上の札だけで、山の中は誰も見られない。札を獲得すると次の札が表になる。特定の Ruins を名指しする効果は、それが一番上でなければ失敗する（DA p.3）。
 - コスト 0、種別は Action と Ruins である。名前の違う Ruins は別の名前の札として数える（DA p.3）。
 - 山に戻した Ruins（Ambassador など）は一番上に置き、獲得できるのはその札だけになる。廃棄や追放で山の札を選ぶ時も、選べるのは一番上だけである（DA p.3）。
+- Obelisk が選ぶ Action の山に入る（[empires.md](empires.md) の Obelisk、EM p.13）。
 - 空になれば、終了条件の空の山に数える（DA p.3）。足りなくなった獲得は、起きないだけである。
-- エンジンは、10 枚の中身と並びを対局の準備で決め、観測には一番上の札と残りの枚数を入れる。内訳は、表になった札の分だけが分かる。
+- エンジンは、裏向きの 9 枚の中身を決めておかず、札が表になる時に、50 枚のうちまだ見えていない札から 1 枚を無作為に選ぶ。準備で 10 枚を選んで並べるのと同じ確率になる。観測には、表になった札、裏向きの枚数、裏向きの札でありえる札を入れる。
 
 ### Knights の山
 
