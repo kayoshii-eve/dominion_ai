@@ -568,6 +568,28 @@ fn the_haven_record_follows_a_specialist_that_is_not_in_play() {
     assert_eq!((found, then.count(Loc::Stranded(P0), id::GOLD)), (None, 1));
 }
 
+/// A Crypt that is not in play at the end of a turn gives nothing back: neither the Treasures it took nor,
+/// after a first one came back, the rest.
+#[test]
+fn a_crypt_out_of_play_leaves_what_it_took_aside() {
+    for back in [0, 1] {
+        let mut g = ready(&["Crypt"], &[], &[id::CRYPT, id::GOLD, id::SILVER]);
+        g.until(P0, Phase::Treasure);
+        g.play(id::GOLD);
+        g.play(id::SILVER);
+        g.until(P0, Phase::Night);
+        g.play(id::CRYPT);
+        // In the order it offers them.
+        all(&mut g, &[id::SILVER, id::GOLD]);
+        if back == 1 {
+            to_mine(&mut g);
+        }
+        trash(&mut g, P0, id::CRYPT);
+        to_mine(&mut g);
+        assert_eq!((hand(&g), g.size(Loc::Stranded(P0)), g.size(Loc::InPlay(P0))), (5, 2 - back, 0), "{back}");
+    }
+}
+
 /// To P0's Buy phase and a purchase of Practice, which plays `card` from the hand twice.
 fn practiced(piles: &[&str], hand: &[CardId], c: CardId) -> Game {
     let mut g = ready(piles, &["Practice"], hand);
