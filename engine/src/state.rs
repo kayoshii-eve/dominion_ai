@@ -16,9 +16,10 @@ use crate::zones::{Group, Loc, PlayRef, Zones, IN_PLAY_CAP};
 pub(crate) const MAX_KINDS: usize = 63;
 /// Deepest stack of paused computations. `Steps::flush` checks it at run time, and setup refuses
 /// a kingdom whose `Kingdom::stack_bound` passes it. 800 holds the largest kingdom a search
-/// found, 776 frames (docs/design/kernel-extensions.md); no kingdom comes near it in play;
-/// the test `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` (`setup.rs`) fails when a
-/// card unit's row puts a legal kingdom over it.
+/// found, 776 frames, but for some with both Watchtower and Sewers, which setup refuses
+/// (docs/design/kernel-extensions.md); no kingdom comes near it in play; the test
+/// `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` (`setup.rs`) fails when a card unit's
+/// row puts a legal kingdom over it.
 pub(crate) const STACK_CAP: usize = 800;
 /// Distinct pending effects alive at once. Identical ones merge into one entry with a count,
 /// so the bound is the number of distinct (player, timing, frame) values. The setup bound

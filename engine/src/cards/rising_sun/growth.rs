@@ -202,9 +202,26 @@ mod tests {
     /// Buys a Gold with the Prophecy true and `hand` over a deck of `deck`, and answers each question with
     /// the first of `first` it offers. How deep the stack got, and the bound.
     fn deepest(piles: &[&str], more: &[&str], hand: &[CardId], deck: &[CardId], first: &[CardId]) -> (usize, usize) {
+        deepest_of(piles, more, hand, deck, first, (17, false), &[])
+    }
+
+    /// `deepest` with the game's seed, and `hexes` before the others when it has them. When `lucky`, the
+    /// draw of a Rats finds a Market Square whenever the discard pile has one, as a shuffle can leave it.
+    fn deepest_of(
+        piles: &[&str],
+        more: &[&str],
+        hand: &[CardId],
+        deck: &[CardId],
+        first: &[CardId],
+        (seed, lucky): (u64, bool),
+        hexes: &[CardId],
+    ) -> (usize, usize) {
         let k = Kingdom::from_names(&[&["Poet"], piles].concat(), &[&["Growth"], more].concat()).expect("runs");
         let bound = k.stack_bound();
-        let mut g = Game::of(k, Rules::default(), 17);
+        let mut g = Game::of(k, Rules::default(), seed);
+        if !hexes.is_empty() {
+            g.set_hexes(hexes);
+        }
         if more.contains(&"Sewers") {
             g.own(P0, id::SEWERS);
         }
@@ -220,6 +237,10 @@ mod tests {
         g.arrange(P0, hand, deck, &[], &[]);
         g.step(card(id::GOLD));
         for _ in 0..3000 {
+            let square = |at| g.count(at, id::MARKET_SQUARE) > 0;
+            if lucky && square(Loc::Discard(P0)) && !square(Loc::Deck(P0)) {
+                g.from_discard_to_top(P0, id::MARKET_SQUARE);
+            }
             let legal = g.legal();
             if g.turn().0 != P0 || legal.is_empty() {
                 break;
@@ -264,7 +285,14 @@ mod tests {
             (&["Skulk", "Idol"][..], &[][..], &[][..], &coppers[..], &skulk[..], 33),
             (&["Skulk", "Idol", "Haggler", "Collection"], &[], &[], &coppers, &skulk, 65),
             (&few[..4], &[], &squares, &coppers[..2], &square, 41),
-            (&["Watchtower", "Squire", "Idol", "Philosopher's Stone", "Ducat"], &[], &tower, &coppers[..2], &squire, 53),
+            (
+                &["Watchtower", "Squire", "Idol", "Philosopher's Stone", "Ducat"],
+                &[],
+                &tower,
+                &coppers[..2],
+                &squire,
+                53,
+            ),
             (&few, &["Sewers"], &rats, &[id::ESTATE; 2], &long, 85),
             (&most, &["Sewers"], &all, &[id::ESTATE; 2], &long, 130),
         ] {
@@ -273,6 +301,94 @@ mod tests {
             assert!(least <= reached && reached <= bound, "{piles:?}: reached {reached}, bound {bound}");
         }
     }
+
+    /// The chains that start with a Gold, as many as the pile has: ten Market Squares of the hand, and once
+    /// more for each Rats that a Watchtower or Sewers trashes and whose draw brings one back.
+    #[test]
+    fn the_bound_holds_a_chain_for_nearly_every_gold() {
+        let long = [id::GROWTH, id::IDOL, id::RATS, id::SILVER, id::DUCAT, id::COPPER];
+        let first = [&long[..], &[id::SEWERS, id::MARKET_SQUARE, id::WATCHTOWER]].concat();
+        let squares = [&[id::WATCHTOWER][..], &[id::MARKET_SQUARE; 10]].concat();
+        let rats = [&squares[..], &[id::RATS; 10]].concat();
+        let few = ["Watchtower", "Market Square", "Rats", "Idol"];
+        let marks = [&few[..], &["Haggler", "Collection"]].concat();
+        let sewers = ["Watchtower", "Market Square", "Rats", "Idol", "Ducat"];
+        for (piles, more, hand, least) in
+            [(&few[..], &[][..], &squares, 112), (&marks, &[], &squares, 192), (&sewers, &["Sewers"], &rats, 111)]
+        {
+            let (reached, bound) = deepest_of(piles, more, hand, &[id::COPPER; 2], &first, (17, true), &[]);
+            println!("{piles:?} {more:?}: reached {reached}, bound {bound}");
+            assert!(least <= reached && reached <= bound, "{piles:?}: reached {reached}, bound {bound}");
+        }
+    }
+
+    /// The Hexes one inside another, a Tunnel shown over the others, and Locusts' card: what a Cursed
+    /// Village starts anew inside the chain that brought it.
+    #[test]
+    fn the_bound_holds_the_hexes_inside_one_another() {
+        let hexes = [id::GREED, id::PLAGUE, id::LOCUSTS, id::WAR, id::POVERTY];
+        let first =
+            [id::TUNNEL, id::GROWTH, id::CURSED_VILLAGE, id::MARKET_SQUARE, id::WATCHTOWER, id::GOLD, id::PLATINUM];
+        let hand = [&[id::WATCHTOWER][..], &[id::MARKET_SQUARE; 9], &[id::TUNNEL; 7]].concat();
+        let mut most = (0, 0);
+        for piles in [
+            &["Watchtower", "Market Square", "Cursed Village", "Tunnel"][..],
+            &["Watchtower", "Market Square", "Cursed Village", "Tunnel", "Collection", "Haggler"],
+        ] {
+            for seed in 0..60 {
+                let reached = deepest_of(piles, &[], &hand, &[id::SILVER; 6], &first, (seed, false), &hexes);
+                assert!(reached.0 <= reached.1, "{piles:?} {seed}: {reached:?}");
+                most = most.max(reached);
+            }
+            println!("{piles:?}: (reached, bound) {most:?}");
+        }
+        assert!(most.0 >= 60, "{most:?}");
+    }
+
+    /// Dives with a hand and an order of choices drawn at random, in the kingdoms whose bounds are the
+    /// largest and in small ones: none gets past the bound.
+    #[test]
+    fn dives_stay_under_the_bound() {
+        let largest = ["Watchtower", "Market Square", "Rats", "Hunting Grounds", "Squire", "Philosopher's Stone"];
+        let kingdoms: [(&[&str], &[&str]); 7] = [
+            (&[&largest[..], &["Collection", "Catacombs", "Haggler"]].concat(), &[]),
+            (&[&largest[..], &["Collection", "Catacombs", "Farmland"]].concat(), &["Sewers"]),
+            (&["Watchtower", "Market Square", "Rats", "Idol"], &[]),
+            (&["Watchtower", "Market Square", "Rats", "Idol", "Philosopher's Stone", "Ducat"], &["Sewers"]),
+            (&["Watchtower", "Market Square", "Rats", "Cursed Village", "Tunnel", "Idol", "Haggler"], &["Sewers"]),
+            (&["Skulk", "Idol", "Haggler", "Collection"], &[]),
+            (&["Souk", "Market Square", "Rats", "Ducat", "Farmland", "Cursed Village", "Tunnel"], &["Sewers"]),
+        ];
+        let mut rng = crate::chance::Rng::new(174);
+        for (piles, more) in kingdoms {
+            let mut most = (0, 0, Vec::new(), Vec::new());
+            for seed in 0..DIVES {
+                let named = piles.iter().map(|n| CardId::by_name(n).expect("a card"));
+                let mut first: Vec<CardId> = named.clone().collect();
+                first.extend([id::GROWTH, id::SILVER, id::COPPER, id::GOLD, id::ESTATE, id::POTION]);
+                first.extend(more.contains(&"Sewers").then_some(id::SEWERS));
+                for i in (1..first.len()).rev() {
+                    first.swap(i, rng.below(i as u32 + 1) as usize);
+                }
+                let lucky = seed % 2 == 0 && ["Market Square", "Rats"].iter().all(|c| piles.contains(c));
+                let mut hand = Vec::new();
+                for c in named {
+                    let most = [0, 1, 4, if c == id::RATS { 18 } else { 7 }][rng.below(4) as usize];
+                    hand.extend(std::iter::repeat_n(c, most));
+                }
+                let (reached, bound) = deepest_of(piles, more, &hand, &[id::SILVER; 4], &first, (seed, lucky), &[]);
+                assert!(reached <= bound, "{piles:?} {more:?} {seed}: reached {reached}, bound {bound}");
+                if reached > most.0 {
+                    most = (reached, bound, hand, first);
+                }
+            }
+            let names = |v: &[CardId]| v.iter().map(|c| c.name()).collect::<Vec<_>>();
+            println!("{piles:?} {more:?}: reached {} of {}", most.0, most.1);
+            println!("    DIVE hand {:?} first {:?}", names(&most.2), names(&most.3));
+        }
+    }
+
+    const DIVES: u64 = 40;
 
     /// The last Sun taken while the window of a gain is open: that card was gained before (Q-0620).
     #[test]

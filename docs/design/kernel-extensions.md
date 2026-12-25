@@ -63,7 +63,16 @@
 
 Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる。`moved_bound` が、廃棄で札を得る札と Rats の1枚ごとに段を数えるからである。上の3つの王国の1山を Watchtower に替えた最大は、順に 678、762、1,107 である。Watchtower を残した局所探索（使い捨てのテスト）の最大は、Sewers ありで 1,527、Sewers なしで 746 である。超える王国は準備が拒む（`SetupError::Capacity`）。無作為に引いた Watchtower と Sewers の王国 100,000 個では超えるものがなく、最大は 634 だった（使い捨てのテスト。Inheritance も持つ 100,000 個では 553）。上の3つの王国は、Watchtower がないので、この段を持たない。
 
-Growth のある王国も超えうる。Sewers も Tomb もない王国で、局所探索（使い捨てのテスト）の最大は 1,033、Sewers ありで 1,104、Tomb、Way of the Mouse の Vassal、Inheritance も持つと 1,286 である。Poet、Watchtower、Market Square、Rats を持つ無作為の王国 20,000 個では拒むものがなく、最大は Sewers なしで 708、ありで 764 である（テスト `growth_s_bound_refuses_only_kingdoms_made_for_it`）。実際の使用で作った最も深い積みは 130 フレームで、その王国の `stack_bound` は 756 である（テスト `the_bound_holds_the_chains_that_start_anew`）。
+Growth のある王国は、見つけた限りどれも収まる。局所探索（使い捨てのテスト。受け入れる王国カードの全部から1山ずつ替え、Trait は Cheap と Reckless の7通りを試す）で見つけた最大は次のとおりである。真の最大の下限なので、証明ではない。
+
+| Growth と一緒にあるもの | 見つけた最大の `stack_bound` |
+|---|---|
+| なし | 595 |
+| Sewers | 660 |
+| Sewers、Tomb、Vassal を置いた Way of the Mouse | 708 |
+| 上の行と Inheritance | 750 |
+
+Trait のない最大の王国（594、659、749）は、テスト `no_kingdom_found_with_growth_passes_the_stack_cap` が持つ。数え方の根拠は `Kingdom::growth_bound` の説明にある。深くなるように選ぶ使用（テスト `dives_stay_under_the_bound` を 28,000 回に増やした実測）で上限を超えたものはなく、最も深い積みは、上限 434 の王国の 216 フレームだった。
 
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
@@ -181,6 +190,7 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 ### R 持ち主のあるランドスケープ
 
 - Project は、人ごとのビット（ランドスケープの番号）で持ち、窓は `Live::Table` に「持ち主だけ」を足した `Live::Owned` で聞く。Ally は両者の `Live::Table` で、Favor を払える時だけ候補になる。札を使う単位が書くのは、`WANTS` で `State::favors` を読むことと、始めの手順の `Plan::spend_favors` である（engine-architecture.md の「Ally と Favor の単位」）。Prophecy は、最後の Sun を取った時に聞き手のビットが立ち、その時に開いている窓には並ばない（`turn::come_true`、Q-0229、Q-0620）。取った時に働く分は `Behavior::LAST_SUN` に書く。どれも表に写さない。
+- `turn::come_true` が印を付けるのは、開いている窓だけである。一度に動いた札の、まだ開いていない窓（`EngineFrame::WindowEach`）には付けない。廃棄か捨てを聞く Prophecy を足す時は、そこにも付ける。下の表の Prophecy に、廃棄か捨てを聞くものはない。
 - まだ動かない Prophecy に要る動詞:
 
   | Prophecy | 要るもの |

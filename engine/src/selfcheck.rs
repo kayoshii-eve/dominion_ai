@@ -14441,6 +14441,12 @@ pub(crate) mod kit {
             self.gain(p, c, GainTo::DeckTop);
         }
 
+        /// Test setup, as a shuffle can leave it: a `c` of `p`'s discard pile is the top card of the deck.
+        pub(crate) fn from_discard_to_top(&mut self, p: Player, c: CardId) {
+            let k = self.slot(c);
+            assert_eq!(self.mv(p, Move::DiscardToDeck(k)).moved, 1, "the discard pile has a {}", c.name());
+        }
+
         /// Test setup: the top `n` positions of `p`'s deck become known to both players.
         pub(crate) fn show_top(&mut self, p: Player, n: u8) {
             self.mv(p, Move::RevealInPlace(n));
