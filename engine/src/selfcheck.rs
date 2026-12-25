@@ -12476,8 +12476,7 @@ mod tests {
         let mut g = Game::new(&["Highway", "Farmland", "Smithy"]);
         g.arrange(P0, &[id::HIGHWAY, id::GOLD, id::GOLD, id::ESTATE], &[id::COPPER; 8], &[], &[]);
         g.action_phase();
-        let [highway, gold, farmland, estate] =
-            [id::HIGHWAY, id::GOLD, id::FARMLAND, id::ESTATE].map(card);
+        let [highway, gold, farmland, estate] = [id::HIGHWAY, id::GOLD, id::FARMLAND, id::ESTATE].map(card);
         scene(g, &[highway, gold, gold, farmland, estate]);
     }
 

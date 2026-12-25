@@ -193,7 +193,11 @@ impl MovedBRecord {
         let lying = |g: &Gain| {
             let held = |k| before.count(Loc::Hand(g.by), k) + before.count(Loc::InPlay(g.by), k);
             let hidden = ended && before.slot_of(g.card).is_some_and(|k| held(k) > 0);
-            if hidden { 0 } else { discarded(s, g.by, g.card) }
+            if hidden {
+                0
+            } else {
+                discarded(s, g.by, g.card)
+            }
         };
         let missed = judged.into_iter().find(|g| g.asked < g.due && g.piled.is_some_and(|n| n > 0 && lying(g) >= n));
         if ended {
