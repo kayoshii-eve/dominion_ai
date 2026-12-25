@@ -652,7 +652,7 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         let card = [id::WEREWOLF, id::SKULK, id::CURSED_VILLAGE].into_iter().find(in_game).unwrap_or(id::WEREWOLF);
         return Err(SetupError::NotEncoded { card, why: "encoding version 7 has no field for the States" });
     }
-    let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c));
+    let no_field = NO_FIELD.iter().find(|&&(c, _)| in_game(&c));
     if let Some(&(card, why)) = no_field {
         return Err(SetupError::NotEncoded { card, why });
     }
@@ -1602,7 +1602,10 @@ mod tests {
         use crate::selfcheck::kit::Game;
         use crate::state::Rules;
         let mouse = Game::mouse(&["Village"], "Native Village", Rules::default(), 3);
-        let piles = NO_FIELD.iter().map(|&(c, _)| (c, Game::new(&[c.name()])));
+        let piles = NO_FIELD.iter().map(|&(c, _)| match c {
+            id::ROAD_NETWORK => (c, Game::traits(&["Village"], &[c.name()], &[])),
+            _ => (c, Game::new(&[c.name()])),
+        });
         for (want, g) in piles.chain([(id::NATIVE_VILLAGE, mouse)]) {
             for viewer in [P0, P1] {
                 match check_setup(&g.s.observe(viewer)) {
@@ -1610,7 +1613,7 @@ mod tests {
                         assert_eq!(card, want);
                         assert!(why.contains("encoding version 7"), "{why}");
                     }
-                    other => panic!("{other:?}"),
+                    other => panic!("{want:?} {other:?}"),
                 }
             }
         }

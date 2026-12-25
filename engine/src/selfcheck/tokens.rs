@@ -99,7 +99,7 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 82] = [
+const GIVES_COINS: [CardId; 86] = [
     id::POUCH,
     id::TRACKER,
     id::EMPORIUM,
@@ -129,6 +129,10 @@ const GIVES_COINS: [CardId; 82] = [
     id::COUNT,
     id::COURIER,
     id::COURTIER,
+    id::ABUNDANCE,
+    id::CORSAIR,
+    id::FRIGATE,
+    id::SECLUDED_SHRINE,
     id::CRUCIBLE,
     id::CURSED_GOLD,
     id::CUTPURSE,
@@ -185,9 +189,19 @@ const GIVES_COINS: [CardId; 82] = [
 ];
 
 /// The Durations whose later effect draws one card, and those whose later effect gives coins.
-const DRAWS_ONE_LATER: [CardId; 3] = [id::CARAVAN, id::ROPE, id::GHOST_TOWN];
-const GIVES_COINS_LATER: [CardId; 7] =
-    [id::RAIDER, id::AMULET, id::ASTROLABE, id::FISHING_VILLAGE, id::MERCHANT_SHIP, id::LIGHTHOUSE, id::SWAMP_HAG];
+const DRAWS_ONE_LATER: [CardId; 6] =
+    [id::CARAVAN, id::ROPE, id::GHOST_TOWN, id::HIRELING, id::CORSAIR, id::MONKEY];
+const GIVES_COINS_LATER: [CardId; 9] = [
+    id::RAIDER,
+    id::AMULET,
+    id::ASTROLABE,
+    id::FISHING_VILLAGE,
+    id::MERCHANT_SHIP,
+    id::LIGHTHOUSE,
+    id::SWAMP_HAG,
+    id::GUARDIAN,
+    id::SAMURAI,
+];
 
 /// Whether a one-less token lies before its player, as far as the choices and the log tell.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -763,7 +777,7 @@ mod tests {
             &OTHER_DRAWS_ONE,
             &DRAWS_ONE_LATER,
             &[id::LOST_CITY, id::SEA_TRADE, id::WAY_OF_THE_PIG, id::THE_SEAS_GIFT, id::THE_RIVERS_GIFT],
-            &[id::CATACOMBS, id::MAROON, id::SHEPHERD, id::ENCHANTRESS],
+            &[id::CATACOMBS, id::MAROON, id::SHEPHERD, id::ENCHANTRESS, id::ROAD_NETWORK],
         ]
         .concat();
         let sets = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cards")).expect("the cards");

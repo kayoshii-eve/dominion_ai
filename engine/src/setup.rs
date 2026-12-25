@@ -2486,12 +2486,13 @@ mod tests {
         for r in RUNS.iter().filter(|r| Impl::of(r.card).is_some_and(|i| i.each_frames() > 0)) {
             let name = r.card.name();
             let types = info(r.card).types;
-            let mut g = if types.has(Types::WAY) || types.has(Types::EVENT) {
+            let bought = types.has(Types::EVENT) || types.has(Types::PROJECT);
+            let mut g = if types.has(Types::WAY) || bought {
                 Game::traits(&["Village"], &[name], &[])
             } else {
                 Game::new(&[name])
             };
-            if types.has(Types::EVENT) {
+            if bought {
                 g.buy_phase(P0, &[id::GOLD, id::GOLD]);
             } else {
                 let played = if types.has(Types::WAY) { id::VILLAGE } else { r.card };
@@ -2749,6 +2750,21 @@ mod tests {
             "Swamp Hag starts",
             "Overlord plan",
             "Overlord cont",
+            "Hireling starts",
+            "Samurai plan",
+            "Samurai cont",
+            "Samurai starts",
+            "Secluded Shrine plan",
+            "Monkey starts",
+            "Guardian starts",
+            "Haunted Woods plan",
+            "Haunted Woods cont",
+            "Haunted Woods starts",
+            "Corsair plan",
+            "Corsair fires",
+            "Corsair starts",
+            "Frigate plan",
+            "Frigate cont",
             "Poacher cont",
             "Possession plan",
             "Ratcatcher trashes",
@@ -3354,7 +3370,8 @@ mod tests {
             RUNS.iter().filter(|r| is_pile(r.card) && !acts_each_time(r.card)).max_by_key(|r| f(r)).expect("rows").card
         };
         let mut listeners = vec![deepest_own(|r| r.on_trash), deepest_own(|r| r.on_gain)];
-        listeners.extend(RUNS.iter().map(|r| r.card).filter(|&c| is_pile(c) && acts_each_time(c)));
+        let hears = |r: &&Runs| r.on_gain > 0 || r.on_trash > 0;
+        listeners.extend(RUNS.iter().filter(hears).map(|r| r.card).filter(|&c| is_pile(c) && acts_each_time(c)));
         // The widest trash of a hand: the listeners and the piles whose copies have own triggers,
         // then any others; outside the piles, the Way's card, Cursed Gold and Will-o'-Wisp.
         let mut widest: Vec<CardId> = RUNS.iter().filter(|r| is_pile(r.card)).map(|r| r.card).collect();
@@ -4117,6 +4134,16 @@ mod tests {
             id::COLLECTION,
             id::SEWERS,
             id::SWAMP_HAG,
+            // The other player's effects and those of a turn's start: what Haunted Woods, Road
+            // Network and Monkey hear of a Gold gained by Market Square is not bought, no Victory
+            // card, or a draw of the other player's alone.
+            id::HAUNTED_WOODS,
+            id::MONKEY,
+            id::ROAD_NETWORK,
+            id::HIRELING,
+            id::SAMURAI,
+            id::CORSAIR,
+            id::FRIGATE,
         ];
         // These four only put the gained card on the deck.
         let onto = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA];

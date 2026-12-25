@@ -3302,6 +3302,36 @@ expect scouting_party_looks_at_four "test result: FAILED" \
   "selfcheck_runs_clean_with_the_looks"
 
 # Unit L2: effects that outlive a turn or hear the other player.
+expect monkey_draws_at_its_owner_s_gain "test result: FAILED" \
+  "edit src/cards/seaside/monkey.rs 's/p\.watch_others\(me, Gained\);/p.watch_others(me, Gained);\n    p.each_time(me.owner(), When::Gain, Gained);/'" \
+  "selfcheck::lasting_b::monkey_draws_at_the_other"
+expect hireling_stops_after_one_turn "test result: FAILED" \
+  "edit src/cards/adventures/hireling.rs 's/each_turn\(me, Start\)/at_next_turn(me, Start)/'" \
+  "selfcheck::lasting_b::hireling_"
+expect corsair_trashes_the_second_silver "test result: FAILED" \
+  "edit src/cards/seaside/corsair.rs 's/== 1\n/<= 2\n/'" \
+  "selfcheck::lasting_b::corsair_"
+expect samurai_pays_no_turn "test result: FAILED" \
+  "edit src/cards/rising_sun/samurai.rs 's/    p\.each_turn\(me, Start\);\n//'" \
+  "selfcheck::lasting_b::samurai_"
+expect abundance_waits_for_a_treasure "test result: FAILED" \
+  "edit src/cards/plunder/abundance.rs 's/Types::ACTION/Types::TREASURE/'" \
+  "selfcheck::lasting_b::abundance_"
+expect shrine_trashes_one_card "test result: FAILED" \
+  "edit src/cards/plunder/secluded_shrine.rs 's/max: 2/max: 1/'" \
+  "selfcheck::lasting_b::secluded_shrine_"
+expect guardian_shields_nobody "test result: FAILED" \
+  "edit src/cards/nocturne/guardian.rs 's/    p\.unaffected_until_next_turn\(me\);\n//'" \
+  "selfcheck::lasting_b::guardian_"
+expect haunted_woods_stops_at_one_card "test result: FAILED" \
+  "edit src/cards/adventures/haunted_woods.rs 's/hand_size\(self\.owner\) > 1/hand_size(self.owner) > 2/'" \
+  "selfcheck::lasting_b::haunted_woods_"
+expect frigate_leaves_five_cards "test result: FAILED" \
+  "edit src/cards/plunder/frigate.rs 's/> 4\n/> 5\n/'" \
+  "selfcheck::lasting_b::frigate_"
+expect road_network_hears_treasures "test result: FAILED" \
+  "edit src/cards/renaissance/road_network.rs 's/Types::VICTORY/Types::TREASURE/'" \
+  "selfcheck::lasting_b::road_network_"
 expect swamp_hag_hears_a_gain_not_bought "test result: FAILED" \
   "edit src/cards/adventures/swamp_hag.rs 's/        f\.bought\n/        f.bought || true\n/'" \
   "cards::adventures::swamp_hag::"

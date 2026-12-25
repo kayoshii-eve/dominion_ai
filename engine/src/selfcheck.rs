@@ -1886,7 +1886,7 @@ fn opened(before: &State, s: &State, when: When) -> bool {
 
 /// The cards gained to the hand by their own text, written out here apart from the cards' own
 /// declarations.
-const GAINED_TO_HAND: [CardId; 3] = [id::DEN_OF_SIN, id::GHOST_TOWN, id::NIGHT_WATCHMAN];
+const GAINED_TO_HAND: [CardId; 4] = [id::DEN_OF_SIN, id::GHOST_TOWN, id::GUARDIAN, id::NIGHT_WATCHMAN];
 
 /// Whether the card the nearest window is about lay in the hand when the window opened.
 fn gained_to_hand(s: &State) -> bool {
@@ -11033,21 +11033,21 @@ mod tests {
         let called = [id::RATCATCHER];
         let all = OWING.map(|(c, _)| (c, 1));
         let full = Counters { hand: 8, ..at };
-        // Two coins of the eleven pay Debt, and one Ratcatcher is called: 8 + 23 - 6 - 1 cards.
+        // Two coins of the thirteen pay Debt, and one Ratcatcher is called: 8 + 29 - 6 - 1 cards.
         let now = Counters {
             actions: 5,
             buys: 6,
-            coins: 9,
+            coins: 11,
             debt: 1,
             coffers: 0,
             villagers: 0,
             minus_card: false,
             minus_coin: false,
-            hand: 24,
+            hand: 30,
             to_draw: 2,
             tavern: 1,
         };
-        assert_eq!(opened(&all, &called, Counters { to_draw: 22, ..full }, now), None);
+        assert_eq!(opened(&all, &called, Counters { to_draw: 28, ..full }, now), None);
         let wrong = [
             Counters { actions: 3, ..now },
             Counters { buys: 5, ..now },

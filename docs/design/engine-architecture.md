@@ -1860,6 +1860,11 @@ Inventor、Expedition、Mountain Village、Experiment、Quest、Raze、Scouting 
 
 Swamp Hag、Lighthouse、Enchantress を動かす。自己検査のプール 70（`LASTING_POOL`）は、プール 67 にこの3枚を足す。仕組みは [kernel-extensions.md](kernel-extensions.md) の「聞き手の1つの形」にある。
 
+Hireling、Samurai、Abundance、Secluded Shrine、Monkey、Guardian、Haunted Woods、Corsair、Frigate、Road Network（Project）も動かす。自己検査のプール 81（`LASTING_B_POOL`）は、`INTRIGUE_POOL` にこの10枚と Swamp Hag、Lighthouse を足す。
+
+- Monkey と Road Network は、相手の獲得の窓とは別の、持ち主の窓で聞く。Road Network は `Plan::watch_others_for_good` でゲームの終わりまで聞く。
+- Corsair と Frigate の窓は、使用の窓で獲得の印を下に持つ。`Kingdom::stack_bound` は使用の段ごとに1つ数える。
+
 - 自己検査の記録 `LastingRecord`（`selfcheck/lasting.rs`）は、何が続いているかを公開のログの使用と答えから、何をしたかを獲得と答えとエンジンの Attack が届いた相手から数え、フェイズの決定のたびに比べる。Hex と Boon の獲得は `Beside` が外した後のログで読む。購入の途中の Cursed Village が Plague を呼ぶことがあるからである。
 - Enchantress が指示を置き換えた使用は、ほかの記録から見ると、使ったのに何もしない札である。`replaced`（`selfcheck.rs`）が、手のログの中のその1枚の場所を言い、記録はそれだけを飛ばす。同じターンのほかの使用は、Enchantress のない対局と同じに調べる。
 - Enchantress のある対局では、自己検査は `auto_single` を使わない。置き換えの答えを、手として受け取るためである。
