@@ -2,7 +2,7 @@ import numpy as np
 
 from dominion import FIRST_CARD, STOP, card_number, layout
 from dominion.selfplay.solo import CAP, FIRST_GAME, Games, Spec
-from dominion.selfplay.solo_search import Reader, best
+from dominion.selfplay.solo_search import Reader, best, key
 
 
 def money(obs, mask):
@@ -31,3 +31,13 @@ def test_reading_buys_silver_rather_than_nothing_or_a_curse():
 
 def test_ties_do_not_hide_the_better_action():
     assert best(np.array([8, 70]), np.array([50, 50]), np.array([-18.0, -16.0])) == 70
+
+
+def test_an_empty_pile_is_another_decision():
+    games = Games(iter([Spec(FIRST_GAME, 1)]), 1)
+    while layout.get(games.obs, "asker")[0] != layout.PHASES.index("buy"):
+        games.step(money(games.obs, games.mask))
+    obs, mask = games.obs[0], games.mask[0]
+    fewer = mask.copy()
+    fewer[FIRST_CARD + card_number("Silver")] = False
+    assert key(obs, mask) == key(obs, mask.copy()) != key(obs, fewer)

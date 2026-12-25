@@ -47,13 +47,14 @@ class Node:
         return i
 
 
-def key(obs: np.ndarray) -> bytes:
+def key(obs: np.ndarray, mask: np.ndarray) -> bytes:
     """What tells two decisions apart. When buying it is the turn, the money and the cards owned, not
-    where they lie: deals that differ in the order of the deck still meet there."""
+    where they lie: deals that differ in the order of the deck still meet there. What may be bought is told
+    too: cards trashed are owned by nobody, so a pile may be empty in one of two such games alone."""
     if int(layout.get(obs, "asker_kind")) == 0 and int(layout.get(obs, "asker")) == _BUY:
         owned = layout.get(obs, "known")[_MINE].sum(0, dtype=np.int64) + layout.get(obs, "unknown")
         at = [int(layout.get(obs, n)) for n in ("turn_number", "turn_coins", "turn_buys")]
-        return b"buy" + np.array([*at, *owned], np.int16).tobytes()
+        return b"buy" + np.array([*at, *owned], np.int16).tobytes() + np.packbits(mask).tobytes()
     return obs.tobytes()
 
 
@@ -113,7 +114,7 @@ class Reader:
                 if len(legal) == 1:
                     answers[i] = legal[0]
                     continue
-                r, k = of[i], key(batch.obs[i])
+                r, k = of[i], key(batch.obs[i], batch.mask[i])
                 node = trees[r].get(k)
                 if node is None:
                     node = trees[r][k] = Node(legal)
