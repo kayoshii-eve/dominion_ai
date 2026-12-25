@@ -1239,7 +1239,7 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
             let at = (cards.total() == 1).then_some(before.zones.size(Loc::Deck(player)));
             return (cards.total() > 0).then_some(Shown { verb: SHOWN_TO_DECK, player, cards, moved: 0, at });
         }
-        Step::Gain { player, .. } => {
+        Step::Gain { player, .. } | Step::GainTop { player, .. } => {
             let mut c = Counts::default();
             for k in before.kinds.slots() {
                 let (x, y) = (before.zones.count(Loc::Supply, k), after.zones.count(Loc::Supply, k));

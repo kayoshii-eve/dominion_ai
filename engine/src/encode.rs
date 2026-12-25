@@ -597,6 +597,8 @@ const NO_FIELD: [(CardId, &str); 24] = [
 
 /// The cards that bring the pile of Ruins.
 const LOOTERS: [CardId; 1] = [id::CULTIST];
+/// The cards that bring the pile of Loots, of which no field says how many cards lie face up and down.
+const LOOT_GIVERS: [CardId; 2] = [id::JEWELLED_EGG, id::LOOTING];
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
@@ -634,8 +636,12 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         });
     }
     if let Some(first) = obs.first_of_columns() {
-        // No kingdom names the Ruins: the card that brings them is refused.
-        let brings = LOOTERS.iter().copied().find(|c| first == id::ABANDONED_MINE && in_game(c));
+        // No kingdom names the Ruins or the Loots: the card that brings them is refused.
+        let brings = match first {
+            id::ABANDONED_MINE => LOOTERS.iter().copied().find(in_game),
+            id::AMPHORA => LOOT_GIVERS.iter().copied().find(|c| obs.kinds().contains(c) || in_game(c)),
+            _ => None,
+        };
         let card = brings.unwrap_or(first);
         return Err(SetupError::NotEncoded {
             card,

@@ -53,7 +53,8 @@ pub enum DrawKind {
     /// The card shown on top of a discard pile: out of the cards discarded together, or out of
     /// what is left after a card left the pile.
     Top,
-    /// The next card of a shuffled Supply pile (Ruins, Knights), turned up for both players. It is
+    /// The next card of a shuffled pile, turned up for both players: when the one above it leaves
+    /// (Ruins, Knights), or as it is gained (Loot). It is
     /// no player's: the event names P0.
     Pile,
 }

@@ -536,6 +536,13 @@ pub(crate) enum Step {
         /// `player` bought the card (`Moved::by`).
         bought: bool,
     },
+    /// The top card of the pile that `pile` names, whichever it is: nobody can know it before the gain
+    /// (Loot).
+    GainTop {
+        player: Player,
+        pile: Slot,
+        to: GainTo,
+    },
     GainFromTrash {
         player: Player,
         card: Slot,
@@ -2679,6 +2686,7 @@ impl Step {
             Step::Trash { .. }
             | Step::TrashFromDeck { .. }
             | Step::Gain { .. }
+            | Step::GainTop { .. }
             | Step::GainFromTrash { .. }
             | Step::TakeMoved { .. }
             | Step::RevealMoved
@@ -2820,6 +2828,10 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::Gain { player, card, to, own, bought } => {
             gain(s, steps, chance, (player, card, to), Move::Gain, (own, bought))
         }
+        Step::GainTop { player, pile, to } => match s.zones.turn_up_top(&s.kinds, pile, chance) {
+            Some(card) => gain(s, steps, chance, (player, card, to), Move::Gain, (true, false)),
+            None => Outcome::default(),
+        },
         Step::GainFromTrash { player, card, to } => {
             gain(s, steps, chance, (player, card, to), Move::GainFromTrash, (true, false))
         }
