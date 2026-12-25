@@ -180,3 +180,27 @@ fn ghost_town_beside_cave_dwellers_at_the_start_of_a_turn() {
         assert_eq!(g.legal().contains(&card(id::DUCHY)), both, "{:?}", g.legal());
     }
 }
+
+/// The one card of the hand is kept with nothing in play, so Clean-up discards nothing before the draw,
+/// which the -1 Card token makes one card shorter.
+#[test]
+fn a_kept_hand_is_drawn_beside_with_the_minus_card_token() {
+    let mut g = game(&["Underling", "Relic"], &["Coastal Haven"]);
+    g.arrange(P0, &[id::ESTATE], &[id::COPPER; 8], &[], &[]);
+    g.set_tokens(P0, 0, 0, crate::state::Tokens::MINUS_CARD);
+    // The Favor taken up buys the one card there is.
+    let g = stepped(g, &[Choice::Stop, card(id::COASTAL_HAVEN)]);
+    assert_eq!((g.turn().0, g.size(Loc::Hand(P0)), g.tokens(P0).2), (P1, 5, 0));
+}
+
+/// A Way of the Rat that copies a card of four gives Galleria's Buy, in the window of that gain.
+#[test]
+fn galleria_hears_the_copy_of_a_way() {
+    let hand = [id::GALLERIA, id::SMITHY, id::SMITHY, id::COPPER];
+    let mut g = game(&["Galleria", "Smithy"], &["Way of the Rat"]);
+    g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+    g.set_actions(3);
+    let rat = card(id::WAY_OF_THE_RAT);
+    let g = stepped(g, &[card(id::GALLERIA), Choice::Stop, card(id::SMITHY), rat, card(id::COPPER)]);
+    assert_eq!((g.count(Loc::Discard(P0), id::SMITHY), g.buys()), (1, 2));
+}

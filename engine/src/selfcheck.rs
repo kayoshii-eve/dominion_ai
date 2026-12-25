@@ -3972,6 +3972,14 @@ impl WayRecord {
         }
     }
 
+    /// Galleria's Buys for a card the Way gained (`RestRecord::landed_buys`), which are the turn's
+    /// player's.
+    fn landed(&mut self, before: &State, buys: u8) {
+        if let Some(due) = self.due.as_mut().filter(|due| due.player == before.turn.player) {
+            due.has[4] += u16::from(buys);
+        }
+    }
+
     /// The first difference after the step from `before` to `s`. `rivers`: The River's Gifts of
     /// the turn player, which draw at the same time as Way of the Squirrel. `gave`:
     /// `villages::gave` of the step.
@@ -6494,6 +6502,7 @@ impl Game {
             galleria = r.landed_buys(&before, s, &log);
             rest = r.differs(&before, s, d, c, &log);
         }
+        self.way_gifts.landed(&before, galleria);
         // The records from here on count a card's Actions and Buys: Conclave's Action and Forum's
         // and Galleria's Buys, when they came in the step, are counted as there before it.
         let before = {

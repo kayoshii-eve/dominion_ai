@@ -13,9 +13,10 @@
 //! `next_hand`, which take the two tokens off.
 
 use crate::decision::{Asker, Choice, Decision};
+use crate::frame::Frame;
 use crate::ids::{id, info, Artifact, CardId, Player, Types};
 use crate::state::{Heir, State};
-use crate::turn::{Flag, Phase, TurnKind};
+use crate::turn::{EngineFrame, Flag, Phase, TurnKind};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
@@ -374,7 +375,9 @@ impl TokenRecord {
         let mut taken = if takes { u16::from(before.looked(d.subject)) } else { looked_taken };
         // The step can stop in the Clean-up, once the next hand is drawn (The River's Gift).
         let ended = !same_turn || s.result.is_some() || s.turn.phase == Phase::Cleanup;
-        let mut cleaned = before.turn.phase == Phase::Cleanup;
+        // Effects that act before the hand goes (Coastal Haven) ask in Clean-up too.
+        let to_discard = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::CleanupDiscard));
+        let mut cleaned = before.turn.phase == Phase::Cleanup && !before.stack.as_slice().iter().any(to_discard);
         // A card called from the Tavern mat shows as played, and does not follow its instructions.
         let mut called = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(card)) => Some(card),
