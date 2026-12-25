@@ -634,6 +634,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DeckToDiscard { player: _ }
         | Step::ExtraTurn { player: _, kind: _ }
         | Step::SetFlag(_)
+        | Step::Rotate { pile: _ }
         | Step::CleanupDraw(_)
         | Step::ReceiveBoon { player: _, held: _ }
         | Step::TurnBoon
@@ -667,6 +668,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         Step::ShownToHand { player: _, card: _, n: _ } => {}
         Step::Unaffected { player: _, attack } => v.record(attack),
         Step::Reveal { player: _, card: _ }
+        | Step::RevealRest { player: _, card: _ }
         | Step::Trash { player: _, card: _, from: _, unheard: _ }
         | Step::Discard { player: _, card: _, from: _ }
         | Step::Topdeck { player: _, card: _ }

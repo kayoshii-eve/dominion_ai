@@ -194,7 +194,7 @@ impl NocturneRecord {
         let held = before.size(Loc::Hand(p)) - 1;
         let there = before.size(Loc::Deck(p)) + before.size(Loc::Discard(p));
         if card == id::TRAGIC_HERO {
-            let passes = 1 + u16::from(reckless_pile(before) == Some(card));
+            let passes = 1 + u16::from(super::follows_twice(before, card));
             if held + cards_due(before, p, &[], 3 * passes).min(there) >= 8 {
                 self.hero = Some((p, true));
             }
@@ -235,7 +235,7 @@ impl NocturneRecord {
             match e {
                 Entry::Played { player, card, how } => {
                     let of_pick = std::mem::take(&mut first) && *how == Play::Entered && picked == Some(*card);
-                    let times = 1 + u32::from(reckless_pile(before) == Some(*card));
+                    let times = 1 + u32::from(super::follows_twice(before, *card));
                     let (turned, received) = match *card {
                         id::BARD | id::TRACKER => (times, times),
                         id::PIXIE => (times, 0),

@@ -3773,6 +3773,43 @@ expect an_empty_buy_phase_ends_a_soothsayers_play "test result: FAILED" \
 expect scrap_forgets_a_priest "test result: FAILED" \
   "edit src/selfcheck.rs 's/priests_paid\(\&before, s, \&log\)/priests_paid(\&before, s, \&[])/'" \
   "priest_pays_for_the_trash_of_a_scrap"
+# The turn of a pile, the Clashes and Skirmisher (m2-clashes).
+expect rotate_moves_the_top_card_alone "test result: FAILED" \
+  "edit src/zones.rs 's/rotate_right\(usize::from\(run\)\)/rotate_right(1)/'" \
+  "cards::allies::battle_plan::"
+expect rotate_moves_a_run_that_is_not_on_top "test result: FAILED" \
+  "edit src/zones.rs 's/rev\(\)\.take_while\(\|&&c\| c == top\)\.count\(\)/rev().filter(|&&c| c == top).count()/'" \
+  "cards::allies::battle_plan::"
+expect battle_plan_beside_a_shuffled_pile "test result: FAILED" \
+  "edit src/setup.rs 's/if let Some\(\(card, beside\)\) = self\.turns_shuffled\(\)/if let (false, Some((card, beside))) = (true, self.turns_shuffled())/'" \
+  "cards::allies::battle_plan::"
+expect archer_shows_the_hidden_card "test result: FAILED" \
+  "edit src/zones.rs 's/hand_seen\.get\(kept\)\.max\(held - 1\)/hand_seen.get(kept).max(held)/'" \
+  "cards::allies::archer::"
+expect archer_offers_a_hidden_card_known_before "test result: FAILED" \
+  "edit src/cards/allies/archer.rs 's/> u8::from\(self\.hidden == Some\(card\)\)/> 0/'" \
+  "cards::allies::archer::"
+expect warlord_counts_one_copy "test result: FAILED" \
+  "edit src/state.rs 's/self\.count\(Loc::InPlay\(p\), card\) >= 2/self.count(Loc::InPlay(p), card) >= 1/'" \
+  "cards::allies::warlord::"
+expect warlord_leaves_the_night_free "test result: FAILED" \
+  "edit src/turn.rs 's/has\(Types::NIGHT\) && !s\.barred\(self\.player, c\)/has(Types::NIGHT)/'" \
+  "cards::allies::warlord::"
+expect territory_counts_every_card_once "test result: FAILED" \
+  "edit src/cards/allies/territory.rs 's/\|_, types, _\| names \+= i16::from\(types\.has\(Types::VICTORY\)\)/|_, types, n| names += i16::from(types.has(Types::VICTORY)) * i16::from(n)/'" \
+  "cards::allies::territory::"
+expect territory_brings_one_gold "test result: FAILED" \
+  "edit src/cards/allies/territory.rs 's/if self\.left > 1/if self.left > 99/'" \
+  "cards::allies::territory::"
+expect skirmisher_hears_every_gain "test result: FAILED" \
+  "edit src/cards/allies/skirmisher.rs 's/types_of\(card\)\.has\(Types::ATTACK\)/types_of(card).has(Types::ACTION)/'" \
+  "cards::allies::skirmisher::"
+expect clash_record_reads_no_turn "test result: FAILED" \
+  "edit src/selfcheck/clashes.rs 's/\(turns != picked\)/(turns.len() > 9)/'" \
+  "selfcheck::clashes::"
+expect a_reckless_clash_followed_once "test result: FAILED" \
+  "edit src/selfcheck.rs 's/reckless_pile\(s\) == Some\(columns::heading\(card\)\)/reckless_pile(s) == Some(card)/'" \
+  "selfcheck::clashes::"
 expect a_replaced_play_told_to_the_token_record "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/if other != Some\(i\) \{/if other != Some(i) \|\| true {/'" \
   "a_play_enchantress_replaced_leaves_the_other_player_s_card_token"

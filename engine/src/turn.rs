@@ -498,6 +498,11 @@ pub(crate) enum Step {
     RevealHand {
         player: Player,
     },
+    /// Reveals the hand but for one `card`; that a card stays hidden is said.
+    RevealRest {
+        player: Player,
+        card: Slot,
+    },
     /// Reveals the top `n` cards of the deck into the open set-aside group, face up.
     RevealTop {
         player: Player,
@@ -764,6 +769,10 @@ pub(crate) enum Step {
         kind: TurnKind,
     },
     SetFlag(Flag),
+    /// Turns the Supply pile that `pile` belongs to (`Zones::rotate`).
+    Rotate {
+        pile: Slot,
+    },
     CleanupDraw(i8),
     /// `player` receives a Boon: one named, which stays where it is, one of Druid's three
     /// (Dominion-Nocturne-Rules p.6) or one a card turned over and holds, or, with none named, the
@@ -932,7 +941,7 @@ impl Decide<Engine> for ActionPhase {
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
         match a {
             None => true,
-            Some(c) => s.turn.actions > 0 && s.types_of(c).has(Types::ACTION),
+            Some(c) => s.turn.actions > 0 && s.types_of(c).has(Types::ACTION) && !s.barred(self.player, c),
         }
     }
 
@@ -974,7 +983,7 @@ impl Answer for TreasureAnswer {
 
     fn each(among: Among, s: &State, f: &mut dyn FnMut(TreasureAnswer)) {
         let Place::Zone(at @ Loc::Hand(p)) = among.place else { return };
-        let treasure = |k: Slot| s.types_of(k).has(Types::TREASURE);
+        let treasure = |k: Slot| s.types_of(k).has(Types::TREASURE) && !s.barred(p, k);
         f(TreasureAnswer::Stop);
         if safe_treasure(s, p).is_some() {
             f(TreasureAnswer::PlayAll);
@@ -1015,7 +1024,8 @@ fn find_answer<A: Answer>(among: A::Among, s: &State, c: Choice) -> Option<A> {
 fn safe_treasure(s: &State, p: Player) -> Option<Slot> {
     let mut found = None;
     s.zones.kinds_in(Loc::Hand(p), Slot::FIRST, &mut |k| {
-        if found.is_none() && s.types_of(k).has(Types::TREASURE) && s.behavior(k).autoplay() == Autoplay::Safe {
+        let safe = s.types_of(k).has(Types::TREASURE) && s.behavior(k).autoplay() == Autoplay::Safe;
+        if found.is_none() && safe && !s.barred(p, k) {
             found = Some(k);
         }
     });
@@ -1173,7 +1183,7 @@ impl Decide<Engine> for NightPhase {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|c| s.types_of(c).has(Types::NIGHT))
+        a.is_none_or(|c| s.types_of(c).has(Types::NIGHT) && !s.barred(self.player, c))
     }
 
     /// Night cards, each by its own decision, as many as the player likes
@@ -2815,6 +2825,13 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::Reveal { player, card } => apply(s, player, Move::Reveal(card), chance),
         Step::RevealHand { player } => apply(s, player, Move::RevealHand, chance),
+        Step::RevealRest { player, card } => apply(s, player, Move::RevealRest(card), chance),
+        Step::Rotate { pile } => {
+            if let (Some((top, cards)), Some(j)) = (s.zones.rotate(pile), chance.journal()) {
+                j.rotated(s.id(top), cards);
+            }
+            none
+        }
         Step::RevealDiscard { player } => apply(s, player, Move::RevealDiscard, chance),
         Step::LookDiscard { player } => apply(s, player, Move::LookDiscard, chance),
         Step::Gain { player, card, to, own, bought } => {

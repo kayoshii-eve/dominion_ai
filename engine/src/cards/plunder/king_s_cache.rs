@@ -34,7 +34,7 @@ impl Decide<KingsCache> for Choose {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|c| s.types_of(c).has(Types::TREASURE))
+        a.is_none_or(|c| s.types_of(c).has(Types::TREASURE) && !s.barred(self.me.owner(), c))
     }
 
     /// Passes itself, as Throne Room does, so it leaves play no earlier than a Duration

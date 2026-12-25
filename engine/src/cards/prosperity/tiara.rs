@@ -41,7 +41,7 @@ impl Decide<Tiara> for Choose {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|card| s.types_of(card).has(Types::TREASURE))
+        a.is_none_or(|card| s.types_of(card).has(Types::TREASURE) && !s.barred(self.me.owner(), card))
     }
 
     /// Two plays in a row. The Tiara passes itself, so it leaves play no earlier than the

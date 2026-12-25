@@ -733,6 +733,14 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::RevealHand { player: p })
     }
 
+    /// Reveals `p`'s hand but for one `card`, which `p` picked to keep hidden (Archer). The step names
+    /// the card, so no decision may stand above it: plan the next question under it. After it the
+    /// other player knows (`State::known_in_hand`) exactly the cards shown, and the hidden one too when
+    /// every copy of its kind was known before.
+    pub(crate) fn reveal_rest(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::RevealRest { player: p, card })
+    }
+
     /// Reveals the top `n` cards of `p`'s deck into `p`'s open set-aside group, face up.
     pub(crate) fn reveal_top(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::RevealTop { player: p, n })
@@ -1080,6 +1088,16 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::ExtraTurn { player: p, kind })
     }
 
+    /// Turns the Supply pile that `pile` belongs to: its top card and the cards of that name right
+    /// under it go under the pile (Allies-2023 p.3). Any card of the pile names it, one that is not
+    /// there now too, so a card that turns its own pile passes its own kind (Herb Gatherer, Tent, Old
+    /// Map, Town Crier, Student). `State::rotates` says whether it would change anything: ask only
+    /// then. "Any pile" is `Among::supply` with that condition, and the card's name goes to
+    /// `setup::TURNS_ANY`, which setup keeps apart from the shuffled piles.
+    pub(crate) fn rotate(&mut self, pile: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::Rotate { pile })
+    }
+
     pub(crate) fn set_flag(&mut self, f: Flag) -> Did<'_, 'a, C> {
         self.step(Step::SetFlag(f))
     }
@@ -1250,6 +1268,13 @@ impl<'a, C> Plan<'a, C> {
     /// touched. `me.host` stays in play until then. The card's `RUNS` row says `holds`.
     pub(crate) fn unaffected_until_next_turn(&mut self, me: Me) {
         self.steps.defer(me.owner, Some(me.host), When::AttackPlayed, Policy::OTHERS_STANDING, None);
+    }
+
+    /// Until `me`'s owner's next turn starts, no other player may play from the hand an Action they have
+    /// two or more copies of in play (Warlord). `State::barred` answers it. `me.host` stays in play
+    /// until then. The card's `RUNS` row says `holds`.
+    pub(crate) fn bar_third_copies(&mut self, me: Me) {
+        self.steps.defer(me.owner, Some(me.host), When::Played, Policy::OTHERS_STANDING, None);
     }
 
     /// Until `me`'s owner's next turn starts, a play of another player that `t.wants` runs `t`

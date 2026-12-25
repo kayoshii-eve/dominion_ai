@@ -23,7 +23,9 @@ use crate::zones::Loc;
 use super::{coffers, has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 55] = [
+const DRAWS_ONE: [CardId; 57] = [
+    id::BATTLE_PLAN,
+    id::SKIRMISHER,
     id::PLAZA,
     id::SIR_BAILEY,
     id::RUINED_LIBRARY,
@@ -107,7 +109,9 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 89] = [
+const GIVES_COINS: [CardId; 91] = [
+    id::ARCHER,
+    id::SKIRMISHER,
     id::SPICES,
     id::PRIEST,
     id::DAME_SYLVIA,
@@ -564,7 +568,7 @@ impl TokenRecord {
     /// The Coffers, Villagers and Favors a play of `card` gives `p`.
     fn gave(&mut self, s: &State, p: Player, card: CardId) {
         self.latest = None;
-        let follows = 1 + i64::from(reckless_pile(s) == Some(card));
+        let follows = 1 + i64::from(super::follows_twice(s, card));
         let gives = match card {
             id::BAKER | id::DUCAT | id::CANDLESTICK_MAKER => [follows, 0, 0],
             id::BUTCHER | id::VILLAIN => [2 * follows, 0, 0],

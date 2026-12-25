@@ -1225,6 +1225,16 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         }
         Step::Reveal { player, card } => ("reveal", player, in_hand(player, card)),
         Step::RevealHand { player } => ("reveal the hand", player, all(Loc::Hand(player))),
+        Step::RevealRest { player, card } => {
+            let hand = before.zones.counts(Loc::Hand(player));
+            ("reveal the rest", player, hand.with(card, hand.get(card).saturating_sub(1)))
+        }
+        // Public: the cards that went under a Supply pile, whose order both players see.
+        Step::Rotate { pile } => {
+            let (top, n) = before.zones.run_on_top(pile)?;
+            let cards = Counts::default().with(top, n);
+            return Some(Shown { verb: "turn a pile", player: before.turn.player, cards, moved: 0, at: None });
+        }
         Step::RevealTopdeck { player, card } => (SHOWN_TO_DECK, player, in_hand(player, card)),
         Step::RevealTop { player, .. } => (REVEALED, player, arrived(before, after, Loc::Aside(player))),
         Step::TopToHand { player }

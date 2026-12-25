@@ -695,6 +695,7 @@ Possession のターンでは、所有者（ターンを操る人）が、操ら
 |---|---|---|---|
 | Library `Skip` | `card`（引いたばかりの Action） | 持ち主と、持ち主のターンを操る人と、その札の山札の位置を見ていた人（試金石の第1群の単位、`Own::drawn_seen`） | Dominion2nd p.13（Library は札を1枚ずつ見て手札に入れるか脇に置く）、p.9（手札の中身は非公開）、Dominion-Alchemy-Rules p.5（操る人は手札を見る）。`drawn` |
 | Way of the Rat `DiscardTreasure` | `copy`（Way に使った札の種類） | 全員 | Way を使った札は場にあり公開（Dominion-Menagerie-Rules p.3）。`cards` |
+| Archer `Pick` | `hidden`（隠した札。使った人が、その種類の手札の札を前から全部知っていた時だけ） | 全員 | 知らない時は札を名指さない。`cards` |
 | Vassal `PlayIt` | `card`（山札から表向きに捨てた札） | 全員 | p.14（Vassal）、`zones.rs` の `Move::DiscardFromDeck` は公開。`cards` |
 | Chariot Race `Shown` | `mine`（引いて公開した札） | 全員 | 公開した札は両者が見る。`cards` |
 | Mine `GainTreasure` | `cap`（廃棄した財宝のコスト + 3） | 全員 | p.8（廃棄置き場は表向き）。`cards` |
@@ -1309,7 +1310,7 @@ grounding の表の行ごとに、どの型で表すかを書く。Throne Room �
 | ランドスケープ | 6 | 準備で拒否。 |
 | Trait `Kingdom::traits`、`Landscapes::traits` | 2 | 準備で拒否（`Kingdom::with_trait` の `SetupError::Capacity`）。 |
 | Supply の山 | 24 | 準備で拒否。 |
-| 何種類かの札の山の札 `Column` | 16 | ルールから。分割された山は 10 枚、2人戦の Castle は 8 枚で、戻る札は山から出た札なので超えない。 |
+| 何種類かの札の山の札 `Column` | 16 | ルールから。分割された山は 10 枚か 16 枚（Allies）、2人戦の Castle は 8 枚で、戻る札は山から出た札なので超えない。 |
 | 1つの決定の手 `Legal::MAX` | 128 | ルールから。63 種類 + ランドスケープ 6 + モード 8 + Stop = 78。Wishing Well の名前は、そのゲームにある種類（`MAX_KINDS` の 63 まで）から選ぶので収まる。ゲームにない札まで名指す決定はない。 |
 | フレームの積み `STACK_CAP` | 800 | `Steps::flush` が積む前に実行時に確かめ、超えればこの行を名指しして止まる。準備の `stack_bound` は、ループが積むフレームから種類ごとに導く（`setup.rs` の `stack_bound_of`）: 使用の下の 2（財宝なら 3）、使用が開く窓と `Playing`、窓が源を解決する時の窓自身と源のフレーム（王国の種類の `fires` の最大）、フックと続きのフレーム（`RUNS` の `plan` と `cont`）、廃棄に働くもの（Tomb、Rats など。`on_trash`）のある王国では、一度に廃棄する札の窓（`trashes`。下の「Tomb と Pooka の単位」）、獲得した札自身のトリガーか、獲得のたびに働く効果のある王国では、獲得の窓の上のフレーム（`on_gain`。後の方は種類の和で、窓ごとの `Marks` を含む）。別の札を使う種類（`Impl::plays_cards`）の札1枚ごとに1段を足す。Throne Room と Vassal は、自分が始めた使用の下に `Resolved` しか残さないからである。基本セットで最も深い王国は 8 + 20 = 28 で、`STACK_CAP` より小さい（テスト `no_kingdom_of_the_base_set_is_refused_for_a_bound`）。512 は、全部の拡張の最悪の王国を保守的な規則で数えた天井 478（Count の手札の廃棄を含まない。「場の記録の容量」の節）も持てる。今の受け入れる札には足りない王国もある（`kernel-extensions.md`）。足りなくなる時はテスト `no_legal_kingdom_of_the_accepted_cards_passes_a_capacity` が知らせる（「場の記録の容量」の節）。測った値は「基本セットの単位で確かめたこと」にある。試金石の第1群の単位で、使用の外のもう1つの深い所として、ターンの始めの窓が保留効果を解決する所（Action の決定、`SetPhase`、窓、効果のフレーム。`RUNS` の `starts`、Caravan の引きとシャッフルで 2）を足した。3 + 2 = 5 は財宝の使用の 5 と等しく、上限を決めない。 |
 | 選んだモードを覚える効果 `ANSWERS_CAP` | 8 | 9つ目の効果は覚えない。その効果の後の問いで `answered` が 0 になるだけで、対局は変わらない。場所を使うのは、モードを1つ選んだ後も札の段が残っている効果だけで、2つ目が要るのは、その効果の途中で別の効果がモードを尋ねる時である。受け入れた全部の札の無作為の 60,000 局では、同時に1つまでだった。 |
@@ -1837,26 +1838,28 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 
 ## 順のある山
 
-分割された山と Castle の山は、札の種類が下から上へ並ぶ1本の列である（`zones.rs` の `Column`、`Supply::columns`、山は `PileOrder::Column`）。動くのは Settlers/Bustling Village、Patrician/Emporium、Castle、Ruins、Knights の5つで、表は `setup.rs` の `COLUMN_PILES` にある。
+分割された山と Castle の山は、札の種類が下から上へ並ぶ1本の列である（`zones.rs` の `Column`、`Supply::columns`、山は `PileOrder::Column`）。動くのは Settlers/Bustling Village、Patrician/Emporium、Clashes、Castle、Ruins、Knights の6つで、表は `setup.rs` の `COLUMN_PILES` にある。
 
 - 列は1枚ずつ持つ。戻した札は一番上に載り、同じ種類が離れて並ぶことがある。種類ごとの枚数（`Supply::counts`）は列の札も数える。
 - 山の種類は隣り合う `Slot` を持つ。山の名前は、始めに一番上にある種類である（`State::pile_of`）。Trait と Obelisk はその名前の山に付き、全部の種類に働く。
 - 「山が差し出す種類」は一番上の札だけである（`State::in_supply`）。購入の候補、Supply の札を選ぶ答え、Way of the Horse と Butterfly の戻し先の後の獲得は、ここを通る。札の名前を指す呼び出し側は、種類を指したままでよい。
 - 山そのものの種別が要る所（準備の Trait と Obelisk）は `State::pile_types` を読む。Castle の山は Victory・Castle で、Action の山でも Treasure の山でもない。
 - 分割された山と Castle の順は公開である。`Observation::pile` が上からの順を返し、二つの世界の検査は順の違いを公開の違いとして比べる。サンプリングは列をそのまま写す。
-- 符号化: 版の行に列の順の欄がないので、`encode::check_setup` はこの5つの山のある対局を、山の名前の札（Ruins は Cultist）と欄を挙げて拒む。山が空でも拒む。
+- 符号化: 版の行に列の順の欄がないので、`encode::check_setup` はこれらの山のある対局を、山の名前の札（Ruins は Cultist）と欄を挙げて拒む。山が空でも拒む。
 - 次の版の行に要る欄は、どの山にも同じ3つである。(1) 知られている札を上から並べた種類の列（`Observation::pile`、16 枚まで）、(2) その下の裏向きの枚数、(3) 裏向きの札でありえる種類ごとの枚数（どちらも `Observation::face_down`）。分割された山と Castle は (2) と (3) が 0、Ruins と Knights は (3) の和が (2) 以上（Knights は等しい）、Loot は (1) が空になる。1種類の山は今の枚数の欄で足りる。順が分からないことは (3) が枚数だけで順を持たないことで表れ、札ごとの欄は要らない。
 - 使った順: Reckless がこの山に付くと、札は使った順に1枚ずつ戻る（Q-0420）。場の記録の番号は空いた一番小さいものを使い回すので、使った順ではない。そこで、この山の札の記録の番号だけを、使った順の列（`InPlay::order`、16 個まで）に持つ。順が要るのはこの山の札だけなので、全部の記録（256 個）に番号を足すより小さい。列に載る記録は数にまとめない（`Zones::pinned`）。観測は列を写し、`canonical_records` は番号だけを付け替える。Reckless がこの山にない対局では列は空で、使った順だけが違う2つの局面は等しい。
+- 山の回転: `Plan::rotate(pile)`（`Step::Rotate`、`Zones::rotate`）は、一番上の札と、そのすぐ下に続く同じ種類の札を、列の下へ移す。離れて並ぶ同じ種類は動かない。山の札ならどれでも山を指せるので、自分の山だけを回す札は自分の種類を渡す。山の名前は変わらない。1種類だけの山と空の山では何も起きないので、聞く前に `State::rotates` を読む。両方の公開のログに `Entry::Rotated`（札の名前と枚数）が載る。
+- 回転と裏向きの山: Ruins と Knights を回すと、両方が見た札が、誰も知らない札の下に入る。列は知っている札を裏向きの札の上にしか持てないので、準備は、どの山でも回せる札（`setup.rs` の `TURNS_ANY`、今は Battle Plan）をこの2つの山と一緒には受け入れない（`SetupError::Beside`。Way of the Mouse の札としても）。動かすには、`Column` に「裏向きの札より下にある知っている札の枚数」を1バイト足し、`turn_up` が裏向きの札の尽きた後にそれを上に出し、観測、行、自己検査の列、二つの世界の検査がその部分を別に持つ。Ruins では、上の札と同じ種類が裏向きの札の上にも続きうるので、回転の途中でも札をめくる。
 - 裏向きの札のある山（Ruins、Knights）: 列は両方が知っている札だけを下から上へ持ち、その下の裏向きの札は枚数（`Column::hidden`）だけを持つ。何がどの順にあるかは、どこにも持たない。`Supply::counts` は、そこにありえる札の全部を数える（Ruins は 5 種を 10 枚ずつの 50 枚、Knights は 10 枚）ので、裏向きの札の候補は `counts` から列の札を引いたものである（`Zones::face_down`）。残りの枚数は `Zones::left_in_pile` で読む。
 - 札をめくる: 知っている最後の札が山を離れると、その移動の中で `Zones::uncover` が `Chance` に次の札を求める（`DrawKind::Pile`）。同じ効果の2度目の獲得は、もう次の札を見ている。記録には `Event::TurnedUp`、両方の公開のログには `Entry::TurnedUp` が載る。準備で並べるのと 1 枚ずつ選ぶのが同じ分布になることは、`setup.rs` のテスト `card_by_card_is_the_distribution_of_one_shuffle` が、始めの2枚の全部の組で確かめる。
 - 裏向きの札の観測: `Observation::pile` は知っている札を上から、`Observation::face_down` は裏向きの枚数と、ありえる札を返す。順は誰も知らず、どちらも言わない。サンプリングは列と枚数を写し、次の札はその局面の `Chance` が選ぶ。
 - 裏向きの札の漏れ: 二つの世界の検査は、組の半分で、めくる札を世界ごとに別に引く（`WorldChance::piles_differ`）。その2つは一番上の下だけが違い、見る側が見分けてよいのは札がめくられた時である。公開として比べるのは、裏向きの札のある山では一番上の札と枚数だけなので、エンジンが次の札を早く決めて観測かログに出せば落ちる（変異 `the_next_card_of_a_pile_is_known_too_early`）。
 - 新しい山: `COLUMN_PILES` の行、札ごとの `RUNS` の行、自己検査の `selfcheck/columns.rs` の `COLUMNS` か `SHUFFLED` の行、プールへの先頭の札の名前を足す。
-- 自己検査: `selfcheck/columns.rs` が、準備の並びと公開のログだけから列を持ち、手ごとにエンジンの列、差し出す種類、空の山の数、札が与える勝利点トークンと比べる。戻る順は、ログの「使った」の行から自分で持つ列で決め、エンジンが戻したと言う順は使わない。`obscheck` は、サンプリングした局面が使った順を保つことを確かめる。裏向きの札のある山では、めくられた札が、最後の知っている札が離れた時の、まだ見えていない札の1枚であることを確かめる。Knights の攻撃（見せた札、廃棄、残り、相討ち）と、Cultist の攻撃で得る Ruins の枚数、廃棄された Sir Vander の Gold、Dame Natalie が差し出す札、Sir Michael が残す手札は `selfcheck/knights.rs` が、廃棄で引く枚数は `draws_when_trashed` が持つ。Cultist と Knights の使用が与える Action、Buy、コイン、引く枚数は `selfcheck/villages.rs` の `play_gives` が持つ。植えた誤りは `check_mutations.sh` の `column_`、`shuffled_pile_`、`knight_`、`cultist_`、`sir_vander_`、`crumbling_castle_token_` の行である。
+- 自己検査: `selfcheck/columns.rs` が、準備の並びと公開のログだけから列を持ち（回転も、自分の列の上に続く同じ名前を自分で数えて移し）、手ごとにエンジンの列、差し出す種類、空の山の数、札が与える勝利点トークンと比べる。戻る順は、ログの「使った」の行から自分で持つ列で決め、エンジンが戻したと言う順は使わない。`obscheck` は、サンプリングした局面が使った順を保つことを確かめる。裏向きの札のある山では、めくられた札が、最後の知っている札が離れた時の、まだ見えていない札の1枚であることを確かめる。Knights の攻撃（見せた札、廃棄、残り、相討ち）と、Cultist の攻撃で得る Ruins の枚数、廃棄された Sir Vander の Gold、Dame Natalie が差し出す札、Sir Michael が残す手札は `selfcheck/knights.rs` が、廃棄で引く枚数は `draws_when_trashed` が持つ。Cultist と Knights の使用が与える Action、Buy、コイン、引く枚数は `selfcheck/villages.rs` の `play_gives` が持つ。植えた誤りは `check_mutations.sh` の `column_`、`shuffled_pile_`、`knight_`、`cultist_`、`sir_vander_`、`crumbling_castle_token_` の行である。
 - 自己検査のプール 71（`SHUFFLED_POOL`）: プール 65 と Cultist、Dame Anna（Knights の山の名前）。
 - 一度に捨てて全部を見せる: Opulent Castle は手札の勝利点の札を先に選び、まとめて捨てる（`Plan::discard_selected_shown`）。1枚ずつの公開の移動をしてから、捨てた時の窓を開く（Q-0421）。
 - 大きさと速さ: 列（`Supply::columns`）と使った順（`InPlay::order` と `InPlay::ordered`、22 バイト）の分だけ `State` は大きい。王国の札の種類の一覧は `Kingdom::kinds` に1度だけ作る。`speed play 33 3000 1 5` は 633 億命令、`speed play 0 3000 1 5` は 846 億命令である（`/usr/bin/time -l`）。この3つの山のない対局も、`in_supply` が山の一番上を見る分などを払う。その内訳は切り分けていない。
-- 上限（プール 65 と 71 の王国を 20,000 個ずつ、引いたままと、その山を全部入れたもの。テスト `column_bounds_and_the_kingdoms_setup_refuses`）: 準備が拒む王国はない。プール 65 は種類が最も多くて 30（`MAX_KINDS` は 63）、スタックの上限は 277、待つ効果の上限は 14 である。プール 71 は順に 44、275、14 である。山の列は 12 本で、王国の山の 11 本までに Ruins の1本を足した数である。脇で待つ札の上限（`WAITING_CAP`）は Ruins の分だけ増えて 352 になった。
+- 上限（プール 65、71、96 の王国を 20,000 個ずつ、引いたままと、その山を全部入れたもの。テスト `column_bounds_and_the_kingdoms_setup_refuses`）: 準備が拒む王国はない。プール 65 は種類が最も多くて 30（`MAX_KINDS` は 63）、スタックの上限は 277、待つ効果の上限は 14 である。プール 71 は順に 44、275、14、Clashes のあるプール 96 は 32、276、16 である。山の列は 12 本で、王国の山の 11 本までに Ruins の1本を足した数である。脇で待つ札の上限（`WAITING_CAP`）は Ruins の分だけ増えて 352 になった。
 
 ## Debt を指示で受け取る札の単位
 
@@ -1894,3 +1897,14 @@ Swamp Hag、Lighthouse、Enchantress を動かす。自己検査のプール 70�
 - 自己検査の記録 `LastingRecord`（`selfcheck/lasting.rs`）は、何が続いているかを公開のログの使用と答えから、何をしたかを獲得と答えとエンジンの Attack が届いた相手から数え、フェイズの決定のたびに比べる。Hex と Boon の獲得は `Beside` が外した後のログで読む。購入の途中の Cursed Village が Plague を呼ぶことがあるからである。
 - Enchantress が指示を置き換えた使用は、ほかの記録から見ると、使ったのに何もしない札である。`replaced`（`selfcheck.rs`）が、手のログの中のその1枚の場所を言い、記録はそれだけを飛ばす。同じターンのほかの使用は、Enchantress のない対局と同じに調べる。
 - Enchantress のある対局では、自己検査は `auto_single` を使わない。置き換えの答えを、手として受け取るためである。
+
+## 山の回転と Clashes の単位
+
+Battle Plan、Archer、Warlord、Territory（Clashes の山）と Skirmisher を動かす。自己検査のプール 96（`CLASH_POOL`）は、プール 68 にこの2つの山と Settlers、Humble Castle を足す。
+
+- Battle Plan は、回すと並びの変わる山だけを差し出す。ほかの山を選ぶことは、回さないことと同じである。
+- Archer は、相手が隠す札を選んだ後、`Plan::reveal_rest`（`Move::RevealRest`）で残りを1度に公開する。使った人が選ぶ決定のフレームは、隠れた札を、使った人がもう知っている時だけ名指す。知らない時に選べる札は、公開の印（`State::known_in_hand`）のある札とちょうど同じである。
+- Warlord の禁止は `Plan::bar_third_copies` が置く、フレームのない待つ効果で、`State::barred` が答える。手札から使う札を選ぶ所が全部これを読む: Action フェイズ、Treasure の手順（「全部使う」も）、Night フェイズ（Werewolf は Action でもある）、Throne Room、King's Court、King's Cache、Tiara、Cultist、First Mate の2つの決定、Practice、Toil。Conclave と Shop は場に1枚もない札しか使わないので読まない。手札から札を使う札を足す時は、その決定の `allows` に足す。
+- Skirmisher は、使った時に影響を受ける相手ごとに `each_time` を登録する。
+- 自己検査（`selfcheck/clashes.rs`）: 選んだ山が1度だけ回ること、Archer が隠した1枚のほかを全部公開し、選ばれた札が捨てられること、Warlord の間に差し出す札と差し出さない札、Attack の獲得の後の手札の枚数、Territory の獲得で得る Gold の数を、選択と公開のログから確かめる。誰に届いたかはエンジンの知らせを読み、`LastingRecord` がその知らせを確かめる。
+- 符号化: Clashes の山のある対局は、山の順の欄がないので拒む。Skirmisher は、獲得のたびに働く効果の欄がないので拒む。Warlord の禁止の欄もない。

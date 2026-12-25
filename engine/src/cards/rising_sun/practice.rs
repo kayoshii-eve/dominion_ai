@@ -35,7 +35,7 @@ impl Decide<Practice> for PlayTwice {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|c| s.types_of(c).has(Types::ACTION))
+        a.is_none_or(|c| s.types_of(c).has(Types::ACTION) && !s.barred(self.buyer, c))
     }
 
     fn resume(self, h: Hook<'_, Practice>, a: Option<Slot>) {

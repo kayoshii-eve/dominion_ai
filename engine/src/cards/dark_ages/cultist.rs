@@ -54,7 +54,7 @@ impl Decide<Cultist> for Another {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|card| s.id(card) == id::CULTIST)
+        a.is_none_or(|card| s.id(card) == id::CULTIST && !s.barred(self.owner, card))
     }
 
     /// Cultist does not stay for the one it plays, as Vassal does not.

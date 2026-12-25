@@ -13,11 +13,21 @@ use crate::turn::{Phase, When};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::{is_landscape, reckless_pile};
+use super::is_landscape;
 
 /// Attacks whose every play that follows its instructions reaches the other player, unless a Moat
 /// or a Lighthouse keeps it off.
-const REACHES: [CardId; 6] = [id::WITCH, id::MILITIA, id::BUREAUCRAT, id::SEA_WITCH, id::SWAMP_HAG, id::ENCHANTRESS];
+const REACHES: [CardId; 9] = [
+    id::WITCH,
+    id::MILITIA,
+    id::BUREAUCRAT,
+    id::SEA_WITCH,
+    id::SWAMP_HAG,
+    id::ENCHANTRESS,
+    id::ARCHER,
+    id::WARLORD,
+    id::SKIRMISHER,
+];
 
 /// Games with one of the cards, and what they did. Printed only when a game had one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -82,7 +92,7 @@ pub(super) struct LastingRecord {
     due: Vec<CardId>,
     reached: Vec<CardId>,
     /// Plays to come, repeated by a Throne Room that is not in play: the lasting part of one of the
-    /// three cards is lost, another Attack is made as ever.
+    /// three cards or Warlord is lost, another Attack is made as ever.
     lost: Option<(CardId, u8)>,
     wrong: Option<String>,
 }
@@ -147,12 +157,12 @@ impl LastingRecord {
         }
         if let Some((_, n)) = self.lost.as_mut().filter(|l| l.0 == card && how == Play::Again && l.1 > 0) {
             *n -= 1;
-            if [id::SWAMP_HAG, id::LIGHTHOUSE, id::ENCHANTRESS].contains(&card) {
+            if [id::SWAMP_HAG, id::LIGHTHOUSE, id::ENCHANTRESS, id::WARLORD].contains(&card) {
                 return;
             }
         }
         self.latest = Some((p, self.holds, self.due.len()));
-        let times = 1 + u8::from(reckless_pile(s) == Some(card));
+        let times = 1 + u8::from(super::follows_twice(s, card));
         if card == id::LIGHTHOUSE {
             self.holds.shields[p.index()] = true;
         }

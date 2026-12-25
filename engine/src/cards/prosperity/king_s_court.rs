@@ -34,7 +34,7 @@ impl Decide<KingsCourt> for Choose {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|card| s.types_of(card).has(Types::ACTION))
+        a.is_none_or(|card| s.types_of(card).has(Types::ACTION) && !s.barred(self.me.owner(), card))
     }
 
     fn resume(self, h: Hook<'_, KingsCourt>, a: Option<Slot>) {

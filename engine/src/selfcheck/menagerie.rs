@@ -165,7 +165,7 @@ impl MenagerieRecord {
 
     /// A play whose instructions ran; `goes_back`: a Horse's play of a copy that is in play.
     fn ran(&mut self, s: &State, before: &State, card: CardId, goes_back: bool) {
-        let passes = 1 + u8::from(super::reckless_pile(s) == Some(card));
+        let passes = 1 + u8::from(super::follows_twice(s, card));
         match card {
             id::HORSE if goes_back => {
                 self.pile = self.pile.map(|p| p + 1);

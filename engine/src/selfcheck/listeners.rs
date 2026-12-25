@@ -11,7 +11,8 @@ use crate::turn::Phase;
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
-use super::{is_landscape, reckless_pile};
+use super::columns::{heading, left_in_pile};
+use super::is_landscape;
 
 /// The cards that listen, and the gains each hears, written out here apart from the cards: by the
 /// types of the card gained and whether its player bought it (`docs/rules/cards/prosperity.md`,
@@ -156,7 +157,7 @@ impl ListenerRecord {
                 Entry::Played { player: p, card, .. } => {
                     self.latest = None;
                     if let Some(i) = HEARD.iter().position(|h| h.0 == *card).filter(|_| *p == player) {
-                        let n = 1 + u64::from(reckless_pile(before) == Some(*card));
+                        let n = 1 + u64::from(super::follows_twice(before, *card));
                         self.made[i] += n;
                         self.latest = Some((i, n));
                     }
@@ -248,6 +249,12 @@ impl ListenerRecord {
                 _ => {}
             }
         }
+        // A Gold for each empty pile, its own counted when it was the last (Allies-2023 p.8), also when
+        // Farmland or Border Village brought it.
+        if card == id::TERRITORY && self.bought.is_some() {
+            let last = left_in_pile(s, heading(card)) == 1;
+            self.castle.extend((0..super::empty_piles(s) + usize::from(last)).map(|_| id::GOLD));
+        }
         let mut acts = 0;
         for (i, (listener, hears)) in HEARD.into_iter().enumerate() {
             if hears(types, bought) {
@@ -264,7 +271,7 @@ impl ListenerRecord {
 }
 
 /// What is wrong with the gains of the purchase of `bought`: that card, the card of each pick of
-/// Haggler's, of Border Village and Farmland and those a Castle brings (`picks`), a Gold for each
+/// Haggler's, of Border Village and Farmland and those a Castle or a Territory brings (`picks`), a Gold for each
 /// effect of Hoard's (`golds`), and a second Port or Experiment with each, each as far as its pile has them,
 /// all onto the discard pile; and what the cards trashed gained (`of_trash`). No other card run here
 /// moves a gain elsewhere or makes another on a purchase (Tomb acts on a trash, Lost City draws): a

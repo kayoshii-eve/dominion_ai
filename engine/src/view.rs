@@ -36,6 +36,8 @@ pub enum Verb {
     Look,
     Reveal,
     RevealHand,
+    /// The hand but for one card its player keeps hidden.
+    RevealRest,
     RevealTop,
     RevealInPlace,
     TopToHand,
@@ -118,6 +120,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::Look(_) => (Verb::Look, Count),
         Move::Reveal(_) => (Verb::Reveal, All),
         Move::RevealHand => (Verb::RevealHand, All),
+        Move::RevealRest(_) => (Verb::RevealRest, All),
         Move::RevealTop => (Verb::RevealTop, All),
         Move::RevealInPlace(_) => (Verb::RevealInPlace, All),
         Move::TopToHand | Move::ShownToHand(..) => (Verb::TopToHand, All),
@@ -226,6 +229,11 @@ enum Act {
     TurnedUp {
         card: CardId,
     },
+    /// The run on top of a Supply pile went under it.
+    Rotated {
+        card: CardId,
+        cards: u8,
+    },
 }
 
 /// How a card was played. Every play is public, so every viewer sees it in full.
@@ -278,6 +286,8 @@ pub enum Entry {
     /// The next card of a shuffled Supply pile (Ruins, Knights), turned up when the one above it left,
     /// or at setup. Public.
     TurnedUp { card: CardId },
+    /// A Supply pile was turned: the `cards` cards `card` that lay on top went under it. Public.
+    Rotated { card: CardId, cards: u8 },
 }
 
 /// The acts of a game in full, in the order the engine performed them, kept while a `Chance`
@@ -345,6 +355,7 @@ impl Journal {
                 c
             }
             Move::RevealHand => less(kinds, &after.hand, &none),
+            Move::RevealRest(k) => less(kinds, &after.hand.with(k, after.hand.get(k) - 1), &none),
             Move::RevealDiscard | Move::LookDiscard => less(kinds, &after.discard, &none),
             Move::DiscardMany(_)
             | Move::Cleanup(_)
@@ -423,6 +434,11 @@ impl Journal {
     /// A side of a State `player` took or returned (`Step::TakeState`, `Step::ReturnState`).
     pub(crate) fn state(&mut self, player: Player, state: StateCard, taken: bool) {
         self.acts.push(Act::State { player, state, taken });
+    }
+
+    /// A Supply pile was turned (`Step::Rotate`).
+    pub(crate) fn rotated(&mut self, card: CardId, cards: u8) {
+        self.acts.push(Act::Rotated { card, cards });
     }
 
     /// An Artifact changed hands (`Step::TakeArtifact`).
@@ -575,6 +591,7 @@ fn rank(verb: Verb) -> u8 {
         Verb::GainFromTrash => 44,
         Verb::TakeMoved => 45,
         Verb::RevealDiscarded => 46,
+        Verb::RevealRest => 47,
     }
 }
 
@@ -600,7 +617,8 @@ fn sort_moved(entries: &mut [Entry]) {
         | Entry::Received { .. }
         | Entry::State { .. }
         | Entry::Took { .. }
-        | Entry::TurnedUp { .. } => (false, 0, 0),
+        | Entry::TurnedUp { .. }
+        | Entry::Rotated { .. } => (false, 0, 0),
     });
 }
 
@@ -659,6 +677,7 @@ fn seen(a: &Act, viewer: Player) -> Option<Entry> {
         &Act::State { player, state, taken } => Entry::State { player, state, taken },
         &Act::Took { player, artifact } => Entry::Took { player, artifact },
         &Act::TurnedUp { card } => Entry::TurnedUp { card },
+        &Act::Rotated { card, cards } => Entry::Rotated { card, cards },
     })
 }
 
@@ -805,7 +824,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 52;
+    const MOVES: usize = 53;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -864,6 +883,7 @@ mod tests {
             Move::GainFromTrash(..) => 49,
             Move::TakeMoved(..) => 50,
             Move::RevealDiscarded(_) => 51,
+            Move::RevealRest(_) => 52,
         }
     }
 
@@ -944,6 +964,7 @@ mod tests {
             Move::GainFromTrash(k, GainTo::Discard),
             Move::TakeMoved(k, L::Hand(P0), L::Deck(P0)),
             Move::RevealDiscarded(k),
+            Move::RevealRest(k),
         ];
         let mut seen = [false; MOVES];
         for m in moves {

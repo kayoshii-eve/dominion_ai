@@ -191,6 +191,24 @@ impl State {
         of_type.fold(0, |n: u8, k| n.saturating_add(self.count(at, k)))
     }
 
+    /// Whether `p` may not play `card` from the hand: an Action with two or more copies in play while
+    /// another player's `Plan::bar_third_copies` lasts (Warlord). Asked wherever a card is picked in a
+    /// hand to be played, and nowhere else: a play from another place, one of a card where it lies and
+    /// the later plays of one card are not barred (Allies-2023 p.9).
+    pub(crate) fn barred(&self, p: Player, card: Slot) -> bool {
+        self.pending.bars(p) && self.types_of(card).has(Types::ACTION) && self.count(Loc::InPlay(p), card) >= 2
+    }
+
+    /// Whether turning the pile of `card` changes it (`Plan::rotate`).
+    pub(crate) fn rotates(&self, card: Slot) -> bool {
+        self.zones.run_on_top(card).is_some()
+    }
+
+    /// How many `card` in `p`'s hand the other player knows of.
+    pub(crate) fn known_in_hand(&self, p: Player, card: Slot) -> u8 {
+        self.zones.own[p.index()].hand_seen.get(card)
+    }
+
     /// The types and the cost, as they are now, of the card the choice names.
     pub(crate) fn named(&self, c: Choice) -> Option<(Types, Cost)> {
         let Choice::Card(card) = c else { return None };
@@ -920,6 +938,12 @@ impl Pending {
     pub(in crate::kernel) fn unaffected_by(&self, attacker: Player, p: Player) -> bool {
         let shields = |e: &Listener| e.when == When::AttackPlayed && e.policy.uses == Uses::Standing;
         self.entries().iter().any(|e| shields(e) && e.player == p && e.hears(attacker))
+    }
+
+    /// Whether another player's `Plan::bar_third_copies` lasts for `p`.
+    fn bars(&self, p: Player) -> bool {
+        let bar = |e: &Listener| e.when == When::Played && e.policy.uses == Uses::Standing;
+        self.entries().iter().any(|e| bar(e) && e.hears(p))
     }
 
     /// Merges into the entry with equal (player, timing, policy, frame), or adds one. Setup's

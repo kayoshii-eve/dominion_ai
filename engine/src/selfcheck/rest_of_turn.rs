@@ -4,7 +4,7 @@
 //! victory tokens of Groundskeeper, compared with the trash record's at the end, and the Buys
 //! Galleria adds to a purchase. The other cards of the unit are made of verbs other records judge.
 
-use super::{chooses_way, has_landscape, is_landscape, reckless_pile};
+use super::{chooses_way, has_landscape, is_landscape};
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, CardId, Cost, Player, Slot, Types};
@@ -80,7 +80,7 @@ impl RestRecord {
         // Way question the step has answered.
         if c != Choice::Stop && chooses_way(before).is_some() && before.decision() == Some(d) {
             if let Some(card) = self.latest.take() {
-                let n = 1 + i64::from(reckless_pile(before) == Some(card));
+                let n = 1 + i64::from(super::follows_twice(before, card));
                 *self.count_of(card) -= n;
             }
         }
@@ -149,7 +149,7 @@ impl RestRecord {
                     self.latest = None;
                     if *p == player && (*card == id::GALLERIA || *card == id::GROUNDSKEEPER) {
                         self.latest = Some(*card);
-                        *self.count_of(*card) += 1 + i64::from(reckless_pile(s) == Some(*card));
+                        *self.count_of(*card) += 1 + i64::from(super::follows_twice(s, *card));
                     }
                 }
                 Entry::Moved { player: p, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } if *p == player => {
