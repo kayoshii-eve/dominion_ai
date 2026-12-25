@@ -2537,7 +2537,12 @@ impl OwedRecord {
             id::SKULK => 1 + in_pile(id::GOLD).min(1),
             _ => 1,
         };
-        let castle_silver = Act::ToDiscard(in_pile(id::SILVER).min(1));
+        // What a card gives to the discard pile when it is trashed, where the next draw can reach it.
+        let left_by_trash = |card: CardId| match card {
+            id::CRUMBLING_CASTLE => Some(Act::ToDiscard(in_pile(id::SILVER).min(1))),
+            id::SIR_VANDER => Some(Act::ToDiscard(in_pile(id::GOLD).min(1))),
+            _ => None,
+        };
         let act = match (d.kind.asker, d.kind.step, c) {
             // An inherited card is called as the Estate.
             (Asker::Turn(Phase::Start), _, Choice::Card(id::ESTATE)) => match s.inherited(d.subject) {
@@ -2598,8 +2603,11 @@ impl OwedRecord {
             {
                 Act::Drew(draws_when_trashed(card))
             }
-            (Asker::Card(by), step, Choice::Card(id::CRUMBLING_CASTLE)) if own && TRASHING.contains(&(by, step)) => {
-                castle_silver
+            (Asker::Card(by), step, Choice::Card(card))
+                if own && TRASHING.contains(&(by, step)) && left_by_trash(card).is_some() =>
+            {
+                let Some(act) = left_by_trash(card) else { return };
+                act
             }
             _ => return,
         };
@@ -2611,8 +2619,10 @@ impl OwedRecord {
             (Act::Sent { .. }, _) if sent.is_some_and(|c| draws_when_trashed(c) > 0) => {
                 self.acts.push((number, Act::Drew(sent.map_or(0, draws_when_trashed))));
             }
-            // Counted at the trash: no draw comes before its player takes the Silver.
-            (Act::Trash, Choice::Card(id::CRUMBLING_CASTLE)) if own => self.acts.push((number, castle_silver)),
+            // Counted at the trash: no draw comes before its player takes the card.
+            (Act::Trash, Choice::Card(card)) if own && left_by_trash(card).is_some() => {
+                self.acts.extend(left_by_trash(card).map(|act| (number, act)));
+            }
             (Act::Took(id::MARKET_SQUARE | id::TUNNEL), _) if own => {
                 self.acts.push((number, Act::ToDiscard(in_pile(id::GOLD).min(1))));
             }
@@ -12480,6 +12490,37 @@ mod tests {
         g.action_phase();
         let s = scene(g, &[id::HIDEOUT, id::CATACOMBS, id::SILVER].map(card));
         assert_eq!((held(&s, Loc::Trash, id::CATACOMBS), held(&s, Loc::Discard(P0), id::CURSE)), (1, 0));
+    }
+
+    /// Rice Broker trashes after a Priest was played: the Priest's coins come with its step.
+    #[test]
+    fn priest_pays_for_the_trash_of_a_rice_broker() {
+        use kit::*;
+        let mut g = Game::new(&["Priest", "Village", "Rice Broker"]);
+        let hand = [id::VILLAGE, id::PRIEST, id::ESTATE, id::RICE_BROKER, id::COPPER, id::SILVER];
+        g.arrange(P0, &hand, &[id::COPPER; 12], &[], &[]);
+        scene(g, &[id::VILLAGE, id::PRIEST, id::ESTATE, id::RICE_BROKER, id::COPPER].map(card));
+    }
+
+    /// A Sir Vander trashed as a turn starts brings its Gold to the discard pile, which the next Rope
+    /// draws from an empty deck (dark_ages.md, Sir Vander).
+    #[test]
+    fn a_sir_vander_trashed_as_a_turn_starts_leaves_a_gold_to_draw() {
+        use kit::*;
+        let vander = card(id::SIR_VANDER);
+        let rope = vec![card(id::ROPE), card(id::ROPE), vander];
+        let [coin, trash] = [0, 1].map(Choice::Mode);
+        let amulet = vec![card(id::AMULET), coin, card(id::ROPE), card(id::AMULET), trash, vander];
+        for (first, script) in [(id::ROPE, rope), (id::AMULET, amulet)] {
+            for more in [&[][..], &["Tomb"]] {
+                let k = Kingdom::from_names(&["Rope", "Amulet", "Dame Anna"], more).expect("a kingdom");
+                let mut g = Game::of(k, Rules { auto_single: false }, 17);
+                g.arrange(P0, &[first, id::ROPE, id::SIR_VANDER], &[], &[], &[]);
+                let golds = g.count(Loc::Supply, id::GOLD);
+                let s = scene_until(g, &script, 4);
+                assert_eq!(golds - held(&s, Loc::Supply, id::GOLD), 1, "{first:?} {more:?}");
+            }
+        }
     }
 
     /// Under six Highways nothing is cheaper than a Border Village. The turn ends in the step that buys

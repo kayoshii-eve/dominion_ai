@@ -2844,7 +2844,7 @@ expect beside_without_the_watchtower "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> about\(id::WATCHTOWER, Verb::Trash\)/=> None/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
 expect start_window_forgets_the_silver_of_a_castle "test result: FAILED" \
-  "edit src/selfcheck.rs 's/let castle_silver = Act::ToDiscard\(in_pile\(id::SILVER\)\.min\(1\)\);/let castle_silver = Act::ToDiscard(0);/'" \
+  "edit src/selfcheck.rs 's/id::CRUMBLING_CASTLE => Some\(Act::ToDiscard\(in_pile\(id::SILVER\)\.min\(1\)\)\),/id::CRUMBLING_CASTLE => Some(Act::ToDiscard(0)),/'" \
   "a_castle_trashed_as_a_turn_starts_leaves_a_silver_to_draw"
 expect rope_draws_none_as_a_turn_starts "test result: FAILED" \
   "edit src/cards/plunder/rope.rs 's/p\.draw\(f\.player, 1\);/let _ = f;/'" \
@@ -3770,6 +3770,15 @@ expect an_empty_buy_phase_ends_a_soothsayers_play "test result: FAILED" \
 expect scrap_forgets_a_priest "test result: FAILED" \
   "edit src/selfcheck.rs 's/priests_paid\(\&before, s, \&log\)/priests_paid(\&before, s, \&[])/'" \
   "priest_pays_for_the_trash_of_a_scrap"
+expect a_replaced_play_told_to_the_token_record "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/if other != Some\(i\) \{/if other != Some(i) \|\| true {/'" \
+  "a_play_enchantress_replaced_leaves_the_other_player_s_card_token"
+expect a_rice_broker_record_without_a_priest "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/priests_paid\(before, s, log\)/priests_paid(before, s, \&[])/'" \
+  "priest_pays_for_the_trash_of_a_rice_broker"
+expect a_sir_vander_s_gold_left_out_of_what_a_hand_draws "test result: FAILED" \
+  "edit src/selfcheck.rs 's/id::SIR_VANDER => Some\(Act::ToDiscard/id::SIR_VANDER if false => Some(Act::ToDiscard/'" \
+  "a_sir_vander_trashed_as_a_turn_starts_leaves_a_gold_to_draw"
 
 if [[ $list == yes ]]; then
   exit 0
