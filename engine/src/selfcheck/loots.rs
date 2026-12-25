@@ -379,11 +379,16 @@ impl LootRecord {
             if PLAYS.contains(&(by, d.kind.step)) && first != Some(card) {
                 return Some(format!("{} played {first:?} and not the {} picked", by.name(), card.name()));
             }
-            let gains = [(id::HAMMER, 0), (id::SPELL_SCROLL, 1)].contains(&(by, d.kind.step));
-            let gained =
-                log.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Gain, cards, .. } if cards.contains(&card)));
-            if gains && !gained {
-                return Some(format!("{} gained no {}", by.name(), card.name()));
+            let does = match (by, d.kind.step) {
+                (id::HAMMER, 0) | (id::SPELL_SCROLL, 1) => Some(Verb::Gain),
+                (id::PRIZE_GOAT, 0) => Some(Verb::Trash),
+                _ => None,
+            };
+            let did = |v: Verb| {
+                log.iter().any(|e| matches!(e, Entry::Moved { verb, cards, .. } if *verb == v && cards.contains(&card)))
+            };
+            if does.is_some_and(|v| !did(v)) {
+                return Some(format!("{} picked a {} and nothing came of it", by.name(), card.name()));
             }
         }
         let still = started.is_empty()

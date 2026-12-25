@@ -370,11 +370,12 @@ fn an_overgrown_estate_among_five_looked_at_draws_from_beneath() {
     }
 }
 
-/// The first Spoils of a Reckless Bandit Camp asks a Watchtower before the card is followed again.
+/// The first Spoils of a Reckless Bandit Camp asks a Watchtower before the card is followed again. Beside
+/// a Souk and a Way, with which `villages` counts what the no to the Way gave.
 #[test]
 fn a_watchtower_between_the_two_passes_of_a_reckless_bandit_camp() {
-    let k = kingdom(&["Bandit Camp", "Watchtower", "Village"], false, false, None);
-    let k = k.with_trait("Reckless", "Bandit Camp").expect("a pile that takes it");
+    let k = kingdom(&["Bandit Camp", "Watchtower", "Souk"], false, false, None);
+    let k = k.with_trait("Reckless", "Bandit Camp").and_then(|k| k.with_landscape("Way of the Sheep")).expect("runs");
     let g = drive(at(k, &[id::BANDIT_CAMP, id::WATCHTOWER], &[]), &cards([id::BANDIT_CAMP, id::WATCHTOWER]));
     assert_eq!(g.count(Loc::Supply, id::SPOILS), 13);
 }

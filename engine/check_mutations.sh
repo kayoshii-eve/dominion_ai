@@ -3819,7 +3819,7 @@ expect a_looting_brings_no_loot "test result: FAILED" \
   "edit src/cards/plunder/looting.rs 's/h\.plan\(\)\.gain_top\(buyer, loots, GainTo::Discard\);/let _ = (h, buyer, loots);/'" \
   "loots"
 expect an_egg_brings_two_loots "test result: FAILED" \
-  "edit src/cards/plunder/jewelled_egg.rs 's/(h\.plan\(\)\.gain_top\(f\.player, loots, GainTo::Discard\);)/let mut h = h; h.plan().gain_top(f.player, loots, GainTo::Discard); \1/'" \
+  "edit src/cards/plunder/jewelled_egg.rs 's/(h\.plan\(\)\.gain_top\(f\.player, loots, GainTo::Discard\);)/let mut p = h.plan(); p.gain_top(f.player, loots, GainTo::Discard); p.gain_top(f.player, loots, GainTo::Discard);/'" \
   "loots"
 expect doubloons_bring_no_gold "test result: FAILED" \
   "edit src/cards/plunder/doubloons.rs 's/live: Live::Moved, optional: false/live: Live::Hand, optional: false/'" \

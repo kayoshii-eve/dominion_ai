@@ -220,7 +220,7 @@ fn each_loot_asks_once() {
         assert!(answer.asked(&mut twice).is_some(), "{} asked twice", c.name());
         assert_eq!(answer.said(&mut r.clone()), None, "{}", c.name());
         let nothing = answer.with(Vec::new());
-        if [id::HAMMER, id::STAFF, id::SPELL_SCROLL].contains(&c) {
+        if ![id::AMPHORA, id::ORB].contains(&c) {
             assert!(nothing.asked(&mut r).is_some(), "what {} picked did not happen", c.name());
         }
     }
@@ -305,7 +305,7 @@ fn drive(mut g: kit::Game, turns: u16, wanted: &[Choice]) -> kit::Game {
         game.step(&mut g.s, c, &mut g.rng, &mut steps);
         assert_eq!(game.failure, None, "at {c:?}");
     }
-    assert_eq!(wanted.next(), None, "never offered");
+    assert_eq!((wanted.next(), game.trash_differs(&g.s)), (None, None), "never offered, or the trash");
     g
 }
 
