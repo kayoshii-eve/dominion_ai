@@ -562,7 +562,9 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 22] = [
+const NO_FIELD: [(CardId, &str); 24] = [
+    (id::VILLA, "encoding version 7 has no field for an Event bought before the turn returned to its Action phase"),
+    (id::TREASURY, "encoding version 7 has no field for a Victory card gained in a Buy phase of the turn"),
     (id::ISLAND, "encoding version 7 has no field for the Island mats"),
     (id::HAVEN, "encoding version 7 has no field for cards that wait set aside"),
     (id::ARCHIVE, "encoding version 7 has no field for cards that wait set aside"),

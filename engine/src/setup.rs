@@ -137,6 +137,13 @@ struct Runs {
     on_gain: usize,
     /// Its gain trigger can gain, itself or through what it trashes, a card with a gain trigger.
     chains: bool,
+    /// Its gain trigger returns to the Action phase (`Step::ReturnToAction`): the window of the end
+    /// of the Buy phase stands over the gain window (`Kingdom::ends`).
+    returns: bool,
+    /// Frames its trigger or later effect writes when the window of the end of the Buy phase fires
+    /// it, or that of a card that leaves play, with the windows of the moves it makes.
+    ends: usize,
+    leaves: usize,
 }
 
 /// `Runs::trashes` of a card that trashes the hand, which can hold every card of the game.
@@ -164,6 +171,9 @@ const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
         on_trash: 0,
         on_gain: 0,
         chains: false,
+        returns: false,
+        ends: 0,
+        leaves: 0,
     }
 }
 
@@ -188,6 +198,18 @@ impl Runs {
         Runs { chains: true, ..self }
     }
 
+    const fn returns(self) -> Runs {
+        Runs { returns: true, ..self }
+    }
+
+    const fn ends(self, ends: usize) -> Runs {
+        Runs { ends, ..self }
+    }
+
+    const fn leaves(self, leaves: usize) -> Runs {
+        Runs { leaves, ..self }
+    }
+
     const fn pins(self, pins: usize) -> Runs {
         Runs { pins, ..self }
     }
@@ -207,7 +229,15 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 345] = [
+const RUNS: [Runs; 348] = [
+    // Gained: the move, the Action and the return, which becomes the window of the end of the Buy
+    // phase, its marks and the phase.
+    row(id::VILLA, 3, 0, 0).on_gain(3).returns(),
+    // The Buy, the coins, the move to the mat. At the end of the Buy phase the discard, then its
+    // window and marks.
+    row(id::WINE_MERCHANT, 3, 0, 0).ends(2),
+    // The draw, the Action, the coin. As it leaves play the move onto the deck.
+    row(id::TREASURY, 3, 0, 0).leaves(1),
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -1509,6 +1539,23 @@ impl Kingdom {
         self.gain_bound_with(table, self.sewers_bound(table))
     }
 
+    /// The deepest effect of the end of a Buy phase (`Runs::ends`).
+    fn ends(&self, table: &[Runs]) -> usize {
+        let rows = self.bounded();
+        rows.iter().filter_map(|&c| find(table, c)).map(|r| r.ends).max().unwrap_or(0)
+    }
+
+    /// The frames outside a play at the two windows that only some games have an effect in: the end of
+    /// the Buy phase, over the frames of the next phase (2), with its marks and itself again; and a
+    /// card that leaves play, over `CleanupDiscard`, the return to a pile and its `Deliver`, with its
+    /// marks and itself again. An effect there that gains has the gain's frames in its row.
+    fn borders_bound(&self, table: &[Runs]) -> usize {
+        let rows = self.bounded();
+        let leaves = rows.iter().filter_map(|&c| find(table, c)).map(|r| r.leaves).max().unwrap_or(0);
+        let over = |under: usize, effect: usize| if effect > 0 { under + effect } else { 0 };
+        over(4, self.ends(table)).max(over(5, leaves))
+    }
+
     /// `gain_bound`, with `sewers` frames over an own trigger that trashes.
     fn gain_bound_with(&self, table: &[Runs], sewers: usize) -> usize {
         self.gain_bound_over(table, sewers, true)
@@ -1525,7 +1572,8 @@ impl Kingdom {
         let rows = || kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.on_gain > 0);
         let each: usize = rows().filter(|r| acts_each_time(r.card)).map(|r| r.on_gain).sum();
         let marks = if each > 0 { 2 } else { 1 };
-        let frames = |r: &Runs| marks * r.on_gain;
+        let ends = if rows().any(|r| r.returns) { self.ends(table) } else { 0 };
+        let frames = |r: &Runs| marks * r.on_gain + if r.returns { ends } else { 0 };
         // The own triggers that can open a window inside their own are one inside another, each
         // once (Farmland is not gained by its trigger, and a Border Village gains only cheaper
         // cards), and what one trashes has its trigger over the trash window.
@@ -2039,7 +2087,7 @@ impl Kingdom {
         let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), gain, twice(r)));
         let events = self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
         let bought = events.filter(|r| r.plan > 0).map(|r| bought_bound_of(r, trash(r), gain));
-        let deepest = deepest.chain(bought).max().unwrap_or(0);
+        let deepest = deepest.chain(bought).max().unwrap_or(0).max(self.borders_bound(table));
         // The kingdom piles: no basic card plays a card, and an Estate's play under Inheritance
         // counts in `heir_levels`.
         let piles = &self.kingdom_kinds().collect::<Vec<_>>()[..];

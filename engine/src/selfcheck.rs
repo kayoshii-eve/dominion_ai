@@ -418,7 +418,15 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 293] = joined(&EVERY_CARD_BUT_PLAYED_AGAIN, &PLAYED_AGAIN);
+pub const EVERY_CARD: [&str; 296] = joined(&EVERY_CARD_BUT_BORDERS, &BORDERS);
+
+/// The cards that act at the borders of the phases, as the Buy phase ends or a card leaves play.
+const BORDERS: [&str; 3] = ["Villa", "Wine Merchant", "Treasury"];
+
+/// `PLAYED_AGAIN_POOL` and those cards: pool 89.
+pub const BORDERS_POOL: [&str; 112] = joined(&PLAYED_AGAIN_POOL, &BORDERS);
+
+const EVERY_CARD_BUT_BORDERS: [&str; 293] = joined(&EVERY_CARD_BUT_PLAYED_AGAIN, &PLAYED_AGAIN);
 
 const EVERY_CARD_BUT_PLAYED_AGAIN: [&str; 289] = joined(
     &joined::<286>(
@@ -837,7 +845,8 @@ fn has_both(cards: &[&str]) -> bool {
 /// `LOOKS_B_POOL`), Watchtower and Sewers beside the cards that act when gained or trashed
 /// (69, `MOVED_AGAIN_POOL`), those of 67 and the cards whose effect lasts until their player's
 /// next turn (70, `LASTING_POOL`), or those of 70 and the cards that play a card again or from the
-/// deck (77, `PLAYED_AGAIN_POOL`). Each draws, seed for seed,
+/// deck (77, `PLAYED_AGAIN_POOL`), or those of 77 and the cards that act at the borders of the
+/// phases (89, `BORDERS_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -884,6 +893,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         69 => Some(&MOVED_AGAIN_POOL),
         70 => Some(&LASTING_POOL),
         77 => Some(&PLAYED_AGAIN_POOL),
+        89 => Some(&BORDERS_POOL),
         _ => None,
     }
 }

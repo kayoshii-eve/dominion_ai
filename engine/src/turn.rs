@@ -56,9 +56,17 @@ pub(crate) enum When {
     /// The Buy phase starts: when the Action phase ends, before the first Treasure decision.
     /// Deluded and Envious take hold here (Dominion-Nocturne-Rules p.10, Dominion2nd p.5).
     BuyPhaseStart,
+    /// The Buy phase ends, a purchase in it or not, and is still the phase: before Night or Clean-up,
+    /// and before each return to the Action phase (`Step::ReturnToAction`), so more than once in a
+    /// turn that returns (Wine Merchant).
+    BuyPhaseEnd,
     Gain,
     Trash,
+    /// A card was discarded, from anywhere but play: that is `LeavesPlay`.
     Discard,
+    /// A card was discarded from play, in Clean-up or before it (Treasury). A timing of its own:
+    /// what hears a discard "other than during Clean-up" (Tunnel) does not hear it.
+    LeavesPlay,
     Shuffle,
     CleanupStart,
     /// After the Clean-up draw and before this turn's pending effects expire (The River's Gift,
@@ -131,10 +139,12 @@ pub(crate) enum Spot {
     Trash,
     /// The trash of a possessed player's own turn (`Loc::PossessedTrash`).
     PossessedTrash,
+    /// Still in play: of a window that is only asked what would act in it (`heard_leaving`).
+    InPlay,
 }
 
 impl Spot {
-    const ALL: [Spot; 5] = [Spot::Discard, Spot::Hand, Spot::DeckTop, Spot::Trash, Spot::PossessedTrash];
+    const ALL: [Spot; 6] = [Spot::Discard, Spot::Hand, Spot::DeckTop, Spot::Trash, Spot::PossessedTrash, Spot::InPlay];
 
     /// The place, for a move that takes the card from it. The card of a discard pile's window is
     /// the one on top until something covers it (`Loc::DiscardTop`).
@@ -145,6 +155,7 @@ impl Spot {
             Spot::DeckTop => Loc::Deck(p),
             Spot::Trash => Loc::Trash,
             Spot::PossessedTrash => Loc::PossessedTrash(p),
+            Spot::InPlay => Loc::InPlay(p),
         }
     }
 }
@@ -154,7 +165,6 @@ impl Spot {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum TakeTo {
     DeckTop,
-    #[allow(dead_code, reason = "no card uses it yet")]
     Hand,
     Trash,
     /// Among the cards of a waiting effect, face up.
@@ -267,6 +277,12 @@ pub(crate) enum Flag {
     /// The turn's player has played an Action this turn. Not read from `Turn::played`, which counts
     /// the plays of both players (`State::first_action`).
     ActionPlayed,
+    /// An Event or a Project was bought: no Treasure is played for the rest of the turn, in a Buy
+    /// phase after a return to the Action phase either, where a card bought before does not forbid
+    /// it (assumption, Q-0121; a Project as an Event, `docs/rules/cards/renaissance.md`).
+    LandscapeBought,
+    /// The turn's player gained a Victory card in a Buy phase of this turn, whichever (Treasury).
+    VictoryGained,
 }
 
 impl Flag {
@@ -287,8 +303,10 @@ pub(crate) struct Turn {
     pub(crate) buys: u8,
     pub(crate) coins: u16,
     pub(crate) potions: u8,
-    /// Something was bought: no more Treasures this turn.
+    /// Something was bought: no more Treasures in this Buy phase.
     pub(crate) bought: bool,
+    /// Cards the turn's player gained in the Buy phase in progress, or the last one.
+    pub(crate) gained: u8,
     /// Cards drawn in this turn's Clean-up: 5, two fewer after Outpost, two more for each Expedition.
     pub(crate) cleanup_draw: u8,
     /// Coins off every card's cost for the rest of the turn (Highway).
@@ -758,6 +776,17 @@ pub(crate) enum Step {
         player: Player,
         kind: TurnKind,
     },
+    /// Back to the Action phase, at once, in the Buy phase of `player`'s own turn: that Buy phase
+    /// ends first, with its window. Nothing at any other moment.
+    ReturnToAction {
+        player: Player,
+    },
+    /// The card a `Discard` took out of play goes on to its pile, after its window and if it still
+    /// lies where it was put, which the outcome it receives says (Reckless).
+    ReturnDiscarded {
+        player: Player,
+        card: Slot,
+    },
     SetFlag(Flag),
     CleanupDraw(i8),
     /// `player` receives a Boon: one named, which stays where it is, one of Druid's three
@@ -892,9 +921,13 @@ pub(crate) enum EngineFrame {
         plays_left: u8,
         repeats_last: bool,
     },
-    /// Clean-up: hand and play to the discard pile, then the draw, the window and `EndTurn`
-    /// (`docs/rules/turn-structure.md` 10.2 to 10.5).
+    /// Clean-up: the cards in play whose discard something hears, one at a time as their player says
+    /// (`Leaving`), then `DiscardRest`.
     CleanupDiscard,
+    Leaving(Leaving),
+    /// Hand and play to the discard pile, then the draw, the window and `EndTurn`
+    /// (`docs/rules/turn-structure.md` 10.2 to 10.5).
+    DiscardRest,
     /// Resolves the source a window picked. The window is the frame below.
     Fire(Source),
     /// Below everything a hook that looks at or reveals cards on top of `player`'s deck wrote: the
@@ -971,6 +1004,9 @@ impl Answer for TreasureAnswer {
         let Place::Zone(at @ Loc::Hand(p)) = among.place else { return };
         let treasure = |k: Slot| s.types_of(k).has(Types::TREASURE);
         f(TreasureAnswer::Stop);
+        if s.turn.has(Flag::LandscapeBought) {
+            return;
+        }
         if safe_treasure(s, p).is_some() {
             f(TreasureAnswer::PlayAll);
         }
@@ -1127,6 +1163,8 @@ impl Decide<Engine> for Buys {
     /// is offered while its player has a cube left and none on it (`Tokens::takes_project`).
     fn resume(self, h: Hook<'_, Engine>, a: BuyAnswer) {
         let night = h.state().kinds.night;
+        let end = Window::new(When::BuyPhaseEnd, self.player, About::Nothing);
+        let owed = h.state().pending.marks(&end);
         let mut p = h.plan();
         match a {
             BuyAnswer::Card(c) => {
@@ -1139,6 +1177,10 @@ impl Decide<Engine> for Buys {
                 p.engine(EngineFrame::Buys(self));
             }
             BuyAnswer::Stop => {
+                p.engine(EngineFrame::Window(end));
+                if let Some(m) = owed {
+                    p.engine(EngineFrame::Marks(m));
+                }
                 if night {
                     p.engine(EngineFrame::SetPhase(Phase::Night));
                     p.engine(EngineFrame::Night(NightPhase { player: self.player }));
@@ -1186,6 +1228,71 @@ impl Decide<Engine> for NightPhase {
                 p.engine(EngineFrame::SetPhase(Phase::Cleanup));
                 p.engine(EngineFrame::Cleanup);
             }
+        }
+    }
+}
+
+/// "Which card in play is discarded next, alone, so that what hears it can act, or all the rest at
+/// once." Asked in Clean-up while something hears a card that leaves play now (`heard_leaving`), and
+/// again after each. Stop, the rest at once, is not offered while what hears one of them must act.
+/// The cards in play are public, and so is what hears them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Leaving {
+    pub(crate) player: Player,
+}
+
+impl Decide<Engine> for Leaving {
+    type Answer = Option<Slot>;
+
+    fn subject(&self) -> Player {
+        self.player
+    }
+
+    fn among(&self, _s: &State) -> Among {
+        Among::zone(Loc::InPlay(self.player))
+    }
+
+    fn allows(&self, s: &State, a: Option<Slot>) -> bool {
+        let mut offered = a.is_none();
+        heard_leaving(s, self.player, &mut |k, must| match a {
+            Some(c) => offered |= c == k,
+            None => offered &= !must,
+        });
+        offered
+    }
+
+    fn resume(self, h: Hook<'_, Engine>, a: Option<Slot>) {
+        let mut p = h.plan();
+        match a {
+            Some(c) => {
+                p.discard(self.player, c, Loc::InPlay(self.player));
+                p.engine(EngineFrame::CleanupDiscard);
+            }
+            None => p.engine(EngineFrame::DiscardRest),
+        }
+    }
+}
+
+/// The kinds with a card of `p`'s that Clean-up takes out of play now and whose discard something
+/// hears: its own trigger, another card's, an Artifact `p` holds, an effect of this turn. With each,
+/// whether one of these must act. Read off the window the discard would open, so what the window
+/// offers is what makes the card one to name. A copy that stays in play is not among them.
+fn heard_leaving(s: &State, p: Player, f: &mut dyn FnMut(Slot, bool)) {
+    if !listens(s, When::LeavesPlay) {
+        return;
+    }
+    let by = By::effect(p).put(Spot::InPlay);
+    for (card, _) in s.zones.leaving_cards(p, s.pending.hosts()).iter() {
+        let about = About::Moved(Moved { card, own: true, more: false, by });
+        let w = Window::new(When::LeavesPlay, p, about);
+        let mut heard = s.pending.marks(&w).is_some();
+        let mut must = heard;
+        w.sources(s, &mut |_, optional| {
+            heard = true;
+            must |= !optional;
+        });
+        if heard {
+            f(card, must);
         }
     }
 }
@@ -1388,8 +1495,8 @@ impl Window {
         let here = |live: Live| match live {
             Live::Hand => s.count(Loc::Hand(p), k) > 0 && self.unused(s, k),
             Live::HandDiscard => s.count(Loc::Hand(p), k) > 0,
-            Live::InPlay => s.count(Loc::InPlay(p), k) > 0 && self.unused(s, k),
-            Live::Tavern => s.count(Loc::Tavern(p), k) > 0,
+            Live::InPlay => s.count(Loc::InPlay(p), k) > 0,
+            Live::Tavern | Live::TavernDiscard => s.count(Loc::Tavern(p), k) > 0,
             Live::Moved | Live::Table | Live::Owned | Live::Held(_) => false,
         };
         let imp = s.behavior(k);
@@ -1407,7 +1514,9 @@ impl Window {
         if self.when == When::Discard && lies(s, m.card, m.by).is_none() {
             return None;
         }
-        own_trigger(s, card, self.when).map(|(i, t)| (card, i, t))
+        own_trigger(s, card, self.when)
+            .filter(|_| s.behavior(card).wants(s, || self.fired(s, Source::Moved(card), None)))
+            .map(|(i, t)| (card, i, t))
     }
 
     /// The windows below this one that are about other cards of the same move, top first. This
@@ -1615,7 +1724,7 @@ fn lies(s: &State, card: Slot, by: By) -> Option<Loc> {
             let under = u8::try_from(apart(s, p, false)).ok()?;
             s.known_top(p, under) == Some(card)
         }
-        Spot::Hand | Spot::Trash | Spot::PossessedTrash => s.count(place.loc(p), card) > 0,
+        Spot::Hand | Spot::Trash | Spot::PossessedTrash | Spot::InPlay => s.count(place.loc(p), card) > 0,
     };
     there.then(|| place.loc(p))
 }
@@ -1855,6 +1964,7 @@ impl Paused for EngineFrame {
             EngineFrame::Treasures(d) => (d.player, turn_kind(Phase::Treasure, 0)),
             EngineFrame::Buys(d) => (d.player, turn_kind(Phase::Buy, 0)),
             EngineFrame::Night(d) => (d.player, turn_kind(Phase::Night, 0)),
+            EngineFrame::Leaving(d) => (d.player, turn_kind(Phase::Cleanup, 0)),
             EngineFrame::Window(w) => (w.player, turn_kind(s.turn.phase, 1)),
             EngineFrame::ChooseWay(c) => (c.me.owner(), turn_kind(s.turn.phase, 2)),
             EngineFrame::WhichFirst(w) => (w.group.owner(), turn_kind(s.turn.phase, 3)),
@@ -1874,6 +1984,7 @@ impl Paused for EngineFrame {
             EngineFrame::Treasures(d) => legal_of::<Engine, _>(d, s, out),
             EngineFrame::Buys(d) => legal_of::<Engine, _>(d, s, out),
             EngineFrame::Night(d) => legal_of::<Engine, _>(d, s, out),
+            EngineFrame::Leaving(d) => legal_of::<Engine, _>(d, s, out),
             EngineFrame::Window(d) => legal_of::<Engine, _>(d, s, out),
             EngineFrame::ChooseWay(d) => legal_of::<Engine, _>(d, s, out),
             EngineFrame::WhichFirst(d) => legal_of::<Engine, _>(d, s, out),
@@ -1889,6 +2000,7 @@ impl Paused for EngineFrame {
             EngineFrame::Treasures(d) => answer::<Engine, _>(d, h, c),
             EngineFrame::Buys(d) => answer::<Engine, _>(d, h, c),
             EngineFrame::Night(d) => answer::<Engine, _>(d, h, c),
+            EngineFrame::Leaving(d) => answer::<Engine, _>(d, h, c),
             EngineFrame::Window(d) => answer::<Engine, _>(d, h, c),
             EngineFrame::ChooseWay(d) => answer::<Engine, _>(d, h, c),
             EngineFrame::WhichFirst(d) => answer::<Engine, _>(d, h, c),
@@ -1908,8 +2020,11 @@ impl Paused for EngineFrame {
                 start_turn(s, steps, chance);
             }
             EngineFrame::SetPhase(phase) => {
-                if phase == Phase::Action {
-                    steps.window_closed(s);
+                match (s.turn.phase, phase) {
+                    (Phase::Start, Phase::Action) => steps.window_closed(s),
+                    (Phase::Treasure | Phase::Buy, Phase::Action) => leave_buy_phase(s),
+                    (_, Phase::Treasure) => s.turn.gained = 0,
+                    _ => {}
                 }
                 s.turn.phase = phase;
             }
@@ -1976,7 +2091,15 @@ impl Paused for EngineFrame {
                 steps.push(Frame::Engine(window(When::CleanupStart, p, About::Nothing)));
                 steps.push(Frame::Engine(EngineFrame::CleanupDiscard));
             }
-            EngineFrame::CleanupDiscard => cleanup_discard(s, steps, chance),
+            EngineFrame::CleanupDiscard => {
+                let (player, mut heard) = (s.turn.player, false);
+                heard_leaving(s, player, &mut |_, _| heard = true);
+                match heard {
+                    true => steps.push(Frame::Engine(EngineFrame::Leaving(Leaving { player }))),
+                    false => discard_rest(s, steps, chance),
+                }
+            }
+            EngineFrame::DiscardRest => discard_rest(s, steps, chance),
             EngineFrame::EndTurn => end_turn(s, chance),
             EngineFrame::Deliver { outcome, shown: _ } => {
                 let next = s.stack.pop().expect("Deliver is pushed only above an after frame");
@@ -2007,12 +2130,48 @@ impl Paused for EngineFrame {
             | EngineFrame::Treasures(_)
             | EngineFrame::Buys(_)
             | EngineFrame::Night(_)
+            | EngineFrame::Leaving(_)
             | EngineFrame::Window(_)
             | EngineFrame::ChooseWay(_)
             | EngineFrame::WhichFirst(_)
             | EngineFrame::MayAct(_) => unreachable!("a decision frame is answered, not run"),
         }
     }
+
+    /// The one engine frame below a `Deliver` that is no card's: the return of a discarded card to its
+    /// pile, which runs only while the card lies where the discard put it.
+    fn deliver(self, _s: &State, steps: &mut Steps, d: Delivery) {
+        match (self, d) {
+            (EngineFrame::Step(st @ Step::ReturnDiscarded { .. }), Delivery::Outcome(o)) => {
+                if o.lies() {
+                    steps.push(step(st));
+                }
+            }
+            _ => unreachable!("no other engine frame receives a delivery"),
+        }
+    }
+}
+
+/// The Buy phase is over and the Action phase goes on: the frame that would have asked for the next
+/// Treasure or purchase, or have gone on to Night or Clean-up, asks for an Action instead, and "play
+/// all Treasures" ends. All else on the stack stays, and runs in the Action phase: the rest of the
+/// window whose effect returned, the play it stands in. So no frame reads later that a return
+/// happened, and the stack is no deeper after any number of returns.
+fn leave_buy_phase(s: &mut State) {
+    let player = s.turn.player;
+    let mut decisions = 0;
+    for f in s.stack.as_mut_slice() {
+        let Frame::Engine(f) = f else { continue };
+        match f {
+            EngineFrame::Treasures(_) | EngineFrame::Buys(_) | EngineFrame::Night(_) | EngineFrame::Cleanup => {
+                *f = EngineFrame::ActionPhase(ActionPhase { player });
+                decisions += 1;
+            }
+            EngineFrame::PlayAll(_) | EngineFrame::SetPhase(_) => *f = EngineFrame::Idle,
+            _ => {}
+        }
+    }
+    assert_eq!(decisions, 1, "one frame of the Buy phase waits at the bottom of the stack");
 }
 
 fn step(st: Step) -> Frame {
@@ -2039,6 +2198,10 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
                 },
                 Live::HandDiscard => {
                     steps.push(step(Step::Discard { player: w.player, card: k, from: Loc::Hand(w.player) }));
+                    None
+                }
+                Live::TavernDiscard => {
+                    steps.push(step(Step::Discard { player: w.player, card: k, from: Loc::Tavern(w.player) }));
                     None
                 }
                 Live::Hand | Live::InPlay | Live::Moved | Live::Table | Live::Owned | Live::Held(_) => None,
@@ -2194,6 +2357,7 @@ fn start_turn(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
         coins: 0,
         potions: 0,
         bought: false,
+        gained: 0,
         cleanup_draw: 5,
         cheaper: 0,
         flags: 0,
@@ -2322,6 +2486,7 @@ fn pay(s: &mut State, cost: Cost) {
 fn buy_landscape(s: &mut State, steps: &mut Steps, player: Player, index: u8, chance: &mut dyn Chance) {
     let id = s.landscape_id(index);
     pay(s, info(id).cost.unwrap_or_default());
+    s.turn.flags |= Flag::LandscapeBought.bit();
     if Impl::of(id).is_some_and(|e| e.once_per_game() || e.once_per_turn()) {
         s.tokens[player.index()].events_used |= 1 << index;
     }
@@ -2336,12 +2501,12 @@ fn buy_landscape(s: &mut State, steps: &mut Steps, player: Player, index: u8, ch
     }
 }
 
-/// Turn-structure 10.2 to 10.5: hand and every in-play card that does not stay go to the
-/// discard pile at once, the next hand is drawn, the end-of-turn window opens, the turn ends.
+/// Turn-structure 10.2 to 10.5, once no card in play is heard or its player leaves the rest: hand and
+/// every in-play card that does not stay go to the discard pile at once, the next hand is drawn, the end-of-turn window opens, the turn ends.
 /// Of the in-play cards, those of a Reckless pile go to that pile (DomPlunder p.8). They are
 /// discarded and then returned; they move before the rest because nothing can act between the
 /// two, so that the top `Chance` draws is a card that is still in the discard pile.
-fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
+fn discard_rest(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     let p = s.turn.player;
     for tokens in &mut s.tokens {
         s.fate.boons_discard |= core::mem::take(&mut tokens.kept_boons);
@@ -2557,6 +2722,21 @@ fn moved_with_window(
     moved_with_window_of(s, steps, chance, p, m, (w, true, By::effect(p).put(place), 0))
 }
 
+/// One card of kind `card` goes from `p`'s play to the discard pile, alone, one that nothing keeps
+/// there, and what hears it acts (`When::LeavesPlay`). A card of a Reckless pile goes on to its pile
+/// after that, unless an effect took it.
+fn discard_from_play(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance, p: Player, card: Slot) -> Outcome {
+    if !s.zones.free_one(p, s.pending.hosts(), card) {
+        return Outcome::default();
+    }
+    let o = moved_with_window(s, steps, chance, p, Move::Discard(card, Loc::InPlay(p)), When::LeavesPlay);
+    if o.moved > 0 && s.traits_of(card).any(|t| t.return_from_play) {
+        steps.push(Frame::Engine(EngineFrame::Deliver { outcome: o, shown: true }));
+        steps.push(step(Step::ReturnDiscarded { player: p, card }));
+    }
+    o
+}
+
 /// Where `m` of `p`'s card puts it, for the window at `w`.
 fn put_by(s: &State, p: Player, m: Move, w: When) -> Spot {
     // `zones::trash_for`: a possessed player's own cards.
@@ -2596,6 +2776,12 @@ fn gain(
         GainTo::DeckTop => Spot::DeckTop,
     };
     let o = moved_with_window_of(s, steps, chance, gainer, gain(card, to), (When::Gain, own, by.put(place), 0));
+    if o.moved > 0 && s.in_buy_phase_of(gainer) {
+        s.turn.gained = s.turn.gained.saturating_add(1);
+        if s.types_of(card).has(Types::VICTORY) {
+            s.turn.flags |= Flag::VictoryGained.bit();
+        }
+    }
     if possessed {
         Outcome::default()
     } else {
@@ -2843,11 +3029,13 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             let used_landscapes = unheard.map_or(0, |l| 1 << l);
             moved_with_window_of(s, steps, chance, player, m, (When::Trash, true, by, used_landscapes))
         }
+        Step::Discard { player, card, from: Loc::InPlay(_) } => discard_from_play(s, steps, chance, player, card),
+        Step::ReturnDiscarded { player, card } => {
+            let o = apply(s, player, Move::TakeMoved(card, Loc::DiscardTop(player), Loc::Supply), chance);
+            steps.returned(o.moved);
+            o
+        }
         Step::Discard { player, card, from } => {
-            assert!(
-                !matches!(from, Loc::InPlay(_)) || s.traits_of(card).all(|t| !t.return_from_play),
-                "a card that returns to its pile when discarded from play, discarded outside Clean-up: return it here"
-            );
             moved_with_window(s, steps, chance, player, Move::Discard(card, from), When::Discard)
         }
         Step::Topdeck { player, card } => apply(s, player, Move::Topdeck(card), chance),
@@ -2971,6 +3159,18 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 TurnKind::Outpost => earned.outpost = true,
                 TurnKind::Possessed => earned.possessed = true,
                 TurnKind::Normal => {}
+            }
+            none
+        }
+        Step::ReturnToAction { player } => {
+            if s.in_buy_phase_of(player) {
+                let ends =
+                    |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(Window { when: When::BuyPhaseEnd, .. })));
+                // One end has one window, also when an effect of that window returns.
+                if !s.stack.as_slice().iter().any(ends) {
+                    open(s, steps, Window::new(When::BuyPhaseEnd, player, About::Nothing));
+                }
+                steps.push(Frame::Engine(EngineFrame::SetPhase(Phase::Action)));
             }
             none
         }

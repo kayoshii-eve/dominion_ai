@@ -2633,6 +2633,30 @@ impl Zones {
         }
     }
 
+    /// The cards of `p` that Clean-up takes out of play, by kind.
+    pub(in crate::kernel) fn leaving_cards(&self, p: Player, hosts: HostSet) -> Counts {
+        let mut c = self.play.settled[p.index()];
+        for ix in self.leaving(p, hosts).iter() {
+            c.add(self.play.cards[ix].card);
+        }
+        c
+    }
+
+    /// Settles, unless one is, a card of kind `card` that nothing keeps in `p`'s play, so that it is the
+    /// one `take` takes: of a pile whose order of play counts, the first played. `false` when there is
+    /// none: every copy in play stays there.
+    pub(in crate::kernel) fn free_one(&mut self, p: Player, hosts: HostSet, card: Slot) -> bool {
+        if self.play.settled[p.index()].get(card) > 0 {
+            return true;
+        }
+        let leaving = self.leaving(p, hosts);
+        let free = |&ix: &usize| leaving.contains(ix) && self.play.cards[ix].card == card;
+        let first_played = self.play.order.as_slice().iter().map(|&ix| usize::from(ix)).find(free);
+        let Some(ix) = first_played.or_else(|| leaving.iter().find(free)) else { return false };
+        self.settle(ix);
+        true
+    }
+
     /// The record's card stays in play as a count, without identity.
     fn settle(&mut self, ix: usize) {
         let c = self.play.cards[ix];

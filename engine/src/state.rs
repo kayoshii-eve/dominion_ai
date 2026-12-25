@@ -374,6 +374,24 @@ impl State {
         crate::setup::pile_types(self.id(self.pile_of(k)))
     }
 
+    /// Whether this is the Buy phase of `p`'s own turn, the playing of Treasures included.
+    pub(crate) fn in_buy_phase_of(&self, p: Player) -> bool {
+        p == self.turn.player && matches!(self.turn.phase, Phase::Treasure | Phase::Buy)
+    }
+
+    /// The coins the turn has left to spend.
+    pub(crate) fn coins(&self) -> u16 {
+        self.turn.coins
+    }
+
+    /// Cards the turn's player gained in the Buy phase in progress; in the window of its end, in the
+    /// one that ends (Merchant Guild, Exploration, Hermit). In a possessed turn the possessor gains,
+    /// and it stays 0.
+    #[allow(dead_code, reason = "for the card units that wait for it (Merchant Guild, Exploration, Hermit)")]
+    pub(crate) fn gained_in_buy_phase(&self) -> u8 {
+        self.turn.gained
+    }
+
     /// The player whose turn it is; of a possessed turn, the possessed player.
     pub(crate) fn turn_player(&self) -> Player {
         self.turn.player

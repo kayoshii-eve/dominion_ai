@@ -96,7 +96,7 @@ pub(crate) trait Behavior: Sized + 'static {
     const TRIGGERS: &'static [Trigger<Self>] = &[];
     /// Whether an event concerns the card's triggers in a zone; none: every event at their timing
     /// does (Royal Carriage: only an Action still in play). Read for a landscape too (Sewers: only
-    /// while its owner has a card in hand); not for `Live::Moved` and `Held`.
+    /// while its owner has a card in hand), and for the moved card's own (Treasury); not for `Held`.
     const WANTS: Option<WantsFn> = None;
     /// Kinds this card brings into the game beside its own pile, in the one place setup reads
     /// (B9): an Heirloom that replaces a starting Copper, or a non-Supply pile it gains from.
@@ -159,8 +159,8 @@ pub(crate) struct TraitRule {
     pub(crate) follow: u8,
     /// Coins taken off the cost, never below 0 (Cheap: 1, DomPlunder p.7).
     pub(crate) cheaper: u8,
-    /// Discarded from play, it goes back to its pile (Reckless, DomPlunder p.8): at Clean-up, the
-    /// only discard from play the engine's cards make.
+    /// Discarded from play, it goes back to its pile (Reckless, DomPlunder p.8), after what hears the
+    /// discard and unless that took it.
     pub(crate) return_from_play: bool,
 }
 
@@ -220,7 +220,7 @@ pub(crate) enum Live {
     /// In hand. Choosing it discards it, before its hook's steps (Beggar, Market Square), so each
     /// copy can be chosen in one window.
     HandDiscard,
-    /// The card the window's move moved: gained or trashed itself, and wherever it is by the time
+    /// The card the window's move moved: gained, trashed or discarded itself, and wherever it is by the time
     /// it acts. The window's player is the one it acts for: who gained it, or was told to trash
     /// it.
     Moved,
@@ -228,9 +228,14 @@ pub(crate) enum Live {
         dead_code,
         reason = "no card declares a trigger that is live while it is in play yet; a later card unit will"
     )]
+    /// In play, whether it would stay there or not. Its hook takes a copy out of play, so each copy
+    /// can be chosen in one window (`When::CleanupStart`: Walled Village, Alchemist).
     InPlay,
     /// On the Tavern mat. Choosing it calls the card into play first (`turn::fire`).
     Tavern,
+    /// On the Tavern mat. Choosing it discards it from there, which is no call, before its hook's
+    /// steps, so each copy can be chosen in one window (Wine Merchant).
+    TavernDiscard,
     /// Landscapes in the game, for both players (Tomb; an Ally, whose `WANTS` asks for a Favor to
     /// spend, and a Prophecy, whose `WANTS` asks whether it has come true, when those run).
     Table,
@@ -245,7 +250,7 @@ impl Live {
     /// The card is still in the place that offers it once its trigger was chosen, so a window marks
     /// its kind used (`Window::used`). From every other place of a player's cards it leaves first.
     pub(crate) fn stays(self) -> bool {
-        matches!(self, Live::Hand | Live::InPlay)
+        matches!(self, Live::Hand)
     }
 }
 
@@ -1102,6 +1107,13 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::ExtraTurn { player: p, kind })
     }
 
+    /// Back to the Action phase if this is the Buy phase of `p`'s own turn, which ends first with what
+    /// acts then; nothing otherwise. What is left of the plan runs in the Action phase. The Buy phase
+    /// comes again after it, from its start.
+    pub(crate) fn return_to_action(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::ReturnToAction { player: p })
+    }
+
     pub(crate) fn set_flag(&mut self, f: Flag) -> Did<'_, 'a, C> {
         self.step(Step::SetFlag(f))
     }
@@ -1220,6 +1232,24 @@ impl<'a, C> Plan<'a, C> {
     // first .. does this instead of what it says", `instead_for_others`. "The next time you ..",
     // in this turn or a later one, `next_time`; "at the start of each of your turns for the rest
     // of the game", `each_turn`. The condition on the event is the frame's `Later::wants`.
+    //
+    // At the borders of the phases, for the cards still to come (`turn::When`):
+    // - the Buy phase ends, `When::BuyPhaseEnd`, once for each end of the turn. Merchant Guild:
+    //   `each_time` there, `State::gained_in_buy_phase` Coffers. Hermit: `each_time`, and its own card
+    //   goes back if that number is 0. Exploration, Pageant: a trigger that is `Live::Owned`, twice in
+    //   a turn with two ends (Q-0200);
+    // - back to the Action phase, `return_to_action`: Cavalry in its own trigger of the gain; Launch
+    //   and Continue from `BUY`, Continue before it plays its card, which it so plays in that phase;
+    // - a card leaves play, `When::LeavesPlay`. The card's own trigger, `Live::Moved` with `take_moved`:
+    //   Merchant Camp, Tent (optional), Capital (not optional: its player may not leave it unnamed).
+    //   Horn: `Live::Held`, optional; `WANTS` is not asked for one held, so its unit adds that. Way of
+    //   the Frog, Scheme, Herbalist: an effect of this turn, which the window takes as one that must
+    //   act. Scheme and Herbalist may decline and then wait for a later card (Q-0070): the verb that
+    //   unit G builds for gains serves if it takes the timing as `each_time` does, and `heard_leaving`
+    //   then reads from the entry that it is optional;
+    // - Clean-up starts, `When::CleanupStart`: Alchemist and Walled Village are `Live::InPlay` with a
+    //   `WANTS`; Improve registers `this_turn`; Friendly is a Trait and Encampment waits set aside,
+    //   neither of which this window lists yet.
     //
     // An Attack registers from its `Victim::hit`, so that a player it does not affect is not
     // heard; the hook runs after `PLAY`, where `Hook::lasts` says whether what lasts past the turn
@@ -1453,7 +1483,7 @@ pub(crate) fn pick_answer<C, P: Selects<C>>(
 
 /// Whether `Kingdom::stack_bound` counts the marks a window at `when` keeps below it.
 fn marks_counted(when: When) -> bool {
-    matches!(when, When::Gain | When::Trash | When::Discard)
+    matches!(when, When::Gain | When::Trash | When::Discard | When::BuyPhaseEnd | When::LeavesPlay)
 }
 
 /// A pause struct listed as `each`: setup counts it against `state::EACH_TIME_CAP`.
