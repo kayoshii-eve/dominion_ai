@@ -1,0 +1,280 @@
+"""One-player learning with practice: half of the games are taken up in the middle, with a deck drawn at
+random, so that cards are played before the policy would buy them. The goal stays four Provinces.
+
+Credit runs on two clocks, after AlphaDefect (arXiv 2611.31076, section 2.3). A decision that changes the
+deck (buying, and what a card trashes or gains) is judged along such decisions alone: the first purchase
+is some fifteen steps from the end, not a hundred. A decision of play is judged up to the next of those.
+The two kinds are standardised apart, and the first kept more open by its entropy.
+
+``Net`` is the Transformer of ``net`` with two additions: sums over the deck, the hand and the cards still
+to be drawn of everything ``effects`` says a card does, and scores read by a small network from the card's
+row and the scene together. No card is named.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+import numpy as np
+import torch
+from torch import nn
+
+from dominion import card_name, layout
+from dominion.selfplay import effects
+from dominion.selfplay.kingdoms import BASE, Kingdom, _ten
+from dominion.selfplay.net import EntityTransformer, NetConfig, Output
+from dominion.selfplay.solo import _BUY, CAP, FIRST_GAME, Ended, Games, Spec, Start, held_out
+from dominion.selfplay.solo_learn import MIDDLE, SPREAD, answer, drawn, widened
+from dominion.selfplay.tokens import CARD_NUMBERS, FIRST_CARD, Tokens, tokenize
+
+_DEEP = [i for i, c in enumerate(effects.COLUMNS) if c in ("trash_hand", "trash_top", "gain_cost")]
+_CHANGES = np.array([bool(row[_DEEP].any()) for row in np.nan_to_num(effects._TABLE)])
+_AT = {n: CARD_NUMBERS.index(f"me_{n}") for n in ("hand", "deck", "discard", "in_play", "aside")}
+
+
+class Net(EntityTransformer):
+    def __init__(self, config: NetConfig):
+        table = effects.table()
+        super().__init__(config, table)
+        w = config.width
+        self.sums = nn.Linear(3 * (table.shape[1] + 1), w)
+        self.card_mlp = nn.Sequential(nn.Linear(2 * w, w), nn.GELU(), nn.Linear(w, 1))
+        self.mode_mlp = nn.Sequential(nn.Linear(w, w), nn.GELU(), nn.Linear(w, FIRST_CARD))
+        for mlp in (self.card_mlp, self.mode_mlp):
+            nn.init.zeros_(mlp[-1].weight)
+            nn.init.zeros_(mlp[-1].bias)
+
+    def forward(self, t: Tokens) -> Output:
+        n = t.card_numbers
+        hand, drawable = n[..., _AT["hand"]], n[..., _AT["deck"]]
+        owned = sum(n[..., i] for i in _AT.values())
+        does = self.card_table[t.card]
+        parts = []
+        for count in (owned, hand, drawable):
+            parts += [torch.einsum("nk,nkd->nd", count, does), count.sum(1, keepdim=True)]
+        scene = self.scene_numbers(t.scene_numbers) + self.phase(t.phase) + self.step(t.step) + self.given(t.given)
+        scene = scene + self.sums(torch.cat(parts, 1))
+        x = torch.cat([scene[:, None], self.card_vectors(t.card) + self.card_numbers(n)], 1)
+        seen = nn.functional.pad(t.card != self.card.num_embeddings - 1, (1, 0), value=True)
+        for block in self.blocks:
+            x = block(x, seen)
+        x = self.norm(x)
+        rows = x[:, 1:]
+        cards = self.card_mlp(torch.cat([rows, x[:, :1].expand_as(rows)], -1)).squeeze(-1)
+        scores = torch.cat([self.mode_mlp(x[:, 0]), cards], 1)
+        policy = scores.gather(1, t.read).masked_fill(t.action < 0, -torch.inf).log_softmax(-1)
+        return Output(policy, self.win(x[:, 0]).squeeze(-1))
+
+
+def middle(rng: np.random.Generator, kingdom: Kingdom, turn: int) -> Start:
+    """A deck of about a card a turn: Silver and Gold and one to six of the ten kinds, each as likely, in
+    random shares; in half the decks some starting cards are trashed; later ones hold up to three Provinces."""
+    deck, gone = {"Copper": 7, "Estate": 3}, {}
+    if rng.random() < 0.5:
+        share = rng.random()
+        for c in list(deck):
+            if n := int(rng.binomial(deck[c], share)):
+                gone[c], deck[c] = n, deck[c] - n
+    kinds = [str(c) for c in rng.choice(kingdom, int(rng.integers(1, 7)), replace=False)] + ["Silver", "Gold"]
+    many = int(rng.integers(max(1, turn - 2), turn + 5))
+    for c, n in zip(kinds, rng.multinomial(many, rng.dirichlet(np.ones(len(kinds))))):
+        deck[c] = deck.get(c, 0) + min(int(n), 8 if c == "Gardens" else 10)
+    if turn >= 8 and (p := int(rng.integers(0, 4))):
+        deck["Province"] = p
+    return Start(turn, tuple((c, n) for c, n in deck.items() if n), tuple(gone.items()))
+
+
+def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6) -> Iterator[Spec]:
+    """Training games without end; ``progress[0]`` is the decisions learnt. At first all are practice from
+    late turns; by ``ramp`` half are whole games and practice begins anywhere from turn 2."""
+    kept = {*held_out(), FIRST_GAME}
+    while True:
+        kingdom = _ten(rng, BASE)
+        if kingdom in kept:
+            continue
+        x = min(1.0, progress[0] / ramp)
+        start = middle(rng, kingdom, int(rng.integers(round(9 - 7 * x), 15))) if rng.random() < 1 - 0.5 * x else None
+        yield Spec(kingdom, int(rng.integers(1 << 62)), None, 0, start)
+
+
+@dataclass(frozen=True)
+class Settings:
+    rows: int = 512
+    decisions: int = 32_768
+    epochs: int = 2
+    minibatch: int = 2048
+    trace: float = 0.95
+    clip: float = 0.2
+    entropy_play: float = 0.01
+    entropy_deck: float = 0.03
+    value: float = 0.5
+    rate: float = 3e-4
+    warmup: int = 300
+    decay: float = 0.01
+    norm: float = 1.0
+    drift: float = 0.03
+    average: float = 0.995  # of the weights, by step, for evaluation
+
+
+def changes_deck(obs: np.ndarray) -> np.ndarray:
+    kind, asker = layout.get(obs, "asker_kind"), layout.get(obs, "asker")
+    return np.where(kind == 1, _CHANGES[np.clip(asker, 0, len(_CHANGES) - 1)], (kind == 0) & (asker == _BUY))
+
+
+def two_clocks(value: np.ndarray, deep: np.ndarray, end: float, trace: float) -> tuple[np.ndarray, np.ndarray]:
+    """Advantages and value targets of one game's decisions in order; ``end`` is its result, or the value
+    of the decision that follows this piece."""
+    n = len(value)
+    gain, d_deep, v_deep, d_play, after = np.empty(n), 0.0, end, 0.0, end
+    for i in range(n - 1, -1, -1):
+        if deep[i]:
+            d_deep = v_deep - value[i] + trace * d_deep
+            gain[i], v_deep, d_play = d_deep, value[i], 0.0
+        else:
+            d_play = after - value[i] + trace * d_play
+            gain[i] = d_play
+        after = value[i]
+    return gain, gain + value
+
+
+class Collector:
+    def __init__(self, games: Games, net: Net, settings: Settings, rng: np.random.Generator):
+        self.games, self.net, self.s, self.rng = games, net, settings, rng
+        self.held: list[list] = [[] for _ in range(games.n)]
+
+    def collect(self, wait=lambda: None) -> tuple[dict, list[Ended]]:
+        ended, chains, count, g = [], [], 0, self.games
+        while count < self.s.decisions:
+            wait()
+            rows, actions = g.rows, np.zeros(0, np.int64)
+            if len(rows):
+                obs, mask = g.obs, g.mask
+                t = tokenize(obs, mask)
+                p, value = answer(self.net, t)
+                column, deep, many = drawn(p, self.rng), changes_deck(obs), mask.sum(1) > 1
+                for j, i in enumerate(rows):
+                    if many[j]:
+                        self.held[i].append((tuple(x[j] for x in t), int(column[j]), float(p[j, column[j]]), float(value[j]), bool(deep[j])))
+                count += int(many.sum())
+                actions = t.action[np.arange(len(rows)), column]
+            for i, e in g.step(actions):
+                ended.append(e)
+                if self.held[i]:
+                    chains.append((self.held[i], e.result))
+                self.held[i] = []
+        for i, c in enumerate(self.held):
+            if len(c) > 1:
+                chains.append((c[:-1], c[-1][3]))
+                self.held[i] = c[-1:]
+        gain, target = [], []
+        for c, end in chains:
+            a, b = two_clocks(np.array([d[3] for d in c]), np.array([d[4] for d in c]), end, self.s.trace)
+            gain.append(a)
+            target.append(b)
+        taken = [d for c, _ in chains for d in c]
+        fields = []
+        for f, name in enumerate(Tokens._fields):
+            col = [d[0][f] for d in taken]
+            if name in ("action", "read"):
+                wide = np.full((len(col), max(map(len, col))), -1 if name == "action" else 0, np.int64)
+                for row, x in zip(wide, col):
+                    row[: len(x)] = x
+                col = wide
+            fields.append(np.asarray(col))
+        return {
+            "tokens": Tokens(*fields), "column": np.array([d[1] for d in taken]), "deep": np.array([d[4] for d in taken]),
+            "before": np.log(np.maximum([d[2] for d in taken], 1e-30)).astype(np.float32),
+            "value": np.array([d[3] for d in taken], np.float32),
+            "gain": np.concatenate(gain).astype(np.float32), "target": np.concatenate(target).astype(np.float32),
+        }, ended  # fmt: skip
+
+
+class Learner:
+    def __init__(self, net: Net, settings: Settings):
+        self.net, self.s, self.steps = net, settings, 0
+        self.device = next(net.parameters()).device
+        self.optimizer = torch.optim.AdamW(net.parameters(), settings.rate, weight_decay=settings.decay)
+        self.mean = {k: v.detach().clone() for k, v in net.state_dict().items()}
+
+    def learn(self, data: dict) -> dict:
+        s, n, deep = self.s, len(data["column"]), data["deep"]
+        normal = data["gain"].copy()
+        for part in (deep, ~deep):
+            if part.any():
+                normal[part] = (normal[part] - normal[part].mean()) / max(float(normal[part].std()), 0.1)
+        put = lambda x: torch.from_numpy(x).to(self.device)  # noqa: E731
+        tokens = Tokens(*map(put, widened(data["tokens"])))
+        gain, column, before = put(normal), put(data["column"]), put(data["before"])
+        open_ = put(np.where(deep, s.entropy_deck, s.entropy_play).astype(np.float32))
+        target, size, rows, epochs = put((data["target"] - np.float32(MIDDLE)) / np.float32(SPREAD)), min(s.minibatch, n), [], 0
+        for _ in range(s.epochs):
+            order, first = torch.randperm(n, device=self.device), len(rows)
+            for at in range(0, n - size + 1, size):
+                part = order[at : at + size]
+                out = self.net(Tokens(*(x[part] for x in tokens)))
+                moved = out.policy.gather(1, column[part, None])[:, 0] - before[part]
+                ratio, g = moved.exp(), gain[part]
+                policy = -torch.minimum(ratio * g, ratio.clamp(1 - s.clip, 1 + s.clip) * g).mean()
+                value = nn.functional.smooth_l1_loss(out.win, target[part])
+                entropy = -(out.policy.exp() * out.policy.masked_fill(out.policy == -torch.inf, 0)).sum(1)
+                self.optimizer.zero_grad()
+                (policy + s.value * value - (open_[part] * entropy).mean()).backward()
+                norm = nn.utils.clip_grad_norm_(self.net.parameters(), s.norm)
+                self.steps += 1
+                for group in self.optimizer.param_groups:
+                    group["lr"] = s.rate * min(1.0, self.steps / s.warmup)
+                self.optimizer.step()
+                with torch.no_grad():
+                    keep = min(s.average, self.steps / (self.steps + 10))
+                    now = self.net.state_dict()
+                    for k, v in self.mean.items():
+                        v.lerp_(now[k], 1 - keep) if v.is_floating_point() else v.copy_(now[k])
+                    rows.append(torch.stack([policy, value, entropy.mean(), (ratio - 1 - moved).mean(), norm]))
+            epochs += 1
+            if float(torch.stack(rows[first:])[:, 3].mean()) > s.drift:
+                break
+        said = torch.stack(rows).float().cpu().numpy().mean(0).tolist()
+        if self.device.type == "mps":
+            torch.mps.empty_cache()
+        left = np.var(data["target"] - data["value"]) / max(float(np.var(data["target"])), 1e-8)
+        return {**dict(zip(("policy", "value", "entropy", "kl", "grad_norm"), said)), "explained": float(1 - left),
+                "epochs": epochs, "learned": n, "deep": float(deep.mean())}  # fmt: skip
+
+
+# The exam of using cards: decks nobody chose, and no card singled out.
+
+ACTIONS = tuple(c for c in BASE if c != "Gardens")
+
+
+def exam_decks(each: int = 24) -> dict[str, list[Spec]]:
+    """For every Action of the base set ``each`` random midgame decks that hold two copies of it."""
+    out = {}
+    for a, name in enumerate(ACTIONS):
+        rng, specs = np.random.default_rng([2026, a]), []
+        for i in range(each):
+            others = [c for c in BASE if c != name]
+            kingdom = tuple(sorted([name, *map(str, rng.choice(others, 9, replace=False))]))
+            s = middle(rng, kingdom, int(rng.integers(4, 9)))
+            deck = {**dict(s.deck), name: 2}
+            specs.append(Spec(kingdom, 9_000_000 + 1000 * a + i, None, 0, Start(s.turn, tuple(deck.items()), s.trash)))
+        out[name] = specs
+    return out
+
+
+def without(policy, name: str):
+    """The same policy that may not play ``name``."""
+    from dominion import card_number
+
+    at, action = FIRST_CARD + card_number(name), layout.PHASES.index("action")
+
+    def played(obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
+        mask = mask.copy()
+        turn = (layout.get(obs, "asker_kind") == 0) & (layout.get(obs, "asker") == action)
+        mask[turn, at] = False
+        return policy(obs, mask)
+
+    return played
+
+
+__all__ = ["CAP", "Net", "card_name"]

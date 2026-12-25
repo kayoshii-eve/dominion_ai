@@ -1,0 +1,113 @@
+"""Trains one-player games with practice from midgame decks (``dominion.selfplay.solo_practice``).
+
+    python examples/train_practice.py --out DIR [--width 256 --layers 5 --hours 4]
+    python examples/train_practice.py --exam WEIGHTS.pt --old WIDTH LAYERS     (a network of ``net``)
+"""
+
+import argparse
+import collections
+import copy
+import json
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from train_solo import Pause, append, evaluation, save
+
+from dominion.selfplay import effects
+from dominion.selfplay.net import EntityTransformer, NetConfig
+from dominion.selfplay.solo import Games, evaluate, summary
+from dominion.selfplay.solo_learn import policy_of
+from dominion.selfplay.solo_practice import Collector, Learner, Net, Settings, exam_decks, source, without
+
+
+def exam(net, each: int = 32, wait=lambda: None) -> dict:
+    """Of every Action: the turns that playing it saves in random decks that hold two of it."""
+    policy, cards, turns = policy_of(net), {}, []
+    for name, specs in exam_decks(each).items():
+        may, may_not = evaluate(policy, specs, wait=wait), evaluate(without(policy, name), specs, wait=wait)
+        gap = np.array([b.turns - a.turns for a, b in zip(may, may_not)])
+        cards[name] = [round(float(gap.mean()), 2), round(float(gap.std(ddof=1) / each**0.5), 2)]
+        turns += [e.turns for e in may]
+    helped = [c for c, (m, se) in cards.items() if m > 2 * se and m > 0]
+    return {"turns": float(np.mean(turns)), "helped": len(helped), "saved": float(np.mean([m for m, _ in cards.values()])), "cards": cards}
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--out", type=Path)
+    p.add_argument("--exam", type=Path)
+    p.add_argument("--old", type=int, nargs=2)
+    p.add_argument("--width", type=int, default=256)
+    p.add_argument("--layers", type=int, default=5)
+    p.add_argument("--hours", type=float, default=4.0)
+    p.add_argument("--eval-every", type=int, default=2_000_000)
+    p.add_argument("--pause", default="")
+    p.add_argument("--battery", type=Path)
+    a = p.parse_args()
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    if a.exam:
+        config = NetConfig(*(a.old or (a.width, a.layers)), facts=True)
+        net = (EntityTransformer(config, effects.table()) if a.old else Net(config)).to(device)
+        net.load_state_dict(torch.load(a.exam, weights_only=True, map_location=device)["net"])
+        print(json.dumps(exam(net)))
+        return
+    out = a.out
+    out.mkdir(parents=True, exist_ok=True)
+    torch.manual_seed(1)
+    net = Net(NetConfig(a.width, a.layers, facts=True)).to(device)
+    learner, state = Learner(net, Settings()), {"update": 0, "decisions": 0, "games": 0, "begun": time.time(), "resumed": 0, "at": 0}
+    if (out / "last.pt").exists():
+        d = torch.load(out / "last.pt", weights_only=True, map_location=device)
+        net.load_state_dict(d["net_now"])
+        learner.optimizer.load_state_dict(d["optimizer"])
+        learner.mean, learner.steps, state = d["net"], d["steps"], json.loads(d["state"])
+        state["resumed"] += 1
+
+    def say(text: str) -> None:
+        (out / "status.txt").write_text(f"{time.strftime('%m-%d %H:%M')} {text}\n")
+
+    wait, progress = Pause(a.pause, a.battery, say), [float(state["decisions"])]
+    rng = np.random.default_rng([5, state["resumed"]])
+    collector = Collector(Games(source(rng, progress), Settings().rows), net, Settings(), np.random.default_rng([6, state["resumed"]]))
+    whole, practice, averaged = collections.deque(maxlen=200), collections.deque(maxlen=200), copy.deepcopy(net)
+
+    def judged() -> None:
+        averaged.load_state_dict(learner.mean)
+        said, use = evaluation(averaged, wait), exam(averaged, wait=wait)
+        append(out / "evals.jsonl", {**state, "hours": round((time.time() - state["begun"]) / 3600, 3), "exam": use, **said})
+        state["at"] = state["decisions"]
+        save(out / "last.pt", {"net": learner.mean, "net_now": net.state_dict(), "optimizer": learner.optimizer.state_dict(),
+                               "steps": learner.steps, "state": json.dumps(state)})  # fmt: skip
+
+    why = ""
+    while not why:
+        t0 = time.time()
+        data, ended = collector.collect(wait)
+        t1 = time.time()
+        said = learner.learn(data)
+        state["update"] += 1
+        state["decisions"] += said["learned"]
+        state["games"] += len(ended)
+        progress[0] = state["decisions"]
+        for e in ended:
+            (practice if e.spec.start else whole).append(e)
+        lines = {k: {x: round(y, 3) for x, y in summary(list(v)).items()} for k, v in (("whole", whole), ("practice", practice)) if v}
+        append(out / "updates.jsonl", {**state, "collect_s": round(t1 - t0, 1), "learn_s": round(time.time() - t1, 1), **said, **lines})
+        w = lines.get("whole", {})
+        say(f"update {state['update']} games {state['games']} decisions {state['decisions'] / 1e6:.1f}M | whole games {w.get('turns')} turns"
+            f" reached {w.get('reached')} actions/turn {w.get('actions_per_turn')} trashed {w.get('trashed')} | practice reached"
+            f" {lines.get('practice', {}).get('reached')} | entropy {said['entropy']:.2f} kl {said['kl']:.4f} explained {said['explained']:.2f}")  # fmt: skip
+        if not all(math.isfinite(v) for v in said.values()):
+            why = "a loss is not finite"
+        elif time.time() - state["begun"] > a.hours * 3600:
+            why = "time"
+        if why or state["decisions"] - state["at"] >= a.eval_every:
+            judged()
+    (out / "done.json").write_text(json.dumps({"why": why, **state}))
+
+
+if __name__ == "__main__":
+    main()

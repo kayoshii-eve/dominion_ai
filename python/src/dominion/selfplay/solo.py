@@ -20,7 +20,7 @@ action loses its chance. Everything else, the play of the hand above all, is the
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import numpy as np
@@ -106,6 +106,19 @@ class Plan:
 
 
 @dataclass(frozen=True)
+class Start:
+    """A game taken up at the learner's own turn ``turn`` with the cards of ``deck``; ``trash`` is in the trash."""
+
+    turn: int
+    deck: tuple[tuple[str, int], ...]
+    trash: tuple[tuple[str, int], ...] = ()
+
+    @property
+    def provinces(self) -> int:
+        return dict(self.deck).get("Province", 0)
+
+
+@dataclass(frozen=True)
 class Spec:
     """One game to play. ``tag`` is the caller's."""
 
@@ -113,6 +126,7 @@ class Spec:
     seed: int
     plan: Plan | None = None
     tag: int = 0
+    start: Start | None = None
 
 
 @dataclass(frozen=True)
@@ -160,6 +174,7 @@ class Games:
         self.supply0 = np.zeros((rows, KINDS), np.int64)
         self.plays = np.zeros((rows, KINDS), np.int64)
         self.now = np.zeros((rows, KINDS), np.int64)
+        self.had = np.zeros(rows, np.int64)  # Provinces owned at the start
         self._deal(np.arange(rows))
         self._look()
 
@@ -170,7 +185,13 @@ class Games:
         for i in rows:
             self.spec[i] = next(self.specs, None)
             spec = self.spec[i] or Spec(FIRST_GAME, 0)
-            games.append(Game(list(spec.kingdom), spec.seed))
+            if (s := spec.start) is None:
+                games.append(Game(list(spec.kingdom), spec.seed))
+            else:
+                idle = [("Copper", 7), ("Estate", 3)]
+                decks = (list(s.deck), idle)
+                games.append(Game.later(list(spec.kingdom), spec.seed, 2 * s.turn - 1, decks, list(s.trash)))
+            self.had[i] = spec.start.provinces if spec.start else 0
             seeds.append(spec.seed + 1)
         self.env.place(rows, games, np.array(seeds, np.uint64), self.batch)
         self.supply0[rows] = _piles(self.batch.obs[rows])[:, 0]
@@ -212,7 +233,7 @@ class Games:
         mine = ~done & (player1 == 0)
         self.now[mine] = np.maximum(self.now[mine], get(batch.obs, "turn_played")[mine])
 
-        provinces = ((self.supply0 - piles[:, 0]) * (cards == _PROVINCE)).sum(1)
+        provinces = self.had + ((self.supply0 - piles[:, 0]) * (cards == _PROVINCE)).sum(1)
         late = ~done & mine & (own_turn_of(number1, 0) > CAP)
         over = np.flatnonzero(self.live & (done | late | (provinces >= GOAL)))
         ended = [(int(i), self._end(i, cards[i], owned[i], piles[i], int(provinces[i]), int(turn[i]))) for i in over]
@@ -266,7 +287,7 @@ Policy = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
 def evaluate(policy: Policy, specs: list[Spec], rows: int = 256, wait: Callable[[], None] = lambda: None) -> list[Ended]:
     """Every game of ``specs`` to its end, in their order. ``policy(obs, mask) -> actions``."""
-    tagged = [Spec(s.kingdom, s.seed, s.plan, i) for i, s in enumerate(specs)]
+    tagged = [replace(s, tag=i) for i, s in enumerate(specs)]
     games, out = Games(iter(tagged), min(rows, len(tagged))), {}
     while len(out) < len(tagged):
         wait()
