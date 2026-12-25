@@ -14,8 +14,15 @@ toml = "1"
 
 # The tests are optimised: unoptimised, the long ones made the test run several times longer
 # than building it optimised. Debug assertions and overflow checks stay on, as in `dev`.
+#
+# Without `lto = "off"` every build repeats the ThinLTO between all codegen units, which is most
+# of the time of a build after a small change. It makes the tests about a third cheaper to run, so
+# the one run of all of them in CI asks for it (ci/checks/30-engine.sh). A panic names its file and
+# line without debug info; for lines in a backtrace set CARGO_PROFILE_TEST_DEBUG=line-tables-only.
 [profile.test]
 opt-level = 1
+lto = "off"
+debug = 0
 
 # Standalone: not a member of any other workspace in the repository.
 [workspace]

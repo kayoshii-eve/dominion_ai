@@ -9,7 +9,9 @@ cd "$(dirname "$0")/../../engine"
 
 cargo fmt --check
 RUSTFLAGS="-D warnings" cargo check --locked --all-targets
-cargo test --locked -- --nocapture
+# All tests run here, once: ThinLTO within the crate (`false` means that) saves more of their time
+# than it adds to the build.
+CARGO_PROFILE_TEST_LTO=false cargo test --locked -- --nocapture
 
 # The frozen line of ids.txt lives in the file it protects, so a branch can re-pin a
 # renumbering with --freeze. main's copy is the one a branch cannot edit: every numbered line

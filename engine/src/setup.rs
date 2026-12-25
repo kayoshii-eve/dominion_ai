@@ -6,7 +6,7 @@ use crate::card::{Companion, Live, TraitRule};
 use crate::cards::Impl;
 use crate::chance::{Chance, FateDeck, Rng};
 use crate::frame::Frame;
-use crate::ids::{id, info, Boon, CardId, Class, Hex, Player, StateCard, Types, BOONS, HEXES};
+use crate::ids::{id, info, Boon, CardId, Class, Hex, Player, StateCard, Types, BOONS, CARD_COUNT, HEXES};
 use crate::state::{
     FateDecks, Inline, KindTable, Landscapes, Pending, Rules, State, Tokens, EACH_TIME_CAP, GROUPS_CAP, MAX_KINDS,
     PENDING_CAP, STACK_CAP,
@@ -117,7 +117,7 @@ struct Runs {
     fires: usize,
     /// The most cards one step of it trashes (0 when it trashes none, `HAND` for the whole hand).
     /// Each trashed card has a window of its own, open at once when something listens
-    /// (`Kingdom::trash_bound`). Every
+    /// (`Kingdom::trash_bounds`). Every
     /// kind here trashes in a continuation (`cont`) or at the start of a turn (`starts`); one
     /// whose `PLAY` hook writes the trash needs the term in `stack_bound_of`'s `running` too.
     trashes: usize,
@@ -347,7 +347,7 @@ const RUNS: [Runs; 388] = [
     row(id::POOKA, 1, 2, 0).trashes(1),
     // Pooka's Heirloom: the coins, then the gain and its window.
     row(id::CURSED_GOLD, 2, 0, 0),
-    // A Landmark: its trigger writes the token (1) in each trash window (`Kingdom::trash_bound`).
+    // A Landmark: its trigger writes the token (1) in each trash window (`Kingdom::trash_bounds`).
     row(id::TOMB, 0, 0, 0).on_trash(1),
     // Landmarks that only score: no hook.
     row(id::BANDIT_FORT, 0, 0, 0),
@@ -966,8 +966,24 @@ fn runs(c: CardId) -> Option<&'static Runs> {
     find(&RUNS, c)
 }
 
+/// The place of each card's row in `RUNS`, or one past its end.
+static PLACE: [u16; CARD_COUNT] = {
+    let mut place = [RUNS.len() as u16; CARD_COUNT];
+    let mut i = 0;
+    while i < RUNS.len() {
+        let card = RUNS[i].card.0 as usize;
+        assert!(place[card] as usize == RUNS.len(), "a card has two rows");
+        place[card] = i as u16;
+        i += 1;
+    }
+    place
+};
+
+/// The row of `c`. The bounds of one kingdom ask for a row many hundred times, so `RUNS`, or a copy
+/// of it, is read where the row must be; only a table without the row there is searched.
 fn find(table: &[Runs], c: CardId) -> Option<&Runs> {
-    table.iter().find(|r| r.card == c)
+    let there = table.get(usize::from(PLACE[c.0 as usize])).filter(|r| r.card == c);
+    there.or_else(|| table.iter().find(|r| r.card == c))
 }
 
 /// The base piles of a two-player game, always in the Supply, and their sizes: every Copper,
@@ -1136,7 +1152,7 @@ fn beside_size(c: CardId) -> u8 {
 ///   waits. A bulk move pushes no window in a kingdom where nothing listens at its timing
 ///   (`turn::listens`), which holds for every base-set kind;
 /// - a continuation keeps at most `cont` frames above `Resolved`;
-/// - `trash`: when something listens to trashes (Tomb), the frames `Kingdom::trash_bound` adds
+/// - `trash`: when something listens to trashes (Tomb), the frames `Kingdom::trash_bounds` adds
 ///   where a card is trashed: over a continuation, or over a `starts` effect (Ratcatcher);
 /// - `gain`: the frames a gained card's own trigger keeps over its gain window
 ///   (`Kingdom::gain_bound`), wherever a play or a `starts` effect gains; `trash` holds its own;
@@ -1721,18 +1737,22 @@ impl Kingdom {
     /// once after the first, which `cont` and `starts` count, and the frames of the deepest
     /// trigger over the first window again. A card one of them gains fires its own trigger over
     /// that (`gain_bound`). 0 when nothing listens to trashes.
-    fn trash_bound(&self, table: &[Runs], r: &Runs) -> usize {
-        self.trash_bound_over(table, r, self.trash_windows(self.mouse_plays()))
+    ///
+    /// The bound of any row of `table`: what does not depend on the row is worked out once.
+    fn trash_bounds(&self, table: &[Runs]) -> impl Fn(&Runs) -> usize {
+        self.trash_bounds_over(table, self.trash_windows(self.mouse_plays()))
     }
 
-    /// `trash_bound`, with at most `windows` windows for one trash.
-    fn trash_bound_over(&self, table: &[Runs], r: &Runs, windows: usize) -> usize {
+    /// `trash_bounds`, with at most `windows` windows for one trash.
+    fn trash_bounds_over(&self, table: &[Runs], windows: usize) -> impl Fn(&Runs) -> usize {
         let (fires, window) = self.trash_fires(table);
-        if fires == 0 || r.trashes == 0 {
-            return 0;
+        let over = if fires == 0 { 0 } else { self.gain_bound(table).max(self.sewers_bound(table)) };
+        move |r| {
+            if fires == 0 || r.trashes == 0 {
+                return 0;
+            }
+            (r.trashes.min(windows) - 1) * window + fires + over
         }
-        let again = self.sewers_bound(table);
-        (r.trashes.min(windows) - 1) * window + fires + self.gain_bound(table).max(again)
     }
 
     /// The frames of the deepest trigger over one trash window with those of the listeners that act
@@ -2207,7 +2227,7 @@ impl Kingdom {
         let rows = || cards.iter().filter_map(|&c| find(table, c));
         let landscapes = || self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
         let fires = rows().chain(landscapes()).map(|r| r.fires).max().unwrap_or(0);
-        let trash = |r: &Runs| self.trash_bound(table, r);
+        let trash = self.trash_bounds(table);
         let gain = self.gain_bound(table);
         let starts =
             rows().chain(landscapes()).filter(|r| r.starts > 0).map(|r| r.starts + trash(r)).max().unwrap_or(0);
@@ -2257,7 +2277,7 @@ impl Kingdom {
         let trashes = actions + if self.has_inheritance() { ESTATES } else { 0 };
         // No chain is counted here, so every copy has its window.
         let sea_trade = row(id::SEA_TRADE, 0, 0, 0).trashes(trashes);
-        1 + self.trash_bound_over(table, &sea_trade, self.trash_windows(false))
+        1 + self.trash_bounds_over(table, self.trash_windows(false))(&sea_trade)
     }
 
     /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
@@ -3575,7 +3595,7 @@ mod tests {
         let widest = accepted(&by_width[..PILES]);
         let outside_piles = 10 + 2;
         let trash = |r: &Runs| {
-            let in_piles = widest.trash_bound(&RUNS, r);
+            let in_piles = widest.trash_bounds(&RUNS)(r);
             in_piles + if r.trashes == HAND { outside_piles } else { 0 }
         };
         // A landscape that listens adds its frames to those of the piles.
@@ -3673,7 +3693,7 @@ mod tests {
             }
             let k = Kingdom::from_names(&piles, &["Tomb", "Sewers", "Way of the Mouse"]).expect("runs");
             let k = k.with_mouse("Vassal").expect("a card the Way takes");
-            let trash = |r: &Runs| k.trash_bound(&RUNS, r) + if r.trashes == HAND { outside_piles } else { 0 };
+            let trash = |r: &Runs| k.trash_bounds(&RUNS)(r) + if r.trashes == HAND { outside_piles } else { 0 };
             let starts = |r: &Runs| if r.starts > 0 { r.starts + trash(r) } else { 0 };
             let most = RUNS.iter().map(starts).max().unwrap_or(0);
             let gain = k.gain_bound(&RUNS);
@@ -3783,7 +3803,7 @@ mod tests {
         assert_eq!((both.each_time_bound(), both.pending_bound(), both.gain_bound(&RUNS)), (3, 6, 3 + 2 + 2));
         let mut table = RUNS;
         table.iter_mut().filter(|r| r.card == id::COLLECTION).for_each(|r| r.on_trash = 2);
-        let trash = |k: &Kingdom, t: &[Runs]| k.trash_bound(t, find(t, id::CHAPEL).expect("a row"));
+        let trash = |k: &Kingdom, t: &[Runs]| k.trash_bounds(t)(find(t, id::CHAPEL).expect("a row"));
         let chapel = k(&["Chapel", "Collection", "Village"]);
         assert_eq!(trash(&chapel, &RUNS), 0);
         assert_eq!(trash(&chapel, &table), 3 * 2 + 2 + 2, "four windows, the first in the row of Chapel");
