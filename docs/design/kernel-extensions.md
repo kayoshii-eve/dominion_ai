@@ -173,6 +173,7 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 ### X 準備で加わる山、返却、交換
 
 - Rewards、Travellers、Horse、Spoils、Wish、Bat、Imp、Ghost は `Companion::Pile` で足りる。Bane、Ferryman の相手、Shelter、Platinum と Colony は、準備の選択を `Kingdom` の欄にする。終わりの条件に Colony の山を足す。
+- 山を足す札は準備の表 `ADDS` の行で、足した山は `Landscapes::added`（誰のために足したか）が持つ。札は `State::added_for` で読む。今の行は Young Witch の Bane である。
 - 返却は今の `to_pile`。交換（単位 X2）は、返す、取る、を1つの手順にし、獲得の窓を開かない。取る札の種別か山が合わない時は何もしない。
 - 問い: Q-0082、Q-0083、Q-0110、Q-0111。
 - 検査: 札の数の恒等式に、交換を足す。

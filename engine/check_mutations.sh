@@ -3746,6 +3746,36 @@ expect an_empty_buy_phase_ends_a_soothsayers_play "test result: FAILED" \
 expect scrap_forgets_a_priest "test result: FAILED" \
   "edit src/selfcheck.rs 's/priests_paid\(\&before, s, \&log\)/priests_paid(\&before, s, \&[])/'" \
   "priest_pays_for_the_trash_of_a_scrap"
+expect a_bandit_camp_gains_no_spoils "test result: FAILED" \
+  "edit src/cards/dark_ages/bandit_camp.rs 's/p\.gain\(me\.owner\(\), spoils, GainTo::Discard\);/let _ = spoils;/'" \
+  "setup_piles"
+expect a_bandit_camp_gains_two_spoils "test result: FAILED" \
+  "edit src/cards/dark_ages/bandit_camp.rs 's/(p\.gain\(me\.owner\(\), spoils, GainTo::Discard\);)/\1 \1/'" \
+  "setup_piles"
+expect a_spoils_stays_in_play "test result: FAILED" \
+  "edit src/cards/dark_ages/spoils.rs 's/p\.to_pile\(me\);/let _ = me;/'" \
+  "setup_piles"
+expect a_trashed_overgrown_estate_draws_nothing "test result: FAILED" \
+  "edit src/cards/dark_ages/overgrown_estate.rs 's/draw\(f\.player, 1\)/draw(f.player, 0)/'" \
+  "setup_piles"
+expect a_trashed_overgrown_estate_draws_two "test result: FAILED" \
+  "edit src/cards/dark_ages/overgrown_estate.rs 's/draw\(f\.player, 1\)/draw(f.player, 2)/'" \
+  "setup_piles"
+expect hovel_hears_no_victory_card "test result: FAILED" \
+  "edit src/cards/dark_ages/hovel.rs 's/has\(Types::VICTORY\)/has(Types::NIGHT)/'" \
+  "setup_piles"
+expect hovel_hears_any_card "test result: FAILED" \
+  "edit src/cards/dark_ages/hovel.rs 's/s\.types_of\(k\)\.has\(Types::VICTORY\)/s.types_of(k).has(Types::VICTORY) || k == k/'" \
+  "setup_piles"
+expect young_witch_gives_no_curse "test result: FAILED" \
+  "edit src/cards/cornucopia/young_witch.rs 's/p\.gain\(self\.victim, curse, GainTo::Discard\);/let _ = curse;/'" \
+  "setup_piles"
+expect young_witch_gives_two_curses "test result: FAILED" \
+  "edit src/cards/cornucopia/young_witch.rs 's/(p\.gain\(self\.victim, curse, GainTo::Discard\);)/\1 \1/'" \
+  "setup_piles"
+expect the_spoils_pile_holds_a_card_more "test result: FAILED" \
+  "edit src/setup.rs 's/\(id::SPOILS, 15\)/(id::SPOILS, 16)/'" \
+  "setup_piles"
 
 if [[ $list == yes ]]; then
   exit 0

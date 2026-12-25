@@ -431,3 +431,6 @@ Way of the Seal	2	step:Put
 Travelling Fair	1	step:Put		
 Tiara	1	step:Put		
 Tiara	2	step:Choose		
+Young Witch	1	step:DiscardTwo		
+Young Witch	2	step:ShowBane		
+Hovel	1	window:Gain		

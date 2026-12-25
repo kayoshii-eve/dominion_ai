@@ -3,7 +3,7 @@
 //! starts. Written from `docs/rules/cards/dark_ages.md`, `prosperity.md` and
 //! `cornucopia_guilds.md`; it reads the moves of the log and the counts of zones.
 
-use super::cards_of;
+use super::{cards_of, reckless_pile};
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Class, Player, Slot, Types};
 use crate::state::State;
@@ -39,6 +39,8 @@ pub(super) struct SetupRecord {
     hovel_due: [usize; Player::COUNT],
     /// Draws each player's trashed Overgrown Estates have still to make.
     draws_due: [usize; Player::COUNT],
+    /// The cards each player last looked at or revealed on the deck, in the effect under way.
+    looked: [usize; Player::COUNT],
     /// Young Witches that reached each player and are not settled by a reveal or a Curse.
     hits_due: [usize; Player::COUNT],
 }
@@ -102,7 +104,7 @@ impl SetupRecord {
     ) -> Option<String> {
         let wrong = self.spoils(before, s, d, c, log);
         let wrong = wrong.or(self.hovel(before, s, c, log));
-        let wrong = wrong.or(self.overgrown(s, d, log));
+        let wrong = wrong.or(self.overgrown(before, s, d, log));
         wrong.or(self.young_witch(before, s, d, log, hits))
     }
 
@@ -116,12 +118,14 @@ impl SetupRecord {
         if has + gains != had + back {
             return Some(format!("Spoils pile {had} to {has}, {gains} gained and {back} played from hand"));
         }
-        self.spoils_due += plays(log, id::BANDIT_CAMP).count();
+        // A Reckless pile's card follows its instructions, or a Way's, twice a play.
+        let times = if reckless_pile(before) == Some(id::BANDIT_CAMP) { 2 } else { 1 };
+        self.spoils_due += times * plays(log, id::BANDIT_CAMP).count();
         // A Way chosen instead of the card's own instructions gains nothing; Chameleon keeps them.
         let instead = d.kind.asker != Asker::Turn(Phase::Buy)
             && matches!(c, Choice::Card(w) if info(w).types.has(Types::WAY) && w != id::WAY_OF_THE_CHAMELEON);
         if instead {
-            self.spoils_due = self.spoils_due.saturating_sub(1);
+            self.spoils_due = self.spoils_due.saturating_sub(times);
         }
         if gains > self.spoils_due {
             return Some(format!("{gains} Spoils gained, {} due from Bandit Camps", self.spoils_due));
@@ -182,7 +186,7 @@ impl SetupRecord {
     }
 
     /// A trashed Overgrown Estate draws one card for the player told to trash it.
-    fn overgrown(&mut self, s: &State, d: Decision, log: &[Entry]) -> Option<String> {
+    fn overgrown(&mut self, before: &State, s: &State, d: Decision, log: &[Entry]) -> Option<String> {
         s.slot_of(id::OVERGROWN_ESTATE)?;
         let played: Vec<CardId> = log
             .iter()
@@ -221,10 +225,26 @@ impl SetupRecord {
             if alone && drawn > trashed + self.draws_due[p.index()] {
                 return Some(format!("{p:?} drew {drawn} for {trashed} trashed Overgrown Estates"));
             }
-            self.draws_due[p.index()] = (self.draws_due[p.index()] + trashed).saturating_sub(drawn);
+            // Cards looked at or revealed on a deck lie apart until the effect is done and are not
+            // drawn: after a trash from among them a draw is due only with more cards than those.
+            for e in log {
+                if let Entry::Moved { player, verb: Verb::Look | Verb::RevealTop, count, .. } = e {
+                    if *player == p {
+                        self.looked[p.index()] = usize::from(*count);
+                    }
+                }
+            }
+            let among = [Verb::TrashFromDeck, Verb::TrashTogether];
+            let from_deck = moved(log, p, &among).any(|x| x.contains(&id::OVERGROWN_ESTATE));
+            let left = usize::from(before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)));
+            let owed = if from_deck && left <= self.looked[p.index()] { 0 } else { trashed };
+            self.draws_due[p.index()] = (self.draws_due[p.index()] + owed).saturating_sub(drawn);
             if s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) == 0 {
                 self.draws_due[p.index()] = 0;
             }
+        }
+        if resolved(s) {
+            self.looked = [0; Player::COUNT];
         }
         let owed = self.draws_due.iter().any(|&n| n > 0);
         (resolved(s) && owed).then(|| format!("a trashed Overgrown Estate drew nothing: {:?}", self.draws_due))

@@ -266,6 +266,9 @@ fn a_hovel_met_by_the_cards_that_gain_victory_cards() {
         let g = drive(was, &cards([play, gained, id::HOVEL]));
         assert_eq!(trashed(&was, &g, id::HOVEL), 1, "{play:?}");
     }
+    let was = at(k(), &[id::WORKSHOP, id::HOVEL], &[]);
+    let g = drive(was, &cards([id::WORKSHOP, id::SILVER]));
+    assert_eq!(trashed(&was, &g, id::HOVEL), 0, "no Victory card, no offer");
     let mut g = at(k(), &[id::SWINDLER], &[id::HOVEL]);
     g.arrange(P1, &[id::HOVEL], &[id::ESTATE, id::COPPER], &[], &[]);
     let g = drive(g, &cards([id::SWINDLER, id::HOVEL]));
@@ -326,4 +329,43 @@ fn colony_and_platinum_empty_like_other_piles() {
         game.step(&mut g.s, Choice::Stop, &mut g.rng, &mut steps);
     }
     assert_eq!((game.failure, g.s.decision()), (None, None), "three piles, one of them Platinum");
+}
+
+/// Trashed from among the cards Lookout looks at, it draws the card beneath them, and with none
+/// there draws nothing.
+#[test]
+fn an_overgrown_estate_trashed_from_the_deck_draws_from_beneath() {
+    for (deck, drawn) in [(&[id::COPPER, id::COPPER, id::SILVER][..], 1), (&[id::COPPER, id::COPPER][..], 0)] {
+        let mut g = kit::Game::of(shelters(&["Lookout", "Village"]), Rules::default(), 17);
+        g.arrange(P0, &[id::LOOKOUT], &[&[id::OVERGROWN_ESTATE][..], deck].concat(), &[], &[]);
+        g.action_phase();
+        let g = drive(g, &cards([id::LOOKOUT, id::OVERGROWN_ESTATE]));
+        assert_eq!(g.count(Loc::Discard(P0), id::SILVER) + g.count(Loc::Hand(P0), id::SILVER), drawn);
+    }
+}
+
+/// A Reckless Bandit Camp gains two Spoils a play.
+#[test]
+fn a_reckless_bandit_camp_gains_two() {
+    let k = Kingdom::from_names(&["Bandit Camp", "Village"], &["Reckless"])
+        .and_then(|k| k.with_trait("Reckless", "Bandit Camp"))
+        .expect("runs");
+    let g = drive(at(k, &[id::BANDIT_CAMP], &[]), &cards([id::BANDIT_CAMP]));
+    assert_eq!(g.count(Loc::Supply, id::SPOILS), 13);
+}
+
+/// Sentinel looks at five: with nothing beneath them, an Overgrown Estate trashed from among them
+/// draws nothing.
+#[test]
+fn an_overgrown_estate_among_five_looked_at_draws_from_beneath() {
+    for (rest, drawn) in [(&[][..], 0), (&[id::SILVER][..], 1)] {
+        let mut g = kit::Game::of(shelters(&["Sentinel", "Village"]), Rules::default(), 17);
+        // Sentinel draws the first card, then looks.
+        let five = [id::COPPER, id::OVERGROWN_ESTATE, id::COPPER, id::COPPER, id::COPPER, id::COPPER];
+        let deck = [&five[..], rest].concat();
+        g.arrange(P0, &[id::SENTINEL], &deck, &[], &[]);
+        g.action_phase();
+        let g = drive(g, &cards([id::SENTINEL, id::OVERGROWN_ESTATE]));
+        assert_eq!(g.count(Loc::Discard(P0), id::SILVER) + g.count(Loc::Hand(P0), id::SILVER), drawn);
+    }
 }

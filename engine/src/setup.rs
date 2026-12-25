@@ -2586,7 +2586,7 @@ mod tests {
     use crate::card::{Me, This};
     use crate::decision::Asker;
     use crate::frame::Steps;
-    use crate::ids::Slot;
+    use crate::ids::{Cost, Slot};
     use crate::state::Uses;
     use crate::turn::{Phase, When};
     use crate::zones::Loc;
@@ -4471,25 +4471,33 @@ mod tests {
             Kingdom::from_names(&piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", r)).expect("runs")
         };
         assert_eq!(["Gear", "Archive"].map(|r| worst(r).groups_bound()), [GROUPS_CAP; 2]);
-        // The most cards a search found: the largest piles, Potion costs, the Horses, the Wisps,
-        // the Goats, the Spoils and the Ruins beside them.
+        // The most cards a search found: the largest piles, Potion costs, the Horses, the Goats, the
+        // Wisps and the Spoils beside them, Colony, the Shelters and a Pixie for the Bane.
         let piles = [
             "King's Court",
-            "Supplies",
+            "Philosopher's Stone",
             "Gear",
             "Archive",
             "Crypt",
-            "Philosopher's Stone",
+            "Young Witch",
             "Bandit Camp",
-            "Pixie",
+            "Supplies",
+            "Pooka",
             "Rats",
-            "Cultist",
         ];
-        let most =
-            Kingdom::from_names(&piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", "Gear")).expect("runs");
+        let most = Kingdom::from_names(&piles, &["Reckless"])
+            .and_then(|k| k.with_trait("Reckless", "Gear"))
+            .and_then(Kingdom::with_shelters)
+            .and_then(Kingdom::with_colony)
+            .and_then(|k| k.with_added("Young Witch", "Pixie"))
+            .expect("runs");
         println!("the most cards that wait set aside: {} in {:?}", most.waiting_bound(), piles);
         assert_eq!((most.waiting_bound(), most.capacity()), (WAITING_CAP, Ok(())));
-        for (n, pool) in [(60, &crate::selfcheck::GROUP_POOL[..]), (0, &crate::selfcheck::EVERY_CARD)] {
+        for (n, pool) in [
+            (60, &crate::selfcheck::GROUP_POOL[..]),
+            (78, &crate::selfcheck::SETUP_POOL[..]),
+            (0, &crate::selfcheck::EVERY_CARD),
+        ] {
             let (mut rng, mut most) = (Rng::new(9 + n), (0, 0, 0));
             for _ in 0..20_000 {
                 let k = crate::selfcheck::random_kingdom_of(&mut rng, pool);
@@ -4548,21 +4556,42 @@ mod tests {
     }
 
     /// A climb from the kingdoms of the five cards that set the most aside, one pile or the Trait
-    /// changed at a time, over every card there is.
+    /// changed at a time, over every card there is, with the Shelters and Colony, whose Platinum a
+    /// Crypt may set aside, and each card that can be the Bane of a Young Witch.
     #[test]
     fn a_search_finds_no_kingdom_past_the_waiting_cap() {
         let names: Vec<&str> = crate::selfcheck::EVERY_CARD
             .into_iter()
             .filter(|n| CardId::by_name(n).is_some_and(|c| info(c).class != Class::Landscape))
+            .filter(|n| !crate::selfcheck::SETTINGS.contains(n))
+            .collect();
+        let banes: Vec<&str> = names
+            .iter()
+            .copied()
+            .filter(|n| {
+                let c = CardId::by_name(n).expect("a card");
+                let cheap = |x: Cost| !x.potion && x.debt == 0 && (2..=3).contains(&x.coins);
+                info(c).class == Class::Kingdom && info(c).cost.is_some_and(cheap)
+            })
             .collect();
         let value = |piles: &[&str], reckless: &str| {
-            let k = Kingdom::from_names(piles, &["Reckless"]).and_then(|k| k.with_trait("Reckless", reckless));
-            k.map_or((0, 0), |k| (k.waiting_bound(), k.cards()))
+            let k = Kingdom::from_names(piles, &["Reckless"])
+                .and_then(|k| k.with_trait("Reckless", reckless))
+                .and_then(Kingdom::with_shelters)
+                .and_then(Kingdom::with_colony);
+            let Ok(k) = k else { return (0, 0) };
+            let of = |k: &Kingdom| (k.waiting_bound(), k.cards());
+            if !piles.contains(&"Young Witch") {
+                return of(&k);
+            }
+            let with = banes.iter().filter_map(|b| k.with_added("Young Witch", b).ok());
+            with.map(|k| of(&k)).max().unwrap_or((0, 0))
         };
         let mut rng = Rng::new(77);
         let mut found = 0;
-        for _ in 0..2 {
+        for start in [&[][..], &["Young Witch"], &[], &["Young Witch"]] {
             let mut piles = vec!["King's Court", "Royal Carriage", "Gear", "Archive", "Crypt"];
+            piles.extend(start);
             while piles.len() < 10 {
                 let c = names[rng.below(names.len() as u32) as usize];
                 if !piles.contains(&c) {

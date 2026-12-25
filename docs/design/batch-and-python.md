@@ -335,6 +335,8 @@ window = Resolved.concat([env.step(policy(env.obs, env.mask)) for _ in range(128
 
 `VecEnv(n, seed, kingdom, ..., landscapes=(), mouse=None, traits=None)` と `Game(kingdom, seed, ..., landscapes=(), mouse=None, traits=None)` は、ランドスケープの名前の並び（"Way of the Mouse"、"Inheritance"）と、Way が脇に置く王国のカードの名前と、Trait の名前からそれが付く山の名前への辞書（`{"Cheap": "Village"}`）を取る。辞書にした理由は、1つの王国に同じ Trait は1つしかなく、Trait は2つまで付くからである。辞書に書いた Trait は `landscapes` に書かなくてよい。辞書でない値（組の並びなど）は、`VecEnv` も `Game` も同じ `TypeError` で断る。`landscapes` にだけ書いた Trait は、山がないので断る。行のどの山にどの Trait が付くかは、`pile_trait` の欄を `card` の欄と同じ添字で読む。名前のない王国（ランダム）に渡すと `ValueError` である。エンジンか符号化が断る王国は、`ValueError` で、メッセージにエンジンの文を含む（`kingdom: ...`）。`VecEnv` は作る時に1局を準備して確かめるので、断られた王国は最初の `reset` を待たずに分かる。欄の表（名前、位置、形）は `_core.fields()` が `encode::FIELDS` から作る。手で書いた別の表はない。
 
+準備が足すものは、`added`、`colony`、`shelters` で頼む。`added` は、山を足す札の名前から足す山の名前への辞書（`{"Young Witch": "Moat"}`）で、`colony` は Platinum と Colony、`shelters` は Estate 3 枚の代わりの Shelters を使う対局にする。どれも省けば使わない。Young Witch と Shelters の対局は、符号化に欄がないので、今は `ValueError` で断る（Q-0601）。
+
 ## 配列の受け渡しと写し
 
 - `VecEnv.step` と `VecEnv.reset` は、呼び出し側の NumPy の配列を Rust が借り（`PyReadwriteArray`）、エンジンがそこへ直接書く。写しはない。`out` を渡さなければ、毎回新しい配列を NumPy で確保する（確保の分だけ遅い）。`out` を渡すと同じ配列に書くので、前の呼び出しの配列を後で読むなら、呼び出し側が写す。`reset(out=)` は `ended_limit` を含む結果の配列を全部消す（テスト `test_reset_into_out_clears_every_result_array_including_ended_limit`）。
