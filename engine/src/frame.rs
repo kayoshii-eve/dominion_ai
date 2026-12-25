@@ -404,7 +404,7 @@ impl Steps {
             s.pending.add(d.owner, d.when, d.policy, share, d.frame);
         }
         if let Some(m) = &mut self.measure {
-            let (records, pinned) = s.zones.records(s.pending.hosts());
+            let (records, pinned) = s.zones.records(s.pending.named());
             let deck = [Player::P0, Player::P1].map(|p| s.zones.size(crate::zones::Loc::Deck(p)) as usize);
             m.stack = m.stack.max(s.stack.len());
             m.pending = m.pending.max(s.pending.len());

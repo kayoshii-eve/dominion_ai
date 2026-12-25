@@ -568,7 +568,10 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 29] = [
+const NO_FIELD: [(CardId, &str); 32] = [
+    (id::MINING_ROAD, "encoding version 8 has no field for the effects that act on a gain of the turn"),
+    (id::KILN, "encoding version 8 has no field for the effects that act on the next card played"),
+    (id::CREW, "encoding version 8 has no field for the effects that wait for a player's next turn"),
     (id::SNOWY_VILLAGE, "encoding version 8 has no field for a turn that gets no more Actions"),
     (id::VILLA, "encoding version 8 has no field for an Event bought before the turn returned to its Action phase"),
     (id::TREASURY, "encoding version 8 has no field for a Victory card gained in a Buy phase of the turn"),
@@ -667,7 +670,9 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
             why: "encoding version 8 has no field for the effects that wait for a player's next turn",
         });
     }
-    if let Some(&card) = [id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR].iter().find(|c| obs.landscapes().contains(c)) {
+    if let Some(&card) =
+        [id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::MIRROR].iter().find(|c| obs.landscapes().contains(c))
+    {
         return Err(SetupError::NotEncoded {
             card,
             why: "encoding version 8 has no field for the effects that act on each gain of the turn",

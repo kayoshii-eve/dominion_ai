@@ -22,7 +22,7 @@ fn three_or_four(s: &State, k: Slot) -> bool {
 /// The Buys Galleria has still to give `p` for gains whose windows are open on the stack of `s`: in
 /// each, the copies of its listener that the marks below it have not seen act.
 fn owed_buys(s: &State, p: Player) -> i64 {
-    let listeners = s.pending.entries().iter().filter(|e| e.has_place(p)).enumerate();
+    let listeners = s.pending.entries().iter().filter(|e| e.has_place(When::Gain, p)).enumerate();
     let places: Vec<usize> = listeners
         .filter(|(_, e)| e.frame.is_some_and(|f| f.card() == Some(id::GALLERIA)))
         .map(|(place, _)| place)

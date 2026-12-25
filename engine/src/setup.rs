@@ -151,6 +151,12 @@ struct Runs {
     /// it, or that of a card that leaves play, with the windows of the moves it makes.
     ends: usize,
     leaves: usize,
+    /// Its later effect acts first when the next card is played, and can gain (`When::Played`,
+    /// `Plan::next_time_this_turn`): that window keeps marks below it and a gain over it.
+    first: bool,
+    /// The cards it plays when they are gained, over the window of the gain (`Plan::play_moved`):
+    /// the play stands there whole, with what it gains and plays (`Kingdom::gained_plays`).
+    plays_gained: Option<fn(CardId) -> bool>,
 }
 
 /// `Runs::trashes` of a card that trashes the hand, which can hold every card of the game.
@@ -181,6 +187,8 @@ const fn row(card: CardId, plan: usize, cont: usize, fires: usize) -> Runs {
         returns: false,
         ends: 0,
         leaves: 0,
+        first: false,
+        plays_gained: None,
     }
 }
 
@@ -217,6 +225,14 @@ impl Runs {
         Runs { leaves, ..self }
     }
 
+    const fn first(self) -> Runs {
+        Runs { first: true, ..self }
+    }
+
+    const fn plays_gained(self, which: fn(CardId) -> bool) -> Runs {
+        Runs { plays_gained: Some(which), ..self }
+    }
+
     const fn pins(self, pins: usize) -> Runs {
         Runs { pins, ..self }
     }
@@ -236,7 +252,15 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 401] = [
+const RUNS: [Runs; 405] = [
+    // The Buy. Over the window of a gain: its marks, the copy's window and that one's marks.
+    row(id::MIRROR, 1, 0, 0).on_gain(3),
+    // The Action, the Buy, the coins. Over the window of a gain: its marks and the play.
+    row(id::MINING_ROAD, 3, 0, 0).on_gain(2).plays_gained(|c| info(c).types.has(Types::TREASURE)),
+    // The draw. At the start of the next turn its move onto the deck.
+    row(id::CREW, 1, 0, 0).starts(1).pins(1),
+    // The coins. In the window of the next play the ask, whose answer is the gain.
+    row(id::KILN, 1, 0, 1).first(),
     // The Action, the coin, the ask. At each start of a turn the ask; its answer's gain and window.
     row(id::SHAMAN, 3, 1, 0).trashes(1).starts(2),
     // The look, the pick, the gain.
@@ -1991,6 +2015,25 @@ impl Kingdom {
         add
     }
 
+    /// The most plays of gained cards that stand one inside another, each over the window of its gain
+    /// (`Runs::plays_gained`). A play that has another above it brought that gain: it is of a kingdom
+    /// card, as a basic one brings none. Each is of a copy of its own, for the copy stays in play or
+    /// leaves it for good while its play is on. So: the copies of such cards, and one play above them
+    /// all. Where the next card played brings a copy of itself (`Runs::first`), any of these plays can
+    /// have one basic card's more above it: the effect that brings it is used by that play, and only
+    /// what a kingdom card plays sets up another.
+    fn gained_plays(&self, table: &[Runs]) -> usize {
+        let plays: Vec<_> = self.rows(table).filter_map(|r| r.plays_gained).collect();
+        if plays.is_empty() {
+            return 0;
+        }
+        let each = if self.rows(table).any(|r| r.first) { 2 } else { 1 };
+        let basic = |c: CardId| BASE.iter().chain([&POTIONS]).any(|&(b, _)| b == c);
+        let brings = |c: &CardId| plays.iter().any(|which| which(*c)) && !basic(*c);
+        let copies = self.kinds().into_iter().filter(brings).map(|c| kingdom_pile_size(c) as usize);
+        each * (1 + copies.sum::<usize>())
+    }
+
     /// The Ways of the kingdom: landscapes, so no kind of the game holds one.
     fn ways(&self) -> impl Iterator<Item = CardId> + '_ {
         self.landscapes.as_slice().iter().copied().filter(|&c| info(c).types.has(Types::WAY))
@@ -2329,6 +2372,7 @@ impl Kingdom {
         let fires = rows().chain(landscapes()).map(|r| r.fires).max().unwrap_or(0);
         let trash = |r: &Runs| self.trash_bound(table, r);
         let gain = self.gain_bound(table);
+        let fires = fires + if rows().any(|r| r.first) { 1 + gain } else { 0 };
         let starts =
             rows().chain(landscapes()).filter(|r| r.starts > 0).map(|r| r.starts + trash(r)).max().unwrap_or(0);
         // A Boon is received under the play of a Fate card, a Hex under that of a Doom card, which
@@ -2341,6 +2385,7 @@ impl Kingdom {
         let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), gain, twice(r)));
         let bought = landscapes().filter(|r| r.plan > 0).map(|r| bought_bound_of(r, trash(r), gain));
         let deepest = deepest.chain(bought).max().unwrap_or(0).max(self.borders_bound(table));
+        let gained = self.gained_plays(table) * deepest;
         // The kingdom piles: no basic card plays a card, and an Estate's play under Inheritance
         // counts in `heir_levels`.
         let piles = &self.kingdom_kinds().collect::<Vec<_>>()[..];
@@ -2356,7 +2401,7 @@ impl Kingdom {
             Some(_) => card_players(piles, table, &plays) + 1,
         };
         let chain = deepest + levels + self.heir_levels(&plays) + self.again_levels(table, &plays);
-        let chain = chain + self.under_levels(table) + self.moved_bound(table);
+        let chain = chain + self.under_levels(table) + self.moved_bound(table) + gained;
         chain.max(self.sea_trade_bound(table))
     }
 
@@ -2401,13 +2446,19 @@ impl Kingdom {
         (later + holds) * Player::COUNT
     }
 
-    /// Distinct `EachTime` entries that stand in one player's windows (`state::Marks` has a byte for
-    /// each): as `pending_bound`, of the `each` structs only. A struct is registered with one policy, and
+    /// Distinct entries with a place in the marks below one player's window (`state::Marks`): as `pending_bound`, of the `each` structs only. A struct is registered with one policy, and
     /// each player's entry of it stands in the windows of one player, two players' in those of two
     /// (`Listener::acts_for`): in the windows of who registered it (`Acts::Owner`), or in those of the
     /// other (`Acts::Subject` of `Hears::Others`). So one player's windows hold one of the two.
+    ///
+    /// Only the entries of one timing have places together. Those that hear a gain have `on_gain` in
+    /// their row; the others are counted as if they heard one thing.
     pub(crate) fn each_time_bound(&self) -> usize {
-        self.registering().iter().filter_map(|&c| Impl::of(c)).map(Impl::each_frames).sum()
+        let each = |gains: bool| {
+            let rows = self.rows(&RUNS).filter(|r| (r.on_gain > 0) == gains);
+            rows.filter_map(|r| Impl::of(r.card)).map(Impl::each_frames).sum::<usize>()
+        };
+        each(true).max(each(false))
     }
 
     /// Kinds with a trigger that stays where it is when it is chosen (`Window::used` has a bit for
@@ -2465,7 +2516,7 @@ impl Kingdom {
             .iter()
             .filter_map(|&c| find(table, c).map(|r| pins(c, r) * kingdom_pile_size(c) as usize))
             .sum();
-        1 + pins + estates
+        1 + pins + estates + self.gained_plays(table)
     }
 }
 
@@ -2554,7 +2605,6 @@ mod tests {
     use crate::decision::Asker;
     use crate::frame::Steps;
     use crate::ids::Slot;
-    use crate::state::Uses;
     use crate::turn::{Phase, When};
     use crate::zones::Loc;
 
@@ -2813,10 +2863,11 @@ mod tests {
                 g.step(g.legal()[0]);
             }
             let listeners: Vec<_> =
-                g.s.pending.entries().iter().filter(|e| e.policy.uses == Uses::EachTime).map(|e| e.when).collect();
+                g.s.pending.entries().iter().filter(|e| e.has_place(e.when, P0)).map(|e| e.when).collect();
             assert!(!listeners.is_empty(), "{name}: its play registered no listener");
             assert!(!listeners.contains(&When::Gain) || r.on_gain > 0, "{name}: no on_gain");
             assert!(!listeners.contains(&When::Trash) || r.on_trash > 0, "{name}: no on_trash");
+            assert!(!listeners.contains(&When::Played) || r.first, "{name}: no first");
         }
     }
 

@@ -299,8 +299,10 @@ pub(crate) struct Fired {
     /// ends: the return and an effect that takes the card are of one time, so the possessor picks
     /// (Fortress).
     pub(crate) set_aside: bool,
-    /// The called card in play, for a Reserve card the engine called from the Tavern mat: its
-    /// own record, not a play (calling is not playing).
+    /// The card in play the hook is of. For a Reserve card the engine called from the Tavern mat, its
+    /// own record, not a play (calling is not playing). For a pending effect, the card whose play
+    /// registered this copy with its `me`: `None` once it, or the card that repeated the play, has left
+    /// play, and for an effect registered for a player and not for a card (`this_turn`, `each_time`).
     pub(crate) me: Option<Me>,
 }
 
@@ -1122,6 +1124,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::MoveThis { me, to: Loc::Tavern(me.owner) })
     }
 
+    /// Moves this card, the one `me` played, from play onto its owner's deck, in sight of both, as
+    /// `to_tavern` (Crew).
+    pub(crate) fn to_deck(&mut self, me: Me) -> Did<'_, 'a, C> {
+        self.step(Step::MoveThis { me, to: Loc::Deck(me.owner) })
+    }
+
     /// Moves this card, the one `me` played, from play to its owner's Island mat, as `to_tavern`.
     pub(crate) fn to_island_mat(&mut self, me: Me) -> Did<'_, 'a, C> {
         self.step(Step::MoveThis { me, to: Loc::IslandMat(me.owner) })
@@ -1470,6 +1478,45 @@ impl<'a, C> Plan<'a, C> {
     /// expires once this turn is over, after the `TurnEnd` window.
     pub(crate) fn this_turn<L: Later<C> + Into<Frame>>(&mut self, owner: Player, when: When, t: L) {
         self.steps.defer_this_turn(owner, when, Policy::THIS_TURN, Some(t.into()));
+    }
+
+    /// "The next time you gain (or play) .. this turn": run `t` for `owner` at the first `when` of
+    /// theirs that `t.wants`, once for each registration made before it (Mirror, Kiln). All of them
+    /// belong to that event, also when another one happens inside its window before they act. What
+    /// `t.wants` refuses does not use them up, so it asks what the event is, and `t` itself asks
+    /// whether the card still lies there and whether its player wants to. `when`: `Gain`, with
+    /// `on_gain` in the row in `RUNS`, or `Played`, with `first`. List `t` as `each`.
+    pub(crate) fn next_time_this_turn<L>(&mut self, owner: Player, when: When, t: L)
+    where
+        L: Later<C> + EachTime + Into<Frame>,
+    {
+        debug_assert!(matches!(when, When::Gain | When::Played), "one event has one window at {when:?}");
+        self.steps.defer_this_turn(owner, when, Policy::NEXT, Some(t.into()));
+    }
+
+    /// "Once this turn, when you gain ..., you may": run `t` for `owner` at one `when` of theirs, once a
+    /// registration (Mining Road, Sailor). The window offers it beside Stop, one copy for one event, at
+    /// each event that `t.wants`: choosing it is the yes and uses the copy, and a copy left alone waits
+    /// for a later event. `t` asks nothing. One that moves the card wants `Fired::lies`. `when`: `Gain`,
+    /// with `on_gain` in the row in `RUNS`, or `LeavesPlay`, with `leaves` (Scheme, Herbalist). List `t`
+    /// as `each`.
+    pub(crate) fn once_this_turn<L>(&mut self, owner: Player, when: When, t: L)
+    where
+        L: Later<C> + EachTime + Into<Frame>,
+    {
+        debug_assert!(matches!(when, When::Gain | When::LeavesPlay), "one event has one window at {when:?}");
+        self.steps.defer_this_turn(owner, when, Policy::CHOSEN, Some(t.into()));
+    }
+
+    /// `once_this_turn`, for a `t` that needs its own card, `Fired::me` (Cargo Ship). It does not keep
+    /// the card in play: what `t` sets up does (`keep_group`).
+    #[expect(dead_code, reason = "Cargo Ship's unit; `Kingdom::shares_bound` counts a Duration's `each` too")]
+    pub(crate) fn once_this_turn_for<L>(&mut self, me: Me, when: When, t: L)
+    where
+        L: Later<C> + EachTime + Into<Frame>,
+    {
+        debug_assert!(matches!(when, When::Gain | When::LeavesPlay), "one event has one window at {when:?}");
+        self.steps.defer(me, when, Policy::CHOSEN, Some(t.into()));
     }
 
     /// For the rest of this turn, run `t` for `owner` after every `Gain`, `Trash` or `Discard` of

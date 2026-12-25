@@ -2697,6 +2697,11 @@ impl Zones {
         ix < IN_PLAY_CAP && self.play.live.contains(ix)
     }
 
+    /// The handle of the live record `ix`.
+    pub(in crate::kernel) fn handle(&self, ix: usize) -> PlayRef {
+        PlayRef { ix: ix as u8, gen: self.play.cards[ix].gen }
+    }
+
     pub(in crate::kernel) fn live(&self, r: PlayRef) -> Option<usize> {
         let ix = r.ix();
         (ix < IN_PLAY_CAP && self.play.live.contains(ix) && self.play.cards[ix].gen == r.gen).then_some(ix)
@@ -2881,11 +2886,6 @@ impl Zones {
             let c = &mut self.play.cards[ix];
             *c = Played { gen: c.gen.wrapping_add(ix as u8 | 1), owner: Player::P1, by: 0, kept: 1, ..*c };
         }
-    }
-
-    /// Test only: the handle of the live record `ix`.
-    pub(in crate::kernel) fn handle(&self, ix: usize) -> PlayRef {
-        PlayRef { ix: ix as u8, gen: self.play.cards[ix].gen }
     }
 
     /// Test only: a live record points to another by `by` or `kept`.

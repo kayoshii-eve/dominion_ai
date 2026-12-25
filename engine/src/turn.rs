@@ -1325,12 +1325,14 @@ fn heard_leaving(s: &State, p: Player, f: &mut dyn FnMut(Slot, bool)) {
     for (card, _) in s.zones.leaving_cards(p, s.pending.hosts()).iter() {
         let about = About::Moved(Moved { card, own: true, more: false, by });
         let w = Window::new(When::LeavesPlay, p, about);
-        let mut heard = s.pending.marks(&w).is_some();
-        let mut must = heard;
-        w.sources(s, &mut |_, optional| {
+        let (mut heard, mut must) = (false, false);
+        let mut hear = |_, optional: bool| {
             heard = true;
             must |= !optional;
-        });
+        };
+        w.sources(s, &mut hear);
+        let marks = s.pending.marks(&w).unwrap_or(Marks::NONE);
+        w.marked(s, &marks, &mut hear);
         if heard {
             f(card, must);
         }
@@ -1366,7 +1368,8 @@ const _: () = assert!(crate::setup::LANDSCAPES <= 6);
 /// that only keeps a card in play is never a candidate.
 ///
 /// Picking a Tavern card calls it first (`fire`); picking a pending effect resolves one copy, which
-/// lowers the entry's count (`Uses::Once`) or what it owes this event (`Uses::EachTime`).
+/// lowers the entry's count (`Uses::Once`) or what it owes this event (`Marks`). A `Uses::Chosen`
+/// entry is the one pending effect the player may leave.
 /// `Fired` is built here, at the moment of firing, and passed to the trigger directly: it is never
 /// stored in a frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1379,7 +1382,7 @@ pub(crate) struct Window {
     /// leaves its place when chosen (not `Live::stays`) is not marked: the count there limits it, and
     /// a second copy, one drawn in this window too, can be chosen (Dominion-Adventures-Rules p.5,
     /// p.11). Pending effects are not marked here either: a copy of a `Once` entry resolves once
-    /// and is gone, and what an `EachTime` entry owes is in the frame below (`Marks`).
+    /// and is gone, and what an entry of another kind owes is in the frame below (`Marks`).
     pub(crate) used: [u8; STAYING_CAP / 8],
     /// Landscape sources already used, a bit per landscape index, `ARTIFACT_USED` and `STAYING_STATE`.
     pub(crate) used_landscapes: u8,
@@ -1689,20 +1692,13 @@ impl Window {
                 }
             }
         }
-        let mut place = 0;
-        for (i, e) in s.pending.entries().iter().enumerate() {
-            let src = Source::Pending(i as u8);
-            let owes = match e.policy.uses {
-                Uses::Once => true,
-                Uses::EachTime if e.has_place(p) => {
-                    place += 1;
-                    self.marks(s).is_some_and(|m| m.left(place - 1) > 0)
-                }
-                Uses::EachTime | Uses::Standing => false,
-            };
-            if owes && e.stands_in(self) && e.frame.is_some_and(|fr| fr.wants(s, &self.fired(s, src, None))) {
-                f(src, false);
+        for (i, e) in s.pending.entries().iter().enumerate().filter(|(_, e)| e.policy.uses == Uses::Once) {
+            if self.wanted(s, i, e) {
+                f(Source::Pending(i as u8), false);
             }
+        }
+        if let Some(marks) = self.marks(s) {
+            self.marked(s, marks, &mut f);
         }
         if self.when == When::StartOfTurn {
             for e in s.pending.groups_waiting(p) {
@@ -1719,8 +1715,31 @@ impl Window {
         }
     }
 
-    /// The `Fired` a source of this window receives, built when it fires.
+    /// The pending effects that act on this window's event as `marks` owe it, each with whether its
+    /// player may leave it.
+    fn marked(&self, s: &State, marks: &Marks, f: &mut dyn FnMut(Source, bool)) {
+        let entries = s.pending.entries().iter().enumerate();
+        let placed = entries.filter(|(_, e)| e.has_place(self.when, self.player));
+        for (place, (i, e)) in placed.enumerate() {
+            if marks.left(place) > 0 && self.wanted(s, i, e) {
+                f(Source::Pending(i as u8), e.policy.uses == Uses::Chosen);
+            }
+        }
+    }
+
+    /// Whether entry `i` of the pending effects may act on this window's event and wants it.
+    fn wanted(&self, s: &State, i: usize, e: &Listener) -> bool {
+        let wants = |fr: Frame| fr.wants(s, &self.fired(s, Source::Pending(i as u8), None));
+        e.stands_in(self) && e.frame.is_some_and(wants)
+    }
+
+    /// The `Fired` a source of this window receives, built when it fires. `me`: the card just called;
+    /// that of a pending effect is the card its next copy hangs on.
     pub(crate) fn fired(&self, s: &State, source: Source, me: Option<Me>) -> Fired {
+        let me = match source {
+            Source::Pending(i) => s.hanging_on(i.into()),
+            _ => me,
+        };
         let (attack, play) = match self.about {
             About::Play(host) if self.when == When::AttackPlayed => (Some(AttackId { host }), None),
             About::Play(host) => {
@@ -1871,7 +1890,7 @@ fn enter_play(s: &mut State, owner: Player, card: Slot, from: Loc, chance: &mut 
         _ => 0,
     };
     moving(s, None, |s| {
-        let hosts = s.pending.hosts();
+        let hosts = s.pending.named();
         let host = match above {
             0 => s.zones.enter_play(&s.kinds, owner, card, from, hosts, chance),
             n => s.zones.beneath(owner, n, |z| z.enter_play(&s.kinds, owner, card, from, hosts, chance)),
@@ -1887,14 +1906,15 @@ fn enter_play(s: &mut State, owner: Player, card: Slot, from: Loc, chance: &mut 
 /// event when a listener of theirs hears it (`Acts::Owner`, `Hears::Others`). The one whose turn it
 /// is acts first (`docs/rules/turn-structure.md` W2). Only the move of one card has the second
 /// window: the windows of cards moved together are one player's (`Window::group`).
-fn open_both(s: &State, steps: &mut Steps, w: Window) {
+fn open_both(s: &mut State, steps: &mut Steps, w: Window) {
     let about = match w.about {
         About::Moved(m) => About::Moved(Moved { own: false, ..m }),
         about => about,
     };
     let other = Window::new(w.when, w.player.other(), about);
     if !s.pending.entries().iter().any(|e| e.stands_in(&other)) {
-        return open(s, steps, w);
+        open(s, steps, w);
+        return;
     }
     let first = s.turn.player == w.player;
     for w in if first { [w, other] } else { [other, w] } {
@@ -1902,11 +1922,37 @@ fn open_both(s: &State, steps: &mut Steps, w: Window) {
     }
 }
 
-/// Plans a window, with what the `EachTime` listeners owe its event.
-fn open(s: &State, steps: &mut Steps, w: Window) {
+/// Plans the window of an event that happens now, with what the listeners owe the event. The copies
+/// of a `Uses::Next` listener that wants it are its own from here on, whatever happens before they act.
+fn open(s: &mut State, steps: &mut Steps, w: Window) {
     steps.push(Frame::Engine(EngineFrame::Window(w)));
-    if let Some(m) = s.pending.marks(&w) {
+    let Some(mut m) = s.pending.marks(&w) else { return };
+    for i in 0..s.pending.entries().len() {
+        let e = s.pending.entries()[i];
+        if e.policy.uses == Uses::Next && e.count > 0 && e.stands_in(&w) {
+            if w.wanted(s, i, &e) {
+                s.pending.give_up(i);
+            } else {
+                m.forget(s.pending.place(i, w.player));
+            }
+        }
+    }
+    if m != Marks::NONE {
         steps.push(Frame::Engine(EngineFrame::Marks(m)));
+    }
+}
+
+/// The `Chosen` entry `i` has no copy left: one registered from now on did not hear the events whose
+/// windows are open.
+fn forget(s: &mut State, i: usize) {
+    let (when, p) = (s.pending.entries()[i].when, s.pending.entries()[i].player);
+    let place = s.pending.place(i, p);
+    let stack = s.stack.as_mut_slice();
+    for at in 1..stack.len() {
+        let ours = matches!(stack[at], Frame::Engine(EngineFrame::Window(w)) if w.when == when && w.player == p);
+        if let (true, Frame::Engine(EngineFrame::Marks(m))) = (ours, &mut stack[at - 1]) {
+            m.forget(place);
+        }
     }
 }
 
@@ -2296,12 +2342,15 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
             let i = i as usize;
             let frame = match s.pending.entries()[i].policy.uses {
                 Uses::Once => s.pending.take_one(i).frame,
-                Uses::EachTime => {
+                uses @ (Uses::EachTime | Uses::Next | Uses::Chosen) => {
                     let (place, below) = (s.pending.place(i, w.player), s.stack.len() - 2);
                     let Frame::Engine(EngineFrame::Marks(m)) = &mut s.stack.as_mut_slice()[below] else {
-                        unreachable!("a window lists an EachTime listener only from the marks below it")
+                        unreachable!("a window lists such a listener only from the marks below it")
                     };
                     m.take(place);
+                    if uses == Uses::Chosen && !s.pending.use_one(i) {
+                        forget(s, i);
+                    }
                     s.pending.entries()[i].frame
                 }
                 Uses::Standing => unreachable!("a standing fact is in no window"),
@@ -2406,7 +2455,7 @@ fn listens(s: &State, when: When) -> bool {
     s.kinds.heard >> when as u32 & 1 != 0
         || s.landscapes.triggers != 0 && s.landscapes.ids.as_slice().iter().filter_map(|&id| Impl::of(id)).any(at)
         || held().filter_map(|h| Impl::of(h.card())).any(at)
-        || s.pending.entries().iter().any(|e| e.when == when && e.frame.is_some())
+        || s.pending.entries().iter().any(|e| e.when == when && e.count > 0 && e.frame.is_some())
         || when == When::StartOfTurn && !s.pending.groups().is_empty()
 }
 
@@ -2940,14 +2989,17 @@ fn moved_with_window_of(
 /// Reaction one of them draws can still answer the others. Of a discard they are the only ones:
 /// nothing else listens to one, and a frame for each kind would tell the other player how many
 /// kinds went. `by` says where they went and whether the other player saw them.
-fn open_each(s: &State, steps: &mut Steps, player: Player, when: When, by: By, picked: &Counts) {
+fn open_each(s: &mut State, steps: &mut Steps, player: Player, when: When, by: By, picked: &Counts) {
     if !listens(s, when) {
         return;
     }
-    let own = |k: Slot| own_trigger(s, k, when).is_some();
-    let mut left: u16 =
-        picked.iter().filter(|&(k, _)| own(k) || when != When::Discard).map(|(_, n)| u16::from(n)).sum();
-    for (card, n) in picked.iter().filter(|&(k, _)| own(k)) {
+    let own = |s: &State, k: Slot| own_trigger(s, k, when).is_some();
+    let heard = |&(k, _): &(Slot, u8)| own(s, k) || when != When::Discard;
+    let mut left: u16 = picked.iter().filter(heard).map(|(_, n)| u16::from(n)).sum();
+    for (card, n) in picked.iter() {
+        if !own(s, card) {
+            continue;
+        }
         for _ in 0..n {
             left -= 1;
             open(s, steps, Window::new(when, player, About::Moved(Moved { card, own: true, more: left > 0, by })));
@@ -2956,7 +3008,7 @@ fn open_each(s: &State, steps: &mut Steps, player: Player, when: When, by: By, p
     if left == 0 {
         return;
     }
-    for (card, n) in picked.iter().filter(|&(k, _)| !own(k)) {
+    for (card, n) in picked.iter().filter(|&(k, _)| !own(s, k)) {
         left -= u16::from(n);
         steps.push(Frame::Engine(EngineFrame::WindowEach { when, player, card, n, more: left > 0 }));
         if let Some(m) = s.pending.marks(&window_each(when, player, card, left > 0)) {
@@ -3565,6 +3617,13 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
     let me = me.follows(if gone { This::Gone } else { me.this() }, me.card);
     let mut playing = me;
     s.turn.played.bump(played);
+    let about = match me.this() {
+        This::InPlay | This::Gone => About::Play(me.host),
+        This::Supply | This::Aside => About::InPlace(played),
+    };
+    // The player whose turn it is acts first on a play (`docs/rules/turn-structure.md` W2): a Kiln
+    // before the other player decides about a Moat.
+    open(s, steps, Window::new(When::Played, me.owner, about));
     if s.types_of(played).has(Types::ATTACK) {
         let victim = me.owner.other();
         // Decided as the Attack is played, before a Reaction can answer it: a fact that begins in
@@ -3574,11 +3633,6 @@ fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool)
         }
         open(s, steps, Window::new(When::AttackPlayed, victim, About::Play(me.host)));
     }
-    let about = match me.this() {
-        This::InPlay | This::Gone => About::Play(me.host),
-        This::Supply | This::Aside => About::InPlace(played),
-    };
-    open(s, steps, Window::new(When::Played, me.owner, about));
     let follow = follow(s, played);
     let instead = instead(s, me).find(|(e, fired)| e.frame.is_some_and(|f| f.wants(s, fired)));
     let instead = instead.and_then(|(e, _)| e.frame.and_then(|f| f.card()));

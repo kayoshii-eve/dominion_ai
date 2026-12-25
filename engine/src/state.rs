@@ -1,7 +1,7 @@
 //! The whole game as one `Copy` value, and the reads card code may make of it.
 
 use crate::answers::Answers;
-use crate::card::{Me, TraitRule};
+use crate::card::{Me, This, TraitRule};
 use crate::cards::Impl;
 use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
@@ -113,6 +113,14 @@ impl Default for Rules {
 /// Reads for card code. Each answers from the true state; what a player may know is the
 /// business of `observe`, and a card asks only on behalf of the player whose effect it runs.
 impl State {
+    /// The play the next copy of the pending effect `i` hangs on (`Fired::me`).
+    pub(in crate::kernel) fn hanging_on(&self, i: usize) -> Option<Me> {
+        let (host, by) = self.pending.host_of(i)?;
+        let host = self.zones.handle(host);
+        let r = self.zones.find(host)?;
+        Some(Me::new(r.owner(), host, This::InPlay, r.card()).repeated_by(Some(self.zones.handle(by))))
+    }
+
     pub(crate) fn id(&self, s: Slot) -> CardId {
         self.kinds.ids[s.index()]
     }
@@ -748,6 +756,13 @@ pub(crate) enum Uses {
     Once,
     /// Once for every event it wants that comes after its registration (`Marks`).
     EachTime,
+    /// For the first event it wants after its registration, all the copies there are then: they
+    /// belong to that event (`Marks`), and one that happens inside its window finds none of them.
+    /// The entry stays, with no copy, until its turn is over, so that the places in `Marks` hold.
+    Next,
+    /// At one event its player chooses: each it wants is offered once, and a copy that is not used
+    /// waits for a later one. The entry stays as that of `Next` does.
+    Chosen,
     /// It is no effect of a window but a fact that holds while the entry lasts, however many
     /// copies there are. The engine reads it where the fact matters: `Pending::unaffected_by` (an
     /// Attack), `turn::instead` (a play's instructions), and `Pending::hosts` (staying in play).
@@ -769,6 +784,8 @@ impl Policy {
     pub(crate) const THIS_TURN: Policy = Policy::MINE;
     pub(crate) const NEXT_START: Policy = Policy { life: Life::NextStart, ..Policy::MINE };
     pub(crate) const EACH_TIME: Policy = Policy { uses: Uses::EachTime, ..Policy::MINE };
+    pub(crate) const NEXT: Policy = Policy { uses: Uses::Next, ..Policy::MINE };
+    pub(crate) const CHOSEN: Policy = Policy { uses: Uses::Chosen, ..Policy::MINE };
     /// `Listener::frame` is `None`: the entry keeps its hosts in play and does nothing else.
     pub(crate) const HOLD: Policy = Policy { life: Life::UntilMyTurn, uses: Uses::Standing, ..Policy::MINE };
     pub(crate) const OTHERS_EACH_TIME: Policy =
@@ -825,37 +842,60 @@ impl Listener {
         }
     }
 
-    /// Whether `Marks` below a window of `p` hold a place for this entry.
-    pub(in crate::kernel) fn has_place(&self, p: Player) -> bool {
-        self.policy.uses == Uses::EachTime && self.acts_for(p)
+    /// Whether `Marks` below a window of `p` at `when` hold a place for this entry.
+    pub(in crate::kernel) fn has_place(&self, when: When, p: Player) -> bool {
+        let marked = matches!(self.policy.uses, Uses::EachTime | Uses::Next | Uses::Chosen);
+        marked && self.when == when && self.acts_for(p)
     }
 }
 
-/// Most distinct `EachTime` listeners that stand in the windows of one player at once
-/// (`Kingdom::each_time_bound`): one byte each in `Marks`, which is a frame.
-pub(crate) const EACH_TIME_CAP: usize = 11;
+/// Most distinct listeners with a place in the `Marks` below one window
+/// (`Kingdom::each_time_bound`): seven bits each, in a frame.
+pub(crate) const EACH_TIME_CAP: usize = 12;
 
-/// For one event, the copies of each `EachTime` listener that have not acted on it, by the
-/// entry's place among those of the table that stand in windows of the same player. Taken when the event happens and
+/// For one event, the copies of each `EachTime` and `Next` listener that have not acted on it, and
+/// whether a `Chosen` one is still to be offered, by the entry's place among those of the table for
+/// that timing and player. Taken when the event happens and
 /// kept in the frame right below its window: a listener registered later is not in it, and a
-/// gain inside the window has its own. `EachTime` entries leave the table only between two turns
+/// gain inside the window has its own. These entries leave the table only between two turns
 /// (`Pending::end_turn`, `Pending::start_turn`), when no window is open, so a place names the same
-/// entry while a window is. A byte holds
-/// 255 copies: an event that would owe a listener more panics, and no accepted kingdom is known
+/// entry while a window is. Seven bits hold
+/// 127 copies: an event that would owe a listener more panics, and no accepted kingdom is known
 /// to get there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Marks([u8; EACH_TIME_CAP]);
+pub(crate) struct Marks([u8; Marks::BYTES]);
 
 impl Marks {
-    pub(in crate::kernel) const NONE: Marks = Marks([0; EACH_TIME_CAP]);
+    const BITS: usize = 7;
+    const BYTES: usize = (EACH_TIME_CAP * Marks::BITS).div_ceil(8);
+    const MOST: u8 = (1 << Marks::BITS) - 1;
+    pub(in crate::kernel) const NONE: Marks = Marks([0; Marks::BYTES]);
+
+    fn bits(&self) -> u128 {
+        let mut all = [0; 16];
+        all[..Marks::BYTES].copy_from_slice(&self.0);
+        u128::from_le_bytes(all)
+    }
 
     pub(in crate::kernel) fn left(&self, place: usize) -> u8 {
-        self.0[place]
+        (self.bits() >> (place * Marks::BITS)) as u8 & Marks::MOST
+    }
+
+    fn set(&mut self, place: usize, n: u8) {
+        assert!(place < EACH_TIME_CAP, "the each_time_bound row of the capacity table is wrong");
+        let at = place * Marks::BITS;
+        let bits = self.bits() & !(u128::from(Marks::MOST) << at) | u128::from(n) << at;
+        self.0.copy_from_slice(&bits.to_le_bytes()[..Marks::BYTES]);
     }
 
     /// One copy of the listener at `place` acts.
     pub(in crate::kernel) fn take(&mut self, place: usize) {
-        self.0[place] -= 1;
+        self.set(place, self.left(place) - 1);
+    }
+
+    /// The listener at `place` has no copy left that heard the event.
+    pub(in crate::kernel) fn forget(&mut self, place: usize) {
+        self.set(place, 0);
     }
 }
 
@@ -1183,11 +1223,46 @@ impl Pending {
         self.groups.copy_live(groups);
     }
 
-    /// Every in-play card a pending effect keeps in play.
+    /// Every in-play card a pending effect keeps in play: one of this turn alone keeps none
+    /// (`Plan::once_this_turn_for`).
     pub(crate) fn hosts(&self) -> HostSet {
-        let shares = self.shares.as_slice().iter().filter(|e| !e.is_lost()).map(|e| e.host);
+        self.hosts_of(|e| e.policy.life != Life::ThisTurn)
+    }
+
+    /// Every in-play card a pending effect names, whether or not it keeps it there: its record holds.
+    pub(crate) fn named(&self) -> HostSet {
+        self.hosts_of(|_| true)
+    }
+
+    fn hosts_of(&self, of: impl Fn(&Listener) -> bool) -> HostSet {
+        let shares = self.shares.as_slice().iter().filter(|e| !e.is_lost() && of(&self.entries()[e.entry()]));
         let groups = self.groups().iter().filter(|e| !e.is_lost()).map(|e| e.host);
-        shares.chain(groups).map(usize::from).collect()
+        shares.map(|e| e.host).chain(groups).map(usize::from).collect()
+    }
+
+    /// The share whose copy of entry `i` acts next: one whose cards are in play, if there is one.
+    fn next_share(&self, i: usize) -> Option<usize> {
+        let of = |lost: bool| self.shares.as_slice().iter().position(|e| e.entry() == i && e.is_lost() == lost);
+        of(false).or_else(|| of(true))
+    }
+
+    /// The card in play that registered the copy of entry `i` that acts next, and the one that repeated
+    /// its play, by the indices of their records. `None` for an entry that hangs on no card, and once
+    /// either has left play.
+    pub(in crate::kernel) fn host_of(&self, i: usize) -> Option<(usize, usize)> {
+        let e = self.shares.as_slice()[self.next_share(i)?];
+        (!e.is_lost()).then(|| (e.host.into(), e.by.into()))
+    }
+
+    /// A copy of entry `i` has acted.
+    fn take_share(&mut self, i: usize) {
+        let Some(at) = self.next_share(i) else { return };
+        let e = &mut self.shares.as_mut_slice()[at];
+        if e.count() > 1 {
+            e.copies -= Share::ONE;
+        } else {
+            self.shares.remove(at);
+        }
     }
 
     /// The indices of the records that shares and groups name, with what tells one place from another: the
@@ -1241,20 +1316,28 @@ impl Pending {
         }
     }
 
-    /// What the `EachTime` listeners owe the event of `w`, which happens now. `None` when none of
-    /// them may act on it: then the window has no `Marks` below it.
+    /// What the listeners with a place in `Marks` owe the event of `w`, which happens now. `None` when
+    /// none of them may act on it: then the window has no `Marks` below it.
     pub(in crate::kernel) fn marks(&self, w: &Window) -> Option<Marks> {
         let mut marks = Marks::NONE;
-        let each = self.entries().iter().filter(|e| e.has_place(w.player));
-        for (place, e) in each.enumerate().filter(|(_, e)| e.stands_in(w)) {
-            marks.0[place] = u8::try_from(e.count).expect("more copies of a listener than `Marks` holds");
+        let marked = self.entries().iter().filter(|e| e.has_place(w.when, w.player));
+        for (place, e) in marked.enumerate().filter(|(_, e)| e.stands_in(w)) {
+            let owed = if e.policy.uses == Uses::Chosen { e.count.min(1) } else { e.count };
+            let owed = u8::try_from(owed).ok().filter(|&n| n <= Marks::MOST);
+            marks.set(place, owed.expect("more copies of a listener than `Marks` holds"));
         }
         (marks != Marks::NONE).then_some(marks)
     }
 
-    /// The place of entry `i` in the `Marks` below a window of `p`.
+    /// The copies of the `Next` entry `i` belong to the event that happens now.
+    pub(in crate::kernel) fn give_up(&mut self, i: usize) {
+        self.listeners.as_mut_slice()[i].count = 0;
+    }
+
+    /// The place of entry `i` in the `Marks` below a window of `p` at its timing.
     pub(in crate::kernel) fn place(&self, i: usize, p: Player) -> usize {
-        self.entries()[..i].iter().filter(|e| e.has_place(p)).count()
+        let when = self.entries()[i].when;
+        self.entries()[..i].iter().filter(|e| e.has_place(when, p)).count()
     }
 
     pub(crate) fn entries(&self) -> &[Listener] {
@@ -1275,11 +1358,19 @@ impl Pending {
     pub(in crate::kernel) fn take_one(&mut self, i: usize) -> Listener {
         let e = self.listeners.as_mut_slice()[i];
         if e.count > 1 {
-            self.listeners.as_mut_slice()[i].count -= 1;
+            self.use_one(i);
         } else {
             self.drop_entry(i);
         }
         e
+    }
+
+    /// One copy of entry `i` is used, and the entry stays. Whether a copy is left.
+    pub(in crate::kernel) fn use_one(&mut self, i: usize) -> bool {
+        self.take_share(i);
+        let e = &mut self.listeners.as_mut_slice()[i];
+        e.count -= 1;
+        e.count > 0
     }
 
     /// Drops the entries `keep` refuses, keeping the order of the rest.
