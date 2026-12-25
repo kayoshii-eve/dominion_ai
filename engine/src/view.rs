@@ -64,6 +64,10 @@ pub enum Verb {
     TrashTogether,
     DiscardAside,
     ShuffleAsideIntoDeck,
+    /// Cards of the hand (Donate) or the discard pile (Annex) shuffled into the deck.
+    ShuffleIntoDeck,
+    /// The deck and the discard pile to the hand (Donate).
+    PilesToHand,
     DeckToDiscard,
     LeavePlay,
     /// A card in play trashed by its own instructions (Treasure Map).
@@ -151,6 +155,8 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::TrashMany(_) => (Verb::TrashTogether, All),
         Move::DiscardAside(_) => (Verb::DiscardAside, All),
         Move::ShuffleAsideIntoDeck => (Verb::ShuffleAsideIntoDeck, Count),
+        Move::ShuffleIntoDeck(_) => (Verb::ShuffleIntoDeck, Count),
+        Move::PilesToHand => (Verb::PilesToHand, Count),
         Move::DeckToDiscard => (Verb::DeckToDiscard, Count),
         Move::LeavePlay(_, Loc::Trash) => (Verb::TrashThis, All),
         Move::LeavePlay(..) => (Verb::LeavePlay, All),
@@ -353,10 +359,12 @@ impl Journal {
             }
             Move::Shuffle => less(kinds, &before.discard, &after.discard),
             Move::ShuffleAsideIntoDeck => less(kinds, &before.aside, &after.aside),
+            Move::ShuffleIntoDeck(Loc::Hand(_)) => less(kinds, &before.hand, &after.hand),
+            Move::ShuffleIntoDeck(_) => less(kinds, &before.discard, &after.discard),
             Move::VillageToHand | Move::LookMat(Loc::VillageMat(_)) => less(kinds, &before.village, &none),
             Move::LookMat(_) => less(kinds, &before.stranded, &none),
             Move::SelectedToWaiting(..) => less(kinds, &before.selected, &after.selected),
-            Move::ReturnGroup(_) => less(kinds, &after.hand, &before.hand),
+            Move::ReturnGroup(_) | Move::PilesToHand => less(kinds, &after.hand, &before.hand),
             Move::StrandGroup(_) => less(kinds, &after.stranded, &before.stranded),
             Move::ReturnFromPlay(_, k) | Move::DiscardToDeckShown(k, _) => vec![kinds.id_of(k); out.moved as usize],
             _ => out.card.map(|k| kinds.id_of(k)).into_iter().collect(),
@@ -558,6 +566,8 @@ fn rank(verb: Verb) -> u8 {
         Verb::GainFromTrash => 44,
         Verb::TakeMoved => 45,
         Verb::RevealDiscarded => 46,
+        Verb::ShuffleIntoDeck => 47,
+        Verb::PilesToHand => 48,
     }
 }
 
@@ -786,7 +796,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 53;
+    const MOVES: usize = 55;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -846,6 +856,8 @@ mod tests {
             Move::GainFromTrash(..) => 49,
             Move::TakeMoved(..) => 50,
             Move::RevealDiscarded(_) => 51,
+            Move::ShuffleIntoDeck(_) => 53,
+            Move::PilesToHand => 54,
         }
     }
 
@@ -927,6 +939,8 @@ mod tests {
             Move::GainFromTrash(k, GainTo::Discard),
             Move::TakeMoved(k, L::Hand(P0), L::Deck(P0)),
             Move::RevealDiscarded(k),
+            Move::ShuffleIntoDeck(L::Discard(P0)),
+            Move::PilesToHand,
         ];
         let mut seen = [false; MOVES];
         for m in moves {

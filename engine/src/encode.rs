@@ -562,7 +562,8 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 26] = [
+const NO_FIELD: [(CardId, &str); 27] = [
+    (id::SNOWY_VILLAGE, "encoding version 7 has no field for a turn that gets no more Actions"),
     (id::VILLA, "encoding version 7 has no field for an Event bought before the turn returned to its Action phase"),
     (id::TREASURY, "encoding version 7 has no field for a Victory card gained in a Buy phase of the turn"),
     (id::ISLAND, "encoding version 7 has no field for the Island mats"),
@@ -638,6 +639,12 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         return Err(SetupError::NotEncoded {
             card: id::DESPERATION,
             why: "encoding version 7 has no field for the Events bought this turn",
+        });
+    }
+    if obs.landscapes().contains(&id::DONATE) {
+        return Err(SetupError::NotEncoded {
+            card: id::DONATE,
+            why: "encoding version 7 has no field for the effects that wait for a player's next turn",
         });
     }
     if let Some(&card) = [id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR].iter().find(|c| obs.landscapes().contains(c)) {

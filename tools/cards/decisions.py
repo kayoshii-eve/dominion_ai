@@ -63,7 +63,7 @@ MAY_ACT = re.compile(r"\bmay_act\(|\blose_coins\(")
 TOGETHER_COLUMNS = "moment card turn matters source doubt".split()
 # The moments at which effects of several cards can be due, and the windows of turn.rs that list them.
 MOMENTS = {
-    "start-of-turn": "StartOfTurn", "attack-reaction": "AttackPlayed", "before-play": "Played", "after-play": "ActionResolved",
+    "start-of-turn": "StartOfTurn TurnBegins", "attack-reaction": "AttackPlayed", "before-play": "Played", "after-play": "ActionResolved",
     "start-of-buy": "BuyPhaseStart", "gain": "Gain", "trash": "Trash", "discard": "Discard", "shuffle": "Shuffle",
     "cleanup": "CleanupStart LeavesPlay", "end-of-turn": "TurnEnd", "buy": "", "end-of-buy": "BuyPhaseEnd", "reveal": "", "between-turns": "",
 }
@@ -203,6 +203,8 @@ def moments(text: str) -> set[str]:
     whens = set(re.findall(r"\bWhen::(\w+)", text))
     if re.search(r"\bat_next_turn(_for)?\(|\bkeep_group\(", text):
         whens.add("StartOfTurn")
+    if re.search(r"\bbefore_next_turn\(", text):
+        whens.add("TurnBegins")
     return {m for m, w in MOMENTS.items() if whens.intersection(w.split())}
 
 

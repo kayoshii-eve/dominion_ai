@@ -21,9 +21,9 @@ const TRASHED: [(CardId, Option<u8>); 5] = [
     (id::NOMADS, None),
 ];
 const GAINED: [CardId; 7] = [id::LOST_CITY, id::PORT, id::NOMADS, id::BORDER_VILLAGE, id::FARMLAND, id::INN, id::SOUK];
-/// Those of the piles of several kinds, whose effects `ColumnRecord` counts: only that each trigger
-/// fires once a move is compared here.
-const TRASHED_APART: [CardId; 1] = [id::CRUMBLING_CASTLE];
+/// Those of the piles of several kinds, whose effects `ColumnRecord` counts, and Fortress, whose return
+/// `TrashRecord` counts: only that each trigger fires once a move is compared here.
+const TRASHED_APART: [CardId; 2] = [id::CRUMBLING_CASTLE, id::FORTRESS];
 const GAINED_APART: [CardId; 11] = [
     id::DUCAT,
     id::SKULK,
@@ -106,7 +106,7 @@ impl TriggerRecord {
     pub(super) fn of(s: &State) -> Option<TriggerRecord> {
         let cards = TRASHED.iter().map(|t| t.0).chain(GAINED).chain(REACTIONS.iter().map(|r| r.0));
         cards
-            .chain([id::COIN_OF_THE_REALM, id::TUNNEL, id::VILLA, id::TREASURY])
+            .chain([id::COIN_OF_THE_REALM, id::TUNNEL, id::VILLA, id::TREASURY, id::FORTRESS])
             .any(|c| s.slot_of(c).is_some())
             .then(|| TriggerRecord { counts: Triggers { games: 1, ..Triggers::default() }, ..TriggerRecord::default() })
     }
@@ -208,7 +208,7 @@ impl TriggerRecord {
                 Verb::TakeMoved if before.turn.phase == Phase::Cleanup && cards[..] == [id::TREASURY] => {
                     self.due[3][player.index()] += 1;
                 }
-                Verb::Gain => cards.iter().for_each(|&c| {
+                Verb::Gain | Verb::GainFromTrash => cards.iter().for_each(|&c| {
                     let city = super::cards_due(before, player.other(), &log[..i], 1);
                     self.gained(*player, c, causes[i], city.into());
                 }),

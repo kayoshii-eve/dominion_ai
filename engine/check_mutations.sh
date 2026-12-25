@@ -363,7 +363,7 @@ expect look_discard_step_undeclared "Step::LookDiscard { .. }\` not covered" \
 expect self_move_this_unhandled "error[E0004]" \
   "edit src/turn.rs 's/\n            This::Gone \| This::Supply \| This::Aside => none,//'"
 expect call_zone_unhandled "error[E0004]" \
-  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Moved \| Live::Table \| Live::Owned \| Live::Held\(_\) => None,//'"
+  "edit src/turn.rs 's/\n                Live::Hand \| Live::InPlay \| Live::Pile \| Live::Moved \| Live::Table \| Live::Owned \| Live::Held\(_\) => \{\s*None\s*\}//'"
 expect card_reaims_its_self_move "error[E0451]" \
   "edit src/cards/adventures/ratcatcher.rs 's/p.to_tavern\(me\);/p.to_tavern(Me { owner: me.owner(), ..me });/'"
 expect card_calls_a_card "error[E0603]" \
@@ -3540,6 +3540,24 @@ expect waiting_tunnels_left_unmarked_for_the_other_player "and the observation t
 expect tunnels_waiting_to_be_shown_counted_by_the_observation_check "test result: FAILED" \
   "edit src/obscheck.rs 's/\.filter\(\|g\| !unseen\(g\)\)//'" \
   "the_number_of_tunnels_waiting"
+expect a_fortress_of_a_possessed_player_returns_unasked "test result: FAILED" \
+  "edit src/cards/dark_ages/fortress.rs 's/if f\.set_aside \{/if false {/'" \
+  "in_a_possessed_turn_the_possessor_says_where_it_goes"
+expect a_villagers_spent_after_a_snowy_village_gives_an_action "test result: FAILED" \
+  "edit src/turn.rs 's/villagers -= 1;\n    gain_actions\(s, 1\);/villagers -= 1;\n    s.turn.actions += 1;/'" \
+  "no_action_comes_after_it"
+expect an_animal_fair_bought_for_an_action_costs_its_coins_too "test result: FAILED" \
+  "edit src/turn.rs 's/imp\.pay\(&\*s, steps, p\);/imp.pay(\&*s, steps, p);\n                    pay(s, s.cost_of(card));/'" \
+  "how_to_pay_is_asked_when_both_ways_are_open"
+expect a_deck_left_in_its_order_when_no_card_is_shuffled_in "test result: FAILED" \
+  "edit src/zones.rs 's/if n == 0 && !known \|\| deck/if n == 0 || deck/'" \
+  "with_none_to_shuffle_in_the_deck_is_shuffled_all_the_same"
+expect a_donate_among_the_effects_of_the_start_of_the_turn "test result: FAILED" \
+  "edit src/card.rs 's/owner, When::TurnBegins, Policy::NEXT_START/owner, When::StartOfTurn, Policy::NEXT_START/'" \
+  "it_comes_before_the_start_of_the_turn"
+expect the_rule_of_a_shaman_that_has_no_pile "test result: FAILED" \
+  "edit src/turn.rs 's/Live::Pile => s\.zones\.has_pile\(k\) && self/Live::Pile => self/'" \
+  "the_mouse_s_card_has_no_such_rule"
 
 if [[ $list == yes ]]; then
   exit 0

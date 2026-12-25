@@ -166,6 +166,15 @@ Wheelwright	2	step:GainAction
 Tunnel	1	window:Discard		
 Treasury	1	window:LeavesPlay		
 Wine Merchant	1	window:BuyPhaseEnd	turn:Buys	
+Animal Fair	1	step:How		
+Animal Fair	2	step:TrashOne		
+Annex	1	step:Stay		
+Donate	1	step:Trash		
+Donate	trash	-		cannot matter: the effects are those of the cards it trashes, which have lines of their own
+Fortress	1	step:Choose		
+Snowy Village	1	-	turn:ActionPhase	cannot matter: a Villagers spent before the play gives the same
+Shaman	1	step:TrashOne		
+Shaman	2	step:Regain		
 Witch's Hut	1	step:DiscardTwo		
 Baron	1	step:Offer		
 Courtier	1	step:Show		

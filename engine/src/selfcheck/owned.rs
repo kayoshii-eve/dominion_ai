@@ -191,7 +191,9 @@ impl OwnedRecord {
                     self.counts.captured += u64::from(self.flag.is_some());
                     self.flag = Some(player);
                 }
-                Entry::Moved { player, verb: Verb::Gain, cards, .. } if cards.contains(&id::FLAG_BEARER) => {
+                Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. }
+                    if cards.contains(&id::FLAG_BEARER) =>
+                {
                     self.movers.push(*player);
                 }
                 _ => {}
@@ -307,9 +309,9 @@ impl OwnedRecord {
         } else if !log.is_empty() || c.is_token_move(d.kind) {
             self.fresh = false;
         }
-        let asker = s.decision()?.kind.asker;
-        // Lost in the Woods asks for its discard while the other starts may still wait.
-        if !self.fresh || matches!(asker, Asker::Turn(Phase::Start) | Asker::Card(id::LOST_IN_THE_WOODS)) {
+        s.decision()?;
+        // An effect of the start can ask while the others still wait (Lost in the Woods, Donate).
+        if !self.fresh || s.turn.phase == Phase::Start {
             return None;
         }
         self.fresh = false;

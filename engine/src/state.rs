@@ -386,6 +386,11 @@ impl State {
     }
 
     /// The coins the turn has left to spend.
+    /// Whether the turn's coins and Potions cover a cost. Its Debt needs nothing.
+    pub(crate) fn affords(&self, c: Cost) -> bool {
+        u16::from(c.coins) <= self.turn.coins && (!c.potion || self.turn.potions > 0)
+    }
+
     pub(crate) fn coins(&self) -> u16 {
         self.turn.coins
     }
@@ -517,6 +522,8 @@ pub(crate) struct KindTable {
     pub(in crate::kernel) heard: u32,
     /// Some kind is a Night card, so the turn has a Night phase decision.
     pub(in crate::kernel) night: bool,
+    /// Some kind can be paid for in a way of its own (`card::Price`).
+    pub(in crate::kernel) priced: bool,
 }
 
 impl KindTable {
@@ -534,6 +541,7 @@ impl KindTable {
             triggers: false,
             heard: 0,
             night: false,
+            priced: false,
         };
         for (i, &id) in ids.iter().enumerate() {
             t.ids[i] = id;
@@ -542,6 +550,7 @@ impl KindTable {
             let whens = (0..).map_while(|n| t.impls[i].trigger(n)).map(|t| 1 << t.when as u32);
             t.heard = whens.fold(t.heard, |all, bit| all | bit);
             t.night |= info(id).types.has(Types::NIGHT);
+            t.priced |= t.impls[i].is_priced();
         }
         Some(t)
     }

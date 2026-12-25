@@ -186,7 +186,7 @@ impl LooksRecord {
             for (verb, n, _) in log.iter().filter_map(by_player) {
                 match verb {
                     Verb::Look => looked = Some(n),
-                    Verb::Discard | Verb::DiscardTogether | Verb::Gain => can += n,
+                    Verb::Discard | Verb::DiscardTogether | Verb::Gain | Verb::GainFromTrash => can += n,
                     Verb::Draw => can = can.saturating_sub(n),
                     Verb::Cleanup => {}
                     _ => continue,

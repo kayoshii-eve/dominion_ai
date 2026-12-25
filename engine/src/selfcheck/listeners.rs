@@ -153,7 +153,7 @@ impl ListenerRecord {
                         self.latest = Some((i, n));
                     }
                 }
-                Entry::Moved { player: p, verb: Verb::Gain, cards, .. } => {
+                Entry::Moved { player: p, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } => {
                     for card in cards {
                         let bought = self.paid == Some(*card);
                         if bought {
@@ -173,7 +173,7 @@ impl ListenerRecord {
         }
         for e in plain {
             match e {
-                Entry::Moved { player: p, verb: Verb::Gain, cards, top, .. } if *p == player => {
+                Entry::Moved { player: p, verb: Verb::Gain | Verb::GainFromTrash, cards, top, .. } if *p == player => {
                     // Gains of one step are one entry, whose top is one of its cards; Inn
                     // shuffles its own away from the pile, and Den of Sin goes to the hand (`MovedRecord`
                     // checks it).

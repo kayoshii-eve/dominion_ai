@@ -16,7 +16,7 @@ use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Player, Types, HEXES};
 use crate::state::State;
 use crate::turn::{About, When, Window};
-use crate::turn::{Counter, EngineFrame, Step};
+use crate::turn::{Counter, EngineFrame, Phase, Step};
 use crate::view::{Entry, Verb};
 use crate::zones::Loc;
 
@@ -73,7 +73,8 @@ const MARKET_SQUARE: &[Moves] =
 const TUNNEL: &[Moves] = &[Moves { card: Some(id::TUNNEL), ..moves(Verb::RevealDiscarded, 1, 0, 0) }, gain(id::GOLD)];
 
 /// The moves a card makes when it is trashed (`docs/rules/cards/dark_ages.md`).
-const TRASHED: [(CardId, Moves); 5] = [
+const TRASHED: [(CardId, Moves); 6] = [
+    (id::FORTRESS, Moves { card: Some(id::FORTRESS), ..moves(Verb::TakeMoved, 1, 1, 0) }),
     (id::CRUMBLING_CASTLE, gain(id::SILVER)),
     (id::RATS, Moves { required: false, ..draw(1) }),
     (id::SQUIRE, moves(Verb::Gain, 1, 0, 1)),
@@ -166,7 +167,7 @@ pub(super) struct Beside {
     pub(super) under: Vec<u16>,
     /// The cards gained and trashed whose windows can still be open, each with the Hexes followed.
     windows: Vec<(CardId, u16)>,
-    /// The cards gained in the step, each with its cause.
+    /// The cards gained from the Supply in the step, each with its cause.
     gains: Vec<(CardId, Option<CardId>)>,
     /// What the cards trashed added to each player's hand, and the cards they gained: left in the
     /// log.
@@ -283,7 +284,8 @@ impl Beside {
                     }
                     // The -1 Card token takes a card of the gift's draw.
                     let lost = 1 - super::cards_due(before, *player, &log[..i], 1);
-                    self.received(*player, *fate, lost);
+                    let actions = super::actions_due(before, 1);
+                    self.received(*player, *fate, lost, actions);
                     self.causes[i] = Some(*fate);
                 }
                 // Procession trashes a card when its plays are over, all they set off included.
@@ -316,7 +318,8 @@ impl Beside {
             self.begin_turn();
         }
         let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
-        if ended || matches!(asks, None | Some((Asker::Turn(_), 0))) {
+        // An effect of the next turn's start can ask in the step that ended the last (Shaman's rule).
+        if ended && s.turn.phase != Phase::Start || matches!(asks, None | Some((Asker::Turn(_), 0))) {
             self.close((before, s), !ended && s.result.is_none())?;
         }
         // The Action comes once the card picked has resolved.
@@ -328,7 +331,7 @@ impl Beside {
         self.landed = (waited - self.conclaves.len()) as u8;
         let [forums, villas] = [id::FORUM, id::VILLA].map(|card| Gift::of(card, before, s, log, begins));
         (self.landed_buys, self.forum_elsewhere) = (forums.landed, forums.elsewhere);
-        self.landed += villas.landed;
+        self.landed = super::actions_due(before, self.landed + villas.landed);
         for (i, gift) in [forums, villas].into_iter().enumerate() {
             self.gifts_of_turn[i] += gift.of_turn;
             self.gifts_of_last_turn[i] += gift.of_last_turn;
@@ -350,10 +353,10 @@ impl Beside {
         self.windows.clear();
     }
 
-    fn received(&mut self, player: Player, fate: CardId, lost: u16) {
+    fn received(&mut self, player: Player, fate: CardId, lost: u16, actions: i64) {
         let mut now = Added::default();
         match fate {
-            id::THE_FIELDS_GIFT => (now.actions, now.coins) = (1, 1),
+            id::THE_FIELDS_GIFT => (now.actions, now.coins) = (actions, 1),
             id::THE_FORESTS_GIFT => (now.buys, now.coins) = (1, 1),
             id::THE_RIVERS_GIFT => {
                 self.next_rivers.as_mut().unwrap_or(&mut self.rivers)[player.index()] += 1;
@@ -403,6 +406,9 @@ impl Beside {
         cards: &[CardId],
         token: impl Fn(Player) -> u16,
     ) -> (Option<CardId>, bool, u16) {
+        // A gain from the trash opens the same windows and sets off the same triggers.
+        let piled = verb == Verb::Gain;
+        let verb = if verb == Verb::GainFromTrash { Verb::Gain } else { verb };
         // What a possessed player would gain goes to the possessor.
         let owner = |o: &Open| {
             let possessed = verb == Verb::Gain && o.player == before.turn.player;
@@ -487,7 +493,8 @@ impl Beside {
             place
         });
         if verb == Verb::Gain {
-            self.gains.extend(cards.iter().map(|&c| (c, by)));
+            // Those that left a pile of the Supply.
+            self.gains.extend(cards.iter().filter(|_| piled).map(|&c| (c, by)));
             if of_trash && !taken {
                 self.gained_by_trashed.extend_from_slice(cards);
                 self.by_trashed[player.index()] += to_hand;
@@ -595,7 +602,7 @@ impl Gift {
 /// The copies of `card` among the cards `p` gained.
 fn gains_of(log: &[Entry], p: Player, card: CardId) -> u8 {
     let gained = |e: &Entry| match e {
-        Entry::Moved { player, verb: Verb::Gain, cards, .. } if *player == p => {
+        Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } if *player == p => {
             cards.iter().filter(|&&c| c == card).count() as u8
         }
         _ => 0,

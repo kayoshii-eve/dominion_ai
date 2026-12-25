@@ -69,6 +69,8 @@ pub(crate) trait Behavior: Sized + 'static {
     /// Event: what buying it does. A Project does nothing at once: buying it puts the player's cube
     /// on it (`turn::buy_landscape`), and `TRIGGERS` that are `Live::Owned` do the rest.
     const BUY: Option<BuyFn<Self>> = None;
+    /// A Supply card that can be paid for in another way than its cost (Animal Fair).
+    const PRICE: Option<Price<Self>> = None;
     /// Event: can be bought once per game by each player (Inheritance).
     const ONCE_PER_GAME: bool = false;
     /// Event: can be bought once in each turn (Desperation).
@@ -101,6 +103,17 @@ pub(crate) trait Behavior: Sized + 'static {
     /// Kinds this card brings into the game beside its own pile, in the one place setup reads
     /// (B9): an Heirloom that replaces a starting Copper, or a non-Supply pile it gains from.
     const COMPANIONS: &'static [Companion] = &[];
+}
+
+/// Another way to pay for the card when it is bought: it costs what it costs, and one Buy either way.
+/// `can`: whether the player could pay so now, with whatever coins; the card is then offered. `pay` runs
+/// in place of the payment, once the Buy is used, and before the gain with all it sets off: it asks
+/// for the way, if `State::affords` says that there are two, and plans it (`Plan::pay_cost` is the
+/// cost). It has no other user. What forbids a purchase is no price and stands where a purchase is
+/// offered (`BuyAnswer::each`): Debt, Deluded, and later the bar of Grand Market and Flourishing Trade.
+pub(crate) struct Price<C> {
+    pub(crate) can: fn(&State, Player) -> bool,
+    pub(crate) pay: BuyFn<C>,
 }
 
 /// Declared by a card whose hooks play cards (Throne Room, Vassal, Band of Misfits). The steps
@@ -236,6 +249,10 @@ pub(crate) enum Live {
     /// On the Tavern mat. Choosing it discards it from there, which is no call, before its hook's
     /// steps, so each copy can be chosen in one window (Wine Merchant).
     TavernDiscard,
+    /// The pile of the card is in the game: a rule for every player, whoever has the card, and with the
+    /// pile empty (Shaman; at a gain, Footpad). Not of a card set aside for Way of the Mouse, which has
+    /// no pile (Q-0133). It acts once in a window.
+    Pile,
     /// Landscapes in the game, for both players (Tomb; an Ally, whose `WANTS` asks for a Favor to
     /// spend, and a Prophecy, whose `WANTS` asks whether it has come true, when those run).
     Table,
@@ -247,10 +264,10 @@ pub(crate) enum Live {
 }
 
 impl Live {
-    /// The card is still in the place that offers it once its trigger was chosen, so a window marks
+    /// What offers it is still there once its trigger was chosen, so a window marks
     /// its kind used (`Window::used`). From every other place of a player's cards it leaves first.
     pub(crate) fn stays(self) -> bool {
-        matches!(self, Live::Hand)
+        matches!(self, Live::Hand) || self == Live::Pile
     }
 }
 
@@ -279,6 +296,10 @@ pub(crate) struct Fired {
     /// (`Plan::take_moved`). What moves it wants this (`Behavior::WANTS`): the second of two such
     /// effects finds it gone.
     pub(crate) lies: bool,
+    /// It lies among the cards of a possessed player trashed in this turn, which come back as the turn
+    /// ends: the return and an effect that takes the card are of one time, so the possessor picks
+    /// (Fortress).
+    pub(crate) set_aside: bool,
     /// The called card in play, for a Reserve card the engine called from the Tavern mat: its
     /// own record, not a play (calling is not playing).
     pub(crate) me: Option<Me>,
@@ -775,6 +796,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::SwapLooked { player: p })
     }
 
+    // Patron hears every card of its player's that a card's text has revealed, wherever it lies. No step
+    // says yet that it did so. The places are `reveal` (also of a Reaction that shows itself: Moat),
+    // `reveal_hand`, `reveal_top`, `reveal_in_place` and its `_again`, `reveal_discard`,
+    // `reveal_topdeck`, `discard_to_hand`, and `reveal_moved` (Tunnel). Not where cards are only in
+    // sight: a trash, a discard, `top_to_hand` and `shown_to_hand` after the reveal, a card set aside.
+
     /// Reveals a card in hand to both players. It stays in hand.
     pub(crate) fn reveal(&mut self, p: Player, card: Slot) -> Did<'_, 'a, C> {
         self.step(Step::Reveal { player: p, card })
@@ -1003,6 +1030,23 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::ShuffleAsideIntoDeck { player: p })
     }
 
+    /// The deck and the discard pile to the hand: `p` sees every card, and the other player how many.
+    pub(crate) fn piles_to_hand(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::PilesToHand { player: p })
+    }
+
+    /// The whole hand shuffled into the deck.
+    pub(crate) fn shuffle_hand_into_deck(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::ShuffleIntoDeck { from: Loc::Hand(p) })
+    }
+
+    /// The selected cards of the hand or the discard pile stay, and the rest is shuffled into the deck,
+    /// also when that is none. The other player learns how many stayed.
+    pub(crate) fn shuffle_unselected(&mut self, sel: Selection) -> Spent {
+        self.step(Step::ShuffleIntoDeck { from: sel.from });
+        Spent::of(sel)
+    }
+
     /// Puts `p`'s whole deck into the discard pile, unseen.
     pub(crate) fn deck_to_discard(&mut self, p: Player) -> Did<'_, 'a, C> {
         self.step(Step::DeckToDiscard { player: p })
@@ -1138,6 +1182,11 @@ impl<'a, C> Plan<'a, C> {
     /// comes again after it, from its start.
     pub(crate) fn return_to_action(&mut self, p: Player) -> Did<'_, 'a, C> {
         self.step(Step::ReturnToAction { player: p })
+    }
+
+    /// The cost of the card being bought (`Price`).
+    pub(crate) fn pay_cost(&mut self, card: Slot) -> Did<'_, 'a, C> {
+        self.step(Step::PayCost { card })
     }
 
     pub(crate) fn set_flag(&mut self, f: Flag) -> Did<'_, 'a, C> {
@@ -1280,6 +1329,13 @@ impl<'a, C> Plan<'a, C> {
     // An Attack registers from its `Victim::hit`, so that a player it does not affect is not
     // heard; the hook runs after `PLAY`, where `Hook::lasts` says whether what lasts past the turn
     // stands: a play for which it does not makes no such attack (Swamp Hag). ------------------
+
+    /// Run `t` for `owner` as their next turn of any kind begins, before the window of its start and
+    /// anything in it, once a registration. No card is kept in play for it (Donate, which has no
+    /// other user).
+    pub(crate) fn before_next_turn<L: Later<C> + Into<CardFrame>>(&mut self, owner: Player, t: L) {
+        self.steps.defer_this_turn(owner, When::TurnBegins, Policy::NEXT_START, Some(t.into()));
+    }
 
     /// A Duration's later half: run `t` at the start of `me`'s owner's next turn. `me.host`
     /// stays in play until it has run.
@@ -1797,6 +1853,26 @@ macro_rules! registry {
                 }
             }
 
+            /// Whether the card has a way of its own to be paid for (`Behavior::PRICE`), and whether `p`
+            /// can pay so.
+            pub(crate) fn is_priced(self) -> bool {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::PRICE.is_some() ),* }
+            }
+
+            pub(crate) fn has_price(self, s: &$crate::state::State, p: $crate::ids::Player) -> bool {
+                match self {
+                    $( Impl::$Name => <$Name as $crate::card::Behavior>::PRICE.is_some_and(|x| (x.can)(s, p)) ),*
+                }
+            }
+
+            pub(crate) fn pay(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, p: $crate::ids::Player) {
+                match self {
+                    $( Impl::$Name => if let Some(x) = <$Name as $crate::card::Behavior>::PRICE {
+                        (x.pay)($crate::card::Hook::new(s, steps), p)
+                    } ),*
+                }
+            }
+
             pub(crate) fn receive(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, p: $crate::ids::Player) -> bool {
                 match self {
                     $( Impl::$Name => match <$Name as $crate::card::Behavior>::RECEIVE {
@@ -1963,7 +2039,7 @@ pub(crate) use holds;
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
         frames, holds, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, GroupFn, Hook, Live, Me, PlayFn, PlayId,
-        PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
+        PlaysCards, Price, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then, Turned};
     pub(crate) use crate::ids::{id, Artifact, Boon, CardId, Cost, Held, Player, Slot, StateCard, Types};

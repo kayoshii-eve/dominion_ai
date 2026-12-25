@@ -45,6 +45,9 @@ pub enum Phase {
 pub(crate) enum When {
     #[default]
     StartOfTurn,
+    /// A turn begins, before anything of its start: the window opens ahead of `StartOfTurn`'s, and only
+    /// when an effect waits for it (Donate, its one user).
+    TurnBegins,
     /// Another player played an Attack: the window opens ahead of that Attack's effects
     /// (Dominion2nd p.13).
     AttackPlayed,
@@ -81,7 +84,8 @@ pub(crate) enum When {
 /// card number (`State::source_id`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Source {
-    /// A card in a zone: a Reaction in hand, a Reserve card on the Tavern mat, a card in play.
+    /// A card in a zone: a Reaction in hand, a Reserve card on the Tavern mat, a card in play; or a
+    /// pile of the game whose rule acts (`Live::Pile`).
     Card(Slot),
     /// The card this window's move moved, for its own trigger (`Live::Moved`), wherever the card
     /// is by now.
@@ -283,6 +287,8 @@ pub(crate) enum Flag {
     LandscapeBought,
     /// The turn's player gained a Victory card in a Buy phase of this turn, whichever (Treasury).
     VictoryGained,
+    /// A Snowy Village was followed: no Action comes to the turn any more (`gain_actions`).
+    NoMoreActions,
 }
 
 impl Flag {
@@ -688,6 +694,14 @@ pub(crate) enum Step {
     ShuffleAsideIntoDeck {
         player: Player,
     },
+    /// The cards of the hand or the discard pile that are not selected, shuffled into the deck.
+    ShuffleIntoDeck {
+        from: Loc,
+    },
+    /// The deck and the discard pile to the hand.
+    PilesToHand {
+        player: Player,
+    },
     DeckToDiscard {
         player: Player,
     },
@@ -785,6 +799,10 @@ pub(crate) enum Step {
     /// lies where it was put, which the outcome it receives says (Reckless).
     ReturnDiscarded {
         player: Player,
+        card: Slot,
+    },
+    /// The cost of the card being bought (`card::Price`).
+    PayCost {
         card: Slot,
     },
     SetFlag(Flag),
@@ -902,7 +920,8 @@ pub(crate) enum EngineFrame {
     SetPhase(Phase),
     /// An Action-phase play uses one Action (Dominion2nd p.4).
     UseAction,
-    /// Pays for a bought card: one Buy and its cost; no Treasure may follow (Dominion2nd p.5).
+    /// Pays for a bought card: one Buy, and its cost or what it takes instead (`card::Price`); no Treasure
+    /// may follow (Dominion2nd p.5).
     Pay(Slot),
     /// `player` buys the Event or Project at this index of the landscapes: pays as for a card, marks
     /// a once-per-game Event used or puts a cube on the Project, then runs its `BUY` hook, if it has
@@ -1103,19 +1122,19 @@ impl Answer for BuyAnswer {
 
     /// A card is offered while a Buy is left, no Debt is held, its Supply pile has a card, and
     /// the coins and Potions in hand cover its cost (Dominion2nd p.5, Dominion-Alchemy-Rules
-    /// p.2, Dominion-Empires-Rules p.4); Deluded keeps Actions out (Dominion-Nocturne-Rules
+    /// p.2, Dominion-Empires-Rules p.4), or the player can pay in the card's own way (`Price`); Deluded keeps Actions out (Dominion-Nocturne-Rules
     /// p.10).
     fn each(_: (), s: &State, f: &mut dyn FnMut(BuyAnswer)) {
         let t = &s.turn;
         let tokens = &s.tokens[t.player.index()];
-        let affords = |c: Cost| c.coins as u16 <= t.coins && (!c.potion || t.potions > 0);
         f(BuyAnswer::Stop);
         if t.buys == 0 || tokens.debt > 0 {
             return;
         }
         s.zones.kinds_in(Loc::Supply, Slot::FIRST, &mut |k| {
             let action = s.types_of(k).has(Types::ACTION);
-            if s.zones.in_supply(k) && affords(s.cost_of(k)) && !(action && t.has(Flag::NoActionBuys)) {
+            let pays = || s.affords(s.cost_of(k)) || s.kinds.priced && s.behavior(k).has_price(s, t.player);
+            if s.zones.in_supply(k) && !(action && t.has(Flag::NoActionBuys)) && pays() {
                 f(BuyAnswer::Card(k));
             }
         });
@@ -1125,7 +1144,7 @@ impl Answer for BuyAnswer {
             let types = info(id).types;
             let event = types.has(Types::EVENT) && !used;
             let project = types.has(Types::PROJECT) && tokens.takes_project(i);
-            if (event || project) && info(id).cost.is_some_and(affords) {
+            if (event || project) && info(id).cost.is_some_and(|c| s.affords(c)) {
                 f(BuyAnswer::Event(i as u8));
             }
         }
@@ -1507,6 +1526,7 @@ impl Window {
             Live::HandDiscard => s.count(Loc::Hand(p), k) > 0,
             Live::InPlay => s.count(Loc::InPlay(p), k) > 0,
             Live::Tavern | Live::TavernDiscard => s.count(Loc::Tavern(p), k) > 0,
+            Live::Pile => s.zones.has_pile(k) && self.unused(s, k),
             Live::Moved | Live::Table | Live::Owned | Live::Held(_) => false,
         };
         let imp = s.behavior(k);
@@ -1682,10 +1702,11 @@ impl Window {
             About::InPlace(card) => (None, Some(PlayId { owner: self.player, card, at: PlayAt::InPlace })),
             About::Nothing | About::Moved(_) => (None, None),
         };
-        let (moved, bought, lies) = match self.about {
-            About::Moved(m) => (Some(m.card), m.by.bought(), lies(s, m.card, m.by).is_some()),
-            About::Nothing | About::Play(_) | About::InPlace(_) => (None, false, false),
+        let (moved, bought, at) = match self.about {
+            About::Moved(m) => (Some(m.card), m.by.bought(), lies(s, m.card, m.by)),
+            About::Nothing | About::Play(_) | About::InPlace(_) => (None, false, None),
         };
+        let (lies, set_aside) = (at.is_some(), matches!(at, Some(Loc::PossessedTrash(_))));
         let player = match source {
             Source::Pending(i) => s.pending.entries()[i as usize].player,
             Source::Group(_)
@@ -1695,7 +1716,7 @@ impl Window {
             | Source::Held(_)
             | Source::PossessedTrash => self.player,
         };
-        Fired { player, subject: self.happened_to(), source, attack, play, moved, bought, lies, me }
+        Fired { player, subject: self.happened_to(), source, attack, play, moved, bought, lies, set_aside, me }
     }
 
     /// The play an `ActionResolved` window is about, once its card has left play and `host` names
@@ -2040,7 +2061,15 @@ impl Paused for EngineFrame {
                 s.turn.phase = phase;
             }
             EngineFrame::UseAction => s.turn.actions = s.turn.actions.saturating_sub(1),
-            EngineFrame::Pay(card) => pay(s, s.cost_of(card)),
+            EngineFrame::Pay(card) => {
+                use_buy(s);
+                let (p, imp) = (s.turn.player, s.behavior(card));
+                if imp.has_price(s, p) {
+                    imp.pay(&*s, steps, p);
+                } else {
+                    pay(s, s.cost_of(card));
+                }
+            }
             EngineFrame::Event { player, index } => buy_landscape(s, steps, player, index, chance),
             EngineFrame::PlayAll(p) => {
                 if let Some(t) = safe_treasure(s, p) {
@@ -2210,7 +2239,9 @@ fn fire(s: &mut State, steps: &mut Steps, src: Source, chance: &mut dyn Chance) 
                     steps.push(step(Step::Discard { player: w.player, card: k, from: Loc::Tavern(w.player) }));
                     None
                 }
-                Live::Hand | Live::InPlay | Live::Moved | Live::Table | Live::Owned | Live::Held(_) => None,
+                Live::Hand | Live::InPlay | Live::Pile | Live::Moved | Live::Table | Live::Owned | Live::Held(_) => {
+                    None
+                }
             };
             s.behavior(k).fire(i, &*s, steps, Fired { me, ..fired });
         }
@@ -2382,6 +2413,10 @@ fn start_turn(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
         look_face_down(s, player, chance);
     }
     s.pending.start_turn(player);
+    let begins = Window::new(When::TurnBegins, player, About::Nothing);
+    if s.pending.entries().iter().any(|e| e.stands_in(&begins)) {
+        steps.push(Frame::Engine(EngineFrame::Window(begins)));
+    }
     open(s, steps, Window::new(When::StartOfTurn, player, About::Nothing));
     steps.push(Frame::Engine(EngineFrame::SetPhase(Phase::Action)));
     steps.push(Frame::Engine(EngineFrame::ActionPhase(ActionPhase { player })));
@@ -2439,7 +2474,15 @@ pub(crate) fn spend_coffers(s: &mut State) {
 /// One Villagers less, one Action more; the same decision is asked again.
 pub(crate) fn spend_villager(s: &mut State) {
     s.tokens[s.turn.player.index()].villagers -= 1;
-    s.turn.actions = s.turn.actions.saturating_add(1);
+    gain_actions(s, 1);
+}
+
+/// The turn's Actions grow by `n`, or by none once `Flag::NoMoreActions` is set. The one place Actions
+/// are got.
+fn gain_actions(s: &mut State, n: u8) {
+    if !s.turn.has(Flag::NoMoreActions) {
+        s.turn.actions = s.turn.actions.saturating_add(n);
+    }
 }
 
 /// The turn's coins grow by `n`, one less under the -1 coin token, which then goes. Getting no
@@ -2470,16 +2513,19 @@ pub(crate) fn pay_off_debt(s: &mut State) {
     s.tokens[s.turn.player.index()].debt -= 1;
 }
 
-/// The cost of a bought card leaves the turn's coins and Potions, a Buy is used, and no Treasure
-/// may be played after (Dominion2nd p.5). A Debt cost becomes Debt tokens (Dominion-Empires-Rules
+/// A purchase uses a Buy, and no Treasure may be played after it (Dominion2nd p.5).
+fn use_buy(s: &mut State) {
+    s.turn.buys = s.turn.buys.saturating_sub(1);
+    s.turn.bought = true;
+}
+
+/// The cost of what is bought leaves the turn's coins and Potions. A Debt cost becomes Debt tokens (Dominion-Empires-Rules
 /// p.4), the possessor's in a possessed turn (Possession page of the supplied wiki, and the
 /// Empires rulebook p.4): `Turn::controller`, who is the player in any other turn.
 fn pay(s: &mut State, cost: Cost) {
     let t = &mut s.turn;
     t.coins = t.coins.saturating_sub(cost.coins as u16);
     t.potions = t.potions.saturating_sub(cost.potion as u8);
-    t.buys = t.buys.saturating_sub(1);
-    t.bought = true;
     let tokens = &mut s.tokens[t.controller.index()];
     tokens.debt = tokens.debt.saturating_add(cost.debt.into());
 }
@@ -2491,6 +2537,7 @@ fn pay(s: &mut State, cost: Cost) {
 /// (`docs/rules/cards/renaissance.md`, Q-0203).
 fn buy_landscape(s: &mut State, steps: &mut Steps, player: Player, index: u8, chance: &mut dyn Chance) {
     let id = s.landscape_id(index);
+    use_buy(s);
     pay(s, info(id).cost.unwrap_or_default());
     s.turn.flags |= Flag::LandscapeBought.bit();
     if Impl::of(id).is_some_and(|e| e.once_per_game() || e.once_per_turn()) {
@@ -2694,7 +2741,8 @@ fn set_looked(s: &mut State, p: Player, count: impl FnOnce(u8) -> u8) {
 
 fn apply(s: &mut State, owner: Player, m: Move, chance: &mut dyn Chance) -> Outcome {
     let ctl = controller(s, owner);
-    moving(s, matches!(m, Move::Shuffle).then_some(owner), |s| {
+    let new_pile = matches!(m, Move::Shuffle | Move::PilesToHand | Move::ShuffleIntoDeck(Loc::Discard(_)));
+    moving(s, new_pile.then_some(owner), |s| {
         let o = match apart(s, owner, m.names_the_top()) {
             0 => s.zones.apply(&s.kinds, owner, ctl, m, chance),
             n => s.zones.beneath(owner, n, |z| z.apply(&s.kinds, owner, ctl, m, chance)),
@@ -2893,7 +2941,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::Counter(c) => {
             let t = &mut s.turn;
             match c {
-                Counter::Actions(n) => t.actions = t.actions.saturating_add(n),
+                Counter::Actions(n) => gain_actions(s, n),
                 Counter::Buys(n) => t.buys = t.buys.saturating_add(n),
                 Counter::Coins(n) => gain_coins(s, n),
                 Counter::LoseCoins(n) => t.coins = t.coins.saturating_sub(n as u16),
@@ -3140,6 +3188,11 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             o
         }
         Step::ShuffleAsideIntoDeck { player } => apply(s, player, Move::ShuffleAsideIntoDeck, chance),
+        Step::ShuffleIntoDeck { from } => {
+            let Some(player) = from.owner() else { return Some(none) };
+            apply(s, player, Move::ShuffleIntoDeck(from), chance)
+        }
+        Step::PilesToHand { player } => apply(s, player, Move::PilesToHand, chance),
         Step::DeckToDiscard { player } => apply(s, player, Move::DeckToDiscard, chance),
         Step::Play { owner, card, from, by, times, repeats_last } => {
             let Some(host) = enter_play(s, owner, card, from, chance) else {
@@ -3192,6 +3245,10 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 }
                 steps.push(Frame::Engine(EngineFrame::SetPhase(Phase::Action)));
             }
+            none
+        }
+        Step::PayCost { card } => {
+            pay(s, s.cost_of(card));
             none
         }
         Step::SetFlag(f) => {
@@ -3484,6 +3541,7 @@ fn instead(s: &State, me: Me) -> impl Iterator<Item = (Listener, Fired)> + '_ {
         moved: None,
         bought: false,
         lies: false,
+        set_aside: false,
         me: None,
     };
     let hears = move |e: &Listener| e.when == When::Instructions && e.hears(me.owner);

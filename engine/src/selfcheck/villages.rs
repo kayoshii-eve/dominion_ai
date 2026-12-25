@@ -69,14 +69,13 @@ impl VillageRecord {
     }
 
     /// The first difference in the step the agent's choice `c` of `d` made, from `before` to
-    /// `s`, showing `log`.
+    /// `s`, showing `log`, whose first `own` acts are the turn's it began in.
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
-        d: Decision,
-        c: Choice,
-        log: &[Entry],
+        (d, c): (Decision, Choice),
+        (log, own): (&[Entry], usize),
     ) -> Option<String> {
         if !Self::reads_moves(s) {
             return None;
@@ -84,8 +83,11 @@ impl VillageRecord {
         if let Some(wrong) = self.wrong.take() {
             return Some(wrong);
         }
-        for e in log {
-            if let Entry::Moved { verb: Verb::Gain, cards, .. } = e {
+        // Shaman's rule can gain one as the next turn starts, in the step that ended this one: its
+        // questions are to come.
+        let (now, later) = log.split_at(own);
+        for e in now {
+            if let Entry::Moved { verb: Verb::Gain | Verb::GainFromTrash, cards, .. } = e {
                 self.gained += cards.iter().filter(|&&c| c == id::BORDER_VILLAGE).count() as u32;
                 self.souks += cards.iter().filter(|&&c| c == id::SOUK).count() as u32;
             }
@@ -97,7 +99,15 @@ impl VillageRecord {
                 return Some(wrong);
             }
         }
-        inn_discards(before, d, log).or_else(|| inn_shuffles(s, d, c, log)).or_else(|| self.required(before, s))
+        let wrong =
+            inn_discards(before, d, log).or_else(|| inn_shuffles(s, d, c, log)).or_else(|| self.required(before, s));
+        for e in later {
+            if let Entry::Moved { verb: Verb::GainFromTrash, cards, .. } = e {
+                self.gained += cards.iter().filter(|&&c| c == id::BORDER_VILLAGE).count() as u32;
+                self.souks += cards.iter().filter(|&&c| c == id::SOUK).count() as u32;
+            }
+        }
+        wrong
     }
 
     /// Both picks are required while a card fits. Read once the turn's own decision is back, or the turn
@@ -184,7 +194,9 @@ pub(super) fn gave(before: &State, s: &State, (d, c): (Decision, Choice), log: &
         .map(|e| match e {
             Entry::Moved { player, verb, cards, .. } if *player == before.turn.player => {
                 let pays = |c: CardId| match verb {
-                    Verb::Gain | Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck => c == id::NOMADS,
+                    Verb::Gain | Verb::GainFromTrash | Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck => {
+                        c == id::NOMADS
+                    }
                     Verb::TrashThis => c == id::NOMADS || offered && c == id::MINING_VILLAGE,
                     _ => false,
                 };
@@ -311,7 +323,9 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     let paid = match (d.kind.asker, c) {
         _ if goes_on => loses_alone(before).then(Cost::default),
         (Asker::Turn(Phase::Buy), Choice::Card(card)) if own && !info(card).types.has(Types::EVENT) => {
-            before.slot_of(card).map(|k| before.cost_of(k))
+            // Bought for an Action, or not paid for before its own question.
+            let other = card == id::ANIMAL_FAIR && before.hand_has(p, Types::ACTION);
+            before.slot_of(card).map(|k| if other { Cost::default() } else { before.cost_of(k) })
         }
         (Asker::Card(by), _) if COINLESS.contains(&by) || by == id::MINING_VILLAGE => {
             no_coins_around(before, c).then(Cost::default)
@@ -379,7 +393,10 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
         return None;
     }
     let spent = i64::from(own);
-    let want = [i64::from(before.turn.actions) - spent + actions, i64::from(before.turn.buys) + buys];
+    let want = [
+        i64::from(before.turn.actions) - spent + super::actions_due(before, actions),
+        i64::from(before.turn.buys) + buys,
+    ];
     let has = [i64::from(s.turn.actions), i64::from(s.turn.buys)];
     let drawn: u16 = log
         .iter()

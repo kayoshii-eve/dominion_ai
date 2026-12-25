@@ -689,6 +689,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::DiscardShown { from: _ }
         | Step::DiscardAside { player: _, only: _ }
         | Step::ShuffleAsideIntoDeck { player: _ }
+        | Step::ShuffleIntoDeck { from: _ }
+        | Step::PilesToHand { player: _ }
         | Step::DeckToDiscard { player: _ }
         | Step::ExtraTurn { player: _, kind: _ }
         | Step::ReturnToAction { player: _ }
@@ -718,6 +720,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } | Step::HexOthers(me) => public(me, v),
         // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
         Step::Gain { player: _, card: _, to: _, own: _, bought: _ } => {}
+        // A bought card is public.
+        Step::PayCost { card: _ } => {}
         // The card came from play, which every player sees.
         Step::ReturnDiscarded { player: _, card: _ } => {}
         // The trash is face up.

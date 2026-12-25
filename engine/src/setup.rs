@@ -229,7 +229,18 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 355] = [
+const RUNS: [Runs; 361] = [
+    // The Action, the coin, the ask. At each start of a turn the ask; its answer's gain and window.
+    row(id::SHAMAN, 3, 1, 0).trashes(1).starts(2),
+    // The look, the pick, the gain.
+    row(id::ANNEX, 3, 0, 0),
+    // At the next turn, over the window of its start: what follows the trash, and the trash's window.
+    row(id::DONATE, 0, 0, 0).starts(4).trashes(HAND),
+    // Bought: how to pay over the gain that waits, then the trash.
+    row(id::ANIMAL_FAIR, 2, 2, 0).trashes(1),
+    row(id::SNOWY_VILLAGE, 4, 0, 0),
+    // Trashed: the move to the hand, or in a possessed turn the ask and then the move.
+    row(id::FORTRESS, 2, 0, 0).on_trash(1),
     // Gained: the move, the Action and the return, which becomes the window of the end of the Buy
     // phase, its marks and the phase.
     row(id::VILLA, 3, 0, 0).on_gain(3).returns(),
@@ -1122,7 +1133,7 @@ type Gains = Option<fn(CardId) -> bool>;
 /// there. `Kingdom::sewers_bound` counts a card as a level of a loop when it can gain a card that
 /// trashes as it is gained. The test `every_card_that_hears_a_trash_says_what_it_gains` fails on a
 /// card left out, and on one that gains what its entry does not allow.
-const TRASH_GAINS: [(CardId, Gains); 10] = [
+const TRASH_GAINS: [(CardId, Gains); 11] = [
     // A cheaper card: any one.
     (id::CATACOMBS, Some(|_| true)),
     (id::SQUIRE, Some(|c| info(c).types.has(Types::ATTACK))),
@@ -1130,6 +1141,7 @@ const TRASH_GAINS: [(CardId, Gains); 10] = [
     (id::MARKET_SQUARE, Some(|c| c == id::GOLD)),
     (id::CRUMBLING_CASTLE, Some(|c| c == id::SILVER)),
     (id::RATS, None),
+    (id::FORTRESS, None),
     (id::TOMB, None),
     (id::FLAG_BEARER, None),
     (id::SEWERS, None),
@@ -2555,7 +2567,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 302, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 308, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2669,7 +2681,7 @@ mod tests {
                 continue;
             }
             let states = [StateCard::Deluded, StateCard::Miserable, StateCard::LostInTheWoods].map(StateCard::card);
-            let others = [id::INHERITANCE, id::TRADE, id::CHEAP, id::RECKLESS];
+            let others = [id::INHERITANCE, id::TRADE, id::DONATE, id::CHEAP, id::RECKLESS];
             let landmark = info(r.card).types.has(Types::LANDMARK);
             let owned = [Types::PROJECT, Types::ARTIFACT].into_iter().any(|t| info(r.card).types.has(t));
             if landmark || owned || others.iter().chain(&states).chain(&events).any(|&c| c == r.card) {
@@ -2807,6 +2819,17 @@ mod tests {
         }
         println!("{}", lines.join("\n"));
         let expected = [
+            "Shaman trashes",
+            "Shaman plan",
+            "Shaman cont",
+            "Shaman starts",
+            "Annex plan",
+            "Donate trashes",
+            "Donate starts",
+            "Animal Fair trashes",
+            "Animal Fair plan",
+            "Animal Fair cont",
+            "Fortress plan",
             "Wine Merchant ends",
             "Wine Merchant plan",
             "Treasury leaves",

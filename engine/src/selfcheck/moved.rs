@@ -178,6 +178,17 @@ impl MovedRecord {
             return None;
         }
         self.gained.iter_mut().for_each(Vec::clear);
+        if !quiet {
+            // The next turn has begun in the step, and what it gained at its start may be moved yet.
+            for (p, log) in [Player::P0, Player::P1].into_iter().zip(logs) {
+                self.gained[p.index()].extend(log.iter().flat_map(|e| match e {
+                    Entry::Moved { player, verb: Verb::GainFromTrash, cards, top, .. } if *player == p => {
+                        cards.iter().map(|&c| (c, top.is_some())).collect()
+                    }
+                    _ => Vec::new(),
+                }));
+            }
+        }
         let unasked = std::mem::take(&mut self.unasked);
         (unasked != [0; Player::COUNT]).then(|| format!("Tunnels discarded less the questions about them: {unasked:?}"))
     }
@@ -293,18 +304,19 @@ impl MovedRecord {
             }
             None => {}
         }
-        // A gained Villa moves itself, at its gain or once what else waits there has acted. The answer's
-        // move is the first.
-        self.own_moves = log
+        // A gained Villa moves itself, at its gain or once what else waits there has acted, and so does a
+        // trashed Fortress (`TrashRecord`). The answer's move is the first.
+        let own: Vec<(Player, CardId)> = log
             .iter()
             .filter_map(|e| match e {
                 Entry::Moved { player, verb: Verb::TakeMoved, cards, .. } => Some((*player, cards[0])),
                 _ => None,
             })
             .skip(due.0)
-            .filter(|m| m.1 == id::VILLA)
+            .filter(|m| m.1 == id::VILLA || m.1 == id::FORTRESS)
             .collect();
-        if (moves - self.own_moves.len(), shows) != due {
+        self.own_moves = own.iter().copied().filter(|m| m.1 == id::VILLA).collect();
+        if (moves - own.len(), shows) != due {
             return wrong("cards moved on or shown without an answer");
         }
         None

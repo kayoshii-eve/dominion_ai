@@ -316,7 +316,7 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
     let drawn = i64::from(cards_due(before, p, &[], drawn as u16));
     let hand = size(Loc::Hand(p)) - 1 + drawn.min(to_draw);
     let want = [
-        i64::from(before.turn.actions) - used + actions,
+        i64::from(before.turn.actions) - used + super::actions_due(before, actions),
         i64::from(before.turn.buys) + buys,
         i64::from(before.turn.coins) + i64::from(coins_due(before, coins as u16)),
         hand,
