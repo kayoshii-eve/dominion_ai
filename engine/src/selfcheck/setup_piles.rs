@@ -7,7 +7,6 @@ use super::{cards_of, reckless_pile};
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Class, Player, Slot, Types};
 use crate::state::State;
-use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
@@ -95,17 +94,17 @@ impl SetupRecord {
     }
 
     /// The step from `before`, at decision `d` answered `c`, to `s`. `hits` are the players the
-    /// step's Attacks reached.
+    /// step's Attacks reached; `replaced` is the play of `log` an Enchantress replaced unasked.
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
         d: Decision,
         c: Choice,
-        log: &[Entry],
+        (log, replaced): (&[Entry], Option<usize>),
         hits: &[(CardId, Player, bool)],
     ) -> Option<String> {
-        let wrong = self.spoils(before, s, d, c, log);
+        let wrong = self.spoils(before, s, d, c, (log, replaced));
         let wrong = wrong.or(self.hovel(before, s, c, log));
         let wrong = wrong.or(self.overgrown(before, s, d, log));
         wrong.or(self.young_witch(before, s, d, log, hits))
@@ -113,7 +112,14 @@ impl SetupRecord {
 
     /// A Spoils leaves its pile by a gain and goes back at the play that put it into play; one
     /// Bandit Camp played gains one.
-    fn spoils(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+    fn spoils(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        (log, replaced): (&[Entry], Option<usize>),
+    ) -> Option<String> {
         before.slot_of(id::SPOILS)?;
         let gains: usize = PLAYERS.map(|p| moved(log, p, &GAINS).map(|x| count_of(x, id::SPOILS)).sum()).iter().sum();
         let back = plays(log, id::SPOILS).filter(|&h| h == Play::Entered).count();
@@ -124,14 +130,17 @@ impl SetupRecord {
         // A Way chosen instead of the card's own instructions gains nothing; Chameleon keeps them.
         // It answers for a play counted before: what this step plays comes after.
         let window = matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step > 0;
-        let instead =
-            window && matches!(c, Choice::Card(w) if info(w).types.has(Types::WAY) && w != id::WAY_OF_THE_CHAMELEON);
+        let instead = window
+            && matches!(c, Choice::Card(w) if w == id::ENCHANTRESS || info(w).types.has(Types::WAY) && w != id::WAY_OF_THE_CHAMELEON);
         // A Reckless pile's card follows its instructions, or a Way's, twice a play.
         let times = if reckless_pile(before) == Some(id::BANDIT_CAMP) { 2 } else { 1 };
         if instead {
             self.spoils_due = self.spoils_due.saturating_sub(times);
         }
         self.spoils_due += times * plays(log, id::BANDIT_CAMP).count();
+        if matches!(replaced.map(|i| &log[i]), Some(Entry::Played { card: id::BANDIT_CAMP, .. })) {
+            self.spoils_due = self.spoils_due.saturating_sub(times);
+        }
         if gains > self.spoils_due {
             return Some(format!("{gains} Spoils gained, {} due from Bandit Camps", self.spoils_due));
         }
@@ -247,7 +256,9 @@ impl SetupRecord {
                 }
             }
             let left = usize::from(before.size(Loc::Deck(p)) + before.size(Loc::Discard(p)));
-            let owed = if left <= self.looked[p.index()] { 0 } else { trashed };
+            // The -1 Card token takes the draw.
+            let token = usize::from(before.has_minus_card(p));
+            let owed = if left <= self.looked[p.index()] { 0 } else { trashed.saturating_sub(token) };
             let among = [Verb::TrashFromDeck, Verb::TrashTogether];
             let gone: usize = moved(log, p, &among).map(<[CardId]>::len).sum();
             self.looked[p.index()] = self.looked[p.index()].saturating_sub(gone);

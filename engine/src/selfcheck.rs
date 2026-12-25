@@ -7077,7 +7077,7 @@ impl Game {
             self.failure = Some((Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.setup_piles) {
-            self.failure = r.differs(&before, s, d, c, &log, &hits).map(|e| (Failure::Invariant, e));
+            self.failure = r.differs(&before, s, d, c, (&log, other), &hits).map(|e| (Failure::Invariant, e));
         }
         // A step that paid Debt can still play: the one choice it leaves is made inside it.
         if self.failure.is_none() {

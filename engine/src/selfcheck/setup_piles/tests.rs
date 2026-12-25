@@ -58,7 +58,7 @@ fn take(g: &mut kit::Game, c: Choice) -> Taken {
 
 impl Taken {
     fn said(&self, record: &mut SetupRecord) -> Option<String> {
-        record.differs(&self.before, &self.after, self.d, self.c, &self.log, &self.hits)
+        record.differs(&self.before, &self.after, self.d, self.c, (&self.log, None), &self.hits)
     }
 
     /// The step with `log` in place of its acts.
