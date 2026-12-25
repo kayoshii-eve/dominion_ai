@@ -6,6 +6,8 @@ use super::{run, Agent, Config, LASTING_B_POOL};
 use crate::setup::Kingdom;
 
 const COPPERS: [CardId; 10] = [id::COPPER; 10];
+/// Enough for the eleven cards a doubled Haunted Woods leaves its owner with.
+const DEEP: [CardId; 14] = [id::COPPER; 14];
 
 /// P0 holds `hand` with an Action for each card of it, P1 holds `theirs`; both decks are Coppers.
 fn start(piles: &[&str], hand: &[CardId], theirs: &[CardId]) -> Game {
@@ -238,6 +240,261 @@ fn road_network_draws_at_the_other_player_s_victory_cards() {
         g.next_turn();
         g.next_turn();
     }
+}
+
+/// The Actions of these cards, with what one play gives: coins at once, and coins and cards more
+/// than five at the start of the next turn.
+const ACTIONS: [(CardId, u16, u16, u16); 7] = [
+    (id::HIRELING, 0, 0, 1),
+    (id::SAMURAI, 0, 1, 0),
+    (id::SECLUDED_SHRINE, 1, 0, 0),
+    (id::MONKEY, 0, 0, 1),
+    (id::HAUNTED_WOODS, 0, 0, 3),
+    (id::CORSAIR, 2, 0, 1),
+    (id::FRIGATE, 3, 0, 0),
+];
+
+const PILES: [&str; 9] = [
+    "Hireling",
+    "Samurai",
+    "Secluded Shrine",
+    "Monkey",
+    "Haunted Woods",
+    "Corsair",
+    "Frigate",
+    "Throne Room",
+    "Royal Carriage",
+];
+
+/// P0's next turn: its coins and the size of its hand.
+fn next_start(g: &mut Game) -> (u16, u16) {
+    g.next_turn();
+    while g.turn().0 != P0 {
+        g.next_turn();
+    }
+    (g.coins(), hand(g, P0))
+}
+
+/// Twice by Throne Room and by a Royal Carriage call: each later half comes twice, and the card
+/// that repeated it stays with it until then.
+#[test]
+fn a_replayed_card_gives_its_later_half_twice() {
+    for (c, now, coins, cards) in ACTIONS {
+        for carriage in [false, true] {
+            let held = if carriage { vec![c] } else { vec![id::THRONE_ROOM, c] };
+            let mut g = start(&PILES, &held, &[]);
+            g.arrange(P0, &held, &DEEP, &[], &[]);
+            if carriage {
+                g.to_mat(P0, id::ROYAL_CARRIAGE);
+                g.play(c);
+                g.call_carriage();
+            } else {
+                g.play(id::THRONE_ROOM);
+                g.step(card(c));
+            }
+            assert_eq!(g.coins(), 2 * now, "{c:?} {carriage}");
+            assert_eq!(next_start(&mut g), (2 * coins, 5 + 2 * cards), "{c:?} {carriage}");
+            let other = if carriage { id::ROYAL_CARRIAGE } else { id::THRONE_ROOM };
+            assert_eq!(g.count(Loc::InPlay(P0), other), 1, "{c:?} {carriage}");
+        }
+    }
+}
+
+/// Played as a Way the card sets nothing up and attacks nobody.
+#[test]
+fn a_way_in_its_place_leaves_nothing_behind() {
+    for (c, ..) in ACTIONS {
+        let mut g = Game::traits(&[c.name()], &["Way of the Sheep"], &[]);
+        let theirs = [id::COPPER; 5];
+        g.arrange(P0, &[c], &COPPERS, &[], &[]);
+        g.arrange(P1, &theirs, &COPPERS, &[], &[]);
+        g.action_phase();
+        g.play(c);
+        g.step(Choice::Card(id::WAY_OF_THE_SHEEP));
+        assert_eq!((g.coins(), hand(&g, P1), g.pending()), (2, 5, 0), "{c:?}");
+        assert_eq!(next_start(&mut g), (0, 5), "{c:?}");
+        assert_eq!(g.count(Loc::InPlay(P0), c), 0, "{c:?}");
+    }
+}
+
+/// An extra turn of the owner is a turn: the later half comes there, and what lasts until it ends.
+#[test]
+fn an_extra_turn_takes_the_later_half() {
+    for (c, _, coins, cards) in ACTIONS {
+        let mut g = start(&["Outpost", c.name()], &[c, id::OUTPOST], &[]);
+        g.play(c);
+        g.play(id::OUTPOST);
+        g.next_turn();
+        assert_eq!((g.turn().0, g.turn().1), (P0, TurnKind::Outpost), "{c:?}");
+        assert_eq!((g.coins(), hand(&g, P0)), (coins, 3 + cards), "{c:?}");
+    }
+}
+
+/// Played in a possessed turn it is the possessed player's: their own turn follows at once and
+/// takes the later half.
+#[test]
+fn played_in_a_possessed_turn_it_is_the_possessed_player_s() {
+    for (c, now, coins, cards) in ACTIONS {
+        let mut g = possessed(&[c.name()], &[c], &COPPERS);
+        g.play(c);
+        assert_eq!(g.coins(), now, "{c:?}");
+        g.next_turn();
+        assert_eq!((g.turn().0, g.turn().1), (P1, TurnKind::Normal), "{c:?}");
+        assert_eq!((g.coins(), hand(&g, P1)), (coins, 5 + cards), "{c:?}");
+    }
+}
+
+/// Two copies are two effects.
+#[test]
+fn two_copies_give_two_later_halves() {
+    for (c, now, coins, cards) in ACTIONS {
+        let mut g = start(&[c.name()], &[c, c], &[]);
+        g.arrange(P0, &[c, c], &DEEP, &[], &[]);
+        g.play(c);
+        g.play(c);
+        assert_eq!(g.coins(), 2 * now, "{c:?}");
+        assert_eq!(next_start(&mut g), (2 * coins, 5 + 2 * cards), "{c:?}");
+    }
+    let mut g = Game::new(&["Guardian"]);
+    g.arrange(P0, &[id::GUARDIAN, id::GUARDIAN], &COPPERS, &[], &[]);
+    g.action_phase();
+    g.until(P0, Phase::Night);
+    g.step(card(id::GUARDIAN));
+    g.step(card(id::GUARDIAN));
+    assert_eq!(next_start(&mut g), (2, 5));
+}
+
+/// Both Abundances answer the one Action gained, and each of two Shrines asks for its own two
+/// cards at the one Treasure.
+#[test]
+fn two_copies_both_answer_the_next_gain() {
+    let mut g = start(&["Abundance", "Village"], &[id::ABUNDANCE, id::ABUNDANCE], &[]);
+    g.until(P0, Phase::Treasure);
+    g.step(card(id::ABUNDANCE));
+    g.step(card(id::ABUNDANCE));
+    g.next_turn();
+    g.next_turn();
+    g.buy_phase(P0, &[id::GOLD]);
+    g.set_buys(1);
+    g.step(card(id::VILLAGE));
+    while g.asks().is_some_and(|a| a.2 == 1) {
+        g.step(card(id::ABUNDANCE));
+    }
+    assert_eq!((g.coins(), g.buys(), g.pending()), (6, 2, 0));
+
+    let mut g = start(&["Secluded Shrine"], &[id::SECLUDED_SHRINE, id::SECLUDED_SHRINE], &[]);
+    g.play(id::SECLUDED_SHRINE);
+    g.play(id::SECLUDED_SHRINE);
+    g.buy_phase(P0, &[id::GOLD]);
+    g.set_buys(2);
+    g.arrange(P0, &[id::ESTATE; 5], &COPPERS, &[], &[id::GOLD]);
+    g.step(card(id::SILVER));
+    for _ in 0..16 {
+        match g.asks() {
+            Some((_, Asker::Card(id::SECLUDED_SHRINE), _)) => g.step(card(id::ESTATE)),
+            Some((_, _, 1)) => g.step(card(id::SECLUDED_SHRINE)),
+            _ => break,
+        }
+    }
+    assert_eq!((hand(&g, P0), g.pending()), (1, 0));
+}
+
+/// What the possessed player buys goes to the possessor: their own gain, at which their Monkey
+/// draws nothing.
+#[test]
+fn a_possessed_purchase_is_the_possessor_s_gain() {
+    let mut g = Game::new(&["Monkey", "Possession"]);
+    g.arrange(P0, &[id::MONKEY, id::POSSESSION], &COPPERS, &[], &[]);
+    g.arrange(P1, &[], &COPPERS, &[], &[]);
+    g.action_phase();
+    g.set_actions(2);
+    g.play(id::MONKEY);
+    g.play(id::POSSESSION);
+    g.next_turn();
+    assert_eq!((g.turn().1, hand(&g, P0)), (TurnKind::Possessed, 5));
+    shop(&mut g, &[id::GOLD]);
+    let before = hand(&g, P0);
+    g.step(card(id::SILVER));
+    assert_eq!(hand(&g, P0), before, "the possessor's own gain");
+}
+
+/// With nothing to draw the listeners stay, and draw at a later gain.
+#[test]
+fn a_monkey_with_nothing_to_draw_goes_on_listening() {
+    let mut g = start(&["Monkey"], &[id::MONKEY], &[]);
+    g.play(id::MONKEY);
+    g.next_turn();
+    g.arrange(P0, &[], &[], &[], &[]);
+    shop(&mut g, &[id::GOLD, id::GOLD]);
+    g.set_buys(3);
+    g.step(card(id::SILVER));
+    assert_eq!(hand(&g, P0), 0);
+    g.arrange(P0, &[], &COPPERS, &[], &[]);
+    g.step(card(id::SILVER));
+    assert_eq!(hand(&g, P0), 1);
+}
+
+/// What Monkey and Road Network draw, only their owner knows.
+#[test]
+fn the_other_player_does_not_see_a_card_drawn_at_their_gain() {
+    for monkey in [true, false] {
+        let kingdom = Kingdom::from_names(&["Monkey"], &["Road Network"]).expect("a kingdom");
+        let worlds = [(id::GOLD, id::SILVER), (id::SILVER, id::GOLD)].map(|(x, y)| {
+            let mut g = Game::of(kingdom, Rules::default(), 5);
+            g.arrange(P0, &[id::MONKEY], &[], &[], &[]);
+            g.action_phase();
+            if monkey {
+                g.play(id::MONKEY);
+            } else {
+                g.buy_phase(P0, &[id::GOLD, id::GOLD, id::GOLD]);
+                g.step(card(id::ROAD_NETWORK));
+            }
+            if g.turn().0 == P0 {
+                g.next_turn();
+            }
+            shop(&mut g, &[id::GOLD, id::GOLD, id::GOLD]);
+            let mut top = vec![x];
+            top.extend([id::COPPER; 8]);
+            top.push(y);
+            g.arrange(P0, &[], &top, &[], &[]);
+            g
+        });
+        let gained = if monkey { id::SILVER } else { id::ESTATE };
+        unseen(P1, worlds, &[card(gained)]);
+    }
+}
+
+/// The order in which the buyer put their hand on the deck is theirs alone.
+#[test]
+fn the_order_under_haunted_woods_is_the_buyer_s_secret() {
+    let mut worlds = [0, 1].map(|_| {
+        let mut g = start(&["Haunted Woods"], &[id::HAUNTED_WOODS], &[]);
+        g.play(id::HAUNTED_WOODS);
+        shop(&mut g, &[id::GOLD]);
+        g.arrange(P1, &[id::ESTATE, id::DUCHY], &COPPERS, &[], &[id::GOLD]);
+        g.step(card(id::SILVER));
+        g
+    });
+    let orders = [[id::ESTATE, id::DUCHY], [id::DUCHY, id::ESTATE]];
+    for i in 0..2 {
+        for (g, order) in worlds.iter_mut().zip(orders) {
+            if hand(g, P1) > 0 {
+                g.step(card(order[i]));
+            }
+        }
+        assert!(worlds[0].s.observe(P0) == worlds[1].s.observe(P0), "card {i}");
+    }
+    assert!(worlds[0].s.observe(P1) != worlds[1].s.observe(P1));
+}
+
+/// Its coin comes at the start of an extra turn too.
+#[test]
+fn guardian_pays_in_an_extra_turn() {
+    let mut g = start(&["Guardian", "Outpost"], &[id::OUTPOST, id::GUARDIAN], &[]);
+    g.play(id::OUTPOST);
+    g.until(P0, Phase::Night);
+    g.step(card(id::GUARDIAN));
+    assert_eq!((g.turn().1, g.coins()), (TurnKind::Outpost, 1));
 }
 
 /// Games of the pool of these cards.
