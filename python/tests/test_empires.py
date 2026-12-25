@@ -79,6 +79,12 @@ def test_a_pile_of_several_kinds_is_refused(pile):
         dm.Game([pile, *KINGDOM[1:]], 0)
 
 
+@pytest.mark.parametrize("pile", ["Cultist", "Dame Anna"])
+def test_battle_plan_is_refused_beside_a_shuffled_pile(pile):
+    with pytest.raises(Exception, match=f"Battle Plan beside {pile}"):
+        dm.Game(["Battle Plan", pile, *KINGDOM[2:]], 0)
+
+
 def test_a_pile_of_several_kinds_goes_by_its_first_card():
     with pytest.raises(Exception, match="Bustling Village"):
         dm.Game(["Bustling Village", *KINGDOM[1:]], 0)

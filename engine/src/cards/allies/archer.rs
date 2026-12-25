@@ -123,8 +123,10 @@ mod tests {
         g.accepted(&[id::COPPER, id::ESTATE, id::GOLD, id::SILVER].map(card));
         let log = g.log_of_choice(card(id::GOLD), P0);
         let rest = vec![id::COPPER, id::COPPER, id::SILVER, id::ESTATE];
-        let shown = |e: &Entry| matches!(e, Entry::Moved { player: P1, verb: Verb::RevealRest, count: 4, cards, .. }
-            if { let (mut a, mut b) = (cards.clone(), rest.clone()); a.sort(); b.sort(); a == b });
+        let shown = |e: &Entry| {
+            matches!(e, Entry::Moved { player: P1, verb: Verb::RevealRest, count: 4, cards, .. }
+            if { let (mut a, mut b) = (cards.clone(), rest.clone()); a.sort(); b.sort(); a == b })
+        };
         assert!(log.len() == 1 && shown(&log[0]), "{log:?}");
         g.step(card(id::GOLD));
         assert_eq!(g.asks(), Some((P0, Asker::Card(A), 2)));
@@ -192,7 +194,8 @@ mod tests {
     /// The discarded card is one in the hand of a player who answers it: Tunnel brings its Gold.
     #[test]
     fn a_tunnel_answers_the_discard() {
-        let mut g = shot(&["Battle Plan", "Tunnel"], &[id::TUNNEL, id::COPPER, id::COPPER, id::ESTATE, id::ESTATE], false);
+        let mut g =
+            shot(&["Battle Plan", "Tunnel"], &[id::TUNNEL, id::COPPER, id::COPPER, id::ESTATE, id::ESTATE], false);
         g.step(card(id::ESTATE));
         g.step(card(id::TUNNEL));
         assert_eq!(g.actor(), Some(P1));

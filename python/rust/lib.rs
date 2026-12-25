@@ -115,6 +115,7 @@ fn setup_message(e: &SetupError) -> String {
         SetupError::Way { card, why } => format!("{}: {why}", card.name()),
         SetupError::Ally { card, why } => format!("{}: {why}", card.name()),
         SetupError::Trait { card, why } => format!("Trait: {}: {why}", card.name()),
+        SetupError::Beside { card, beside, why } => format!("{} beside {}: {why}", card.name(), beside.name()),
         SetupError::NotEncoded { card, why } => {
             format!("the engine runs {}, but {why}: such a game has no encoded row yet", card.name())
         }

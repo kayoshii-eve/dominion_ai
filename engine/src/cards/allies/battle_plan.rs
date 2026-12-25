@@ -117,7 +117,9 @@ mod tests {
         assert_eq!((g.asks(), g.actions()), (Some((P0, Asker::Card(BP), 0)), 1));
         g.accepted(&[Choice::Stop, card(id::MILITIA)]);
         let log = g.log_of_choice(card(id::MILITIA), P1);
-        assert!(log.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::Reveal, cards, .. } if cards == &[id::MILITIA])));
+        assert!(log
+            .iter()
+            .any(|e| matches!(e, Entry::Moved { verb: Verb::Reveal, cards, .. } if cards == &[id::MILITIA])));
         g.step(card(id::MILITIA));
         let hand = Loc::Hand(P0);
         assert_eq!((g.size(hand), g.count(hand, id::MILITIA), g.count(hand, id::VILLAGE)), (3, 1, 1));
