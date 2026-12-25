@@ -6,6 +6,7 @@
 # "# ci-part: NAME"; a check without one is in the part "rest". The workflow runs one job per
 # part and passes --parts with its number of jobs: the run fails unless the checks name exactly
 # that many parts, so a check whose part no job runs cannot pass unnoticed.
+# With --list-parts, it prints the parts, one a line, and runs nothing.
 set -u
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,6 +14,11 @@ cd "$root" || exit 1
 
 part=""
 parts=""
+list=no
+if [ "$*" = "--list-parts" ]; then
+  list=yes
+  shift
+fi
 while [ "$#" -ge 2 ] && [ -n "$2" ]; do
   case "$1" in
     --part) part="$2" ;;
@@ -22,7 +28,7 @@ while [ "$#" -ge 2 ] && [ -n "$2" ]; do
   shift 2
 done
 if [ "$#" -gt 0 ]; then
-  echo "usage: ci/run.sh [--part NAME [--parts N]]"
+  echo "usage: ci/run.sh [--list-parts | --part NAME [--parts N]]"
   exit 2
 fi
 
@@ -37,8 +43,13 @@ part_of() {
   echo "${name:-rest}"
 }
 
+known="$(for check in ci/checks/*.sh; do [ -e "$check" ] && part_of "$check"; done | sort -u)"
+if [ "$list" = yes ]; then
+  echo "$known"
+  exit 0
+fi
+
 if [ -n "$part" ]; then
-  known="$(for check in ci/checks/*.sh; do [ -e "$check" ] && part_of "$check"; done | sort -u)"
   listed="$(tr '\n' ' ' <<<"$known" | sed 's/ $//')"
   if ! grep -qxF -- "$part" <<<"$known"; then
     echo "--- FAILED: no check is in part $part; the parts are: $listed"

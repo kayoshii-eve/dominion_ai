@@ -3,8 +3,8 @@ name: ci
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
+  # A push to main calls this from main.yml, unless the commit has passed already.
+  workflow_call:
 
 permissions:
   contents: read
@@ -53,61 +53,37 @@ jobs:
             prototypes/rust
             engine
             python
-      # A mutation shard that passed with the same inputs (ci/mutation-inputs.sh) is not run again.
-      # The record is saved only after the shard passed; a pull request sees its own records and
-      # those of main, never another pull request's.
-      - name: inputs of the mutation shard
-        id: inputs
-        if: startsWith(matrix.part, 'mutations-')
-        run: |
-          word=$(ci/mutation-inputs.sh)
-          echo "key=passed-${{ matrix.part }}-$word" >>"$GITHUB_OUTPUT"
+      # A mutation shard that passed with the same inputs (ci/mutation-inputs.sh) is not run again,
+      # on whatever branch of this repository it passed. A shard that passed leaves an artifact
+      # whose name holds those inputs; when the question fails, the shard runs.
       - name: record of the shard with these inputs
-        id: passed
+        id: record
         if: startsWith(matrix.part, 'mutations-')
-        uses: actions/cache/restore@v6
-        with:
-          path: mutation-record
-          key: ${{ steps.inputs.outputs.key }}
-      # main cannot read the cache of the pull request that landed, so a shard also leaves its record
-      # as an artifact, and a push to main looks there. The name holds the same word.
-      - name: record of the pull request that landed
-        id: landed
-        if: startsWith(matrix.part, 'mutations-') && github.event_name == 'push' && steps.passed.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          KEY: ${{ steps.inputs.outputs.key }}
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$KEY" \
-            --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id][0] // empty')
+          word=$(ci/mutation-inputs.sh)
+          key="passed-${{ matrix.part }}-$word"
+          echo "key=$key" >>"$GITHUB_OUTPUT"
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$key" --jq '[.artifacts[]
+            | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)
+            | .workflow_run.id][0] // empty') || run=""
           if [ -n "$run" ]; then
-            mkdir mutation-record
-            echo "$KEY passed in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" >mutation-record/passed
+            echo "passed with these inputs: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
             echo "hit=true" >>"$GITHUB_OUTPUT"
           fi
-      - name: the shard passed before with these inputs
-        if: steps.passed.outputs.cache-hit == 'true' || steps.landed.outputs.hit == 'true'
-        run: cat mutation-record/passed
       # --parts is the number of parts of the workflow: the jobs of this run, and the four that a
       # draft or "ready for review" leaves out.
       - run: ci/run.sh --part ${{ matrix.part }} --parts ${{ strategy.job-total == 4 && 8 || strategy.job-total }}
-        if: steps.passed.outputs.cache-hit != 'true' && steps.landed.outputs.hit != 'true'
+        if: steps.record.outputs.hit != 'true'
       - name: record that the shard passed
-        if: startsWith(matrix.part, 'mutations-') && steps.passed.outputs.cache-hit != 'true' && steps.landed.outputs.hit != 'true'
-        run: |
-          mkdir mutation-record
-          echo "${{ matrix.part }} passed at $GITHUB_SHA: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >mutation-record/passed
+        if: startsWith(matrix.part, 'mutations-') && steps.record.outputs.hit != 'true'
+        run: echo "${{ matrix.part }} passed at $GITHUB_SHA" >"$RUNNER_TEMP/passed"
       - name: save the record
-        if: startsWith(matrix.part, 'mutations-') && steps.passed.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: mutation-record
-          key: ${{ steps.inputs.outputs.key }}
-      - name: leave the record for main
-        if: startsWith(matrix.part, 'mutations-') && github.event_name == 'pull_request' && steps.passed.outputs.cache-hit != 'true'
+        if: startsWith(matrix.part, 'mutations-') && steps.record.outputs.hit != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.inputs.outputs.key }}
-          path: mutation-record
-          retention-days: 7
+          name: ${{ steps.record.outputs.key }}
+          path: ${{ runner.temp }}/passed
+          retention-days: 30
           overwrite: true

@@ -1,0 +1,33 @@
+name: main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+jobs:
+  # What lands is the very commit whose pull request passed (docs/dev-process/README.md), so its
+  # checks are not repeated. A commit that came another way gets them all here.
+  landed:
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.ask.outputs.passed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ci/landed.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"; then
+            echo "passed=true" >>"$GITHUB_OUTPUT"
+          fi
+  checks:
+    needs: landed
+    if: needs.landed.outputs.passed != 'true'
+    uses: ./.github/workflows/ci.yml
