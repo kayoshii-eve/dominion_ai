@@ -55,7 +55,7 @@ const TEST_PASSES: u32 = 10_000;
 /// `cards/`), so card code cannot run a hook or `pick_answer` on its own.
 pub(crate) struct Steps {
     planned: Spill<Frame>,
-    deferred: Spill<Deferred>,
+    deferred: Vec<Deferred>,
     /// The self-check's measurements, taken at each flush when present. Outside the state, so
     /// measuring changes no game.
     measure: Option<Measure>,
@@ -194,16 +194,9 @@ impl<T: Copy + Default> Spill<T> {
     fn pop(&mut self) -> Option<T> {
         self.more.pop().or_else(|| self.inline.pop())
     }
-
-    /// Every item in the order pushed, emptying the list.
-    fn drain_in_order(&mut self) -> impl Iterator<Item = T> {
-        let items: Vec<T> = self.inline.as_slice().iter().copied().chain(self.more.drain(..)).collect();
-        self.inline = Inline::default();
-        items.into_iter()
-    }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 struct Deferred {
     owner: Player,
     host: Option<PlayRef>,
@@ -217,7 +210,7 @@ impl Steps {
     pub(in crate::kernel) fn new() -> Steps {
         Steps {
             planned: Spill::new(),
-            deferred: Spill::new(),
+            deferred: Vec::new(),
             measure: None,
             auto: Vec::new(),
             lasts: true,
@@ -280,9 +273,7 @@ impl Steps {
     /// Entries registered and not flushed yet that only keep a card in play.
     #[cfg(test)]
     pub(in crate::kernel) fn holds(&self) -> usize {
-        let mut d = self.deferred.inline.as_slice().to_vec();
-        d.extend(&self.deferred.more);
-        d.iter().filter(|e| e.frame.is_none()).count()
+        self.deferred.iter().filter(|e| e.frame.is_none()).count()
     }
 
     /// A play follows its card's instructions, `again` when it has followed them before.
@@ -362,9 +353,7 @@ impl Steps {
     /// repeated by a card that is not in play loses them at the end of the turn (the supplied
     /// page on the February 2025 errata). Entries for this turn stay; they expire with it.
     pub(crate) fn drop_lasting(&mut self) {
-        for d in self.deferred.drain_in_order().filter(|d| d.policy.life != Life::NextStart).collect::<Vec<_>>() {
-            self.deferred.push(d);
-        }
+        self.deferred.retain(|d| d.policy.life != Life::NextStart);
         debug_assert!(self.groups.is_empty(), "a play whose effects are lost strands its group (`Plan::strand_group`)");
     }
 
@@ -400,10 +389,8 @@ impl Steps {
         for e in self.groups.drain(..) {
             s.pending.add_group(e);
         }
-        if self.deferred.len() > 0 {
-            for d in self.deferred.drain_in_order() {
-                s.pending.add(d.owner, d.when, d.policy, d.host, d.frame);
-            }
+        for d in self.deferred.drain(..) {
+            s.pending.add(d.owner, d.when, d.policy, d.host, d.frame);
         }
         if let Some(m) = &mut self.measure {
             let (records, pinned) = s.zones.records(s.pending.hosts());
