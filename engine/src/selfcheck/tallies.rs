@@ -471,7 +471,10 @@ impl Tallies {
         let gave = super::villages::gave(before, s, log);
         let want = (hand, actions, buys, coins + super::coins_due(before, gave));
         let has = counters(s, p);
-        (has != want)
+        // Priest pays for the card a Rice Broker trashed (`villages::priests_paid`).
+        let priests = super::villages::priests_paid(before, s, log);
+        let paid = has.3.checked_sub(want.3).is_some_and(|more| priests.contains(&more));
+        ((has.0, has.1, has.2) != (want.0, want.1, want.2) || !paid)
             .then(|| format!("{}: hand, Actions, Buys and coins {has:?}, {want:?} by the count", j.card.name()))
     }
 }
