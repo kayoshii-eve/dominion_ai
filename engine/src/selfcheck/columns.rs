@@ -72,17 +72,6 @@ fn acts(verb: Verb) -> bool {
     matches!(verb, Verb::Gain | Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck)
 }
 
-/// The Silvers that the Crumbling Castles gained and trashed in `log` bring.
-pub(super) fn crumbling_silvers(log: &[Entry]) -> u8 {
-    let crumbling = |e: &Entry| match e {
-        Entry::Moved { verb, cards, .. } if acts(*verb) => {
-            cards.iter().filter(|&&c| c == id::CRUMBLING_CASTLE).count() as u8
-        }
-        _ => 0,
-    };
-    log.iter().map(crumbling).sum()
-}
-
 #[derive(Clone, Debug)]
 struct Pile {
     /// The card that names it.
@@ -221,6 +210,10 @@ impl ColumnRecord {
             counted.map(|t| [Player::P0, Player::P1].map(|p| i64::from(before.count_of(Loc::InPlay(p), t))));
         let mut wrong = None;
         for e in log {
+            // The Grand Castle's own reveal comes before anything else is played or bought.
+            if matches!(e, Entry::Played { .. } | Entry::Bought { .. } | Entry::Moved { verb: Verb::Cleanup, .. }) {
+                self.grand = None;
+            }
             match e {
                 Entry::Played { player, card, how: Play::Entered } => {
                     for (n, t) in in_play.iter_mut().zip(counted) {
@@ -274,7 +267,7 @@ impl ColumnRecord {
                             id::EMPORIUM if *verb == Verb::Gain && in_play[0][p] >= 5 => 2,
                             id::GRAND_CASTLE if *verb == Verb::Gain => {
                                 // An empty hand is not shown.
-                                self.grand = Some(*player).filter(|&p| before.size(Loc::Hand(p)) > 0);
+                                self.grand = Some(*player);
                                 in_play[1][p]
                             }
                             _ => 0,
@@ -440,9 +433,12 @@ mod tests {
             r.tokens
         };
         let crumbling = [moved(Verb::Gain, id::CRUMBLING_CASTLE), moved(Verb::Trash, id::CRUMBLING_CASTLE)];
-        assert_eq!((tokens(&crumbling), crumbling_silvers(&crumbling)), ([2, 0], 2));
+        assert_eq!(tokens(&crumbling), [2, 0]);
         assert_eq!(tokens(&[moved(Verb::Gain, id::EMPORIUM)]), [0, 0]);
         let grand = [moved(Verb::Gain, id::GRAND_CASTLE), moved(Verb::RevealHand, id::ESTATE)];
         assert_eq!(tokens(&grand), [1, 0]);
+        // Gained with an empty hand it shows none: the hand a card played later shows is not its.
+        let later = [moved(Verb::Gain, id::GRAND_CASTLE), entered(id::PATRICIAN), moved(Verb::RevealHand, id::ESTATE)];
+        assert_eq!(tokens(&later), [0, 0]);
     }
 }

@@ -1,6 +1,6 @@
 # Adventures のカード（全部）
 
-2人戦の対局に入る Adventures の札を全部扱う。王国カード 30 種、2系統の Traveller とサプライの外の山、Event 20 種である。カードをまたぐ決まりを先に書き、次に札ごとに書く。エンジンにあるのは Ratcatcher、Royal Carriage、Inheritance、Treasure Trove、Artificer、Magpie、Trade、Dungeon、Amulet、Guide、Transmogrify、Distant Lands、Miser、Coin of the Realm、Lost City、Port で、ほかの札はまだない。カードの文面は写さない。コストと種別は `data/cards/adventures/` による。
+2人戦の対局に入る Adventures の札を全部扱う。王国カード 30 種、2系統の Traveller とサプライの外の山、Event 20 種である。カードをまたぐ決まりを先に書き、次に札ごとに書く。エンジンにあるのは Ratcatcher、Royal Carriage、Inheritance、Treasure Trove、Artificer、Magpie、Trade、Dungeon、Amulet、Guide、Transmogrify、Distant Lands、Miser、Coin of the Realm、Lost City、Port、Travelling Fair で、ほかの札はまだない。カードの文面は写さない。コストと種別は `data/cards/adventures/` による。
 
 主な出典は手元の Adventures のルールブック（2015 年の版、以下 AD）で、`AD p.N` は印刷されたページである。効果のコインの数は文字起こしに欠けるので、ページの画像で読んだ。AD より後のエラッタは、ユーザーが 2026-12-17 に提供した日本語のドミニオン wiki のページが今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。ページはリポジトリに入れない。E22 は `sources/wiki-jp/errata_2022.txt`、E23 は `sources/wiki-jp/errata_2023_extra_turns.txt` を指す。AD の Inheritance は 2019 年、2022 年、2025 年 2 月のエラッタの前の規則で、Estate が受け継いだ札の能力と種別を得る。今は、Estate が受け継いだ札を脇に置いたまま使う。AD より後に文面が変わった札は、その札の項に出典を書く。何も書かない札は AD の文面に拠る。2022 年の版（`sources/rulebooks/text/Adventures~Rulebook~English~2022.txt`、以下 AD22）を AD と読み比べて見つけた規則の違いは、手札が何枚かになるまで引く時の -1 Card のトークン、山札も捨て札もない時の Giant、Plan と廃棄のトークン、Haunted Woods、Swamp Hag、Messenger、Port、Bridge Troll、Storyteller、Inheritance、Bonfire で、どれもこの文書は後の規則を書いている。AD22 より後に変わったかは確かめていない。`sources/wiki-jp-crawl/text/` にある、拡張の 2021 年版の文面の変更をまとめたページが Adventures の札で挙げるのは、Coin of the Realm と Royal Carriage の呼ぶ時の言い方、Coin of the Realm、Relic、Treasure Trove の書き出し、Bridge Troll の言い直し（2022 年の版がさらに改めた）で、どれも挙動を変えない。
 
@@ -119,7 +119,7 @@ Ratcatcher（コスト 2）は次の節にある。Page と Peasant（コスト 
 
 - **Raze**（コスト 2、Action、AD p.14）: +1 Action。この札か手札の1枚を廃棄する（どれか1枚は必須）。廃棄した札のコインのコストと同じ枚数を山札の上から見て、1枚を手札に加え、残りを捨てる。
   - コスト 0 なら何も見ない。札が足りなければある分を見る。1枚でも見れば、手札に加える1枚は必須である。
-  - コストはその時の値で、Potion と Debt の部分は数えない（読み）。見る札は持ち主だけが知り、廃棄した札と捨てて一番上になる札は両方が見る。
+  - コストは廃棄した時の値で、Potion と Debt の部分は数えない（読み。[Q-0461](../open-questions.md)）。見る札は持ち主だけが知り、廃棄した札と捨てて一番上になる札は両方が見る。
   - 見るので、-1 Card のトークンは働かず外れない。
   - 手札が空なら、廃棄できるのはこの札だけである。この札を選んで動かせない時（Command 経由など）は、何も見ない（読み: 移動阻止の決まり）。自分を廃棄した Raze には Royal Carriage を呼べない。Throne Room の2回目は、手札の札を廃棄できる。
 - **Coin of the Realm**（コスト 2、Treasure・Reserve、AD p.11）: 財宝として使うと +1 コインを得て、自分を酒場マットに置く。
@@ -268,7 +268,7 @@ Royal Carriage（コスト 5）は下の節にある。
   - カードの面は +1 Buy を「ターンに1回」の限定の外に書くが（AD p.3 の画像）、注は買うこと自体をターンに1回とする（AD p.16）。注に従う。Save も同じである（AD p.18）。
 - **Quest**（コスト 0、AD p.18）: Attack 1枚、Curse 2枚、好きな 6 枚のどれかを捨ててよい。そうしたら Gold を獲得する。
   - 足りなくても Curse や 6 枚を選べる。その時はある分を捨て、Gold は得ない。
-  - 見え方（読み。出典は書かない）: Gold を得る時は、条件にした Attack 1枚か Curse 2枚を、相手が確かめられるように見せる。6 枚の時は枚数で確かめられる。ほかは、何枚かを同時に捨てる時と同じである。
+  - 見え方（読み。出典は書かない。[Q-0460](../open-questions.md)）: Gold を得る時は、条件にした Attack 1枚か Curse 2枚を、相手が確かめられるように見せる。6 枚の時は枚数で確かめられる。ほかは、何枚かを同時に捨てる時と同じである。
 - **Save**（コスト 1、AD p.18）: ターンに1回。+1 Buy。手札1枚を裏向きに脇に置き、ターンの終わりの、次の手札を引いた後に手札に加える。手札がなければ +1 Buy だけである。
 - **Scouting Party**（コスト 2、AD p.18）: +1 Buy。山札の上 5 枚を見て 3 枚を捨て、残りを好きな順で山札の上に戻す。5 枚に満たなくても 3 枚捨てる（3 枚以下なら全部捨てる）。-1 Card のトークンは働かない。
   - 見る札と戻す順は、買った人（Possession のターンは操る人も）だけが知る。相手に分かるのは、捨てた枚数と捨て札の一番上である（Dominion2nd p.7、p.9）。

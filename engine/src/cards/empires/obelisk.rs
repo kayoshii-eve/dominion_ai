@@ -66,12 +66,12 @@ mod tests {
         assert_eq!(g.landmark_vp(), [6, 2]);
     }
 
-    /// A row of encoding version 7 has no field for the pile.
+    /// A row of encoding version 8 has no field for the pile.
     #[test]
     fn the_encoding_refuses_obelisk_for_its_pile() {
         let g = Game::of(kingdom(&["Village"]), Rules::default(), 17);
         let refused = crate::encode::check_setup(&g.s.observe(P0));
-        let why = "encoding version 7 has no field for Obelisk's pile";
+        let why = "encoding version 8 has no field for Obelisk's pile";
         assert_eq!(refused, Err(SetupError::NotEncoded { card: id::OBELISK, why }));
     }
 

@@ -116,13 +116,14 @@ impl KnightRecord {
         wrong.or_else(|| left.map(|f| format!("{} trashed a Knight and stays in play", f.card.name())))
     }
 
-    /// The first difference after the step from `before` to `s`, whose acts are `log`.
+    /// The first difference after the step from `before` to `s`, whose acts are `log`, with their
+    /// `causes` (`Beside`).
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
         hits: &[(CardId, Player, bool)],
-        log: &[Entry],
+        (log, causes): (&[Entry], &[Option<CardId>]),
     ) -> Option<String> {
         for &(card, _, has) in hits {
             if KNIGHTS.contains(&card) {
@@ -142,7 +143,7 @@ impl KnightRecord {
                 };
             }
         }
-        let wrong = wrong.or_else(|| self.hand_differs(before, s, log));
+        let wrong = wrong.or_else(|| self.hand_differs(before, s, log, causes));
         let quiet =
             s.decision().is_none_or(|d| matches!(d.kind, k if k.step == 0 && matches!(k.asker, Asker::Turn(_))));
         if wrong.is_some() || !quiet {
@@ -165,8 +166,9 @@ impl KnightRecord {
     }
 
     /// Sir Michael's victim holds three cards when the cards of the attack are shown, or the fewer
-    /// they had. What it sets off may draw them more, or a Market Square leave the hand.
-    fn hand_differs(&self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
+    /// they had: less the one Sewers trashed from it in the step, for the card an attack before this
+    /// one trashed, and the Reaction discarded at the play (Beggar). What it sets off may draw them more, or a Market Square leave the hand.
+    fn hand_differs(&self, before: &State, s: &State, log: &[Entry], causes: &[Option<CardId>]) -> Option<String> {
         let fight = self.fight.as_ref().filter(|f| f.card == id::SIR_MICHAEL)?;
         let victim = fight.attacker.other();
         let did = |v: Verb| {
@@ -176,7 +178,13 @@ impl KnightRecord {
         if !did(Verb::RevealTop) || moved {
             return None;
         }
+        // The discard of the attack itself is `DiscardTogether`.
+        let gone = |(e, by): &(&Entry, &Option<CardId>)| {
+            matches!(e, Entry::Moved { player, verb, .. }
+                if *player == victim && (**by == Some(id::SEWERS) || *verb == Verb::Discard))
+        };
         let [had, has] = [before, s].map(|s| s.size(Loc::Hand(victim)));
+        let had = had - log.iter().zip(causes).filter(gone).count() as u16;
         (has != had.min(3)).then(|| format!("Sir Michael leaves {has} cards in a hand of {had}"))
     }
 
@@ -300,7 +308,7 @@ mod tests {
         g.action_phase();
         let mut r = KnightRecord::of(&g.s).expect("a game with Knights");
         let log = [&[Entry::Played { player: P0, card: M, how }], acts].concat();
-        r.differs(&g.s, &g.s, &vec![(M, P1, true); hits], &log)
+        r.differs(&g.s, &g.s, &vec![(M, P1, true); hits], (&log, &vec![None; log.len()]))
     }
 
     /// A Ruins not given and one given twice; with the pile empty none is due.

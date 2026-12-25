@@ -243,7 +243,8 @@ impl AlliesRecord {
         read.or(missed).or_else(|| {
             // With nothing left to ask of it, a Barbarian that started in this step has attacked: a
             // card under three coins, or none (Q-0212), gave a Curse.
-            let settled = own == Some(id::BARBARIAN) && turn(s.decision()) && same_turn;
+            let kept_off = super::shielded(before, before.turn.player.other());
+            let settled = own == Some(id::BARBARIAN) && turn(s.decision()) && same_turn && !kept_off;
             let curse = before.slot_of(id::CURSE).filter(|&k| before.count(Loc::Supply, k) > 0);
             if !settled || curse.is_none() {
                 return None;

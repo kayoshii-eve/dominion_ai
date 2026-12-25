@@ -5,12 +5,29 @@ Amulet	3	step:Choose
 Amulet	4	step:TrashOne		
 Artificer	1	step:Discard		
 Artificer	2	step:Gain		
+Asceticism	1	step:OneMore		
+Asceticism	2	step:Trash		
 Ball	1	step:GainUpToFour		
 Ball	2	step:GainUpToFour		
+Capital City	1	step:Choose,step:Discard		
+Capital City	2	step:Pay	step:Pay	
+Change	1	step:TrashOne	turn:MayAct	
+Change	2	step:GainDearer		
 Coin of the Realm	1	window:ActionResolved		
 Craftsman	1	step:GainUpTo		
+Credit	1	step:GainOne		
 Dungeon	1	step:Discard		
 Dungeon	2	step:Discard		
+Inventor	1	step:GainUpToFour		
+Mountain Village	1	step:FromDiscard		
+Quest	1	step:Choose		
+Quest	2	step:AnAttack		
+Quest	3	step:TwoCurses,step:SixCards		
+Raze	1	step:Choose		
+Raze	2	step:FromHand		
+Raze	3	step:TakeOne		
+Scouting Party	1	step:DiscardThree		
+Scouting Party	2	step:Place		
 Engineer	1	step:GainUpTo		
 Engineer	2	step:Choose		
 Engineer	3	step:GainUpTo		
@@ -21,9 +38,11 @@ Guide	1	window:StartOfTurn
 Guide	2	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Inheritance	1	step:Choose		
 Miser	1	step:Choose		
+Practice	1	step:PlayTwice		
 Ratcatcher	1	window:StartOfTurn		
 Ratcatcher	2	step:TrashOne		
 Royal Carriage	1	window:ActionResolved		
+Snake Witch	1	step:Reveal		
 Trade	1	step:TrashUpToTwo		
 Transmogrify	1	window:StartOfTurn		
 Transmogrify	2	step:TrashOne		
@@ -32,6 +51,10 @@ Apprentice	1	step:TrashOne
 Transmute	1	step:TrashOne		
 University	1	step:GainAction		
 Barbarian	1	step:Cheaper		
+Cave Dwellers	1	window:StartOfTurn,step:Again		
+Cave Dwellers	2	step:DiscardOne		
+Circle of Witches	1	window:ActionResolved		
+Coastal Haven	1	window:HandCleanup,step:Keep		
 Carpenter	1	step:GainUpTo		
 Carpenter	2	step:TrashOne		
 Carpenter	3	step:GainUpTo		
@@ -49,6 +72,7 @@ Modify	3	step:GainUpTo
 Sentinel	1	step:TrashLooked		
 Sentinel	2	step:Place		
 Town	1	step:Choose		
+Trappers' Lodge	1	window:Gain		
 Carnival	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Hamlet	1	step:ForAction		
 Hamlet	2	step:ForBuy		
@@ -323,6 +347,7 @@ Sea Witch	1	step:Discard
 Tactician	1	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Tide Pools	1	step:Discard		
 Warehouse	1	step:Discard		
+Enchantress	before-play	-		cannot matter: it stands in the place of the card's instructions, after every effect of this moment
 Outpost	between-turns	-		cannot matter: the queue holds at most this turn and that of Possession, and their order is fixed by the errata
 Possession	between-turns	-		cannot matter: as for Outpost
 Possession	end-of-turn	-		cannot matter: the trashed cards come back before any other effect of this moment, and no accepted card reads the discard pile there
@@ -390,3 +415,19 @@ Naming a card	1	Wishing Well:Name
 Choosing at one time	1	-		not built: Masquerade
 Haven	forced	step:Return		cannot matter: one Haven holds one card
 Small Castle	forced	step:GainTop		cannot matter: one Castle lies on top of the pile
+Butcher	1	step:MayTrash		
+Butcher	2	step:Return		
+Butcher	3	step:Gain		
+Plaza	1	step:MayDiscard		
+Priest	1	step:TrashOne		
+Recruiter	1	step:TrashOne		
+Sculptor	1	step:GainToHand		
+Villain	1	step:Discard		
+Night Watchman	1	step:DiscardLooked		
+Night Watchman	2	step:Place		
+Tracker	1	step:Put		
+Way of the Seal	1	turn:ChooseWay		
+Way of the Seal	2	step:Put		
+Travelling Fair	1	step:Put		
+Tiara	1	step:Put		
+Tiara	2	step:Choose		

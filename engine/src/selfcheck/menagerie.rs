@@ -38,6 +38,8 @@ pub(super) struct MenagerieRecord {
     /// The latest play of the log whose instructions have not been seen to run: a Way's set-aside
     /// card played next replaces them.
     held: Option<(CardId, bool)>,
+    /// Enchantress replaced a Horse's play: that copy is still in play for a later play of it.
+    replaced_horse: bool,
     /// A Scrap's picks: the benefits picked so far and the picks to go.
     scrap: Option<(u8, u8)>,
     /// The Scrap trashes of cards of six coins or more that still give all six, once the trash's
@@ -50,8 +52,6 @@ pub(super) struct MenagerieRecord {
     /// What a Groom owes for the types of the card it gained, once that gain (Port's window) has
     /// run its course: the turn's part and whether a Horse is among it.
     groom: Option<(Gives, bool)>,
-    /// The Silvers that the step's picks of other cards take, for a step that is compared.
-    further_silvers: u8,
     /// The cards in hand after the new hand of a Hunting Lodge: five, or all its player has left.
     new_hand: Option<u16>,
     gives: Option<Gives>,
@@ -61,9 +61,6 @@ pub(super) struct MenagerieRecord {
     /// Something counted was still to come when the last step stopped: the next one is compared
     /// too, though it may give nothing new.
     owing: bool,
-    /// Silvers that Crumbling Castles gained or trashed in a step judged here have still to bring: a
-    /// window can ask before their triggers fire.
-    unbrought: u8,
     wrong: Option<&'static str>,
 }
 
@@ -71,6 +68,12 @@ impl MenagerieRecord {
     pub(super) fn of(s: &State) -> MenagerieRecord {
         let pile = s.slot_of(id::HORSE).map(|_| 30);
         MenagerieRecord { pile, ..MenagerieRecord::default() }
+    }
+
+    /// A test's arranged game may have taken Horses from the pile before the records began.
+    #[cfg(test)]
+    pub(super) fn begin_at(&mut self, s: &State) {
+        self.pile = s.slot_of(id::HORSE).map(|k| s.count(Loc::Supply, k));
     }
 
     fn take_horses(&mut self, n: u8) {
@@ -107,15 +110,12 @@ impl MenagerieRecord {
     /// One answer, the agent's or the run loop's own; `named`: the card it names as it was then.
     pub(super) fn see(&mut self, s: &State, turn: TurnKind, d: Decision, c: Choice, named: Option<(Types, Cost)>) {
         self.events.see(s, d, c, named);
-        // What a card gained by a Groom goes on to gain: the pick of Border Village or of a
-        // trashed Catacombs takes from the Silver pile too.
-        let further = [(id::BORDER_VILLAGE, 0), (id::CATACOMBS, 1)];
-        if let (Asker::Card(by), Choice::Card(id::SILVER)) = (d.kind.asker, c) {
-            self.further_silvers += u8::from(further.contains(&(by, d.kind.step)));
-        }
         match (d.kind.asker, d.kind.step, c) {
             // A plain Way runs in place of the play's instructions and logs no play of its own.
-            (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => self.held = None,
+            (Asker::Turn(_), 2, Choice::Card(way)) if way != id::WAY_OF_THE_MOUSE => {
+                self.replaced_horse |= way == id::ENCHANTRESS && matches!(self.held, Some((id::HORSE, _)));
+                self.held = None;
+            }
             // Called between two plays of one card, the second runs in the step of the call.
             (Asker::Turn(_), 1, Choice::Card(id::COIN_OF_THE_REALM)) => self.called += 2,
             (Asker::Card(id::SCRAP), 0, Choice::Card(_)) => {
@@ -198,18 +198,20 @@ impl MenagerieRecord {
         log: &[Entry],
         way_waits: bool,
         beside: &super::Beside,
-        gave: u16,
+        (gave, priests): (u16, std::ops::RangeInclusive<u16>),
     ) -> Option<String> {
         // A card put into play is there to go back. One played again may have gone back the first
-        // time; only a Way can have kept it, and then each play asks for the Way and the question
-        // names the copy.
+        // time, unless its first play did not run: by a Way, and then each play asks for the Way and
+        // the question names the copy, or replaced by Enchantress.
         let waiting_copy_in_play = matches!(s.stack.as_slice().last(),
             Some(Frame::Engine(EngineFrame::ChooseWay(w)))
                 if s.still_in_play(w.me));
         let last = log.iter().rposition(|e| matches!(e, Entry::Played { .. }));
         for (i, e) in log.iter().enumerate() {
             let Entry::Played { card, how, .. } = *e else { continue };
-            let goes_back = how == Play::Entered || (Some(i) == last && waiting_copy_in_play);
+            let kept = card == id::HORSE && std::mem::take(&mut self.replaced_horse);
+            let goes_back =
+                how == Play::Entered || (how == Play::Again && kept) || (Some(i) == last && waiting_copy_in_play);
             if how != Play::Aside {
                 if let Some((held, goes_back)) = self.held.take() {
                     self.ran(s, before, held, goes_back);
@@ -285,9 +287,7 @@ impl MenagerieRecord {
             return Some(format!("{held:?} Horses in the pile, {:?} by the plays and choices", self.pile));
         }
         let called = std::mem::take(&mut self.called);
-        let further = std::mem::take(&mut self.further_silvers);
         let gives = self.gives.take();
-        let unbrought = std::mem::take(&mut self.unbrought) + super::columns::crumbling_silvers(log);
         if !std::mem::take(&mut self.owing) && gives.is_none() {
             return None;
         }
@@ -305,34 +305,34 @@ impl MenagerieRecord {
         let coffers = u16::from(c == Choice::SPEND_COFFERS);
         let villager = u8::from(c.is_token_move(d.kind) && c == Choice::SPEND_VILLAGER);
         let (was, is) = (counters_to_come(before), counters_to_come(s));
-        // What the pile lost beside the rest is what the Crumbling Castles brought by now.
-        let given = beside.gained.iter().filter(|&&c| c == id::SILVER).count() as u8;
-        let rest = silvers(before).saturating_sub(was.silvers + gives.silvers + further + given);
-        let left = silvers(s).saturating_sub(is.silvers);
-        let brought = rest.saturating_sub(left).min(unbrought);
-        let asks_first = open(When::Trash) || open(When::Gain);
-        self.unbrought = if asks_first { unbrought - brought } else { 0 };
-        let brings = if asks_first { brought } else { unbrought };
+        // Groom's pick of a Silver is among what it gives.
+        let others = beside.gained_beside(id::SILVER, &[id::GROOM]);
         // Conclave's Action is `Beside`'s, which counts it when it comes: not as one to come.
         let (waited, waits) = beside.waiting;
-        self.owing = is != Gives { actions: waits, ..Gives::default() } || self.unbrought > 0;
+        self.owing = is != Gives { actions: waits, ..Gives::default() };
         // The coins still to come count less the -1 coin token if it still lies there.
         let has = (
             s.turn.actions + spent + is.actions - waits,
             s.turn.buys,
             s.turn.coins + paid + super::coins_due(s, is.coins),
-            left,
+            silvers(s).saturating_sub(is.silvers),
         );
         let more = beside.added[before.turn.player.index()];
-        let due = (
-            before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
-                - beside.landed,
-            before.turn.buys + gives.buys + more.buys as u8 - beside.landed_buys,
-            before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers + more.coins as u16 + gave),
-            silvers(before).saturating_sub(was.silvers + gives.silvers + further + given).saturating_sub(brings),
-        );
+        let due = |priests: u16| {
+            (
+                before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
+                    - beside.landed,
+                before.turn.buys + gives.buys + more.buys as u8 - beside.landed_buys,
+                before.turn.coins
+                    + super::coins_due(before, was.coins + gives.coins + coffers + more.coins as u16 + gave + priests),
+                silvers(before).saturating_sub(was.silvers + gives.silvers + others),
+            )
+        };
         let player = s.turn.player;
-        (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))
+        // Priest played earlier in the turn pays for the trash of Scrap too.
+        let most = due(*priests.end());
+        (!priests.step_by(2).any(|n| has == due(n)))
+            .then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {most:?} due"))
     }
 }
 
@@ -414,6 +414,7 @@ impl MovingWays {
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         let asks = |way, step| next == Some((Asker::Card(way), step));
         let same_turn = super::turn_goes_on(before, s);
+        let returned = self.back.map(|b| before.pile_of(b.1));
         if let Some((p, card, pile, played)) = self.back.take() {
             // With no gain made yet, the pile holds the card: what a gain brings can take another.
             let unmoved = !matches!(self.owes, Some(Owes::Gain(_))) || asks(id::WAY_OF_THE_BUTTERFLY, 1);
@@ -428,8 +429,12 @@ impl MovingWays {
             Some(Owes::Trash) => !asks(id::WAY_OF_THE_GOAT, 0),
             Some(Owes::Offer) => !asks(id::WAY_OF_THE_BUTTERFLY, 0),
             Some(Owes::Gain(cost)) if !asks(id::WAY_OF_THE_BUTTERFLY, 1) => {
-                // Read before the step, which can end the turn and with it a Highway's discount.
-                let at_cost = |k| before.in_supply(k) && before.count(Loc::Supply, k) > 0 && before.cost_of(k) == cost;
+                // Read before the step, which can end the turn and with it a Highway's discount. The
+                // card sent back lies on what its pile offered then, and costs one less.
+                let at_cost = |k| {
+                    let there = before.in_supply(k) && before.count(Loc::Supply, k) > 0;
+                    there && Some(before.pile_of(k)) != returned && before.cost_of(k) == cost
+                };
                 let found = before.kinds.slots().any(at_cost);
                 if !found {
                     self.owes = None;
@@ -448,7 +453,7 @@ impl MovingWays {
 /// Whether a First Mate is still asking for copies: it draws up to six in the step that leaves it
 /// none to offer, which can be the step of a Hunting Lodge's new hand.
 fn mate_waits(s: &State) -> bool {
-    s.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(c) if c.card_id() == id::FIRST_MATE))
+    s.stack.as_slice().iter().any(|f| f.card() == Some(id::FIRST_MATE))
 }
 
 /// Whether a play around the four cards' can still follow its instructions: its second pass on
@@ -469,7 +474,7 @@ fn more_from_outside(s: &State) -> bool {
 /// besides the one that asks for a card now.
 fn groom_waits(s: &State) -> bool {
     let asking = usize::from(s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::GROOM)));
-    let groom = |f: &&Frame| matches!(f, Frame::Card(c) if c.card_id() == id::GROOM);
+    let groom = |f: &&Frame| f.card() == Some(id::GROOM);
     s.stack.as_slice().iter().filter(groom).count() > asking
 }
 

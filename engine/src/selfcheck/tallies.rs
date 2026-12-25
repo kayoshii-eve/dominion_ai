@@ -73,8 +73,6 @@ struct Followed {
     /// Hideout: whether its card was trashed, and whether that card was a Victory card.
     trashed: bool,
     victory: bool,
-    /// It has a trigger of its own, under which its player may pick a Curse to gain (Catacombs).
-    triggers: bool,
     /// The Curse was gained: Hideout's by its player, Old Witch's by the other.
     cursed: bool,
     /// Old Witch: a Moat was revealed; the victim holds a Curse; the victim was asked.
@@ -101,7 +99,7 @@ impl Followed {
             id::HIDEOUT if self.victory && !self.cursed && curses > 0 => {
                 Some("Hideout trashed a Victory card and gained no Curse".to_string())
             }
-            id::HIDEOUT if self.cursed && !self.victory && !self.triggers => {
+            id::HIDEOUT if self.cursed && !self.victory => {
                 Some("Hideout gained a Curse for no Victory card".to_string())
             }
             id::OLD_WITCH if self.cursed == self.moat && (self.cursed || curses > 0) => {
@@ -127,17 +125,17 @@ pub(super) struct Judged {
 }
 
 impl Tallies {
-    /// The step answering `d` is one `follow` or `may_gain` reads the log of.
-    pub(super) fn reads_moves(s: &State, d: Decision) -> bool {
+    /// Whether the game has a card or an Event of which `follow` or `may_gain` reads the log.
+    pub(super) fn reads_moves(s: &State) -> bool {
         [id::HIDEOUT, id::SCHOLAR, id::OLD_WITCH].iter().any(|&c| s.slot_of(c).is_some())
-            || matches!(d.kind.asker, Asker::Card(id::AMASS | id::GATHER))
+            || [id::AMASS, id::GATHER].iter().any(|&e| super::has_landscape(s, e))
     }
 
     pub(super) fn judges(&self, s: &State, d: Decision, c: Choice) -> Option<Judged> {
         let Choice::Card(card) = c else { return None };
         let judged = |card, times, spent, trashed| Some(Judged { card, times, spent, trashed });
         let again = |card| 1 + u8::from(reckless_pile(s) == Some(card));
-        let way = s.has_way();
+        let way = super::asks_way(s, s.turn.player);
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Action), 0) if !way && [id::ARISTOCRAT, id::ARTIST].contains(&card) => {
                 judged(card, again(card), 1, None)
@@ -171,9 +169,10 @@ impl Tallies {
         s: &State,
         d: Decision,
         c: Choice,
-        log: &[Entry],
+        (log, other): (&[Entry], Option<usize>),
+        causes: &[Option<CardId>],
     ) -> Option<String> {
-        let followed = self.follow(before, s, d, c, log);
+        let followed = self.follow(before, s, d, c, (log, other), causes);
         let gained = self.may_gain(before, d, c, log);
         let counted = self.counted(judged, before, s, d, c, log);
         followed.or(gained).or(counted)
@@ -207,8 +206,17 @@ impl Tallies {
     }
 
     /// Hideout, Scholar and Old Witch, from the log of the step and the state before it, so a
-    /// step that ends the turn is judged like any other.
-    fn follow(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<String> {
+    /// step that ends the turn is judged like any other. `other`: the place of a play whose
+    /// instructions do not run (`replaced`).
+    fn follow(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        c: Choice,
+        (log, other): (&[Entry], Option<usize>),
+        causes: &[Option<CardId>],
+    ) -> Option<String> {
         if s.has_way() {
             return None;
         }
@@ -246,6 +254,7 @@ impl Tallies {
                         left = left.saturating_sub(1);
                     }
                     let followed = *player == p
+                        && other != Some(i)
                         && [id::HIDEOUT, id::SCHOLAR, id::OLD_WITCH].contains(card)
                         && reckless_pile(s) != Some(*card);
                     hideouts += u8::from(followed && *card == id::HIDEOUT);
@@ -267,9 +276,8 @@ impl Tallies {
                         held,
                         trashed: false,
                         victory: false,
-                        triggers: false,
                         cursed: false,
-                        moat: false,
+                        moat: super::shielded(before, p.other()),
                         holds: their_curses > 0,
                         asked: false,
                     });
@@ -303,8 +311,14 @@ impl Tallies {
                     } else if d.kind.asker == Asker::Card(id::OLD_WITCH) && *verb == Verb::Trash && is_curse {
                         return Some("Old Witch trashed a second Curse".to_string());
                     }
-                    if *verb == Verb::Trash && !own && is_curse {
+                    // A Curse just gained that a Watchtower trashes was not in the hand.
+                    if *verb == Verb::Trash && !own && is_curse && causes[i] != Some(id::WATCHTOWER) {
                         their_curses = their_curses.saturating_sub(1);
+                    }
+                    // The question comes once the windows of the Curse's gain have closed, and Sewers
+                    // can trash the last Curse in one of them.
+                    if let Some(f) = self.open.as_mut().filter(|f| f.cursed) {
+                        f.holds = their_curses > 0;
                     }
                     let Some(f) = &mut self.open else { continue };
                     match (f.card, verb) {
@@ -329,10 +343,9 @@ impl Tallies {
                             f.trashed = true;
                             f.drew_all = true;
                             f.victory = cards.iter().any(|&k| types(before, p, k).has(Types::VICTORY));
-                            f.triggers = cards.iter().any(|&k| TRIGGERS.contains(&k.name()));
                         }
-                        // In a possessed turn the possessor gains it.
-                        (id::HIDEOUT, Verb::Gain) if f.trashed && is_curse => f.cursed = true,
+                        // In a possessed turn the possessor gains it. One with a cause is that card's.
+                        (id::HIDEOUT, Verb::Gain) if f.trashed && is_curse && causes[i].is_none() => f.cursed = true,
                         (id::OLD_WITCH, Verb::Reveal) if !own && cards.contains(&id::MOAT) => f.moat = true,
                         (id::OLD_WITCH, Verb::Gain) if !own && is_curse => {
                             f.cursed = true;
@@ -354,7 +367,8 @@ impl Tallies {
         // Two Actions a play of Hideout, where the step holds no other play and ends in the turn.
         if hideouts > 0 && !others && s.turn.number == before.turn.number {
             let spent = u8::from(d.kind.asker == Asker::Turn(Phase::Action) && d.kind.step == 0);
-            let want = before.turn.actions - spent + 2 * hideouts;
+            let instead = u8::from((d.kind.step, c) == (2, Choice::Card(id::ENCHANTRESS)));
+            let want = before.turn.actions - spent + 2 * hideouts + instead;
             if s.turn.actions != want {
                 return Some(format!("Hideout: {} Actions, {want} by the count", s.turn.actions));
             }

@@ -58,10 +58,7 @@ mod tests {
         assert_eq!(why(way(&["Village"], "Caravan")), "does not cost 2 or 3 coins");
         assert_eq!(why(way(&["Village"], "Gardens")), "not a Kingdom Action card");
         assert_eq!(why(way(&["Village"], "Copper")), "not a Kingdom Action card");
-        // No Duration of 2 or 3 coins runs yet: Lighthouse has no card file, refused first.
-        assert_eq!(way(&["Village"], "Lighthouse").err(), Some(SetupError::NotImplemented(id::LIGHTHOUSE)));
-        let k = Kingdom::from_names(&["Village"], &["Way of the Mouse"]).expect("a kingdom");
-        assert_eq!(k.mouse_refusal(id::LIGHTHOUSE), Some("a Duration card"));
+        assert_eq!(why(way(&["Village"], "Lighthouse")), "a Duration card");
         let alone = Kingdom::from_names(&["Smithy"], &[]).and_then(|k| k.with_mouse("Village"));
         assert_eq!(why(alone), "named without the Way");
         let none = Kingdom::from_names(&["Smithy"], &["Way of the Mouse"]).expect("the Way alone is a kingdom");

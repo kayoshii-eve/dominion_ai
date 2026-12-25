@@ -23,8 +23,12 @@ const TRASHED: [(CardId, Option<u8>); 5] = [
 const GAINED: [CardId; 7] = [id::LOST_CITY, id::PORT, id::NOMADS, id::BORDER_VILLAGE, id::FARMLAND, id::INN, id::SOUK];
 /// Those of the piles of several kinds, whose effects `ColumnRecord` counts, Cultist, Sir Vander and Overgrown Estate: only
 /// that each trigger fires once a move is compared here.
-const TRASHED_APART: [CardId; 4] = [id::CRUMBLING_CASTLE, id::CULTIST, id::SIR_VANDER, id::OVERGROWN_ESTATE];
-const GAINED_APART: [CardId; 10] = [
+const TRASHED_APART: [CardId; 5] =
+    [id::CRUMBLING_CASTLE, id::CULTIST, id::SIR_VANDER, id::SILK_MERCHANT, id::OVERGROWN_ESTATE];
+const GAINED_APART: [CardId; 13] = [
+    id::LACKEYS,
+    id::SPICES,
+    id::SILK_MERCHANT,
     id::DUCAT,
     id::SKULK,
     id::CURSED_VILLAGE,
@@ -91,10 +95,6 @@ pub(super) struct TriggerRecord {
     due: [[u64; Player::COUNT]; 3],
     /// For each card of `TRASHED`, the copies each player trashed less the answers to its pause.
     unasked: [[i64; Player::COUNT]; 5],
-    /// The next Port the player gains is a second one.
-    second_port: [bool; Player::COUNT],
-    /// The Ports in the pile, by the moves of the step in progress.
-    ports_left: u8,
     /// Lost Cities gained whose draw has not come, by the player who draws. It is the next move, but
     /// for the effects the gainer may put before it: in a turn in which one was made, it comes in
     /// the same windows.
@@ -141,21 +141,20 @@ impl TriggerRecord {
         }
     }
 
-    /// The first difference after the step from `before` to `s`, whose acts are `log`. `fired`:
-    /// the engine's measurements of the game so far. `listened`: an effect that acts in gain
-    /// windows has been made this turn (`ListenerRecord::made_in`).
+    /// The first difference after the step from `before` to `s`, whose acts are `log`, with their
+    /// `causes` (`Beside`). `fired`: the engine's measurements of the game so far. `listened`: an
+    /// effect that acts in gain windows has been made this turn (`ListenerRecord::made_in`), or the
+    /// other player left one (`cursing`).
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
-        log: &[Entry],
+        (log, causes): (&[Entry], &[Option<CardId>]),
         fired: &Measure,
         listened: bool,
     ) -> Option<String> {
-        // A Reckless Port goes back to its pile, so the count starts anew at each step.
-        self.ports_left = before.slot_of(id::PORT).map_or(0, |k| before.count(Loc::Supply, k));
         self.last = self.reaction.take();
-        if let Some(e) = self.last.and_then(|(i, p)| reacted(before, s, log, i, p)) {
+        if let Some(e) = self.last.and_then(|(i, p)| reacted(before, s, (log, causes), i, p)) {
             return Some(e);
         }
         // The window of what the Reaction brings asks before its own event offers the next.
@@ -190,9 +189,19 @@ impl TriggerRecord {
         if let Some(e) = drew_a_card_looked_at(before, s, log) {
             return Some(e);
         }
+        let mut lodged = false;
         for (i, e) in log.iter().enumerate() {
             let Entry::Moved { player, verb, cards, .. } = e else { continue };
-            if *verb != Verb::Shuffle {
+            // Trappers' Lodge acts in the window of the Lost City's own gain: on that card, for the
+            // player who gained it. The draw comes after it, in the same windows.
+            let lodge = *verb == Verb::TakeMoved
+                && cards[..] == [id::LOST_CITY]
+                && self.city[player.other().index()] > 0
+                && super::has_landscape(before, id::TRAPPERS_LODGE);
+            lodged |= lodge;
+            // The gainer's yes to another card that puts the Lost City on the deck comes before it too.
+            let put = lodge || *verb == Verb::TakeMoved && causes[i].is_some();
+            if *verb != Verb::Shuffle && !put {
                 if *verb == Verb::Draw && self.city[player.index()] > 0 {
                     self.city[player.index()] -= 1;
                 } else if !listened {
@@ -208,7 +217,7 @@ impl TriggerRecord {
                 Verb::RevealDiscarded => self.due[2][player.index()] += 1,
                 Verb::Gain => cards.iter().for_each(|&c| {
                     let city = super::cards_due(before, player.other(), &log[..i], 1);
-                    self.gained(*player, c, city.into());
+                    self.gained(*player, c, causes[i], city.into());
                 }),
                 _ => {}
             }
@@ -219,7 +228,7 @@ impl TriggerRecord {
             return None;
         }
         // Without a listener the draw may still come as the next step's first move.
-        if listened {
+        if listened || lodged {
             if let Some(e) = self.city_owes(before, s, log) {
                 return Some(e);
             }
@@ -271,8 +280,13 @@ impl TriggerRecord {
         self.counts.together += if acting > 1 { acting } else { 0 };
     }
 
-    /// `city`: the cards a gained Lost City has the other player draw.
-    fn gained(&mut self, p: Player, c: CardId, city: u64) {
+    /// `by`: what brought the card. `city`: the cards a gained Lost City has the other player draw.
+    fn gained(&mut self, p: Player, c: CardId, by: Option<CardId>, city: u64) {
+        // A gained Experiment brings a second one, which brings none and so fires nothing.
+        if c == id::EXPERIMENT {
+            self.due[1][p.index()] += u64::from(by != Some(id::EXPERIMENT));
+            return;
+        }
         // The report counts the nine cards only. What a card of `GAINED_APART` does at a gain is
         // judged elsewhere: Skulk's Gold by `OwedRecord`, Cursed Village's Hex by `HexRecord`.
         if GAINED_APART.contains(&c) {
@@ -280,14 +294,11 @@ impl TriggerRecord {
             return;
         }
         let Some(i) = GAINED.iter().position(|&g| g == c) else { return };
-        if c == id::PORT {
-            self.ports_left -= 1;
-            if std::mem::take(&mut self.second_port[p.index()]) {
-                self.counts.plain_ports += 1;
-                return;
-            }
-            self.second_port[p.index()] = self.ports_left > 0;
-        } else if c == id::LOST_CITY {
+        if c == id::PORT && by == Some(id::PORT) {
+            self.counts.plain_ports += 1;
+            return;
+        }
+        if c == id::LOST_CITY {
             self.city[p.other().index()] += city;
         }
         self.counts.gained[i] += 1;
@@ -357,18 +368,25 @@ fn offered_again(s: &State, i: usize, p: Player) -> Option<String> {
 
 /// What is wrong with the answer of `p` that chose the Reaction `REACTIONS[i]`: its discard, then
 /// at once as many of the cards it brings as the pile has, and no more unless another gain waited.
-fn reacted(before: &State, s: &State, log: &[Entry], i: usize, p: Player) -> Option<String> {
+/// `causes` tells the Gold of a Sir Vander, whose trash the Reaction answers, from the Reaction's.
+fn reacted(
+    before: &State,
+    s: &State,
+    (log, causes): (&[Entry], &[Option<CardId>]),
+    i: usize,
+    p: Player,
+) -> Option<String> {
     let (reaction, brings, n) = REACTIONS[i];
     let of =
         |e: &Entry, v: Verb, c: CardId| matches!(e, Entry::Moved { verb, cards, .. } if *verb == v && cards[..] == [c]);
-    let mut rest = log.iter().skip_while(|e| matches!(e, Entry::Chose(_)));
-    let left = rest
-        .next()
-        .is_some_and(|e| of(e, Verb::Discard, reaction) && matches!(e, Entry::Moved { player, .. } if *player == p));
+    let mut rest = log.iter().zip(causes).skip_while(|(e, _)| matches!(e, Entry::Chose(_)));
+    let left = rest.next().is_some_and(|(e, _)| {
+        of(e, Verb::Discard, reaction) && matches!(e, Entry::Moved { player, .. } if *player == p)
+    });
     // What a possessed player would gain goes to the possessor.
     let gainer = if p == before.turn.player { before.turn.controller } else { p };
-    let its = |e: &&Entry| of(e, Verb::Gain, brings) && matches!(e, Entry::Moved { player, .. } if *player == gainer);
-    let brought = rest.take_while(its).count();
+    let its = |e: &Entry| of(e, Verb::Gain, brings) && matches!(e, Entry::Moved { player, .. } if *player == gainer);
+    let brought = rest.take_while(|(e, _)| its(e)).filter(|(_, &by)| by != Some(id::SIR_VANDER)).count();
     let due = before.slot_of(brings).map_or(0, |k| usize::from(before.count(Loc::Supply, k))).min(n);
     // The window of the first gain can ask before the next.
     let due = if brought > 0 && super::opened(before, s, When::Gain) { due.min(brought) } else { due };
@@ -378,7 +396,7 @@ fn reacted(before: &State, s: &State, log: &[Entry], i: usize, p: Player) -> Opt
     // below (Hoard's, Skulk's).
     let hoard = before.slot_of(id::HOARD).is_some_and(|k| before.count(Loc::InPlay(before.turn.player), k) > 0);
     let waits = |f: &Frame| match f {
-        Frame::Card(_) => true,
+        f if f.card().is_some() => true,
         Frame::Engine(EngineFrame::Step(Step::Gain { .. }) | EngineFrame::Playing { .. }) => true,
         Frame::Engine(EngineFrame::Resolved { plays_left, .. } | EngineFrame::NextPlay { plays_left, .. }) => {
             *plays_left > 0
