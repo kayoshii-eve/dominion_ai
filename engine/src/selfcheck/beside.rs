@@ -1,6 +1,6 @@
 //! What comes in a step beside the card another record counts. A gain or a trash opens a window, in
-//! which other effects move the same card on (Watchtower) or more cards (Sewers), and each of those
-//! moves opens the next. So every act of the public log is given its cause here, once: the card
+//! which other effects move the same card on (Watchtower, Tracker, Trappers' Lodge) or more cards (Sewers), and each
+//! of those moves opens the next. So every act of the public log is given its cause here, once: the card
 //! whose question named the moved card, or the trigger, Boon or Hex that is still open and makes
 //! such a move. What has no cause is an instruction of the card in play.
 //!
@@ -10,6 +10,7 @@
 //! in it: a record that counts a hand, a pile or a run of gains asks here what caused each.
 //! Forum's Buy, which its own gain brings beside whatever gained it, is counted here too.
 
+use super::moved_b::PUTTERS;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Player, Types, HEXES};
@@ -75,9 +76,12 @@ const MARKET_SQUARE: &[Moves] =
 const TUNNEL: &[Moves] = &[Moves { card: Some(id::TUNNEL), ..moves(Verb::RevealDiscarded, 1, 0, 0) }, gain(id::GOLD)];
 
 /// The moves a card makes when it is trashed (`docs/rules/cards/dark_ages.md`).
-const TRASHED: [(CardId, Moves); 5] = [
+const TRASHED: [(CardId, Moves); 8] = [
+    (id::SIR_VANDER, gain(id::GOLD)),
     (id::CRUMBLING_CASTLE, gain(id::SILVER)),
     (id::RATS, Moves { required: false, ..draw(1) }),
+    (id::CULTIST, Moves { required: false, ..draw(3) }),
+    (id::CULTIST, Moves { required: false, ..draw(3) }),
     (id::SQUIRE, moves(Verb::Gain, 1, 0, 1)),
     (id::CATACOMBS, moves(Verb::Gain, 1, 0, 1)),
     (id::HUNTING_GROUNDS, moves(Verb::Gain, 3, 0, 1)),
@@ -137,6 +141,11 @@ fn unasked(by: CardId, verb: Verb, cards: &[CardId]) -> bool {
     }
 }
 
+/// Whether `by` moves a card just gained, by an answer.
+fn moves_on(by: CardId) -> bool {
+    matches!(by, id::WATCHTOWER | id::TRAPPERS_LODGE) || PUTTERS.contains(&by)
+}
+
 /// The bit of a Hex in a set of them; none for another card.
 fn hex_bit(card: CardId) -> u16 {
     HEXES.iter().position(|&h| h == card).map_or(0, |i| 1 << i)
@@ -168,8 +177,10 @@ pub(super) struct Beside {
     /// What the cards trashed added to each player's hand, and the cards they gained: left in the
     /// log.
     pub(super) by_trashed: [i64; Player::COUNT],
-    pub(super) gained_by_trashed: Vec<CardId>,
+    pub(super) gained_by_trashed: Vec<(Player, CardId)>,
     open: Vec<Open>,
+    /// The first gain of the step by another player than its effect's.
+    wrong: Option<String>,
     /// The answers of the step that name a card, the run loop's own too, less those whose move has
     /// come.
     picks: Vec<Pick>,
@@ -204,22 +215,35 @@ impl Beside {
         self.picks.clear();
         self.leads.clear();
         self.picked(d, c, s.turn.number);
-        let about = |verb, hand| {
+        // The answer moves the card the window is about, from where it was gained to.
+        let about = |by, verb| {
             let card = super::moved::about(s);
-            card.map(|_| (id::WATCHTOWER, vec![Moves { card, ..moves(verb, 1, hand, 0) }]))
+            let hand = -i64::from(super::gained_to_hand(s));
+            card.map(|_| (by, vec![Moves { card, ..moves(verb, 1, hand, 0) }]))
         };
-        let from_hand = -i64::from(super::gained_to_hand(s));
         let started = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(id::MARKET_SQUARE)) => Some((id::MARKET_SQUARE, MARKET_SQUARE.to_vec())),
             (Asker::Turn(_), 1, Choice::Card(id::TUNNEL)) => Some((id::TUNNEL, TUNNEL.to_vec())),
-            (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(0)) => about(Verb::Trash, from_hand),
-            (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(_)) => about(Verb::TakeMoved, from_hand),
+            (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(0)) => about(id::WATCHTOWER, Verb::Trash),
+            (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(_)) => about(id::WATCHTOWER, Verb::TakeMoved),
+            (Asker::Card(by), _, Choice::Mode(1)) if PUTTERS.contains(&by) => about(by, Verb::TakeMoved),
+            // Taken up, it is paid: that is its answer.
+            (Asker::Turn(_), 1, Choice::Card(id::TRAPPERS_LODGE)) => about(id::TRAPPERS_LODGE, Verb::TakeMoved),
             _ => None,
         };
         if let Some((by, to_come)) = started {
-            let taken = by != id::WATCHTOWER;
+            let taken = !moves_on(by);
             let under = self.windows.last().map_or(0, |w| w.1);
             self.open.push(Open { by, player: d.subject, to_come, place: None, taken, of_trash: false, under });
+        }
+        // The Duchy or the Estates, as far as the pile has them.
+        if let (Asker::Card(by @ (id::HUNTING_GROUNDS | id::SPRAWLING_CASTLE)), Choice::Mode(m)) = (d.kind.asker, c) {
+            let lands = if m == 0 { gain(id::DUCHY) } else { Moves { most: 3, ..gain(id::ESTATE) } };
+            let asks =
+                |o: &&mut Open| o.by == by && o.player == d.subject && o.to_come.iter().any(|x| x.card.is_none());
+            if let Some(o) = self.open.iter_mut().rev().find(asks) {
+                o.to_come = vec![lands];
+            }
         }
         if let (Asker::Card(by), Choice::Stop) = (d.kind.asker, c) {
             self.open.retain(|o| o.by != by);
@@ -303,8 +327,24 @@ impl Beside {
                 Entry::Moved { player, verb, count, cards, .. } => {
                     let token = |p| 1 - super::cards_due(before, p, &log[..i], 1);
                     let turn = if i < begins { before.turn.number } else { s.turn.number };
+                    let last = log[..i].last().and_then(|e| match e {
+                        Entry::Moved { player: p, verb, cards, .. } if p == player => Some((*verb, &cards[..])),
+                        _ => None,
+                    });
+                    // War trashes the card it has just turned up, or none.
+                    let turns_up = matches!(verb, Verb::RevealTop | Verb::Shuffle);
+                    if !turns_up && last != Some((Verb::RevealTop, &cards[..])) {
+                        self.open.iter_mut().filter(|o| o.by == id::WAR).for_each(|o| o.to_come.clear());
+                    }
                     let (cause, takes, under) = self.takes(before, (*player, turn), *verb, *count, cards, token);
                     (self.causes[i], self.under[i]) = (cause, under);
+                    let own_turn = [before.turn.player, before.turn.controller] == [*player; 2];
+                    let castle = last == Some((Verb::Gain, &[id::HAUNTED_CASTLE])) && i < begins && !own_turn;
+                    if castle && cause.is_none() && (*verb, &cards[..]) == (Verb::Gain, &[id::GOLD]) {
+                        return Err(format!(
+                            "{player:?} gained a Gold for a Haunted Castle on the other player's turn"
+                        ));
+                    }
                     if takes {
                         taken.push(i);
                     }
@@ -314,6 +354,9 @@ impl Beside {
         }
         if ended && begins == log.len() {
             self.begin_turn();
+        }
+        if let Some(wrong) = self.wrong.take() {
+            return Err(wrong);
         }
         let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
         if ended || matches!(asks, None | Some((Asker::Turn(_), 0))) {
@@ -449,6 +492,10 @@ impl Beside {
             let at = o.to_come.iter().position(its).filter(|_| owner(o) == player)?;
             pick.is_none_or(|by| by == o.by).then_some((i, at))
         });
+        let waits = |o: &Open| pick == Some(o.by) && o.to_come.iter().any(fits);
+        if verb == Verb::Gain && found.is_none() && self.open.iter().any(waits) && self.wrong.is_none() {
+            self.wrong = Some(format!("{player:?} gained {cards:?}, the pick of the other player's {pick:?}"));
+        }
         let shown = verb == Verb::Reveal && cards == [id::WATCHTOWER];
         let by = found.map(|(i, _)| self.open[i].by).or(pick).or(shown.then_some(id::WATCHTOWER));
         // The gain of a Prophecy is one move, which its answer names: nothing is open for it.
@@ -466,6 +513,7 @@ impl Beside {
         if verb == Verb::Gain || trashes {
             self.windows.extend(cards.iter().map(|&c| (c, under)));
         }
+        let to_hand = cards.iter().filter(|c| super::GAINED_TO_HAND.contains(c)).count() as i64;
         let place = found.and_then(|(i, at)| {
             let o = &mut self.open[i];
             o.to_come.drain(..at);
@@ -481,10 +529,12 @@ impl Beside {
                 o.to_come.iter_mut().for_each(|m| m.card = Some(id::CURSE));
             }
             let (by, n) = (o.by, i64::from(count));
+            // Plague's Curse goes to the hand whatever it is.
+            let own = if verb == Verb::Gain && m.hand == 0 { to_hand } else { 0 };
             // What the possessor gains is no card of the receiver's.
             let place = o.place.filter(|_| o.player == player);
             if !taken {
-                self.by_trashed[player.index()] += if of_trash || by == id::WATCHTOWER { n * m.hand } else { 0 };
+                self.by_trashed[player.index()] += if of_trash || moves_on(by) { n * m.hand } else { 0 };
                 return place;
             }
             let nomads = matches!(verb, Verb::Gain | Verb::Trash | Verb::TrashFromDeck)
@@ -492,7 +542,11 @@ impl Beside {
                 && player == before.turn.player
                 && by != id::THE_FLAMES_GIFT;
             let nomads = 2 * i64::from(nomads);
-            self.add(player, place, Added { hand: n * m.hand, left: n * m.left, nomads, ..Added::default() });
+            self.add(
+                player,
+                place,
+                Added { hand: n * m.hand + own, left: n * m.left - own, nomads, ..Added::default() },
+            );
             if verb == Verb::Gain {
                 self.gained.extend_from_slice(cards);
             } else if matches!(by, id::LOCUSTS | id::WAR) {
@@ -508,9 +562,8 @@ impl Beside {
         if verb == Verb::Gain {
             self.gains.extend(cards.iter().map(|&c| (c, by)));
             if of_trash && !taken {
-                self.gained_by_trashed.extend_from_slice(cards);
-                let to_hand = cards.iter().filter(|&&c| c == id::DEN_OF_SIN).count();
-                self.by_trashed[player.index()] += to_hand as i64;
+                self.gained_by_trashed.extend(cards.iter().map(|&c| (player, c)));
+                self.by_trashed[player.index()] += to_hand;
             }
         }
         of_trash |= trashes;
@@ -529,7 +582,7 @@ impl Beside {
         for &c in cards {
             if let Some(&(_, m)) = TRASHED.iter().find(|t| trashes && t.0 == c) {
                 // The start-of-turn record reads the others from the choices.
-                let place = place.filter(|_| c == id::RATS && by != Some(id::THE_FLAMES_GIFT));
+                let place = place.filter(|_| super::draws_when_trashed(c) > 0 && by != Some(id::THE_FLAMES_GIFT));
                 opens(c, player, m, place, taken);
             }
             if verb != Verb::Gain {
@@ -614,8 +667,9 @@ mod tests {
     #[test]
     fn every_trigger_at_a_trash_is_read_or_known() {
         // Market Square is read at the window it is chosen in (`see`); Tomb, Flag Bearer and Nomads
-        // move no card, and Nomads' coins are `villages::gave`'s; Sewers trashes at a choice of its own.
-        let known = [id::MARKET_SQUARE, id::TOMB, id::NOMADS, id::FLAG_BEARER, id::SEWERS];
+        // move no card, and Nomads' coins are `villages::gave`'s; Sewers trashes at a choice of its own;
+        // Silk Merchant moves no card, and `TokenRecord` reads its tokens.
+        let known = [id::MARKET_SQUARE, id::TOMB, id::NOMADS, id::FLAG_BEARER, id::SEWERS, id::SILK_MERCHANT];
         for c in (0..crate::CARD_COUNT as u16).map(CardId) {
             let at_a_trash = |card: Impl| (0..).map_while(|i| card.trigger(i)).any(|t| t.when == When::Trash);
             if Impl::of(c).is_some_and(at_a_trash) {

@@ -99,8 +99,17 @@ pub(super) struct NocturneRecord {
     pub(super) reckless_gone: u64,
 }
 
-const CARDS: [CardId; 8] =
-    [id::BARD, id::IDOL, id::PIXIE, id::FOOL, id::CURSED_VILLAGE, id::TRAGIC_HERO, id::SHEPHERD, id::LOST_IN_THE_WOODS];
+const CARDS: [CardId; 9] = [
+    id::BARD,
+    id::IDOL,
+    id::PIXIE,
+    id::FOOL,
+    id::CURSED_VILLAGE,
+    id::TRAGIC_HERO,
+    id::SHEPHERD,
+    id::LOST_IN_THE_WOODS,
+    id::TRACKER,
+];
 
 impl NocturneRecord {
     pub(super) fn of(s: &State) -> Option<NocturneRecord> {
@@ -208,8 +217,15 @@ impl NocturneRecord {
         }
     }
 
-    /// The first difference after the step from `before` to `s`, whose public log is `log`.
-    pub(super) fn differs(&mut self, before: &State, s: &State, d: Decision, log: &[Entry]) -> Option<String> {
+    /// The first difference after the step from `before` to `s`, whose public log is `log`. `other`:
+    /// the place in it of a play whose instructions do not run (`replaced`).
+    pub(super) fn differs(
+        &mut self,
+        before: &State,
+        s: &State,
+        d: Decision,
+        (log, other): (&[Entry], Option<usize>),
+    ) -> Option<String> {
         if s.turn.number != before.turn.number {
             self.idols = 0;
         }
@@ -221,7 +237,7 @@ impl NocturneRecord {
                     let of_pick = std::mem::take(&mut first) && *how == Play::Entered && picked == Some(*card);
                     let times = 1 + u32::from(reckless_pile(before) == Some(*card));
                     let (turned, received) = match *card {
-                        id::BARD => (times, times),
+                        id::BARD | id::TRACKER => (times, times),
                         id::PIXIE => (times, 0),
                         id::FOOL if self.lost != Some(*player) => (3, 3),
                         // One played again is the same Idol in play.
@@ -243,7 +259,13 @@ impl NocturneRecord {
                         self.reacted = 0;
                     }
                     if [id::CURSED_VILLAGE, id::TRAGIC_HERO].contains(card) && !enchanted(before, *player) {
-                        self.drawing(before, *player, *card, &log[i + 1..], of_pick && !before.has_way());
+                        self.drawing(
+                            before,
+                            *player,
+                            *card,
+                            &log[i + 1..],
+                            of_pick && !before.has_way() && other != Some(i),
+                        );
                     }
                 }
                 Entry::Moved { verb: Verb::Trash | Verb::TrashThis, cards, .. }

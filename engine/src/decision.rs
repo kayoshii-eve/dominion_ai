@@ -14,7 +14,7 @@
 //! implemented for `turn::Engine`, which card code cannot name.
 
 use crate::card::{Hook, Selection, Spent};
-use crate::cards::CardFrame;
+use crate::frame::Frame;
 use crate::ids::{Boon, CardId, Player, Slot, CARD_COUNT};
 use crate::state::State;
 use crate::turn::{Outcome, Phase, Source, Window};
@@ -193,7 +193,7 @@ impl Legal {
 /// `resume` is exhaustive over exactly the choices it offered.
 ///
 /// `Plan::<C>::ask` takes only pauses implemented for `C` and listed in a card's `frames!`
-/// (`Into<CardFrame>`); the turn structure's own pauses are `Decide<Engine>`, so card code
+/// (`Into<Frame>`); the turn structure's own pauses are `Decide<Engine>`, so card code
 /// cannot ask them (B6).
 pub(crate) trait Decide<C>: Copy {
     type Answer: Answer;
@@ -244,7 +244,7 @@ pub(crate) trait Later<C>: Copy {
 /// A pause that asks for a set of cards (G3). The engine runs the picks, one card kind or Stop
 /// per decision in non-decreasing kind order, marks the picked cards, and calls `take` once
 /// with the whole selection.
-pub(crate) trait Selects<C>: Copy + Into<CardFrame> {
+pub(crate) trait Selects<C>: Copy + Into<Frame> {
     fn subject(&self) -> Player;
     fn set(&self, s: &State) -> SetSpec;
     fn allows(&self, _s: &State, _card: Slot) -> bool {

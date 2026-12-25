@@ -549,7 +549,8 @@ impl Kinds {
 }
 
 /// The cards and landscapes that give victory tokens.
-pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
+pub(crate) const TOKEN_GIVERS: [CardId; 11] = [
+    id::GROUNDSKEEPER,
     id::TOMB,
     id::CHARIOT_RACE,
     id::SACRIFICE,
@@ -567,7 +568,12 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 17] = [
+const NO_FIELD: [(CardId, &str); 24] = [
+    (id::ENCHANTRESS, "encoding version 8 has no field for the effects that last until a player's next turn"),
+    (id::LIGHTHOUSE, "encoding version 8 has no field for the effects that last until a player's next turn"),
+    (id::SWAMP_HAG, "encoding version 8 has no field for the effects that last until a player's next turn"),
+    (id::PRIEST, "encoding version 8 has no field for the effects that act on each trash of the turn"),
+    (id::GALLERIA, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::ISLAND, "encoding version 8 has no field for the Island mats"),
     (id::HAVEN, "encoding version 8 has no field for cards that wait set aside"),
     (id::ARCHIVE, "encoding version 8 has no field for cards that wait set aside"),
@@ -585,7 +591,12 @@ const NO_FIELD: [(CardId, &str); 17] = [
     (id::DEN_OF_SIN, WINDOW_CARD),
     (id::RUSTIC_VILLAGE, "encoding version 8 has no field for the Suns left on the Prophecy"),
     (id::POET, "encoding version 8 has no field for the Suns left on the Prophecy"),
+    (id::TRACKER, "encoding version 8 has no field for the effects that act on each gain of the turn"),
+    (id::TIARA, "encoding version 8 has no field for the effects that act on each gain of the turn"),
 ];
+
+/// The cards that bring the pile of Ruins.
+const LOOTERS: [CardId; 1] = [id::CULTIST];
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
 /// can hold every card of the game, so only a game of at most `DECK` cards is certain to encode.
@@ -598,12 +609,13 @@ const NO_FIELD: [(CardId, &str); 17] = [
 /// Haven, Archive, Gear, Crypt, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
 /// cards on the players' mats, nor those that wait set aside. Highway, Bridge and Inventor are refused: no field holds how
 /// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. A pile of
-/// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler and
-/// Hoard are refused, and Collection by its tokens: no field holds how many effects of theirs act
-/// on a gain of the turn. Desperation is refused: no field says
+/// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler,
+/// Hoard, Galleria, Tracker, Tiara, Way of the Seal and Travelling Fair are refused, and Collection by its
+/// tokens: no field holds how many effects of theirs act on a gain of the turn. Desperation is refused: no field says
 /// it was bought this turn. Trappers' Lodge is refused for Watchtower's reason: its window asks about
 /// a card gained that the row does not name. The other Allies are accepted: `favors` holds what pays them.
 /// The Omens are refused, and with them the Prophecies: no field holds the Suns left.
+/// Asceticism is refused: no field holds the number agreed to so far.
 /// Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
@@ -619,7 +631,10 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
             why: "encoding version 8 has no field for Obelisk's pile",
         });
     }
-    if let Some(card) = obs.first_of_columns() {
+    if let Some(first) = obs.first_of_columns() {
+        // No kingdom names the Ruins: the card that brings them is refused.
+        let brings = LOOTERS.iter().copied().find(|c| first == id::ABANDONED_MINE && in_game(c));
+        let card = brings.unwrap_or(first);
         return Err(SetupError::NotEncoded {
             card,
             why: "encoding version 8 has no field for the order of a pile of several kinds",
@@ -638,6 +653,18 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         return Err(SetupError::NotEncoded {
             card: id::DESPERATION,
             why: "encoding version 8 has no field for the Events bought this turn",
+        });
+    }
+    if let Some(&card) = [id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR].iter().find(|c| obs.landscapes().contains(c)) {
+        return Err(SetupError::NotEncoded {
+            card,
+            why: "encoding version 8 has no field for the effects that act on each gain of the turn",
+        });
+    }
+    if obs.landscapes().contains(&id::ASCETICISM) {
+        return Err(SetupError::NotEncoded {
+            card: id::ASCETICISM,
+            why: "encoding version 8 has no field for the coins agreed so far",
         });
     }
     if obs.has_hexes() {

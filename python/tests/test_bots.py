@@ -180,13 +180,16 @@ def test_the_view_reads_the_own_deck_and_the_piles_of_real_rows():
     batch = env.reset()
     own_zones = [layout.ZONES.index(f"{z}0") for z in ("hand", "deck", "discard", "in_play", "tavern", "aside")]
     start = View(batch.obs)
-    # Each Heirloom takes the place of one Copper of the seven (Dominion-Nocturne-Rules p.2).
+    # Each Heirloom takes the place of one Copper of the seven (Dominion-Nocturne-Rules p.2). The drawn
+    # kingdoms need not hold a card that brings one, so each is also read where it is named.
     heirlooms = 0
     for card, heirloom in (("Pooka", "Cursed Gold"), ("Pixie", "Goat"), ("Shepherd", "Pasture")):
         held = start.own_count(heirloom)
         assert (held == (start.pile(card) > 0)).all(), heirloom
         heirlooms = heirlooms + held
-    assert set(heirlooms) >= {0, 1}
+        named = View(dm.VecEnv(2, 1, kingdom=[card, *KINGDOM[1:]]).reset().obs)
+        assert (named.pile(card) > 0).all() and (named.own_count(heirloom) == 1).all(), heirloom
+        assert (named.own_count("Copper") == 6).all(), heirloom
     assert (start.own_count("Copper") == 7 - heirlooms).all() and (start.own_count("Estate") == 3).all()
     assert (start.pile("Province") == 8).all() and (start.pile("Curse") == 10).all()
     policy, rows = Uniform(1), np.arange(32)
