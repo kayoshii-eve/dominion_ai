@@ -2955,9 +2955,8 @@ impl CountRecord {
         match (asked.filter(|(by, _)| !self.again.contains(by)), card) {
             (Some((id::CRUCIBLE, 0)), Some((_, k))) => {
                 // Priest played earlier in the turn pays for this trash too.
-                let priests =
-                    before.pending.entries().iter().filter(|e| e.frame.is_some_and(|f| f.card_id() == id::PRIEST));
-                let trashed = u16::from(before.cost_of(k).coins) + gave + 2 * priests.count() as u16;
+                let priests = 2 * villages::priests_waiting(before);
+                let trashed = u16::from(before.cost_of(k).coins) + gave + priests;
                 return wrong("Crucible's coins", coins, paid(trashed.into()));
             }
             (Some((id::FIGURINE, 0)), _) => {
@@ -3477,7 +3476,9 @@ impl EmpiresRecord {
         }
         self.counts.checked += 1;
         let (a, b, p) = (&before.turn, &s.turn, before.turn.player);
-        let coins = i64::from(coins_due(before, due.coins as u16 + gave));
+        // A Priest that waits pays two for each card its player trashed in the step.
+        let priests = 2 * villages::priests_waiting(before) * villages::trashed_by(p, log);
+        let coins = i64::from(coins_due(before, due.coins as u16 + gave + priests));
         let draws = i64::from(cards_due(before, p, &[], due.drawn as u16));
         let paid = event.and_then(|e| info(e).cost).map_or(0, |c| i64::from(c.coins));
         let has = [i64::from(b.actions), i64::from(b.buys), i64::from(b.coins)];
@@ -11007,6 +11008,40 @@ mod tests {
         let mut g = Game::of(k, Rules::default(), 17);
         g.arrange(P0, &[id::VILLAGE, id::PRIEST, id::CHAPEL, id::ESTATE, id::COPPER], &[], &[], &[]);
         let script = [id::VILLAGE, id::PRIEST, id::ESTATE, id::CHAPEL, id::COPPER, id::PRIEST].map(card);
+        let (found, _, _) = records_until(g, &script, 2);
+        assert_eq!(found, None);
+    }
+
+    /// Two plays of Priest wait as one entry: both pay, in the window that Tomb shares and beside
+    /// Crucible's own coins.
+    #[test]
+    fn a_throne_roomed_priest_pays_twice_for_a_later_trash() {
+        use kit::*;
+        for (trasher, event) in [(id::CHAPEL, Some(id::TOMB)), (id::CRUCIBLE, None)] {
+            // Farmland brings in the record that counts the coins of a window.
+            let piles = ["Priest", "Throne Room", "Village", "Farmland", trasher.name()];
+            let events: Vec<&str> = event.map(CardId::name).into_iter().collect();
+            let k = Kingdom::from_names(&piles, &events).expect("a kingdom");
+            let mut g = Game::of(k, Rules::default(), 17);
+            let hand =
+                [id::VILLAGE, id::THRONE_ROOM, id::PRIEST, trasher, id::ESTATE, id::ESTATE, id::COPPER, id::CURSE];
+            g.arrange(P0, &hand, &[], &[], &[]);
+            let mut script = [id::VILLAGE, id::THRONE_ROOM, id::PRIEST, id::ESTATE, id::ESTATE, trasher, id::COPPER]
+                .map(card)
+                .to_vec();
+            script.extend(event.map(card));
+            let (found, _, _) = records_until(g, &script, 2);
+            assert_eq!(found, None, "{}", trasher.name());
+        }
+    }
+
+    #[test]
+    fn a_priest_that_waits_pays_for_sacrifices_trash() {
+        use kit::*;
+        let k = Kingdom::from_names(&["Priest", "Sacrifice", "Village"], &[]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::VILLAGE, id::PRIEST, id::SACRIFICE, id::ESTATE, id::CURSE], &[], &[], &[]);
+        let script = [id::VILLAGE, id::PRIEST, id::ESTATE, id::SACRIFICE, id::CURSE].map(card);
         let (found, _, _) = records_until(g, &script, 2);
         assert_eq!(found, None);
     }

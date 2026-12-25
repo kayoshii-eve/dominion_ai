@@ -11,7 +11,7 @@
 
 use crate::decision::{Asker, Choice, Decision, DecisionKind};
 use crate::frame::Frame;
-use crate::ids::{id, info, CardId, Cost, Types};
+use crate::ids::{id, info, CardId, Cost, Player, Types};
 use crate::state::State;
 use crate::turn::{About, EngineFrame, Phase, Step, When};
 use crate::view::{Entry, Verb};
@@ -218,20 +218,6 @@ fn held_back(s: &State) -> u16 {
 /// windows paid in the step is not read.
 fn priest_owes_at_most(before: &State, log: &[Entry]) -> i64 {
     let p = before.turn.player;
-    let priests =
-        before.pending.entries().iter().filter(|e| e.frame.is_some_and(|f| f.card_id() == id::PRIEST)).count();
-    let trashed: usize = log
-        .iter()
-        .map(|e| match e {
-            Entry::Moved {
-                player,
-                verb: Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck | Verb::TrashThis,
-                count,
-                ..
-            } if *player == p => usize::from(*count),
-            _ => 0,
-        })
-        .sum();
     let open: usize = before
         .stack
         .as_slice()
@@ -244,7 +230,27 @@ fn priest_owes_at_most(before: &State, log: &[Entry]) -> i64 {
             _ => 0,
         })
         .sum();
-    2 * (priests * (trashed + open)) as i64
+    2 * i64::from(priests_waiting(before)) * (i64::from(trashed_by(p, log)) + open as i64)
+}
+
+/// The Priests whose effect for the trashes of the turn waits: plays of one kind are one entry.
+pub(super) fn priests_waiting(s: &State) -> u16 {
+    s.pending.entries().iter().filter(|e| e.frame.is_some_and(|f| f.card_id() == id::PRIEST)).map(|e| e.count).sum()
+}
+
+/// The cards `p` trashed by `log`.
+pub(super) fn trashed_by(p: Player, log: &[Entry]) -> u16 {
+    log.iter()
+        .map(|e| match e {
+            Entry::Moved {
+                player,
+                verb: Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck | Verb::TrashThis,
+                count,
+                ..
+            } if *player == p => *count,
+            _ => 0,
+        })
+        .sum()
 }
 
 /// The Debt of both players.
