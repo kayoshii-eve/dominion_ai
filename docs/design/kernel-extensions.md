@@ -129,7 +129,20 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 - 対局で決まる種別は `Behavior::MAKES`（Charlatan）が言い、準備が `KindTable::made` に入れ、`KindTable::types` が読む。終了時の得点もこれを読む。ターンで変わる種別（Capitalism、Enlightenment）は `types_of` の項にする。Inheritance の Estate と同じく、先にターンのプレイヤーを1度比べるので、それらのない対局の費用は比較1つである。`info(..).types` は、印刷された種別か山の種別を意図する所だけが読む。
 - 買えるかの判定は `Behavior::MAY_BUY`（Grand Market）で、`BuyAnswer::each` が、払える札だけに聞く。獲得は妨げない。
 - 観測は計算の元だけを持つ。行に種類ごとの今の値段と種別の欄がないので、`check_setup` は Quarry、Peddler、Charlatan を Highway と同じ理由で拒む。Grand Market は合法手が条件を表すので受け付ける。
-- 自己検査は、Quarry の使用と場の Action を値段の計算と別に数え（`TurnCounts`）、対局で決まる種別を `types_in_game` で別に求める。
+- 自己検査の独立の記録は `selfcheck/prices.rs`（`PriceRecord`）である。決定のたびに、全部の種類の値段と種別を、公開のログの使用（Quarry、Highway、Bridge、Inventor）、積みの底で待つフェイズ、場の Action、Cheap、`types_in_game`、Inheritance から計算し、`cost_of` と `types_of` に比べる。まだ指示に従っていない使用は引く。購入の決定では、買える札の並びも比べる。値段か種別を変える札を足す単位は、ここに項を足す。
+- 自己検査のプール 90（`PRICE_POOL`）: プール 79 の札、この4枚、値段か種別を読む札 15 枚。
+- 準備の上限: `Kingdom::treasures` は Charlatan の対局で Curse を数える。Crypt が脇に置ける札が 10 枚増える。
+- 次にこの読みを使う札に足りないもの:
+
+  | 札 | 足りないもの |
+  |---|---|
+  | Fisherman | なし。`COST` の式が、ターンのプレイヤーの捨て札が空かを読む。値段は Buy フェイズの外でも変わる |
+  | Canal | `cost_of` の項1つ（`owns_project` をターンのプレイヤーに聞く）と、符号化の欄 |
+  | Bridge Troll | 使ったターンの分は `lower_costs` で足りる。次のターンの分は、始めの窓に並ぶ前から効くので、待つ効果の数を読む項が要る |
+  | Ferry | 山の上のトークン（B）。`cost_of` で Trait の隣に足す |
+  | Capitalism | `types_of` の項、文面に +コイン がある札の表、Action の札を財宝の段で使う手順（使用は Action でもあるので Way を選べる）、その札の `AUTOPLAY` |
+  | Enlightenment | `types_of` の項（Prophecy が働いているか）、Action フェイズに使った Treasure の指示を +1 Card、+1 Action に替える手順、財宝を Action と数える `setup.rs` の上限 |
+  | Flourishing Trade | `cost_of` の項（Prophecy が働いているか）と、`Buys` が残りの Action を Buy の代わりに使う手順 |
 
 ### P フェイズの境目
 
