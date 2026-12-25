@@ -2,15 +2,13 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  actions: read
 
 jobs:
   ci:
@@ -18,10 +16,25 @@ jobs:
     # run fails unless the checks name as many parts as this matrix has jobs.
     name: ci (${{ matrix.part }})
     runs-on: ubuntu-latest
+    # A newer push cancels the older job of the same part only: the run that "ready for review"
+    # starts has other parts than the one of the push before it, and must not cancel it.
+    concurrency:
+      group: ci-${{ github.event.pull_request.number || github.ref }}-${{ matrix.part }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
         part: [engine, engine-runs, mutations-1, mutations-2, mutations-3, mutations-4, python, rest]
+        # The mutation shards take most of a run's time, and nothing lands from a draft: a push to
+        # a draft runs the other four parts, and "ready for review" runs the four shards on the
+        # same commit. Every other run has all eight.
+        exclude: >-
+          ${{ fromJSON(
+            github.event.action == 'ready_for_review'
+              && '[{"part":"engine"},{"part":"engine-runs"},{"part":"python"},{"part":"rest"}]'
+            || github.event.pull_request.draft
+              && '[{"part":"mutations-1"},{"part":"mutations-2"},{"part":"mutations-3"},{"part":"mutations-4"}]'
+            || '[]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,7 +61,7 @@ jobs:
         if: startsWith(matrix.part, 'mutations-')
         run: |
           word=$(ci/mutation-inputs.sh)
-          echo "key=passed-${{ matrix.part }}-of-${{ strategy.job-total }}-$word" >>"$GITHUB_OUTPUT"
+          echo "key=passed-${{ matrix.part }}-$word" >>"$GITHUB_OUTPUT"
       - name: record of the shard with these inputs
         id: passed
         if: startsWith(matrix.part, 'mutations-')
@@ -56,13 +69,31 @@ jobs:
         with:
           path: mutation-record
           key: ${{ steps.inputs.outputs.key }}
+      # main cannot read the cache of the pull request that landed, so a shard also leaves its record
+      # as an artifact, and a push to main looks there. The name holds the same word.
+      - name: record of the pull request that landed
+        id: landed
+        if: startsWith(matrix.part, 'mutations-') && github.event_name == 'push' && steps.passed.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.inputs.outputs.key }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$KEY" \
+            --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id][0] // empty')
+          if [ -n "$run" ]; then
+            mkdir mutation-record
+            echo "$KEY passed in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" >mutation-record/passed
+            echo "hit=true" >>"$GITHUB_OUTPUT"
+          fi
       - name: the shard passed before with these inputs
-        if: steps.passed.outputs.cache-hit == 'true'
+        if: steps.passed.outputs.cache-hit == 'true' || steps.landed.outputs.hit == 'true'
         run: cat mutation-record/passed
-      - run: ci/run.sh --part ${{ matrix.part }} --parts ${{ strategy.job-total }}
-        if: steps.passed.outputs.cache-hit != 'true'
+      # --parts is the number of parts of the workflow: the jobs of this run, and the four that a
+      # draft or "ready for review" leaves out.
+      - run: ci/run.sh --part ${{ matrix.part }} --parts ${{ strategy.job-total == 4 && 8 || strategy.job-total }}
+        if: steps.passed.outputs.cache-hit != 'true' && steps.landed.outputs.hit != 'true'
       - name: record that the shard passed
-        if: startsWith(matrix.part, 'mutations-') && steps.passed.outputs.cache-hit != 'true'
+        if: startsWith(matrix.part, 'mutations-') && steps.passed.outputs.cache-hit != 'true' && steps.landed.outputs.hit != 'true'
         run: |
           mkdir mutation-record
           echo "${{ matrix.part }} passed at $GITHUB_SHA: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >mutation-record/passed
@@ -72,3 +103,11 @@ jobs:
         with:
           path: mutation-record
           key: ${{ steps.inputs.outputs.key }}
+      - name: leave the record for main
+        if: startsWith(matrix.part, 'mutations-') && github.event_name == 'pull_request' && steps.passed.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.inputs.outputs.key }}
+          path: mutation-record
+          retention-days: 7
+          overwrite: true
