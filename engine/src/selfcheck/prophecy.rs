@@ -82,6 +82,8 @@ pub(super) struct ProphecyRecord {
     second: bool,
     /// Of the step in hand.
     answers: Vec<Answer>,
+    /// The basic Treasure bought at the latest decision of a phase, when that was its answer.
+    bought: Option<CardId>,
     /// The Treasures each player gained that Growth has not answered, and whether it must.
     owing: [Vec<(CardId, bool)>; Player::COUNT],
     /// Since the last decision of a phase: the plays of Actions, and the Actions Great Leader gave.
@@ -104,9 +106,10 @@ fn phase_decision(s: &State) -> bool {
 }
 
 /// Whether the Supply surely has, and may have, a card that fits: a card of a pile of several kinds
-/// can lie under another.
+/// can lie under another. The piles beside the Supply (Will-o'-Wisp) do not count.
 fn supply_has(s: &State, fits: impl Fn(Slot) -> bool) -> (bool, bool) {
-    let there: Vec<Slot> = s.kinds.slots().filter(|&k| s.count(Loc::Supply, k) > 0 && fits(k)).collect();
+    let there: Vec<Slot> =
+        s.kinds.slots().filter(|&k| s.in_supply(k) && s.count(Loc::Supply, k) > 0 && fits(k)).collect();
     let alone = |k: Slot| s.kinds.slots().filter(|&o| s.pile_of(o) == s.pile_of(k)).count() == 1;
     (there.iter().any(|&k| alone(k)), !there.is_empty())
 }
@@ -135,6 +138,7 @@ impl ProphecyRecord {
             second: false,
             answers: Vec::new(),
             owing: Default::default(),
+            bought: None,
             plays: Due::default(),
             led: 0,
             turns: Vec::new(),
@@ -159,6 +163,13 @@ impl ProphecyRecord {
         own: usize,
     ) -> Option<String> {
         let answers = std::mem::take(&mut self.answers);
+        if phase_decision(before) {
+            let basic = |c: &CardId| [id::COPPER, id::SILVER, id::GOLD, id::PLATINUM].contains(c);
+            self.bought = match (d.kind.asker, c) {
+                (Asker::Turn(Phase::Buy), Choice::Card(card)) => Some(card).filter(basic),
+                _ => None,
+            };
+        }
         let sun = [before, s].map(|s| i64::from(s.observe(Player::P1).sun()));
         let last = self.takes(before, s, d, c, log);
         let wrong = self.suns_differ(s, sun);
@@ -240,12 +251,11 @@ impl ProphecyRecord {
         };
         let mut given = answers.iter().filter_map(given).peekable();
         let mut grown = Vec::new();
-        // An answer is for a card gained before the one it brings.
+        // An answer is for a card gained before the one it brings; another card can gain that kind too.
         for (p, card) in log.iter().filter_map(gain_of) {
-            if let Some((p, card)) = given.next_if_eq(&(p, card)) {
-                if let Some(wrong) = self.grow(before, s, p, card) {
-                    return Some(wrong);
-                }
+            if given.peek() == Some(&(p, card)) && self.waits(before, s, p, card).is_some() {
+                given.next();
+                self.grow(before, s, p, card);
                 grown.push(card);
             }
             if before.slot_of(card).is_some_and(|k| before.types_of(k).has(Types::TREASURE)) {
@@ -264,10 +274,11 @@ impl ProphecyRecord {
         if let Some(wrong) = not_gained(&grown, log) {
             return Some(wrong);
         }
-        // Nothing but Growth's own card was gained, by the one answer of the step.
-        if let ([_], [card]) = (answers, &grown[..]) {
+        // Bought with nothing else in progress: a basic Treasure gains nothing by itself, so all that
+        // comes is Growth's, but the second one of two cards.
+        if let (Some(_), [_], [card]) = (self.bought, answers, &grown[..]) {
             let copies = log.iter().filter_map(gain_of).filter(|(_, c)| c == card).count();
-            if copies > 1 && *card != id::PORT {
+            if copies > 1 && ![id::PORT, id::EXPERIMENT].contains(card) {
                 return Some(format!("Growth gained {copies} cards {}: {log:?}", card.name()));
             }
         }
@@ -279,12 +290,18 @@ impl ProphecyRecord {
         left.map(|(t, _)| format!("Growth brought no card for a {}", t.name()))
     }
 
-    /// Growth gave `p` this card: for the latest Treasure still waiting that costs more.
+    /// The latest Treasure of `p` still waiting that costs more than `card`.
+    fn waits(&self, before: &State, s: &State, p: Player, card: CardId) -> Option<usize> {
+        let cheaper = |&(t, _): &(CardId, bool)| costs_less(before, card, t) || costs_less(s, card, t);
+        self.owing[p.index()].iter().rposition(cheaper)
+    }
+
+    /// Growth gave `p` this card.
     fn grow(&mut self, before: &State, s: &State, p: Player, card: CardId) -> Option<String> {
         self.counts.grown += 1;
+        let i = self.waits(before, s, p, card);
         let owing = &mut self.owing[p.index()];
-        let cheaper = |&(t, _): &(CardId, bool)| costs_less(before, card, t) || costs_less(s, card, t);
-        match owing.iter().rposition(cheaper) {
+        match i {
             Some(i) => {
                 owing.remove(i);
                 None

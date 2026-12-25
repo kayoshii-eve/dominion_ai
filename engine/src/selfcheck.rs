@@ -2758,6 +2758,8 @@ struct AdventureRecord {
     /// Treasure Troves played whose gains a window may still stop, the piles they gain from as they
     /// were, and the gain windows open under the play.
     trove: Option<(u64, [(CardId, u64); 2], usize)>,
+    /// The Golds, Coppers and Silvers Growth brought in the step in progress.
+    grown: [u64; 3],
 }
 
 impl AdventureRecord {
@@ -2767,6 +2769,11 @@ impl AdventureRecord {
         let Asker::Card(by) = d.kind.asker else { return None };
         let cost = named.map(|(_, cost)| cost);
         match (by, d.kind.step, c) {
+            (id::GROWTH, _, Choice::Card(card)) => {
+                if let Some(i) = [id::GOLD, id::COPPER, id::SILVER].iter().position(|&c| c == card) {
+                    self.grown[i] += 1;
+                }
+            }
             (id::TRADE, 0, Choice::Card(_)) => self.traded += 1,
             (id::ARTIFICER, 0, Choice::Card(_)) => self.discarded += 1,
             (id::ARTIFICER, 1, Choice::Card(_) | Choice::Stop) => {
@@ -2825,6 +2832,10 @@ impl AdventureRecord {
             let piles = [id::GOLD, id::COPPER].map(|c| (c, supply(before, c)));
             self.trove = Some((n, piles, outer_windows(before, s, When::Gain)));
         }
+        let grown = std::mem::take(&mut self.grown);
+        for ((_, had), n) in self.trove.iter_mut().flat_map(|t| &mut t.1).zip(grown) {
+            *had -= n.min(*had);
+        }
         // The window of one of its gains can ask before the next.
         if let Some((n, piles, _)) = self.trove.filter(|t| !asks_above(s, When::Gain, t.2)) {
             self.trove = None;
@@ -2838,7 +2849,7 @@ impl AdventureRecord {
             self.silver = Some((std::mem::take(&mut self.traded).into(), supply(before, id::SILVER)));
         }
         if self.silver.is_some() {
-            self.brought += self.beside;
+            self.brought += self.beside + grown[2];
         }
         // The trash, with all it triggers, comes before the gains: until the turn asks a question of
         // its own again, a window or a card asks.
@@ -9307,8 +9318,16 @@ mod tests {
             (&["Bandit"], &[], &[id::BANDIT], &[id::BANDIT, silver, estate]),
             (&["Underling"], &["Trappers' Lodge"], &[], &[gold, id::TRAPPERS_LODGE, silver, estate]),
             (&["Highway"], &[], &[id::HIGHWAY], &[id::HIGHWAY, silver, estate]),
+            // With no Copper and no Curse left only a Will-o'-Wisp, beside the Supply, costs less than two.
+            (&["Idol", "Coin of the Realm"], &[], &[], &[silver, id::COIN_OF_THE_REALM]),
         ] {
-            let g = game("Growth", piles, more, hand, &[]);
+            let mut g = game("Growth", piles, more, hand, &[]);
+            if wanted.contains(&id::COIN_OF_THE_REALM) {
+                for cheap in [copper, id::CURSE] {
+                    let left = g.s.slot_of(cheap).map_or(0, |k| g.s.count(Loc::Supply, k));
+                    g.drain(cheap, left);
+                }
+            }
             run(&format!("Growth beside {piles:?}"), g, wanted, 2);
         }
         for hex in [id::GREED, id::PLAGUE, id::LOCUSTS, id::WAR, id::POVERTY] {
@@ -9366,16 +9385,36 @@ mod tests {
         }
     }
 
-    /// A Reckless Groom gains its second Silver in the step in which Growth answers the end of the first
-    /// one's chain: the Silver that comes after the answer is not the one it is for.
+    /// A Groom gains its own Silver in the step in which Growth's answer ends the chain of the Silver
+    /// chosen: the one that comes after the answer is not the one it is for.
     #[test]
     fn a_treasure_gained_after_growth_s_answer_waits_for_its_own() {
-        let k = Kingdom::from_names(&["Poet", "Groom", "Supplies"], &["Growth", "Reckless"]).expect("runs");
-        let k = k.with_trait("Reckless", "Groom").expect("a pile that takes the Trait");
+        let k = Kingdom::from_names(&["Poet", "Groom", "Supplies"], &["Growth"]).expect("runs");
         let mut g = fated(k, &[id::POET, id::GROOM], &[], &[]);
         g.set_sun(1);
-        let one = [id::SILVER, id::SUPPLIES, id::CURSE];
-        assert_eq!(said(g, &[&[id::POET, id::GROOM], &one[..], &one].concat(), 1), None);
+        let chain = [id::SUPPLIES, id::CURSE];
+        assert_eq!(said(g, &[&[id::POET, id::GROOM, id::SILVER], &chain[..], &chain].concat(), 1), None);
+    }
+
+    /// A card can gain what Growth brings for its other gain: the Copper of a Groom before the Silver's
+    /// Growth, that of a Treasure Trove after its Gold's, and a Soothsayer's Curse for the other player.
+    #[test]
+    fn growth_brings_what_the_card_it_follows_gains_too() {
+        let dear = [id::ESTATE, id::CURSE];
+        for (piles, hand, gone, wanted) in [
+            (&["Groom"][..], id::GROOM, &dear[..], &[id::COPPER][..]),
+            (&["Treasure Trove"], id::TREASURE_TROVE, &[], &[id::COPPER]),
+            (&["Soothsayer"], id::SOOTHSAYER, &[], &[id::CURSE]),
+        ] {
+            let k = Kingdom::from_names(&[&["Poet"], piles].concat(), &["Growth"]).expect("runs");
+            let mut g = fated(k, &[id::POET, hand], &[], &[]);
+            g.set_sun(1);
+            for &c in gone {
+                let left = g.s.slot_of(c).map_or(0, |k| g.s.count(Loc::Supply, k));
+                g.drain(c, left);
+            }
+            assert_eq!(said(g, &[&[id::POET, hand], wanted].concat(), 1), None, "{piles:?}");
+        }
     }
 
     /// Conclave's Action comes in the step of the card it picked, whatever counts that card's.
