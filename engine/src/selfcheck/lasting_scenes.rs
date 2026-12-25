@@ -110,7 +110,10 @@ mod lighthouse {
         let attacks = attacks.into_iter().filter(|&c| crate::ids::info(c).types.has(crate::ids::Types::ATTACK));
         let mut seen = 0;
         for a in attacks {
-            let mut g = Game::new(&["Lighthouse", a.name()]);
+            let k = Kingdom::from_names(&["Lighthouse", a.name()], &[]).expect("cards the loop runs");
+            let witch = |k: Kingdom| k.with_added("Young Witch", "Moat").expect("a Bane");
+            let k = if a == id::YOUNG_WITCH { witch(k) } else { k };
+            let mut g = Game::of(k, crate::Rules::default(), 17);
             turn(&mut g, P0, &[id::LIGHTHOUSE], &[]);
             g.play(id::LIGHTHOUSE);
             turn(&mut g, P1, &[a, id::GOLD, id::COPPER, id::DUCHY], &[]);

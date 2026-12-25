@@ -861,7 +861,7 @@ expect trash_record_blind_to_the_tokens "test result: FAILED" \
   "edit src/selfcheck.rs 's/\(tokens != owed\)\.then/(tokens.len() != owed.len()).then/'" \
   "the_trash_record_reports_a_wrong_token_and_a_wrong_trash"
 expect start_check_blind_to_the_decks "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\(coppers, estates\) != \(7 - heirlooms, 3\) \|\| cards_of\(s, p\)\.total\(\) != 10/false/'" \
+  "edit src/selfcheck.rs 's/\(coppers, estates\) != \(7 - heirlooms, three\) \|\| cards_of\(s, p\)\.total\(\) != 10/false/'" \
   "the_start_check_reports_a_wrong_deck_and_an_heirloom_in_the_supply"
 # The turn and the Traits in the row. The first two write a fact only one
 # player knows into a field of the turn: the encoding takes it from the viewer's own hand, or
@@ -1298,7 +1298,7 @@ expect village_record_reads_the_costs_after_the_turn "test result: FAILED" \
   "edit src/selfcheck/villages.rs 's/let at = if ended \{ before \} else \{ s \};/let at = s;/'" \
   "a_border_village_that_costs_nothing_brings_no_card"
 expect a_kept_mining_village_ends_in_no_window "test result: FAILED" \
-  "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 10\] = \[/const MOVES_ITSELF: [CardId; 11] = [\n    id::MINING_VILLAGE,/'" \
+  "edit src/selfcheck.rs 's/const MOVES_ITSELF: \[CardId; 11\] = \[/const MOVES_ITSELF: [CardId; 12] = [\n    id::MINING_VILLAGE,/'" \
   "a_carriage_called_on_a_kept_mining_village_is_counted"
 expect apprentice_ignores_the_potion "test result: FAILED" \
   "edit src/cards/alchemy/apprentice.rs 's/\{ 2 \} else/{ 0 } else/'" \
@@ -2353,7 +2353,7 @@ expect a_group_s_acts_name_one_card "test result: FAILED" \
   "edit src/view.rs 's/Move::SelectedToWaiting\(\.\.\) => less\(kinds, &before\.selected, &after\.selected\),//'" \
   "the_acts_of_a_group_name_each_of_its_cards"
 expect the_waiting_cap_refuses_a_kingdom "test result: FAILED" \
-  "edit src/zones.rs 's/WAITING_CAP: usize = 352;/WAITING_CAP: usize = 340;/'" \
+  "edit src/zones.rs 's/WAITING_CAP: usize = 387;/WAITING_CAP: usize = 360;/'" \
   "group_bounds_and_the_worst_kingdom"
 expect a_lost_group_taken_for_a_haven_s "test result: FAILED" \
   "edit src/selfcheck/mats.rs 's/None => add\(&mut self\.lost\[at\], c, 1\),/None => {}/'" \
@@ -3896,6 +3896,36 @@ expect an_empty_buy_phase_ends_a_soothsayers_play "test result: FAILED" \
 expect scrap_forgets_a_priest "test result: FAILED" \
   "edit src/selfcheck.rs 's/priests_paid\(\&before, s, \&log\)/priests_paid(\&before, s, \&[])/'" \
   "priest_pays_for_the_trash_of_a_scrap"
+expect a_bandit_camp_gains_no_spoils "test result: FAILED" \
+  "edit src/cards/dark_ages/bandit_camp.rs 's/p\.gain\(me\.owner\(\), spoils, GainTo::Discard\);/let _ = spoils;/'" \
+  "setup_piles"
+expect a_bandit_camp_gains_two_spoils "test result: FAILED" \
+  "edit src/cards/dark_ages/bandit_camp.rs 's/(p\.gain\(me\.owner\(\), spoils, GainTo::Discard\);)/\1 \1/'" \
+  "setup_piles"
+expect a_spoils_stays_in_play "test result: FAILED" \
+  "edit src/cards/dark_ages/spoils.rs 's/p\.to_pile\(me\);/let _ = me;/'" \
+  "setup_piles"
+expect a_trashed_overgrown_estate_draws_nothing "test result: FAILED" \
+  "edit src/cards/dark_ages/overgrown_estate.rs 's/draw\(f\.player, 1\)/draw(f.player, 0)/'" \
+  "setup_piles"
+expect a_trashed_overgrown_estate_draws_two "test result: FAILED" \
+  "edit src/cards/dark_ages/overgrown_estate.rs 's/draw\(f\.player, 1\)/draw(f.player, 2)/'" \
+  "setup_piles"
+expect hovel_hears_no_victory_card "test result: FAILED" \
+  "edit src/cards/dark_ages/hovel.rs 's/has\(Types::VICTORY\)/has(Types::NIGHT)/'" \
+  "setup_piles"
+expect hovel_hears_any_card "test result: FAILED" \
+  "edit src/cards/dark_ages/hovel.rs 's/s\.types_of\(k\)\.has\(Types::VICTORY\)/s.types_of(k).has(Types::VICTORY) || k == k/'" \
+  "setup_piles"
+expect young_witch_gives_no_curse "test result: FAILED" \
+  "edit src/cards/cornucopia/young_witch.rs 's/p\.gain\(self\.victim, curse, GainTo::Discard\);/let _ = curse;/'" \
+  "setup_piles"
+expect young_witch_gives_two_curses "test result: FAILED" \
+  "edit src/cards/cornucopia/young_witch.rs 's/(p\.gain\(self\.victim, curse, GainTo::Discard\);)/\1 \1/'" \
+  "setup_piles"
+expect the_spoils_pile_holds_a_card_more "test result: FAILED" \
+  "edit src/setup.rs 's/\(id::SPOILS, 15\)/(id::SPOILS, 16)/'" \
+  "setup_piles"
 expect a_replaced_play_told_to_the_token_record "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/if other != Some\(i\) \{/if other != Some(i) \|\| true {/'" \
   "a_play_enchantress_replaced_leaves_the_other_player_s_card_token"

@@ -73,7 +73,8 @@ const MARKET_SQUARE: &[Moves] =
 const TUNNEL: &[Moves] = &[Moves { card: Some(id::TUNNEL), ..moves(Verb::RevealDiscarded, 1, 0, 0) }, gain(id::GOLD)];
 
 /// The moves a card makes when it is trashed (`docs/rules/cards/dark_ages.md`).
-const TRASHED: [(CardId, Moves); 8] = [
+const TRASHED: [(CardId, Moves); 9] = [
+    (id::OVERGROWN_ESTATE, Moves { required: false, ..draw(1) }),
     (id::SIR_VANDER, gain(id::GOLD)),
     (id::CRUMBLING_CASTLE, gain(id::SILVER)),
     (id::RATS, Moves { required: false, ..draw(1) }),

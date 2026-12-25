@@ -23,7 +23,8 @@ use crate::zones::Loc;
 use super::{coffers, has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 55] = [
+const DRAWS_ONE: [CardId; 56] = [
+    id::BANDIT_CAMP,
     id::PLAZA,
     id::SIR_BAILEY,
     id::RUINED_LIBRARY,
@@ -107,7 +108,8 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 90] = [
+const GIVES_COINS: [CardId; 91] = [
+    id::SPOILS,
     id::SPICES,
     id::PRIEST,
     id::DAME_SYLVIA,
@@ -465,7 +467,9 @@ impl TokenRecord {
                             cleaned = true;
                         }
                         Verb::Gain if cards.contains(&id::LOST_CITY) => self.card[player.other().index()] = Lies::No,
-                        Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether if cards.contains(&id::RATS) => {
+                        Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether
+                            if [id::RATS, id::OVERGROWN_ESTATE].iter().any(|c| cards.contains(c)) =>
+                        {
                             self.card[player.index()] = Lies::No;
                         }
                         // Acting Troupe's trash is no choice.
@@ -545,7 +549,7 @@ impl TokenRecord {
         if self.card[other] != Lies::No && OTHER_DRAWS_ONE.contains(&card) {
             self.card[other].may_go();
         }
-        if [id::COPPER, id::SILVER, id::GOLD].contains(&card) {
+        if [id::COPPER, id::SILVER, id::GOLD, id::PLATINUM].contains(&card) {
             self.coin[i] = Lies::No;
         } else if self.coin[i] != Lies::No && GIVES_COINS.contains(&card) {
             self.coin[i].may_go();
@@ -788,6 +792,30 @@ mod tests {
         assert!(says(g, &picks, |g| marks(g, P0, 0)).contains("holds"));
     }
 
+    /// What setup adds: a Bandit Camp's one draw takes the card token, and the coins of a Platinum and
+    /// of a Spoils take the coin token.
+    #[test]
+    fn what_setup_adds_takes_the_tokens() {
+        let k = crate::setup::Kingdom::from_names(&["Bandit Camp", "Relic", "Baker"], &[]);
+        let k = k.and_then(crate::setup::Kingdom::with_colony).expect("runs");
+        let cases = [
+            (id::BANDIT_CAMP, CARD, Phase::Action),
+            (id::PLATINUM, COIN, Phase::Treasure),
+            (id::SPOILS, COIN, Phase::Treasure),
+        ];
+        for (c, token, phase) in cases {
+            let mut g = Game::of(k.clone(), Rules::default(), 17);
+            g.arrange(P0, &[c], &[id::COPPER; 12], &[], &[]);
+            g.action_phase();
+            g.until(P0, phase);
+            g.set_tokens(P0, 0, 0, token);
+            g.set_tokens(P1, 0, 0, 0);
+            assert_eq!(says(g, &[Choice::Card(c)], |_| {}), "", "{}", c.name());
+            let kept: fn(&mut Game) = if token == CARD { |g| marks(g, P0, CARD) } else { |g| marks(g, P0, COIN) };
+            assert!(says(g, &[Choice::Card(c)], kept).contains("holds"), "{}", c.name());
+        }
+    }
+
     /// Werewolf gives no coin; played at Night as Way of the Sheep it does, which takes the coin
     /// token. The turn ends in that step, so no coins are seen to have risen.
     #[test]
@@ -839,12 +867,12 @@ mod tests {
         let coins = [
             &GIVES_COINS[..],
             &GIVES_COINS_LATER,
-            &[id::COPPER, id::SILVER, id::GOLD, id::MERCHANT],
+            &[id::COPPER, id::SILVER, id::GOLD, id::PLATINUM, id::MERCHANT],
             &[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE, id::WAY_OF_THE_SEAL],
             &[id::THE_FIELDS_GIFT, id::THE_FORESTS_GIFT, id::DESPERATION, id::KEY],
         ]
         .concat();
-        // Lost City when gained, Sea Trade when bought, the Way at its choice, The Sea's Gift when
+        // Overgrown Estate when trashed, Lost City when gained, Sea Trade when bought, the Way at its choice, The Sea's Gift when
         // received, The River's Gift after a next hand that took the token; the next three draw
         // two or more, or none; Cave Dwellers at its payment (`paid`).
         // Enchantress in place of another card's play (`TokenRecord::read`).
@@ -853,7 +881,14 @@ mod tests {
             &MAY_DRAW_ONE,
             &OTHER_DRAWS_ONE,
             &DRAWS_ONE_LATER,
-            &[id::LOST_CITY, id::SEA_TRADE, id::WAY_OF_THE_PIG, id::THE_SEAS_GIFT, id::THE_RIVERS_GIFT],
+            &[
+                id::OVERGROWN_ESTATE,
+                id::LOST_CITY,
+                id::SEA_TRADE,
+                id::WAY_OF_THE_PIG,
+                id::THE_SEAS_GIFT,
+                id::THE_RIVERS_GIFT,
+            ],
             &[id::CATACOMBS, id::MAROON, id::SHEPHERD, id::CAVE_DWELLERS, id::ENCHANTRESS],
         ]
         .concat();

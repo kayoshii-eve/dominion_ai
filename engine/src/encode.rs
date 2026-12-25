@@ -568,7 +568,9 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 26] = [
+const NO_FIELD: [(CardId, &str); 28] = [
+    (id::YOUNG_WITCH, "encoding version 8 has no field for the Bane"),
+    (id::HOVEL, WINDOW_CARD),
     (id::ENCHANTRESS, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::LIGHTHOUSE, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::SWAMP_HAG, "encoding version 8 has no field for the effects that last until a player's next turn"),
@@ -617,8 +619,12 @@ const LOOTERS: [CardId; 1] = [id::CULTIST];
 /// it was bought this turn. Procession and Specialist are refused: no field
 /// says what waits below a play of theirs, or which card a Specialist asks about. Crown and Crystal
 /// Ball are refused until rows of a Buy phase with Actions in it are checked.
+/// Trappers' Lodge is refused for Watchtower's reason: its window asks about
 /// a card gained that the row does not name. The other Allies are accepted: `favors` holds what pays them.
 /// Asceticism is refused: no field holds the number agreed to so far.
+/// Young Witch is refused: no field says which pile is the Bane. A game with Shelters is refused for
+/// Hovel: no field says which card was gained when it asks. Platinum, Colony and Spoils are kinds of
+/// the row as any other.
 /// Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
@@ -674,7 +680,7 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         let card = [id::WEREWOLF, id::SKULK, id::CURSED_VILLAGE].into_iter().find(in_game).unwrap_or(id::WEREWOLF);
         return Err(SetupError::NotEncoded { card, why: "encoding version 8 has no field for the States" });
     }
-    let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c));
+    let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.kinds().contains(&c) || obs.mouse() == Some(c));
     if let Some(&(card, why)) = no_field {
         return Err(SetupError::NotEncoded { card, why });
     }
@@ -1630,7 +1636,18 @@ mod tests {
         use crate::selfcheck::kit::Game;
         use crate::state::Rules;
         let mouse = Game::mouse(&["Village"], "Native Village", Rules::default(), 3);
-        let piles = NO_FIELD.iter().map(|&(c, _)| (c, Game::new(&[c.name()])));
+        let alone = |c: CardId| {
+            use crate::setup::Kingdom;
+            let k = match c {
+                id::HOVEL => Kingdom::from_names(&["Village"], &[]).and_then(Kingdom::with_shelters),
+                id::YOUNG_WITCH => {
+                    Kingdom::from_names(&[c.name()], &[]).and_then(|k| k.with_added("Young Witch", "Village"))
+                }
+                _ => Kingdom::from_names(&[c.name()], &[]),
+            };
+            Game::of(k.expect("a kingdom setup accepts"), Rules::default(), 3)
+        };
+        let piles = NO_FIELD.iter().map(|&(c, _)| (c, alone(c)));
         for (want, g) in piles.chain([(id::NATIVE_VILLAGE, mouse)]) {
             for viewer in [P0, P1] {
                 match check_setup(&g.s.observe(viewer)) {

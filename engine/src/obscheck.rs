@@ -3086,6 +3086,39 @@ mod tests {
         assert!(r.replays > 0 && r.playouts > 0, "{r}");
     }
 
+    /// What setup adds: the Bane shown or kept, the Hovel offered, the card an Overgrown Estate draws.
+    #[test]
+    fn obscheck_runs_clean_with_what_setup_adds() {
+        const PILES: [&str; 20] = [
+            "Bandit Camp",
+            "Young Witch",
+            "Moat",
+            "Chapel",
+            "Hamlet",
+            "Village",
+            "Cellar",
+            "Market Square",
+            "Workshop",
+            "Swindler",
+            "Watchtower",
+            "Throne Room",
+            "King's Cache",
+            "Salvager",
+            "Cultist",
+            "Fool",
+            "Way of the Horse",
+            "Way of the Butterfly",
+            "Colony",
+            "Hovel",
+        ];
+        let r = run(&Config { games: 100, seed: 78, agent: Agent::Uniform, turn_cap: 200, playouts: 1, pool: &PILES });
+        assert_eq!((r.failures, r.panics), (0, 0), "{r}");
+        assert_eq!((r.replays_equal, r.partial_equal), (r.replays, r.partial_replays), "{r}");
+        for r in [two_worlds(PAIRS, 78, &PILES), sampled_worlds(PAIRS, 78, &PILES)] {
+            assert!(r.clean() && r.compared >= 20_000, "{r}");
+        }
+    }
+
     /// Which card comes next on a shuffled pile is nobody's knowledge: worlds that differ in it alone
     /// observe the same until it is turned up.
     #[test]

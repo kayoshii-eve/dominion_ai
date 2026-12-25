@@ -150,6 +150,9 @@ class VecEnv:
     from ``dominion.kingdom_cards()``. ``landscapes`` names the Events and Ways of a named
     kingdom ("Inheritance", "Way of the Mouse"), and ``mouse`` the kingdom card Way of the Mouse
     sets aside. ``traits`` maps each Trait to the kingdom pile it is on (``{"Cheap": "Village"}``).
+    ``added`` maps each card whose setup adds a pile to that pile (``{"Young Witch": "Hamlet"}``, the
+    Bane). ``colony`` puts Platinum and Colony in the Supply, and with ``shelters`` each player starts
+    with the three Shelters in place of the Estates; both are off unless asked for.
     ``kingdoms`` is a list of kingdoms of ten cards each, in place of ``kingdom``: every game draws
     one of them, each entry equally likely, and no game has another, so that kingdoms kept out of
     training stay out.
@@ -194,6 +197,9 @@ class VecEnv:
         mouse: str | None = None,
         traits: dict[str, str] | None = None,
         kingdoms: Sequence[Sequence[str]] | None = None,
+        added: dict[str, str] | None = None,
+        colony: bool = False,
+        shelters: bool = False,
     ):
         self._env = NativeVecEnv(
             n,
@@ -205,6 +211,9 @@ class VecEnv:
             mouse,
             traits,
             [list(k) for k in kingdoms] if kingdoms is not None else None,
+            added,
+            colony,
+            shelters,
         )
         self.seed = seed
 

@@ -2441,8 +2441,8 @@ fn end_turn(s: &mut State, chance: &mut dyn Chance) {
         }
     }
     s.extra.end_turn(p);
-    let provinces_gone = s.slot_of(id::PROVINCE).is_some_and(|k| s.count(Loc::Supply, k) == 0);
-    if provinces_gone || s.empty_supply_piles() >= 3 {
+    let gone = |c: CardId| s.slot_of(c).is_some_and(|k| s.count(Loc::Supply, k) == 0);
+    if gone(id::PROVINCE) || gone(id::COLONY) || s.empty_supply_piles() >= 3 {
         s.result = Some(score(s));
     }
 }

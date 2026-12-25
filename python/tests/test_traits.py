@@ -131,8 +131,12 @@ def test_a_mapping_that_is_not_two_names_and_a_trait_without_a_kingdom_are_refus
     for pile in (None, 3):
         with pytest.raises(TypeError, match=f"traits maps each Trait's name to its pile's name.*Cheap: {pile}"):
             dm.Game(KINGDOM, 1, traits={"Cheap": pile})
-    with pytest.raises(ValueError, match="Traits and a Way's card need a named kingdom"):
+    needs = "landscapes, Traits, a Way's card, an added pile, Colony and Shelters need a named kingdom"
+    with pytest.raises(ValueError, match=needs):
         dm.VecEnv(2, 1, traits={"Cheap": "Village"})
+    for given in ({"added": {"Young Witch": "Moat"}}, {"colony": True}, {"shelters": True}):
+        with pytest.raises(ValueError, match=needs):
+            dm.VecEnv(2, 1, **given)
 
 
 def test_get_refuses_a_row_of_another_version_and_names_both():
