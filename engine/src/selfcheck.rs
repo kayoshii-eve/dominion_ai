@@ -1576,6 +1576,11 @@ impl HexRecord {
         if s.fate.hexes != self.left && !(s.fate.hexes == 0 && self.left == 0) {
             return Some(format!("the Hex deck is {:b}, by the log {:b}", s.fate.hexes, self.left));
         }
+        // A Hex goes to the discard pile once it has been followed.
+        let asking = HEXES.iter().position(|&h| asks.is_some_and(|a| a.0 == Asker::Card(h)));
+        if let Some(i) = asking.filter(|i| s.fate.hexes_discard >> i & 1 != 0) {
+            return Some(format!("{} asks and lies in the discard pile", HEXES[i].name()));
+        }
         for p in [Player::P0, Player::P1] {
             let held = self.held[p.index()];
             let want = held.buying.into_iter().chain(held.misery).fold(0, |m, st| m | st.bit());
@@ -2399,12 +2404,9 @@ impl OwedRecord {
             | (Asker::Card(id::ENLARGE), 3, Choice::Card(_)) => Act::Trash,
             (Asker::Card(id::SOUK | id::FARMLAND), 0, Choice::Card(_)) if mine => Act::Trash,
             (Asker::Card(id::BORDER_VILLAGE), 0, Choice::Card(card))
-            | (Asker::Card(id::FARMLAND), 1, Choice::Card(card))
-                if mine =>
+            | (Asker::Card(id::ENLARGE | id::CATACOMBS | id::SQUIRE | id::FARMLAND), 1, Choice::Card(card))
+                if own =>
             {
-                Act::ToDiscard(gained(card))
-            }
-            (Asker::Card(id::ENLARGE | id::CATACOMBS | id::SQUIRE), 1, Choice::Card(card)) if own => {
                 if GAINED_TO_HAND.contains(&card) {
                     Act::ToHand
                 } else {
@@ -3769,7 +3771,7 @@ impl WayRecord {
                 // It drew all there was to draw, or all it draws.
                 let mut due = due;
                 if let Some(n) = due.short {
-                    due.has[2] = n.min(has[2] + left);
+                    due.has[2] = due.has[2].max(n.min(has[2] + left));
                 }
                 if s.turn.phase == Phase::Cleanup {
                     (has[2], drawn_up[2]) = (due.has[2], due.has[2]);
@@ -3784,9 +3786,8 @@ impl WayRecord {
         if c.is_token_move(d.kind) {
             if let Some(due) = &mut self.due {
                 match c {
-                    Choice::PAY_DEBT => due.has[1] = due.has[1].saturating_sub(1),
-                    Choice::SPEND_COFFERS => due.has[1] += coins_due(s, 1),
-                    _ => due.has[0] += 1,
+                    Choice::SPEND_VILLAGER => due.has[0] += 1,
+                    _ => due.has[1] = after_token(s, c, due.has[1]),
                 }
             }
             return;
@@ -3888,7 +3889,8 @@ impl WayRecord {
         let Some(due) = &mut self.due else { return };
         let Added { actions, coins, hand, buys, .. } = beside.added[due.player.index()];
         let copied = |c: &&CardId| self.copy.is_some_and(|k| s.id(k) == **c);
-        let pile = -(beside.gained.iter().chain(&beside.gained_by_trashed).filter(copied).count() as i64);
+        let of_trash = beside.gained_by_trashed.iter().map(|(_, c)| c);
+        let pile = -(beside.gained.iter().chain(of_trash).filter(copied).count() as i64);
         let hand = hand + beside.by_trashed[due.player.index()];
         for (n, more) in due.has.iter_mut().zip([actions, coins, hand, pile, buys]) {
             *n = n.saturating_add_signed(more as i16);
@@ -3967,6 +3969,16 @@ pub(crate) fn plays_picked(by: CardId, step: u8) -> Option<u8> {
         (id::KINGS_CACHE | id::KINGS_COURT, 0) => Some(3),
         (id::TIARA, 2) => Some(2),
         _ => None,
+    }
+}
+
+/// `coins` after the token move `c` made in `s`: a Coffers gives one, less a -1 coin token, and a Debt
+/// takes one (Q-0021).
+pub(crate) fn after_token(s: &State, c: Choice, coins: u16) -> u16 {
+    match c {
+        Choice::SPEND_COFFERS => coins + coins_due(s, 1),
+        Choice::PAY_DEBT => coins.saturating_sub(1),
+        _ => coins,
     }
 }
 
@@ -6315,7 +6327,7 @@ impl Game {
             || Tallies::reads_moves(s)
             || events::reads_moves(s)
             || looks::reads_moves(s)
-            || s.slot_of(id::FORUM).is_some()
+            || [id::FORUM, id::POSSESSION].iter().any(|&c| s.slot_of(c).is_some())
             || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
@@ -6551,7 +6563,7 @@ impl Game {
             self.failure = self.villages.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.listeners) {
-            self.failure = r.differs(&before, s, &log, plain).map(|e| (Failure::Invariant, e));
+            self.failure = r.differs(&before, s, (&log, plain), &self.beside).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.moved) {
             let logs = [log.clone(), watched.journal.in_order_seen_by(Player::P1)];
@@ -7655,7 +7667,7 @@ mod tests {
             for &c in picks {
                 r.see(&s, asked(Asker::Card(id::HAGGLER), 1), card(c), s.named(card(c)));
             }
-            r.differs(&s, &s, log, log).unwrap_or_default()
+            r.differs(&s, &s, (log, log), &Beside::default()).unwrap_or_default()
         };
         let buys = [played(id::HAGGLER), played(id::COLLECTION), gain(P0, id::VILLAGE)];
         let both = [&buys[..], &[gain(P0, id::COPPER)]].concat();
@@ -7691,7 +7703,7 @@ mod tests {
             r.see(&s, buy, duchy, s.named(duchy));
             r.see(&s, window, hoard, s.named(hoard));
             let log = [&[played(id::HOARD), gain(P0, id::DUCHY)][..], more].concat();
-            r.differs(&s, &s, &log, &log).unwrap_or_default()
+            r.differs(&s, &s, (&log, &log), &Beside::default()).unwrap_or_default()
         };
         let gold = gain(P0, id::GOLD);
         assert_eq!(golds(std::slice::from_ref(&gold)), "");
@@ -7718,7 +7730,7 @@ mod tests {
             log.extend(vec![gain(P0, id::GOLD); golds]);
             let rest = beside.read(&s, &s, &log, log.len())?;
             let rest = rest.map_or_else(|| log.clone(), |(rest, _)| rest);
-            r.differs(&s, &s, &log, &rest).map_or(Ok(()), Err)
+            r.differs(&s, &s, (&log, &rest), &beside).map_or(Ok(()), Err)
         };
         assert_eq!(answered(&[P0], 1), Ok(()));
         for (squares, golds) in [(&[][..], 1), (&[P1], 1), (&[P0, P0], 1), (&[P0], 2)] {

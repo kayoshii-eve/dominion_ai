@@ -1289,7 +1289,7 @@ expect souk_trashes_one "test result: FAILED" \
   "edit src/cards/hinterlands/souk.rs 's/max: 2/max: 1/'" \
   "cards::hinterlands::souk::"
 expect way_record_forgets_what_the_mole_s_discard_brings "test result: FAILED" \
-  "edit src/selfcheck.rs 's/due\.has\[2\] = n\.min\(has\[2\] \+ left\);/let _ = n;/'" \
+  "edit src/selfcheck.rs 's/due\.has\[2\] = due\.has\[2\]\.max\(n\.min\(has\[2\] \+ left\)\);/let _ = n;/'" \
   "the_way_record_allows_what_the_mole_s_discard_brings_to_draw"
 expect moved_record_asks_a_shuffled_inn_for_its_place "test result: FAILED" \
   "edit src/selfcheck/moved.rs 's/&& !shuffled //'" \
@@ -2631,7 +2631,7 @@ expect menagerie_record_takes_a_spent_coffers_off_the_coins "test result: FAILED
   "edit src/selfcheck/menagerie.rs 's/(super::coins_due\(s, is\.coins\)),/\$1 - coffers,/'" \
   "a_spent_coffers_that_gives_no_coin"
 expect desperation_record_ignores_the_coin_token "test result: FAILED" \
-  "edit src/selfcheck/events.rs 's/super::coins_due\(before, (2 \* u16::from\(got\))\)/\$1/'" \
+  "edit src/selfcheck/events.rs 's/(let want = \(buys, coins \+ )super::coins_due\(before, due\)(\);\n            if )/\$1due\$2/'" \
   "the_coins_at_desperations_question"
 expect desperation_record_reads_a_token_move_as_its_answer "test result: FAILED" \
   "edit src/selfcheck/events.rs 's/same_turn && !c\.is_token_move\(d\.kind\)/same_turn/'" \
@@ -2868,7 +2868,7 @@ expect way_record_without_the_hand_of_a_trashed_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/let hand = hand \+ beside\.by_trashed/let hand = hand + 0 * beside.by_trashed/'" \
   "what_a_watchtower_s_trash_brings_is_not_the_way_s"
 expect way_record_without_the_gains_of_a_trashed_card "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\.chain\(\&beside\.gained_by_trashed\)//'" \
+  "edit src/selfcheck.rs 's/\.chain\(of_trash\)/.chain(of_trash.take(0))/'" \
   "what_a_watchtower_s_trash_brings_is_not_the_way_s"
 expect way_record_leaves_out_a_den_of_sin "test result: FAILED" \
   "edit src/selfcheck.rs 's/else \{ GAINED_TO_HAND\.contains\(&card\) \}/else { false }/'" \
@@ -2901,7 +2901,7 @@ expect a_port_another_card_gained_taken_for_the_second "test result: FAILED" \
   "edit src/selfcheck/triggers.rs 's/c == id::PORT \&\& by == Some\(id::PORT\)/c == id::PORT \&\& (by == Some(id::PORT) || by.is_some())/'" \
   "a_port_gained_before_another_brought_its_second_is_a_first"
 expect discard_record_without_a_coffers_spent "test result: FAILED" \
-  "edit src/selfcheck/moved.rs 's/Choice::SPEND_COFFERS => \*want \+= super::coins_due\(s, 1\),//'" \
+  "edit src/selfcheck/moved.rs 's/\*has = super::after_token\(s, c, \*has\);/let _ = (s, c, has);/'" \
   "a_coffers_spent_in_the_window_of_a_discard_is_no_coin_of_the_vault"
 expect trashed_rats_under_a_way_draw_two "test result: FAILED" \
   "edit src/cards/dark_ages/rats.rs 's/h\.plan\(\)\.draw\(f\.player, 1\);/h.plan().draw(f.player, 2);/'" \
@@ -3323,6 +3323,54 @@ expect the_moved_record_misses_no_question "test result: FAILED" \
 expect the_moved_record_drops_a_gain_a_watchtower_left "test result: FAILED" \
   "edit src/selfcheck/moved_b.rs 's/Some\(i\) if m == 0 =>/Some(i) =>/'" \
   "the_record_keeps_a_gain_a_watchtower"
+expect a_shop_s_second_coin_not_counted "test result: FAILED" \
+  "edit src/selfcheck/moved.rs 's/\(id::SHOP, 1\)/(id::SHOP, 0)/'" \
+  "a_shop_s_second_coin_is_not_one_of_the_storeroom_s_it_played"
+expect a_shop_gives_two_coins_the_second_time "test result: FAILED" \
+  "edit src/selfcheck/moved.rs 's/\(id::SHOP, 1\)/(id::SHOP, 2)/'" \
+  "a_shop_s_second_coin_is_not_one_of_the_storeroom_s_it_played"
+expect a_coffers_before_desperation_s_coins_not_counted "test result: FAILED" \
+  "edit src/selfcheck/events.rs 's/\*coins = super::after_token\(before, c, \*coins\);/let _ = coins;/'" \
+  "a_coffers_spent_in_the_window_of_desperations_curse_is_counted"
+expect a_vault_s_coins_come_before_a_coffers "test result: FAILED" \
+  "edit src/selfcheck/moved.rs 's/super::coins_due\(before, due \+ second/(due - 1 + second/'" \
+  "a_coffers_spent_before_the_coins_of_a_vault_takes_the_coin_token"
+expect a_border_village_s_pick_not_read_as_a_turn_starts "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\(Asker::Card\(id::BORDER_VILLAGE\), 0, Choice::Card\(card\)\)\n            \| \(Asker::Card\(id::ENLARGE/(Asker::Card(id::ENLARGE/'" \
+  "a_card_a_border_village_brings_as_a_turn_starts_goes_where_its_text_puts_it"
+expect a_trash_of_sewers_not_read_as_a_turn_starts "test result: FAILED" \
+  "edit src/selfcheck.rs 's/id::DUCAT \| id::SEWERS\), 0, Choice::Card\(_\)/id::DUCAT), 0, Choice::Card(_)/'" \
+  "a_turn_that_ends_as_its_start_window_closes_counts_the_last_trash"
+expect the_moves_of_a_game_with_possession_not_kept "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\[id::FORUM, id::POSSESSION\]/[id::FORUM]/'" \
+  "a_possessed_player_s_card_may_be_shuffled_in_the_step_that_returns_it"
+expect a_war_that_found_no_card_takes_the_next_trash "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/o\.by == id::WAR\)\.for_each/o.by == id::WAR \&\& false).for_each/'" \
+  "a_card_trashed_after_a_war_that_found_none_is_not_the_war_s"
+expect a_smaller_hand_passes_for_a_way_of_the_mole "test result: FAILED" \
+  "edit src/selfcheck.rs 's/due\.has\[2\]\.max\(n\.min\(has\[2\] \+ left\)\)/n.min(has[2] + left)/'" \
+  "a_hand_smaller_than_the_cards_there_were_is_no_way_of_the_mole"
+expect an_inn_left_where_it_was_passes_for_shuffled "test result: FAILED" \
+  "edit src/selfcheck/moved.rs 's/deck\(s\) == deck\(before\) \+ 1/deck(s) >= deck(before)/'" \
+  "an_inn_that_never_reached_the_deck_is_not_taken_for_a_shuffled_one"
+expect a_squire_s_attack_goes_to_the_other_player "test result: FAILED" \
+  "edit src/cards/dark_ages/squire.rs 's/gain\(self\.owner, card,/gain(self.owner.other(), card,/'" \
+  "what_a_card_trashed_by_a_farmland_gains_is_judged"
+expect a_hunting_grounds_gives_two_estates "test result: FAILED" \
+  "edit src/cards/dark_ages/hunting_grounds.rs 's/\(id::ESTATE, 3\)/(id::ESTATE, 2)/'" \
+  "what_a_card_trashed_by_a_farmland_gains_is_judged"
+expect a_farmland_gains_a_gold_more "test result: FAILED" \
+  "edit src/cards/hinterlands/farmland.rs 's/h\.plan\(\)\.gain\(self\.owner, card, GainTo::Discard\);/let gold = h.state().slot_of(id::GOLD);\n        let mut p = h.plan();\n        p.gain(self.owner, card, GainTo::Discard);\n        gold.map(|k| p.gain(self.owner, k, GainTo::Discard));/'" \
+  "what_a_card_trashed_by_a_farmland_gains_is_judged"
+expect a_haunted_castle_brings_a_possessor_a_gold "test result: FAILED" \
+  "edit src/cards/empires/haunted_castle.rs 's/    if own \{/    if own || !own {/'" \
+  "a_haunted_castle_of_a_possessor_brings_no_gold"
+expect a_castle_brings_two_silvers "test result: FAILED" \
+  "edit src/cards/empires/crumbling_castle.rs 's/p\.gain\(f\.player, silver, GainTo::Discard\);/p.gain(f.player, silver, GainTo::Discard);\n        p.gain(f.player, silver, GainTo::Discard);/'" \
+  "a_castle_scrap_trashes_brings_one_silver"
+expect a_hex_put_back_before_it_is_followed "test result: FAILED" \
+  "edit src/turn.rs 's/(let Some\(hex\) = turned\.or_else\(\|\| next_hex\(s, chance\)\) else \{ return Some\(none\) \};)/s.fate.hexes_discard |= turned.map_or(0, |h| h.bit());\n            let Some(hex) = turned.or_else(|| next_hex(s, chance)) else { return Some(none) };\n            s.fate.hexes_discard |= hex.bit();/'" \
+  "a_hex_that_asks_is_not_put_back_yet"
 expect sewers_bound_hears_no_landscape "test result: FAILED" \
   "edit src/setup.rs 's/usize::from\(self\.rows\(table\)\.any/usize::from(rows().any/'" \
   "sewers_loop_counts_the_marks"
