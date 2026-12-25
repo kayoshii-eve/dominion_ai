@@ -3322,6 +3322,18 @@ fn start_draws(before: &State, s: &State, latest: &[Entry]) -> u16 {
     latest.iter().filter(|_| next).map(draws).sum()
 }
 
+/// The Forums and Villas gained by Shaman's rule in a turn that began and ended within the step from
+/// `before`. `log`: the acts of the step before the turn in progress.
+fn start_gifts(before: &State, log: &[Entry]) -> [u8; 2] {
+    let gained = |card: CardId, e: &Entry| match e {
+        Entry::Moved { player, verb: Verb::GainFromTrash, cards, .. } if *player != before.turn.player => {
+            cards.iter().filter(|&&c| c == card).count() as u8
+        }
+        _ => 0,
+    };
+    [id::FORUM, id::VILLA].map(|card| log.iter().map(|e| gained(card, e)).sum())
+}
+
 /// Whether the entry trashes or gains a card whose own trigger then draws or gains.
 fn acts_by_itself(e: &Entry) -> bool {
     let Entry::Moved { verb, cards, .. } = e else { return false };
@@ -6891,7 +6903,7 @@ impl Game {
                 } else if *n == before.turn.number {
                     (&self.beside.of_last_turn, self.beside.gifts_of_last_turn, before.turn.player)
                 } else {
-                    (&[], [0; 2], s.turn.player)
+                    (&[], start_gifts(&before, &log[..log.len() - latest.len()]), s.turn.player)
                 };
                 let of = |&(p, added): &(Player, Added)| if p == player { added } else { Added::default() };
                 let fates = fates.iter().map(of).collect::<Vec<_>>();
@@ -12014,6 +12026,35 @@ mod tests {
         g.drain(id::LOST_CITY, 1);
         let s = scene(g, &[Choice::Stop]);
         assert_eq!((s.size(Loc::Hand(P0)), held(&s, Loc::Discard(P1), id::LOST_CITY)), (6, 1));
+
+        // Debt leaves the turn that gains a Forum no choice, so it is over in the step that began it.
+        let mut g = Game::traits(&["Shaman", "Forum"], &["Annex"], &[]);
+        g.arrange(P0, &[], &[id::COPPER; 9], &[], &[]);
+        g.arrange(P1, &[id::CURSE; 5], &[id::DUCHY; 5], &[], &[]);
+        g.set_debt(P1, 1);
+        g.empty_the_trash();
+        g.drain(id::FORUM, 1);
+        let s = scene_until(g, &[Choice::Stop], 3);
+        assert_eq!((s.turn.number, held(&s, Loc::Discard(P1), id::FORUM)), (3, 1));
+    }
+
+    /// A Specialist that Overlord plays in the Supply is not in play, so what the second play of a Haven
+    /// set aside stays there. A Small Castle that trashes itself in its second play leaves none to the
+    /// Procession that played it, and is trashed once.
+    #[test]
+    fn what_a_repeated_play_loses_or_trashes_itself_differs_in_no_record() {
+        use kit::*;
+        let mut g = Game::new(&["Overlord", "Specialist", "Haven", "Village"]);
+        g.arrange(P0, &[id::OVERLORD, id::HAVEN, id::GOLD, id::GOLD], &[id::COPPER; 9], &[], &[]);
+        let gold = card(id::GOLD);
+        let script = [card(id::OVERLORD), card(id::SPECIALIST), card(id::HAVEN), gold, Choice::Mode(0), gold];
+        assert_eq!(held(&scene(g, &script), Loc::Stranded(P0), id::GOLD), 1);
+
+        let mut g = Game::traits(&["Procession", "Humble Castle"], &["Way of the Monkey"], &[]);
+        g.arrange(P0, &[id::PROCESSION, id::SMALL_CASTLE, id::ESTATE], &[id::COPPER; 9], &[], &[]);
+        let (castle, monkey) = (card(id::SMALL_CASTLE), card(id::WAY_OF_THE_MONKEY));
+        let script = [card(id::PROCESSION), Choice::Stop, castle, monkey, Choice::Stop, Choice::Mode(0)];
+        assert_eq!(held(&scene(g, &script), Loc::Trash, id::SMALL_CASTLE), 1);
     }
 
     /// An Animal Fair paid for with its cost where an Action could have been trashed, then with one.

@@ -30,12 +30,16 @@ const REPEATS: [(CardId, u8); 7] = [
 
 /// The cards whose own instructions trash them from play, some without a question (Small Castle with no
 /// Castle in hand). An Estate that plays the card set aside for it is not that card, and stays.
-const TRASH_THEMSELVES: [CardId; 6] =
-    [id::TREASURE_MAP, id::TRAGIC_HERO, id::PIXIE, id::ACTING_TROUPE, id::HORN_OF_PLENTY, id::SMALL_CASTLE];
+const TRASH_THEMSELVES: [CardId; 5] =
+    [id::TREASURE_MAP, id::TRAGIC_HERO, id::PIXIE, id::ACTING_TROUPE, id::HORN_OF_PLENTY];
 
 /// The cards that offer to trash themselves from play, with the answer that does.
-const OFFERS_TRASH: [(CardId, Choice); 3] =
-    [(id::MINING_VILLAGE, Choice::Mode(1)), (id::ENGINEER, Choice::Mode(1)), (id::RAZE, Choice::Mode(0))];
+const OFFERS_TRASH: [(CardId, Choice); 4] = [
+    (id::MINING_VILLAGE, Choice::Mode(1)),
+    (id::ENGINEER, Choice::Mode(1)),
+    (id::RAZE, Choice::Mode(0)),
+    (id::SMALL_CASTLE, Choice::Mode(0)),
+];
 
 /// The cards whose gain brings another one.
 const TWO: [CardId; 2] = [id::PORT, id::EXPERIMENT];

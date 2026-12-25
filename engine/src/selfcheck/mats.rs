@@ -84,7 +84,7 @@ pub(super) struct MatRecord {
     village: [Cards; Player::COUNT],
     /// Every card Havens set aside and did not return, whether an effect returns it or none.
     haven: [Cards; Player::COUNT],
-    /// The most of them that may have none: a Throne Room or King's Court that is not in play
+    /// The most of them that may have none: a Throne Room, King's Court, Crown or Specialist that is not in play
     /// itself picked a Haven, and the effects after the first play's are lost (Q-0020); two cards a
     /// play when Reckless.
     may_strand: [i32; Player::COUNT],
@@ -135,7 +135,7 @@ impl MatRecord {
         self.repeats.iter_mut().for_each(|r| r.see(play, d, c));
         let in_place = play.is_some_and(|me| me.in_play().is_none());
         let again = match d.kind.asker {
-            Asker::Card(id::THRONE_ROOM) => 1,
+            Asker::Card(id::THRONE_ROOM | id::CROWN | id::SPECIALIST) => 1,
             Asker::Card(id::KINGS_COURT) => 2,
             _ => 0,
         };
