@@ -183,8 +183,16 @@ impl LooksRecord {
             // next turn's draws come after it.
             let mut can = pile(before, player);
             let mut looked = None;
-            for (verb, n, _) in log.iter().filter_map(by_player) {
+            // The Raze's own trash, when this step made it: a card trashed from play after it, and what a
+            // Procession gains, come once the Raze is over.
+            let mut own = razed.is_some() || auto(0) || auto(1);
+            let gains = |a: &Auto| (a.decision.kind.asker, a.decision.kind.step) == (Asker::Card(id::PROCESSION), 2);
+            let after: Vec<Choice> = autos.iter().filter(|a| gains(a)).map(|a| a.choice).collect();
+            for (verb, n, cards) in log.iter().filter_map(by_player) {
                 match verb {
+                    Verb::Trash | Verb::TrashThis if own => own = false,
+                    Verb::TrashThis => break,
+                    Verb::Gain if cards.iter().any(|&c| after.contains(&Choice::Card(c))) => break,
                     Verb::Look => looked = Some(n),
                     Verb::Discard | Verb::DiscardTogether | Verb::Gain | Verb::GainFromTrash => can += n,
                     Verb::Draw => can = can.saturating_sub(n),

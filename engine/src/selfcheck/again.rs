@@ -108,19 +108,24 @@ pub(super) struct AgainRecord {
     autos: Vec<(Decision, Choice)>,
     /// The card the question of Specialist answered in the step was about.
     about: Option<CardId>,
+    /// The cards that entered play in the step in progress, from the hand as far as the record knows.
+    entered: Vec<CardId>,
     /// The step in progress ended its turn: the hand after it is the next one.
     ended: bool,
     /// The cards Procession trashed in the latest step, with their players.
     pub(super) trashed: Vec<(Player, CardId)>,
 }
 
-/// Whether `card`, played by `p` in `phase`, finds a card it can ask about in `s`; `less` is one card of
-/// the hand that does not count.
-fn finds(s: &State, phase: Phase, p: Player, card: CardId, less: Option<CardId>) -> bool {
+/// Whether `card`, played by `p` in `phase`, finds a card it can ask about in `s`; the cards of `less`
+/// have left the hand.
+fn finds(s: &State, phase: Phase, p: Player, card: CardId, less: &[CardId]) -> bool {
     if card == id::CRYSTAL_BALL {
         return s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) > 0;
     }
-    let held = |k: Slot| s.count(Loc::Hand(p), k) > u8::from(less == Some(s.id(k)));
+    let held = |k: Slot| {
+        let gone = less.iter().filter(|&&c| s.slot_of(c) == Some(k)).count();
+        usize::from(s.count(Loc::Hand(p), k)) > gone
+    };
     s.kinds.slots().any(|k| held(k) && takes(s, phase, card, k))
 }
 
@@ -309,13 +314,17 @@ impl AgainRecord {
         }
         let asks = REPEATS.iter().any(|r| r.0 == card) || card == id::CRYSTAL_BALL;
         let times = if replaced || !asks { 0 } else { 1 + u8::from(reckless_pile(before) == Some(card)) };
-        // The card itself, or the same card just picked, may have been in the hand before the step. A
-        // turn that ended with the play leaves the next hand to read, which says nothing of this one.
+        // The card itself, or the same card just picked, may have been in the hand before the step, and so
+        // may the Estate or the Overlord that plays it where it lies. A turn that ended with the play leaves the next hand to read, which says nothing of this one.
         let phase = before.turn.phase;
+        self.entered.push(card);
         let owes = CARDS.contains(&card)
             && !self.ended
-            && finds(before, phase, p, card, Some(card))
-            && finds(s, phase, p, card, None);
+            && finds(before, phase, p, card, &self.entered)
+            && finds(s, phase, p, card, &[]);
+        if how != Play::Entered {
+            self.entered.pop();
+        }
         self.under.push(Under::Play { card, asks: times, owes });
         wrong
     }
@@ -358,6 +367,7 @@ impl AgainRecord {
         replaced: Option<usize>,
     ) -> Option<String> {
         self.trashed.clear();
+        self.entered.clear();
         let autos = std::mem::take(&mut self.autos);
         let same_turn = s.turn.number == before.turn.number;
         self.ended = !same_turn || s.result.is_some() || s.turn.phase == Phase::Cleanup;

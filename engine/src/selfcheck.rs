@@ -11984,6 +11984,29 @@ mod tests {
         s.slot_of(c).map_or(0, |k| s.count(at, k))
     }
 
+    /// With no card left to look at, the second play of a Raze under Procession looks at none; the card
+    /// Procession gains for it comes later in the step.
+    #[test]
+    fn a_raze_that_finds_no_card_owes_no_look_at_what_procession_gains() {
+        use kit::*;
+        let mut g = Game::new(&["Raze", "Procession", "Village"]);
+        g.arrange(P0, &[id::PROCESSION, id::RAZE, id::ESTATE, id::DUCHY], &[], &[], &[]);
+        let (hand, raze) = (Choice::Mode(1), card(id::RAZE));
+        let s = scene(g, &[card(id::PROCESSION), raze, hand, card(id::ESTATE), hand]);
+        assert_eq!((held(&s, Loc::Trash, id::RAZE), s.owned_named(P0, id::VILLAGE)), (1, 1));
+    }
+
+    /// An Estate that plays the Procession under its token has left the hand: with no other Action there,
+    /// the Procession asks nothing, whatever the First Mate that played the Estate draws after it.
+    #[test]
+    fn an_inherited_procession_does_not_count_the_estate_that_plays_it() {
+        use kit::*;
+        let mut g = Game::new(&["First Mate", "Procession", "Village"]);
+        g.set_heir(P0, id::PROCESSION);
+        g.arrange(P0, &[id::FIRST_MATE, id::ESTATE], &[id::VILLAGE; 6], &[id::COPPER; 5], &[]);
+        scene(g, &[id::FIRST_MATE, id::ESTATE].map(card));
+    }
+
     /// A Fortress trashed with a Rats beside a Market Square and Tomb, by Maroon, and in the window of
     /// the start of a turn: every record takes it for a card trashed that is in the hand again.
     #[test]
