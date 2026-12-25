@@ -16,7 +16,7 @@ use crate::decision::{
 };
 use crate::frame::{card_kind, Answered, Asking, Delivery, Frame, Paused, Steps};
 use crate::ids::{id, info, Artifact, Boon, CardId, Cost, Held, Hex, Player, Slot, StateCard, Types};
-use crate::state::{Heir, Inline, Listener, Marks, State, Tokens, Uses};
+use crate::state::{Heir, Inline, Listener, Lost, Marks, State, Tokens, Uses};
 use crate::view::Play;
 use crate::zones::{Counts, Group, Loc, Move, PlayRef, Vis};
 
@@ -2346,6 +2346,7 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     for tokens in &mut s.tokens {
         s.fate.boons_discard |= core::mem::take(&mut tokens.kept_boons);
     }
+    lose_lasting(s, chance);
     let hosts = s.pending.hosts();
     let traits = s.landscapes.traits;
     for &(pile, _) in traits.as_slice() {
@@ -2361,6 +2362,7 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
         }
     }
     apply(s, p, Move::Cleanup(hosts), chance);
+    debug_assert!(s.pending.held_by(|ix| s.zones.is_live(ix)), "Clean-up keeps the cards later effects hang on");
     // The Flag adds to whatever the hand is to be (Dominion-Renaissance-Rules p.5).
     let left = s.turn.cleanup_draw.saturating_add(u8::from(s.holder(Artifact::Flag) == Some(p)));
     steps.push(step(Step::Draw { player: p, left, kind: Drawing::Cards }));
@@ -2368,18 +2370,25 @@ fn cleanup_discard(s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
     steps.push(Frame::Engine(EngineFrame::EndTurn));
 }
 
+/// A Duration that is not in play as the turn ends loses what it had to come, and a card that repeated
+/// one loses what its repeats set up (the supplied page on the February 2025 errata). Decided as
+/// Clean-up begins to move cards: it takes out of play only what stays for nothing. So a Duration left
+/// with nothing to come is discarded in this Clean-up, as one that never had anything is (reading, Q-0580).
+fn lose_lasting(s: &mut State, chance: &mut dyn Chance) {
+    while let Some(lost) = s.pending.next_lost() {
+        match lost {
+            Lost::Group(group) => apply(s, group.owner(), Move::StrandGroup(group), chance),
+            Lost::Aside(p, card) => apply(s, p, Move::StrandOne(card, Group::haven(p)), chance),
+            Lost::Effect => continue,
+        };
+    }
+}
+
 /// Turn-structure 10.6 and 11: this turn's pending effects expire, a possessed player's set-aside
 /// trash goes to their discard pile, the turn's extra turns join the queue, and the game is
 /// over once no Province is left in the Supply or a third Supply pile has run out; the check
 /// waits for the turn to finish (Dominion2nd p.4, p.6).
 fn end_turn(s: &mut State, chance: &mut dyn Chance) {
-    // A Duration that is not in play as the turn ends has lost what it had to come (the February
-    // 2025 errata), so nothing brings its group back.
-    let gone = |s: &State| s.pending.groups().iter().find(|e| s.zones.find(e.host).is_none()).map(|e| e.group);
-    while let Some(group) = gone(s) {
-        s.pending.release(group);
-        apply(s, group.owner(), Move::StrandGroup(group), chance);
-    }
     s.pending.end_turn();
     let p = s.turn.player;
     if s.turn.kind == TurnKind::Possessed {
@@ -2521,6 +2530,10 @@ fn apply(s: &mut State, owner: Player, m: Move, chance: &mut dyn Chance) -> Outc
         };
         if m.names_the_top() && !matches!(m, Move::PlaceKnown(..)) {
             set_looked(s, owner, |n| n.saturating_sub(o.moved));
+        }
+        if m.leaves_play() {
+            let State { pending, zones, .. } = s;
+            pending.left_play(|ix| zones.is_live(ix));
         }
         o
     })
@@ -2948,7 +2961,8 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 s.zones.keep(host, by);
             }
             let me = Me::new(owner, host, This::InPlay, card);
-            plan_play(s, steps, me, card, times.saturating_sub(1), repeats_last, true);
+            let me = plan_one(s, steps, me, card, true).repeated_by(by);
+            steps.push(Frame::Engine(EngineFrame::Resolved { me, plays_left: times.saturating_sub(1), repeats_last }));
             Outcome { moved: 1, card: Some(card), play: Some(PlayId { owner, card, at: PlayAt::Over(host) }), ..none }
         }
         Step::MoveThis { me, to } => match me.this() {
@@ -3052,7 +3066,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 s.zones.keep(r, by);
             }
             played_in_place(s, owner, card, Play::Again, chance);
-            let me = Me::new(owner, r, This::InPlay, card);
+            let me = Me::new(owner, r, This::InPlay, card).repeated_by(by);
             if matches!(at, PlayAt::Over(_)) {
                 s.zones.set_busy(r, true);
                 plan_play(s, steps, me, card, 0, true, lasts);
@@ -3066,7 +3080,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         }
         Step::PlaySupply { card, me } => {
             played_in_place(s, me.owner, card, Play::Supply, chance);
-            plan_play(s, steps, Me::new(me.owner, me.host, This::Supply, card), card, 0, true, true);
+            plan_play(s, steps, me.follows(This::Supply, card), card, 0, true, true);
             none
         }
         // The set-aside card does not move and is not in play: one play of its kind, hosted by
@@ -3074,7 +3088,7 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         // p.14; `docs/rules/cards/adventures.md`, Inheritance).
         Step::PlayAside { me, card } => {
             played_in_place(s, me.owner, card, Play::Aside, chance);
-            plan_play(s, steps, Me::new(me.owner, me.host, This::Aside, card), card, 0, true, true);
+            plan_play(s, steps, me.follows(This::Aside, card), card, 0, true, true);
             none
         }
         Step::TurnBoon => {
@@ -3213,7 +3227,7 @@ fn plan_play(s: &mut State, steps: &mut Steps, me: Me, played: Slot, plays_left:
 /// begins, its card in play or gone (`This::Gone`).
 fn plan_one(s: &mut State, steps: &mut Steps, me: Me, played: Slot, lasts: bool) -> Me {
     let gone = me.record().is_some_and(|r| s.zones.find(r).is_none());
-    let me = Me::new(me.owner, me.host, if gone { This::Gone } else { me.this() }, me.card);
+    let me = me.follows(if gone { This::Gone } else { me.this() }, me.card);
     let mut playing = me;
     s.turn.played.bump(played);
     if s.types_of(played).has(Types::ATTACK) {

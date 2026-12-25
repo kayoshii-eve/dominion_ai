@@ -354,6 +354,11 @@ pub(crate) struct Me {
     /// user; `Plan::play`). A Reaction to an Attack is marked on
     /// the play (`Me::spares`), not on the card: the card can leave play before the Attack is done.
     pub(in crate::kernel) host: PlayRef,
+    /// The record of the card in play that repeats this play: what the play sets up for a later turn is
+    /// lost when that card is not in play as the turn ends. `host`'s own index when no card repeats it. An
+    /// index alone, for the room in a frame: no card leaves play between the start of a play and what it
+    /// sets up.
+    by: u8,
     /// What "this" is, and whether the play leaves the other player unaffected, in one byte: a play
     /// is in the largest frames (`FRAME_MAX`).
     stand: u8,
@@ -364,7 +369,28 @@ pub(crate) struct Me {
 
 impl Me {
     pub(in crate::kernel) fn new(owner: Player, host: PlayRef, this: This, card: Slot) -> Me {
-        Me { owner, host, stand: this as u8, card }
+        Me { owner, host, by: host.ix() as u8, stand: this as u8, card }
+    }
+
+    /// The same play, as one that the card of `by` repeats, or no card in play.
+    pub(in crate::kernel) fn repeated_by(self, by: Option<PlayRef>) -> Me {
+        Me { by: by.unwrap_or(self.host).ix() as u8, ..self }
+    }
+
+    /// `card` played where it lies, as the instructions of this play.
+    pub(in crate::kernel) fn follows(self, this: This, card: Slot) -> Me {
+        Me { by: self.by, ..Me::new(self.owner, self.host, this, card) }
+    }
+
+    /// The records that what this play sets up for a later turn hangs on: its own card's, and the index of the
+    /// one that repeats it, or its own again.
+    pub(in crate::kernel) fn hangs_on(self) -> (PlayRef, u8) {
+        (self.host, self.by)
+    }
+
+    /// Both handles, for `Hidden`.
+    pub(in crate::kernel) fn handles(&mut self) -> (&mut PlayRef, &mut u8) {
+        (&mut self.host, &mut self.by)
     }
 
     /// What "this" means in the instructions being followed.
@@ -1066,7 +1092,7 @@ impl<'a, C> Plan<'a, C> {
 
     /// `me`'s play keeps `group`, which holds a card.
     pub(crate) fn keep_group(&mut self, me: Me, group: Group) {
-        self.steps.defer_group(GroupEffect { group, card: me.card, host: me.host, done: true });
+        self.steps.defer_group(GroupEffect::new(group, me));
     }
 
     /// The top card of the group owner's deck, face down into `group` (Archive).
@@ -1228,14 +1254,20 @@ impl<'a, C> Plan<'a, C> {
     /// A Duration's later half: run `t` at the start of `me`'s owner's next turn. `me.host`
     /// stays in play until it has run.
     pub(crate) fn at_next_turn<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L) {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::NEXT_START, Some(t.into()));
+        self.steps.defer(me, When::StartOfTurn, Policy::NEXT_START, Some(t.into()));
+    }
+
+    /// `at_next_turn` of a play that set `card` aside in the group its card's plays share (Haven):
+    /// when the play loses `t`, that card stays set aside for the rest of the game.
+    pub(crate) fn at_next_turn_for<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L, card: Slot) {
+        self.steps.defer_for(me, When::StartOfTurn, Policy::NEXT_START, Some(t.into()), Some(card));
     }
 
     /// Keeps `me.host` in play until the start of `me`'s owner's next turn and does nothing
     /// else: the entry is never offered in a window, and it is used up when that turn starts
     /// (Outpost, Seaside2nd p.5).
     pub(crate) fn hold_until_next_turn(&mut self, me: Me) {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::HOLD, None);
+        self.steps.defer(me, When::StartOfTurn, Policy::HOLD, None);
     }
 
     /// Until `me`'s owner's next turn starts, run `t` after every `when` of another player that
@@ -1250,7 +1282,7 @@ impl<'a, C> Plan<'a, C> {
         L: Later<C> + EachTime + Into<CardFrame>,
     {
         debug_assert!(marks_counted(when), "the stack bound counts no marks at {when:?}");
-        self.steps.defer(me.owner, Some(me.host), when, Policy::OTHERS_EACH_TIME, Some(t.into()));
+        self.steps.defer(me, when, Policy::OTHERS_EACH_TIME, Some(t.into()));
     }
 
     /// Until `me`'s owner's next turn starts, run `t` for `me`'s owner after every gain of another
@@ -1264,14 +1296,14 @@ impl<'a, C> Plan<'a, C> {
     where
         L: Later<C> + EachTime + Into<CardFrame>,
     {
-        self.steps.defer(me.owner, Some(me.host), When::Gain, Policy::WATCH_OTHERS, Some(t.into()));
+        self.steps.defer(me, When::Gain, Policy::WATCH_OTHERS, Some(t.into()));
     }
 
     /// Until `me`'s owner's next turn starts, no Attack another player plays affects them, as if
     /// they had shown a Moat to each (Lighthouse, Guardian). An Attack played before is not
     /// touched. `me.host` stays in play until then. The card's `RUNS` row says `holds`.
     pub(crate) fn unaffected_until_next_turn(&mut self, me: Me) {
-        self.steps.defer(me.owner, Some(me.host), When::AttackPlayed, Policy::OTHERS_STANDING, None);
+        self.steps.defer(me, When::AttackPlayed, Policy::OTHERS_STANDING, None);
     }
 
     /// Until `me`'s owner's next turn starts, a play of another player that `t.wants` runs `t`
@@ -1282,7 +1314,7 @@ impl<'a, C> Plan<'a, C> {
     /// then. List `t` as `later`. The self-check's records tell the play by `asks_way` and `replaced`
     /// (`selfcheck.rs`), which know the first Action of a turn: another condition goes there.
     pub(crate) fn instead_for_others<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L) {
-        self.steps.defer(me.owner, Some(me.host), When::Instructions, Policy::OTHERS_STANDING, Some(t.into()));
+        self.steps.defer(me, When::Instructions, Policy::OTHERS_STANDING, Some(t.into()));
     }
 
     /// Run `t` for `me`'s owner at the next `when` of theirs that `t.wants`, in this turn or any
@@ -1290,7 +1322,7 @@ impl<'a, C> Plan<'a, C> {
     /// both answer the one event.
     #[expect(dead_code, reason = "for the card units that wait for it (Secluded Shrine, Abundance)")]
     pub(crate) fn next_time<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, when: When, t: L) {
-        self.steps.defer(me.owner, Some(me.host), when, Policy::NEXT_TIME, Some(t.into()));
+        self.steps.defer(me, when, Policy::NEXT_TIME, Some(t.into()));
     }
 
     /// Run `t` at the start of each later turn of `me`'s owner, for the rest of the game; `me.host`
@@ -1300,14 +1332,14 @@ impl<'a, C> Plan<'a, C> {
     where
         L: Later<C> + EachTime + Into<CardFrame>,
     {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::EACH_TURN, Some(t.into()));
+        self.steps.defer(me, When::StartOfTurn, Policy::EACH_TURN, Some(t.into()));
     }
 
     /// A delayed effect for the rest of this turn, with no card kept in play: run `t` for
     /// `owner` each time `when` happens and `t.wants` it (Merchant, The River's Gift). It
     /// expires once this turn is over, after the `TurnEnd` window.
     pub(crate) fn this_turn<L: Later<C> + Into<CardFrame>>(&mut self, owner: Player, when: When, t: L) {
-        self.steps.defer(owner, None, when, Policy::THIS_TURN, Some(t.into()));
+        self.steps.defer_this_turn(owner, when, Policy::THIS_TURN, Some(t.into()));
     }
 
     /// For the rest of this turn, run `t` for `owner` after every `Gain`, `Trash` or `Discard` of
@@ -1325,7 +1357,7 @@ impl<'a, C> Plan<'a, C> {
         L: Later<C> + EachTime + Into<CardFrame>,
     {
         debug_assert!(marks_counted(when), "the stack bound counts no marks at {when:?}");
-        self.steps.defer(owner, None, when, Policy::EACH_TIME, Some(t.into()));
+        self.steps.defer_this_turn(owner, when, Policy::EACH_TIME, Some(t.into()));
     }
 }
 

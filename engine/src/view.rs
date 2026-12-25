@@ -165,7 +165,7 @@ fn row(m: Move) -> (Verb, Sight) {
         Move::TopToWaiting(_) => (Verb::GroupAside, Count),
         Move::SelectedToWaiting(Loc::InPlay(_), ..) => (Verb::SetAsidePlayed, All),
         Move::SelectedToWaiting(..) => (Verb::GroupAside, Count),
-        Move::StrandGroup(_) => (Verb::Stranded, Count),
+        Move::StrandOne(..) | Move::StrandGroup(_) => (Verb::Stranded, Count),
         Move::LookMat(_) | Move::LookWaiting(..) => (Verb::LookFaceDown, Count),
     }
 }
@@ -784,7 +784,7 @@ mod tests {
     use crate::zones::{Group, Loc as L};
 
     /// How many kinds of move there are: the numbers of `listed` are 0 to `MOVES` less one.
-    const MOVES: usize = 52;
+    const MOVES: usize = 53;
 
     /// A number for each kind of move, in a match with no wildcard: a new kind of move does not
     /// compile until it has a number, and the list in the test below is complete only when it
@@ -837,6 +837,7 @@ mod tests {
             Move::SelectedToWaiting(..) => 43,
             Move::ReturnGroup(_) => 44,
             Move::StrandGroup(_) => 45,
+            Move::StrandOne(..) => 52,
             Move::ShownToHand(..) => 46,
             Move::DiscardToHand(_, true) => 47,
             Move::DiscardToHand(_, false) => 48,
@@ -913,6 +914,7 @@ mod tests {
             Move::SelectedToWaiting(L::InPlay(P0), Default::default(), Group::haven(P0)),
             Move::ReturnGroup(Group::haven(P0)),
             Move::StrandGroup(Group::haven(P0)),
+            Move::StrandOne(k, Group::haven(P0)),
             Move::LookMat(L::VillageMat(P0)),
             Move::LookWaiting(k, Group::haven(P0)),
             Move::AsideToHand(k),

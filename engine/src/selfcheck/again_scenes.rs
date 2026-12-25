@@ -762,6 +762,209 @@ mod replayers_that_leave {
     }
 }
 
+/// What a card in play repeated is lost when it is not in play as the turn ends; the first plays, and
+/// what other cards repeated, stay (`docs/rules/cards/seaside.md`, 場を離れた Duration).
+mod what_a_card_that_left_had_repeated {
+    use super::*;
+
+    /// Answers a card's question with its last choice until the turn asks, then goes to P0's next turn.
+    fn to_next(g: &mut Game) {
+        while g.asks().is_some_and(|a| matches!(a.1, Asker::Card(_))) {
+            g.step(*g.legal().last().expect("a choice"));
+        }
+        g.next_turn();
+        assert_eq!(g.turn().0, P1);
+        g.next_turn();
+        g.until(P0, Phase::Treasure);
+    }
+
+    /// Two Throne Rooms, the inner one trashed: of its two plays each gave a Caravan two, and each keeps one.
+    #[test]
+    fn the_middle_one_takes_with_it_what_it_repeated_in_all_its_plays() {
+        let piles = ["Procession", "Throne Room", "Caravan", "Laboratory"];
+        let hand = [id::PROCESSION, id::THRONE_ROOM, id::CARAVAN, id::CARAVAN];
+        let mut g = ready(&piles, &[], &hand, &[id::COPPER; 30]);
+        g.play(id::PROCESSION);
+        for c in [id::THRONE_ROOM, id::CARAVAN, id::CARAVAN] {
+            g.step(card(c));
+        }
+        assert_eq!(g.count(Loc::Trash, id::THRONE_ROOM), 1);
+        to_next(&mut g);
+        assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::InPlay(P0), id::CARAVAN)), (7, 2));
+    }
+
+    /// The outer one trashed: it repeated the Crown and no Caravan, so nothing is lost. A Throne Room
+    /// in its place would be discarded in Clean-up with the same outcome.
+    #[test]
+    fn the_outer_one_takes_nothing_with_it() {
+        let piles = ["Procession", "Throne Room", "Crown", "Caravan", "Laboratory"];
+        let hand = [id::PROCESSION, id::THRONE_ROOM, id::CROWN, id::CARAVAN, id::CARAVAN, id::CARAVAN];
+        for by in [id::PROCESSION, id::THRONE_ROOM] {
+            let mut g = ready(&piles, &[], &hand, &[id::COPPER; 30]);
+            g.play(by);
+            if by == id::PROCESSION {
+                g.step(card(id::THRONE_ROOM));
+                for c in [id::CROWN, id::CARAVAN, id::CARAVAN] {
+                    g.step(card(c));
+                }
+                while g.count(Loc::Trash, id::THRONE_ROOM) == 0 {
+                    g.step(Choice::Stop);
+                }
+            } else {
+                for c in [id::CROWN, id::CARAVAN, id::CARAVAN] {
+                    g.step(card(c));
+                }
+            }
+            to_next(&mut g);
+            assert_eq!((g.size(Loc::Hand(P0)), g.count(Loc::InPlay(P0), id::CARAVAN)), (9, 2), "{}", by.name());
+        }
+    }
+
+    /// The card that the lost play of a Haven set aside stays aside, and the other one comes back:
+    /// whichever of the two it was, and whatever the owner would choose.
+    #[test]
+    fn a_haven_gives_back_the_card_of_the_play_that_stands() {
+        for (first, second) in [(id::GOLD, id::DUCHY), (id::DUCHY, id::GOLD)] {
+            let hand = [id::PROCESSION, id::THRONE_ROOM, id::HAVEN, id::GOLD, id::DUCHY];
+            let mut g = ready(&["Procession", "Throne Room", "Haven", "Laboratory"], &[], &hand, &[id::COPPER; 30]);
+            g.play(id::PROCESSION);
+            for c in [id::THRONE_ROOM, id::HAVEN, first, second] {
+                g.step(card(c));
+            }
+            g.step(Choice::Stop);
+            assert_eq!(g.count(Loc::Trash, id::THRONE_ROOM), 1);
+            assert_eq!(g.size(Loc::Waiting(Group::haven(P0))), 2, "until the turn ends nothing has happened");
+            to_next(&mut g);
+            assert_eq!([first, second].map(|c| g.count(Loc::Hand(P0), c)), [1, 0]);
+            assert_eq!((g.size(Loc::Waiting(Group::haven(P0))), g.count(Loc::Stranded(P0), second)), (0, 1));
+        }
+    }
+
+    /// The other player sees two cards go aside and one of them come back, and not which play set which
+    /// aside; what they imagine is a game in which one stays.
+    #[test]
+    fn the_other_player_does_not_learn_which_play_set_which_card_aside() {
+        let game = |first, second| {
+            let hand = [id::PROCESSION, id::THRONE_ROOM, id::HAVEN, id::GOLD, id::DUCHY];
+            let mut g = ready(&["Procession", "Throne Room", "Haven", "Laboratory"], &[], &hand, &[id::COPPER; 30]);
+            g.play(id::PROCESSION);
+            for c in [id::THRONE_ROOM, id::HAVEN, first, second] {
+                g.step(card(c));
+            }
+            g
+        };
+        let (a, mut b) = (game(id::GOLD, id::DUCHY), game(id::DUCHY, id::GOLD));
+        assert_eq!(a.s.observe(P1), b.s.observe(P1));
+        assert_ne!(a.s.observe(P0), b.s.observe(P0), "their owner knows");
+        let seen = b.s.observe(P1);
+        for _ in 0..20 {
+            let sample = seen.determinize(&mut b.rng);
+            assert_eq!(sample.observe(P1), seen);
+            let mut g = Game { s: sample, ..b };
+            g.next_turn();
+            assert_eq!((g.size(Loc::Waiting(Group::haven(P0))), g.size(Loc::Stranded(P0))), (1, 1));
+        }
+    }
+
+    /// The same for a play that keeps a group of its own.
+    #[test]
+    fn a_gear_gives_back_the_group_of_the_play_that_stands() {
+        let hand = [id::PROCESSION, id::THRONE_ROOM, id::GEAR, id::GOLD, id::GOLD, id::DUCHY, id::DUCHY];
+        let mut g = ready(&["Procession", "Throne Room", "Gear", "Laboratory"], &[], &hand, &[id::COPPER; 30]);
+        g.play(id::PROCESSION);
+        for c in [id::THRONE_ROOM, id::GEAR, id::GOLD, id::GOLD, id::DUCHY, id::DUCHY] {
+            g.step(card(c));
+        }
+        to_next(&mut g);
+        assert_eq!([id::GOLD, id::DUCHY].map(|c| g.count(Loc::Hand(P0), c)), [2, 0]);
+        assert_eq!(g.count(Loc::Stranded(P0), id::DUCHY), 2);
+    }
+
+    /// Until their player's next turn: of a Swamp Hag's two Curses for each purchase one is left.
+    #[test]
+    fn a_swamp_hag_curses_once() {
+        for by in [id::PROCESSION, id::THRONE_ROOM] {
+            let hand = [by, id::THRONE_ROOM, id::SWAMP_HAG];
+            let mut g = ready(&["Procession", "Throne Room", "Swamp Hag", "Laboratory"], &[], &hand, &[id::COPPER; 30]);
+            g.play(by);
+            for c in [id::THRONE_ROOM, id::SWAMP_HAG] {
+                g.step(card(c));
+            }
+            while g.asks().is_some_and(|a| matches!(a.1, Asker::Card(_))) {
+                g.step(*g.legal().last().expect("a choice"));
+            }
+            g.next_turn();
+            g.until(P1, Phase::Buy);
+            g.step(card(id::COPPER));
+            assert_eq!(curses(&g, P1), if by == id::PROCESSION { 1 } else { 2 }, "{}", by.name());
+        }
+    }
+
+    /// A Caravan whose first play used a Way and whose second is lost has nothing to come: it is
+    /// discarded in this turn's Clean-up (Q-0580).
+    #[test]
+    fn a_duration_with_nothing_left_is_discarded_at_once() {
+        for by in [id::PROCESSION, id::THRONE_ROOM] {
+            let piles = ["Procession", "Throne Room", "Caravan", "Laboratory"];
+            let mut g = ready(&piles, &["Way of the Ox"], &[by, id::THRONE_ROOM, id::CARAVAN], &[id::COPPER; 30]);
+            g.play(by);
+            g.step(Choice::Stop);
+            g.step(card(id::THRONE_ROOM));
+            g.step(Choice::Stop);
+            g.step(card(id::CARAVAN));
+            g.step(card(id::WAY_OF_THE_OX));
+            g.step(Choice::Stop);
+            while g.asks().is_some_and(|a| matches!(a.1, Asker::Card(_)) || a.2 == 2) {
+                g.step(Choice::Stop);
+            }
+            g.next_turn();
+            let stays = u8::from(by == id::THRONE_ROOM);
+            assert_eq!(g.count(Loc::InPlay(P0), id::CARAVAN), stays, "{}", by.name());
+            g.next_turn();
+            assert_eq!(g.size(Loc::Hand(P0)), 5 + u16::from(stays), "{}", by.name());
+        }
+    }
+
+    /// A Crypt takes a King's Cache or a Crown out of play at Night: the second and third plays of an
+    /// Astrolabe go with it.
+    #[test]
+    fn a_crypt_takes_the_repeats_of_the_treasure_it_takes() {
+        for by in [id::KINGS_CACHE, id::CROWN] {
+            for taken in [true, false] {
+                let mut g = ready(
+                    &["Crypt", "Astrolabe", "King's Cache", "Crown"],
+                    &[],
+                    &[id::CRYPT, by, id::ASTROLABE],
+                    &[id::COPPER; 30],
+                );
+                g.until(P0, Phase::Treasure);
+                g.play(by);
+                g.step(card(id::ASTROLABE));
+                g.until(P0, Phase::Night);
+                g.play(id::CRYPT);
+                g.step(if taken { card(by) } else { Choice::Stop });
+                for p in [P0, P1] {
+                    while g.turn().0 == p {
+                        g.next_turn();
+                    }
+                }
+                while g.turn().0 == P0 && g.asks().is_some_and(|a| a.1 == Asker::Card(id::CRYPT)) {
+                    g.step(g.legal()[0]);
+                }
+                g.until(P0, Phase::Treasure);
+                let times = if taken {
+                    1
+                } else if by == id::CROWN {
+                    2
+                } else {
+                    3
+                };
+                assert_eq!((g.coins(), g.buys()), (times, 1 + times as u8), "{} {taken}", by.name());
+            }
+        }
+    }
+}
+
 mod crown {
     use super::*;
 

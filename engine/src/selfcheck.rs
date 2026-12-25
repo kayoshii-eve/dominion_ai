@@ -52,6 +52,8 @@ mod nocturne;
 mod owned;
 #[path = "selfcheck/prosperity.rs"]
 mod prosperity;
+#[path = "selfcheck/repeats.rs"]
+mod repeats;
 #[path = "selfcheck/tallies.rs"]
 mod tallies;
 #[path = "selfcheck/tokens.rs"]
@@ -83,6 +85,7 @@ use names::NameRecord;
 pub use owned::Owned;
 use owned::OwnedRecord;
 use prosperity::ProsperityRecord;
+use repeats::{Repeats, Told};
 use tallies::Tallies;
 use tokens::{cards_due, coins_due, next_hand, Lies, TokenRecord};
 use triggers::TriggerRecord;
@@ -2231,6 +2234,8 @@ struct Kept {
     left: u8,
     entered: bool,
     owes: i64,
+    /// What the plays it repeated owe of it: lost when it leaves play before the turn ends.
+    again: i64,
 }
 
 /// The start-of-turn effects the Durations owe each player, read from the plays and discards of
@@ -2254,9 +2259,10 @@ struct OwedRecord {
     /// The latest play of a Haven has lost its effect: what it sets aside does not come back.
     haven_lost: bool,
     /// The Durations kept by the card that played them, until their player's next turn starts,
-    /// and which of them `latest` is a play of.
+    /// and which of them `latest` is a play of, a repeated one or not.
     kept: Vec<Kept>,
-    latest_kept: Option<usize>,
+    latest_kept: Option<(usize, bool)>,
+    repeats: Repeats,
     /// By the number of a turn whose start-of-turn window is open: what was owed at its start, and
     /// what its player had then. A turn may open and end in one step, after the next one has
     /// started, so the count is with its own turn.
@@ -2324,6 +2330,7 @@ impl OwedRecord {
     /// the cards Haven and the cards of a group set aside.
     fn reads_moves(s: &State) -> bool {
         [id::TACTICIAN, id::HAVEN].iter().chain(&groups::CARDS).any(|&c| s.slot_of(c).is_some())
+            || Repeats::reads_moves(s)
     }
 
     /// Whether an effect of `card` is owed to `p`, or was as a start of turn still open began.
@@ -2332,11 +2339,19 @@ impl OwedRecord {
         some(&self.by[p.index()]) || self.due.values().any(|(owed, _)| some(owed))
     }
 
-    /// A choice of turn `number`, `play` the play whose card asks it: the picks of the cards that
+    /// A choice of turn `number` of `whose`, `play` the play whose card asks it: the picks of the cards that
     /// play a card again, Barge put off, and what a start-of-turn window does. A card gained in a
     /// possessed turn goes to the possessor, so it changes neither hand nor discard pile of the
     /// player of the turn.
-    fn see(&mut self, s: &State, (kind, number): (TurnKind, u16), play: Option<Me>, d: Decision, c: Choice) {
+    fn see(
+        &mut self,
+        s: &State,
+        (kind, number, whose): (TurnKind, u16, Player),
+        play: Option<Me>,
+        d: Decision,
+        c: Choice,
+    ) {
+        self.repeats.see(play, d, c);
         // The card picked, the plays the picking card repeats it to, and whether the first is over.
         let picked = match (d.kind.asker, d.kind.step, c) {
             (Asker::Card(by @ (id::THRONE_ROOM | id::CROWN)), 0, Choice::Card(card)) => Some((by, card, 2, false)),
@@ -2358,8 +2373,7 @@ impl OwedRecord {
             if by != id::KINGS_CACHE {
                 self.picks.push((card, in_place, times - 1));
             }
-            // Tactician is left out: whether a play of it owes is read from the next act.
-            let owing = card != id::TACTICIAN && OWING.iter().any(|&(c, _)| c == card);
+            let owing = card == id::HAVEN || OWING.iter().any(|&(c, _)| c == card);
             if let (Some(me), true, false) = (play, owing, in_place) {
                 self.kept.push(Kept {
                     player: d.subject,
@@ -2369,6 +2383,7 @@ impl OwedRecord {
                     left: times - u8::from(entered),
                     entered,
                     owes: 0,
+                    again: 0,
                 });
             }
         }
@@ -2383,9 +2398,7 @@ impl OwedRecord {
             (d.kind.asker, d.kind.step, c, self.latest)
         {
             *self.by[p.index()].entry(id::BARGE).or_default() += n;
-            if let Some(i) = self.latest_kept {
-                self.kept[i].owes += n;
-            }
+            self.keeps(n);
         }
         // The possessor's own gain in a possessed turn asks the possessor, for their own hand and
         // piles, which this record does not follow.
@@ -2439,8 +2452,9 @@ impl OwedRecord {
             (Asker::Card(id::AMULET), 0, Choice::Mode(1))
             | (Asker::Card(id::ROPE), 1, Choice::Card(_))
             | (Asker::Card(id::ENLARGE), 3, Choice::Card(_)) => Act::Trash,
-            // A Ducat gained in a possessed turn is the possessor's, and so is the Copper.
-            (Asker::Card(id::DUCAT | id::SEWERS), 0, Choice::Card(_)) if d.subject == s.turn.player => Act::Trash,
+            // A Ducat gained in a possessed turn is the possessor's, and so is the Copper. For an answer of
+            // the run loop's own `s` is the state after the step, which may be in the next turn.
+            (Asker::Card(id::DUCAT | id::SEWERS), 0, Choice::Card(_)) if d.subject == whose => Act::Trash,
             (Asker::Card(id::SOUK | id::FARMLAND), 0, Choice::Card(_)) if mine => Act::Trash,
             (Asker::Card(id::BORDER_VILLAGE), 0, Choice::Card(card))
             | (Asker::Card(id::FARMLAND), 1, Choice::Card(card))
@@ -2480,16 +2494,46 @@ impl OwedRecord {
         }
     }
 
+    /// The latest play owes `n` more, for which the card that picked its card stays.
+    fn keeps(&mut self, n: i64) {
+        if let Some((i, again)) = self.latest_kept {
+            self.kept[i].owes += n;
+            self.kept[i].again += if again { n } else { 0 };
+        }
+    }
+
+    /// The card of `host` left play: nothing stays for it, and the plays it repeated owe nothing.
+    fn repeater_gone(&mut self, host: PlayRef) {
+        for k in self.kept.iter().filter(|k| k.host == host) {
+            *self.by[k.player.index()].entry(k.card).or_default() -= k.again;
+        }
+        self.kept.retain(|k| k.host != host);
+        self.latest_kept = None;
+    }
+
     /// The latest play was by a Way: it did not follow its own instructions, so it owes nothing.
     /// Tactician's and Barge's plays are counted by what follows them, which now does not.
     fn used_a_way(&mut self) {
         if let Some((p, card, n)) = self.latest.take() {
             if card != id::TACTICIAN && card != id::BARGE {
                 *self.by[p.index()].entry(card).or_default() -= n;
-                if let Some(i) = self.latest_kept {
-                    self.kept[i].owes -= n;
-                }
+                self.keeps(-n);
             }
+        }
+    }
+
+    /// Which pick the play in the log is of. The first play of a pick enters play straight after it; the
+    /// ones after it play that card again. Any other play of the name is another card's, one a
+    /// Vassal plays in between for one.
+    fn of_kept(&mut self, player: Player, card: CardId, how: Play, replay: bool) {
+        let of = |k: &Kept| {
+            let its_own = how == Play::Again || !k.entered;
+            (k.player, k.card) == (player, card) && k.left > 0 && its_own
+        };
+        if let Some(i) = self.kept.iter().rposition(of).filter(|_| !replay) {
+            self.kept[i].left -= 1;
+            self.kept[i].entered = true;
+            self.latest_kept = Some((i, how == Play::Again));
         }
     }
 
@@ -2502,6 +2546,9 @@ impl OwedRecord {
     fn read(&mut self, s: &State, mut call: bool, log: &[Entry]) {
         for e in log {
             self.returns.read(e);
+            if let Told::Gone(hosts) = self.repeats.read(s, e) {
+                hosts.into_iter().for_each(|h| self.repeater_gone(h));
+            }
             match *e {
                 Entry::Bought { player, event } if OWING.iter().any(|&(c, _)| c == event) => {
                     self.projects[player.index()].push(event);
@@ -2523,6 +2570,7 @@ impl OwedRecord {
                     self.latest_kept = None;
                     if card == id::HAVEN {
                         self.haven_lost = lost;
+                        self.of_kept(player, card, how, replay);
                     } else if OWING.iter().any(|&(c, _)| c == card) && !lost {
                         // Tactician's and Barge's are owed by what follows the play.
                         let later = card == id::TACTICIAN || card == id::BARGE;
@@ -2532,37 +2580,20 @@ impl OwedRecord {
                             *self.by[player.index()].entry(card).or_default() += n;
                         }
                         self.latest = Some((player, card, n));
-                        // The first play of a pick enters play straight after it; the ones after
-                        // it play that card again. Any other play of the name is another card's,
-                        // one a Vassal plays in between for one.
-                        let of = |k: &Kept| {
-                            let its_own = how == Play::Again || !k.entered;
-                            (k.player, k.card) == (player, card) && k.left > 0 && its_own
-                        };
-                        if let Some(i) = self.kept.iter().rposition(of).filter(|_| !replay) {
-                            self.kept[i].left -= 1;
-                            self.kept[i].entered = true;
-                            self.kept[i].owes += owed;
-                            self.latest_kept = Some(i);
-                        }
+                        self.of_kept(player, card, how, replay);
+                        self.keeps(owed);
                     }
                 }
-                Entry::Moved { player, verb, count, ref cards, .. } => {
-                    // A Procession trashed a card that stayed for others: nothing stays for them now.
-                    if verb == Verb::TrashThis {
-                        if let Some(i) = self.kept.iter().rposition(|k| k.player == player && cards.contains(&k.by)) {
-                            let host = self.kept[i].host;
-                            self.kept.retain(|k| k.host != host);
-                            self.latest_kept = None;
-                        }
-                    }
+                Entry::Moved { player, verb, count, .. } => {
                     if verb == Verb::SetAsideDown && !self.haven_lost {
                         *self.by[player.index()].entry(id::HAVEN).or_default() += i64::from(count);
+                        self.keeps(i64::from(count));
                     }
                     if let Some((p, id::TACTICIAN, n)) = self.latest {
                         self.latest = None;
                         if (player, verb) == (p, Verb::DiscardTogether) {
                             *self.by[p.index()].entry(id::TACTICIAN).or_default() += n;
+                            self.keeps(n);
                         }
                     }
                 }
@@ -2575,6 +2606,7 @@ impl OwedRecord {
     /// that start in it: each play from a hand is a choice of the agent's.
     fn started(&mut self, s: &State, t: &Started) -> Option<String> {
         self.picks.clear();
+        self.repeats.turn_started();
         let next = t.player;
         let mut owed = std::mem::take(&mut self.by[next.index()]);
         owed.retain(|_, n| *n != 0);
@@ -5665,6 +5697,9 @@ pub fn without_counters(s: &State) -> State {
         fn record(&mut self, r: &mut crate::zones::PlayRef) {
             *r = self.0.handle(*r);
         }
+        fn repeater(&mut self, ix: &mut u8) {
+            *ix = self.0.index_of(*ix);
+        }
     }
     let mut c = *s;
     c.turn.number = c.turn.number.min(1);
@@ -5679,14 +5714,11 @@ pub fn without_counters(s: &State) -> State {
         f.hidden(&mut moved);
     }
     for e in c.pending.entries_mut() {
-        e.hosts = moved.0.hosts(e.hosts);
         if let Some(f) = &mut e.frame {
             f.hidden(&mut moved);
         }
     }
-    for e in c.pending.groups_mut() {
-        moved.record(&mut e.host);
-    }
+    c.pending.moved(|ix| moved.0.index_of(ix));
     c
 }
 
@@ -6427,7 +6459,7 @@ impl Game {
             see_trash_to_gain(d, c, &mut self.trashed_potion);
             self.names.see(d, named);
             self.prosperity.see(d, c, named);
-            self.owed.see(s, (s.turn.kind, s.turn.number), s.deciding_play(), d, c);
+            self.owed.see(s, (s.turn.kind, s.turn.number, s.turn.player), s.deciding_play(), d, c);
             self.counts.see(s, c);
             self.menagerie.see(s, s.turn.kind, d, c, named);
             if let Some((owner, card)) = self.moving.see(s, d, c, named) {
@@ -6467,6 +6499,9 @@ impl Game {
                 r.see(s, d, c, named);
             }
             if let Some(r) = &mut self.lasting {
+                r.see(s.deciding_play(), d, c);
+            }
+            if let Some(r) = &mut self.groups {
                 r.see(s.deciding_play(), d, c);
             }
             if let Some(r) = &mut self.moved {
@@ -6613,6 +6648,9 @@ impl Game {
             if let Some(r) = &mut self.lasting {
                 r.see(a.play, a.decision, a.choice);
             }
+            if let Some(r) = &mut self.groups {
+                r.see(a.play, a.decision, a.choice);
+            }
             if let Some(r) = &mut self.again {
                 r.auto(a.decision, a.choice);
             }
@@ -6631,7 +6669,7 @@ impl Game {
             if names::shop_asks(a.decision) && a.number == before.turn.number {
                 asks.push(a.plays);
             }
-            self.owed.see(s, (a.turn, a.number), a.play, a.decision, a.choice);
+            self.owed.see(s, (a.turn, a.number, a.player), a.play, a.decision, a.choice);
             self.menagerie.see(s, a.turn, a.decision, a.choice, a.card);
             self.moving.answered(a.decision, a.choice, a.card);
             wrong = wrong.or_else(|| self.adventures.see(a.decision, a.choice, a.card));
@@ -9030,6 +9068,97 @@ mod tests {
     /// cards had waiting for a later turn after the last of `choices`.
     fn checked(g: kit::Game, choices: &[Choice], turns: u16) -> (Game, u16) {
         checked_owing(g, OwedRecord::default(), choices, turns)
+    }
+
+    /// As a turn starts, an Amulet trashes a card and Sewers the last one of the hand, without a decision of
+    /// its own; the turn has nothing more to ask and ends in the same step. The record reads whose turn
+    /// that was, not whose it is after the step.
+    #[test]
+    fn a_trash_the_run_loop_answers_belongs_to_the_turn_it_was_asked_in() {
+        use crate::selfcheck::kit::{card, id, P0, P1};
+        let k = Kingdom::from_names(&["Amulet"], &["Sewers"]).expect("cards the loop runs");
+        let mut g = kit::Game::of(k, Rules::default(), 17);
+        g.own(P0, id::SEWERS);
+        g.arrange(P0, &[id::AMULET], &[id::ESTATE, id::ESTATE], &[], &[]);
+        // Nothing costs nothing, so a turn without coins asks for no purchase.
+        for free in [id::COPPER, id::CURSE] {
+            let n = g.count(Loc::Supply, free);
+            g.drain(free, n);
+        }
+        g.action_phase();
+        let script = [card(id::AMULET), Choice::Mode(0)];
+        let most = usize::MAX;
+        let mut game = Game::of(&g.s, (most, most, most), CHECKS);
+        game.failure = None;
+        let (mut left, mut ended) = (script.into_iter(), false);
+        while g.s.turn.number < 4 {
+            let legal = g.legal();
+            let trashes = [Choice::Mode(2), card(id::ESTATE), card(id::SEWERS)];
+            let start = g.s.turn.number == 3;
+            let after = trashes.into_iter().find(|c| start && legal.contains(c));
+            let after = after.unwrap_or(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+            let c = left.next().unwrap_or(after);
+            game.step(&mut g.s, c, &mut g.rng, &mut Steps::measuring());
+            ended |= start && c == card(id::SEWERS) && g.s.turn.number == 4;
+            assert_eq!(game.failure.take().map(|f| f.1), None, "{c:?}");
+        }
+        assert!(ended, "the step that trashes the last card ends the turn");
+    }
+
+    /// The plays a trashed Throne Room or a King's Cache under a Crypt had repeated are lost, and each
+    /// record of later effects says so when the engine keeps them: the start of a turn (Caravan,
+    /// Lighthouse, Astrolabe), the Curses of Swamp Hag, the card of a Haven, the
+    /// group of a Gear.
+    #[test]
+    fn the_records_judge_what_a_card_that_left_play_had_repeated() {
+        use crate::selfcheck::kit::{card, id, P0};
+        let throned = |c: CardId, more: &[CardId]| {
+            let mut hand = vec![id::PROCESSION, id::THRONE_ROOM, c];
+            hand.extend(more);
+            let script: Vec<Choice> = hand.iter().map(|&c| card(c)).collect();
+            (vec!["Procession", "Throne Room", c.name()], hand, script)
+        };
+        let cached = {
+            let hand = vec![id::CRYPT, id::KINGS_CACHE, id::ASTROLABE];
+            let script = [id::KINGS_CACHE, id::ASTROLABE, id::CRYPT, id::KINGS_CACHE];
+            let script: Vec<Choice> = script.iter().map(|&c| card(c)).collect();
+            (vec!["Crypt", "King's Cache", "Astrolabe"], hand, script)
+        };
+        let games = [
+            (throned(id::CARAVAN, &[]), "started a turn with"),
+            (throned(id::LIGHTHOUSE, &[]), "started a turn with"),
+            (throned(id::HAVEN, &[id::GOLD, id::DUCHY]), "Haven"),
+            (throned(id::GEAR, &[id::GOLD, id::GOLD, id::DUCHY, id::DUCHY]), "groups hold"),
+            (throned(id::SWAMP_HAG, &[]), "last for the players"),
+            (cached, "started a turn with"),
+        ];
+        for ((piles, hand, script), says) in games {
+            for planted in [false, true] {
+                let mut g = kit::Game::new(&piles);
+                g.arrange(P0, &hand, &[id::COPPER; 30], &[], &[]);
+                g.action_phase();
+                let most = usize::MAX;
+                let mut game = Game::of(&g.s, (most, most, most), CHECKS);
+                game.failure = None;
+                let (mut left, mut kept, last) = (script.iter().copied().peekable(), 0, g.s.turn.number + 3);
+                while game.failure.is_none() && g.s.turn.number < last {
+                    let legal = g.legal();
+                    let after = if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] };
+                    let c = left.next_if(|c| legal.contains(c)).unwrap_or(after);
+                    game.step(&mut g.s, c, &mut g.rng, &mut Steps::measuring());
+                    if planted {
+                        kept += g.s.pending.keep_the_lost();
+                    }
+                }
+                let found = game.failure.map(|f| f.1);
+                if planted {
+                    assert!(kept > 0, "{piles:?}: nothing was lost");
+                    assert!(found.as_ref().is_some_and(|e| e.contains(says)), "{piles:?}: {found:?}");
+                } else {
+                    assert_eq!(found, None, "{piles:?}");
+                }
+            }
+        }
     }
 
     /// Sewers acts in the windows between a Treasure Map's two trashes and its Golds. What it
@@ -12964,7 +13093,7 @@ mod tests {
         for (gainer, takes) in [(turn, true), (turn.other(), false)] {
             let mut record = OwedRecord::default();
             let d = Decision { actor: turn.other(), subject: gainer, kind };
-            record.see(&g.s, (TurnKind::Possessed, 7), None, d, card(id::COPPER));
+            record.see(&g.s, (TurnKind::Possessed, 7, g.s.turn.player), None, d, card(id::COPPER));
             assert_eq!(record.acts.contains(&(7, Act::Trash)), takes, "{gainer:?}");
         }
     }
@@ -14234,7 +14363,9 @@ pub(crate) mod kit {
         /// that setup accepts takes such a card out of play.
         pub(crate) fn group_host_leaves(&mut self, to: Loc) {
             let e = self.s.pending.groups()[0];
-            assert_eq!(self.mv(e.group.owner(), Move::LeavePlay(e.host, to)).moved, 1);
+            assert_eq!(self.mv(e.group.owner(), Move::LeavePlay(self.s.zones.handle(e.host()), to)).moved, 1);
+            let State { pending, zones, .. } = &mut self.s;
+            pending.left_play(|ix| zones.is_live(ix));
         }
 
         /// Test setup: `n` cards of `c` leave the Supply for the trash.

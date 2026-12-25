@@ -9,7 +9,7 @@ use crate::cards::CardFrame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
 use crate::ids::{Boon, CardId, Cost, Player, Slot, Types};
-use crate::state::{GroupEffect, Inline, Life, Pending, Policy, State, STACK_CAP};
+use crate::state::{GroupEffect, Inline, Life, Pending, Policy, Share, State, STACK_CAP};
 use crate::turn::{
     offers_coffers, offers_debt, pay_off_debt, spend_coffers, spend_villager, About, ActionPhase, Buys, ChooseWay,
     EngineFrame, MayAct, NightPhase, Outcome, Source, Step, Treasures, TurnKind, When, WhichFirst, Window,
@@ -135,6 +135,8 @@ pub(crate) struct Auto {
     pub turn: TurnKind,
     /// The number of the turn it was asked in: one step can end a turn and start the next.
     pub number: u16,
+    /// Whose turn that was.
+    pub player: Player,
     /// The play whose card asked it (`State::deciding_play`).
     pub play: Option<Me>,
     /// The types and the cost the card the choice names had when it was asked (`State::named`): the
@@ -211,10 +213,11 @@ impl<T: Copy + Default> Spill<T> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 struct Deferred {
     owner: Player,
-    host: Option<PlayRef>,
+    /// The play it hangs on, and the card that play set aside in a shared group. `None`: on no card.
+    play: Option<(Me, Option<Slot>)>,
     when: When,
     policy: Policy,
-    /// `None`: an entry that only keeps `host` in play (`Plan::hold_until_next_turn`).
+    /// `None`: an entry that only keeps its card in play (`Plan::hold_until_next_turn`).
     frame: Option<CardFrame>,
 }
 
@@ -379,15 +382,25 @@ impl Steps {
         self.groups.push(e);
     }
 
-    pub(crate) fn defer(
+    /// A later effect of the play `me`, whose card it keeps in play.
+    pub(crate) fn defer(&mut self, me: Me, when: When, policy: Policy, frame: Option<CardFrame>) {
+        self.defer_for(me, when, policy, frame, None);
+    }
+
+    pub(crate) fn defer_for(
         &mut self,
-        owner: Player,
-        host: Option<PlayRef>,
+        me: Me,
         when: When,
         policy: Policy,
         frame: Option<CardFrame>,
+        aside: Option<Slot>,
     ) {
-        self.deferred.push(Deferred { owner, host, when, policy, frame });
+        self.deferred.push(Deferred { owner: me.owner(), play: Some((me, aside)), when, policy, frame });
+    }
+
+    /// A later effect that hangs on no card in play.
+    pub(crate) fn defer_this_turn(&mut self, owner: Player, when: When, policy: Policy, frame: Option<CardFrame>) {
+        self.deferred.push(Deferred { owner, play: None, when, policy, frame });
     }
 
     /// Moves the planned steps onto the stack and the deferred effects into `State::pending`,
@@ -409,7 +422,8 @@ impl Steps {
         }
         if self.deferred.len() > 0 {
             for d in self.deferred.drain_in_order() {
-                s.pending.add(d.owner, d.when, d.policy, d.host, d.frame);
+                let share = d.play.map(|(me, aside)| Share::of(me, aside, s.zones.find(me.host).is_some()));
+                s.pending.add(d.owner, d.when, d.policy, share, d.frame);
             }
         }
         if let Some(m) = &mut self.measure {
@@ -510,6 +524,8 @@ pub(crate) trait Hidden {
     /// face up), but its index and generation are the engine's bookkeeping: the observation
     /// rewrites each handle to the records' canonical form (`Zones::canonical_records`).
     fn record(&mut self, _r: &mut PlayRef) {}
+    /// The index of the record that repeats a play (`Me::hangs_on`), as `record`.
+    fn repeater(&mut self, _ix: &mut u8) {}
 }
 
 /// A field type that tells every player the same thing. `Slot` and `Cost` are not: a field
@@ -543,7 +559,14 @@ impl<T: Public> Public for Option<T> {
 /// handles go to `Hidden::record`.
 impl Public for Me {
     fn records(&mut self, v: &mut dyn Hidden) {
-        v.record(&mut self.host);
+        let (host, by) = self.handles();
+        let own = usize::from(*by) == host.ix();
+        v.record(host);
+        if own {
+            *by = host.ix() as u8;
+        } else {
+            v.repeater(by);
+        }
     }
 }
 
@@ -1015,9 +1038,19 @@ impl State {
                             if let Some(a) = top.asking(self) {
                                 let d = Decision { actor: self.actor(a.subject), subject: a.subject, kind: a.kind };
                                 let (turn, number, play) = (self.turn.kind, self.turn.number, self.deciding_play());
+                                let player = self.turn.player;
                                 let card = self.named(only);
                                 let plays = self.turn.played.total();
-                                steps.auto.push(Auto { decision: d, choice: only, turn, number, play, card, plays });
+                                steps.auto.push(Auto {
+                                    decision: d,
+                                    choice: only,
+                                    turn,
+                                    number,
+                                    player,
+                                    play,
+                                    card,
+                                    plays,
+                                });
                             }
                         }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");
@@ -1544,8 +1577,8 @@ mod paths {
     fn deferred_effects_enter_the_table_in_registration_order() {
         let (mut s, _) = game(&[], &[]);
         let mut steps = Steps::new();
-        steps.defer(Player::P1, None, When::StartOfTurn, Policy::NEXT_START, None);
-        steps.defer(P0, None, When::StartOfTurn, Policy::NEXT_START, None);
+        steps.defer_this_turn(Player::P1, When::StartOfTurn, Policy::NEXT_START, None);
+        steps.defer_this_turn(P0, When::StartOfTurn, Policy::NEXT_START, None);
         steps.flush(&mut s);
         let players: Vec<Player> = s.pending.entries().iter().map(|e| e.player).collect();
         assert_eq!(players, [Player::P1, P0]);
