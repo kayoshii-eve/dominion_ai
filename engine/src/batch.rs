@@ -1922,9 +1922,13 @@ mod tests {
             "Settlers",
             "Skulk",
             "Swamp Hag",
+            "Tiara",
             "Tomb",
+            "Tracker",
+            "Travelling Fair",
             "Tunnel",
             "Watchtower",
+            "Way of the Seal",
             "Wedding",
             "Werewolf",
         ];

@@ -304,7 +304,7 @@ def main() -> int:
     records, frames = full["records"], full["levels"] + args.stack_base
     caps = {name: cap(name) for name in CAPS}
     print(f"full game ceiling: {records} records (IN_PLAY_CAP {caps['IN_PLAY_CAP']}), "
-          f"{frames} {'frames' if args.stack_base else 'chain levels (frames need --stack-base 7: the setup.rs ceiling, 477)'} "
+          f"{frames} {'frames' if args.stack_base else 'chain levels (frames need --stack-base 7: the setup.rs ceiling, 478)'} "
           f"(STACK_CAP {caps['STACK_CAP']})")
     per_game = {n: cards_in_game(cards, n) for n in PLAYERS}
     print("cards in one game, the most under the data's counts (DECK_CAP {}): {}".format(

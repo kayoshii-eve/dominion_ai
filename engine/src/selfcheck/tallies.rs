@@ -127,10 +127,10 @@ pub(super) struct Judged {
 }
 
 impl Tallies {
-    /// The step answering `d` is one `follow` or `may_gain` reads the log of.
-    pub(super) fn reads_moves(s: &State, d: Decision) -> bool {
+    /// Whether the game has a card or an Event of which `follow` or `may_gain` reads the log.
+    pub(super) fn reads_moves(s: &State) -> bool {
         [id::HIDEOUT, id::SCHOLAR, id::OLD_WITCH].iter().any(|&c| s.slot_of(c).is_some())
-            || matches!(d.kind.asker, Asker::Card(id::AMASS | id::GATHER))
+            || [id::AMASS, id::GATHER].iter().any(|&e| super::has_landscape(s, e))
     }
 
     pub(super) fn judges(&self, s: &State, d: Decision, c: Choice) -> Option<Judged> {
