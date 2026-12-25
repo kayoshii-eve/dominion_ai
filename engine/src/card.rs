@@ -1494,8 +1494,8 @@ impl<'a, C> Plan<'a, C> {
 /// What repeats a play, and whether the plays it adds keep what they set up for a later turn.
 ///
 /// A card that was itself played where it lies (a Supply Throne Room that Band of Misfits played), or
-/// again after it had left play, is not in play: no card in play repeated the plays, so nothing keeps the played card, the Band
-/// of Misfits is discarded at that turn's Clean-up (Q-0020, answered B by the user), and the plays
+/// again after it had left play, is not in play: no card in play repeated the plays, so nothing keeps
+/// the played card, the Band of Misfits is discarded at that turn's Clean-up (Q-0020, answered B by the user), and the plays
 /// after the first lose what they set up for a later turn (the supplied page on the February 2025
 /// errata: a repeated Duration's later part is lost when the card that repeated it is not in play at
 /// the end of the turn; applying it here is a reading). This match is the one place both are

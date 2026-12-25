@@ -1219,7 +1219,8 @@ fn beside_size(c: CardId) -> u8 {
 /// start-of-turn window when it fires a later effect: the
 /// Action decision and `SetPhase` below it, the window again, and the effect's `starts` frames
 /// (the deepest of the kingdom's kinds). `gain` is not added to these, so the row of a landscape
-/// that gains a card at the start of a turn needs that term here first.
+/// that gains a card at the start of a turn needs that term here first. Shaman's gain there is less
+/// deep than one its play makes, which has it.
 fn stack_bound_of(r: &Runs, fires: usize, starts: usize, trash: usize, gain: usize, again: bool) -> usize {
     const STEP_OPENS: usize = 2;
     const CLEANUP: usize = 4;
