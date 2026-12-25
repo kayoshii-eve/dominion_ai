@@ -502,7 +502,9 @@ fn can_draw(before: &State, p: Player, log: &[Entry], dues: &[(CardId, u16)], de
                     draw(d.1, there);
                 }
             }
-            Entry::Moved { player, verb: Verb::Draw, count, .. } if *player == p => there -= count,
+            Entry::Moved { player, verb: Verb::Draw, count, .. } if *player == p => {
+                there = there.saturating_sub(*count)
+            }
             Entry::Moved { player, verb: Verb::Discard | Verb::DiscardTogether, count, .. } if *player == p => {
                 there += count;
             }

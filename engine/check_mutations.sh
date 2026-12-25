@@ -3866,6 +3866,9 @@ expect soothsayer_record_counts_a_lost_city_s_draw "test result: FAILED" \
 expect soothsayer_record_excuses_each_draw_before_the_curse "test result: FAILED" \
   "edit src/selfcheck/names.rs 's/ && causes\[i\]\.is_none\(\) \{/ \&\& curses[player.index()] > 0 {/'" \
   "the_names_record_reports_each_difference"
+expect reaction_record_stops_at_a_card_growth_brings "test result: FAILED" \
+  "edit src/selfcheck/triggers.rs 's/by != Some\(id::GROWTH\)/by != Some(id::GROWTH) || true/'" \
+  "growth_acts_between_the_silvers_of_a_beggar"
 expect village_record_forgets_what_the_first_inn_discarded "test result: FAILED" \
   "edit src/selfcheck/villages.rs 's/there \+= count;/let _ = count;/'" \
   "a_second_inn_draws_what_the_first_discarded"

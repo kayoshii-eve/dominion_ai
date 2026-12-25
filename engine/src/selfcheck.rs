@@ -10260,6 +10260,22 @@ mod tests {
         }
     }
 
+    /// Each Silver of a Beggar brings the one cheaper card that is left, by Growth and with no question,
+    /// before the next.
+    #[test]
+    fn growth_acts_between_the_silvers_of_a_beggar() {
+        let k = Kingdom::from_names(&["Poet", "Beggar", "Militia"], &["Growth"]).expect("runs");
+        let mut g = fated(k, &[id::MILITIA], &[], &[]);
+        g.arrange(kit::P1, &[&[id::BEGGAR][..], &[id::COPPER; 4]].concat(), &[id::SILVER; 8], &[], &[]);
+        g.set_sun(1);
+        g.run_steps(&[TurnStep::TakeSun { player: kit::P0 }]);
+        for c in [id::COPPER, id::CURSE, id::ESTATE] {
+            let left = g.s.slot_of(c).map_or(0, |k| g.s.count(Loc::Supply, k));
+            g.drain(c, left);
+        }
+        assert_eq!(said(g, &[id::MILITIA, id::BEGGAR], 1), None);
+    }
+
     /// The second of two Inns draws the cards the first discarded, where the deck was short at the first.
     #[test]
     fn a_second_inn_draws_what_the_first_discarded() {
@@ -11036,7 +11052,7 @@ mod tests {
         }
         let (mut steps, mut left, mut waiting) = (Steps::measuring(), choices.iter(), 0);
         let last = g.s.turn.number + turns;
-        while game.failure.is_none() && g.s.turn.number < last {
+        while game.failure.is_none() && g.s.result.is_none() && g.s.turn.number < last {
             let scripted = left.next().copied();
             let legal = g.legal();
             let after = if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] };
