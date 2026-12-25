@@ -54,6 +54,8 @@ mod nocturne;
 mod omen_scenes;
 #[path = "selfcheck/owned.rs"]
 mod owned;
+#[path = "selfcheck/prices.rs"]
+mod prices;
 #[path = "selfcheck/prophecy.rs"]
 mod prophecy;
 #[path = "selfcheck/prosperity.rs"]
@@ -429,6 +431,28 @@ pub const EVERY_CARD: [&str; 300] =
 
 /// The cards that change a cost or a type, or bar their own purchase.
 const CHANGING: [&str; 4] = ["Quarry", "Peddler", "Charlatan", "Grand Market"];
+
+/// `OMEN_POOL`, those four, and beside them cards that read a cost or ask for a Treasure or an
+/// Action, one that plays a Treasure in the Action phase, and one more that lowers the costs: pool 90.
+pub const PRICE_POOL: [&str; 126] = joined(&joined::<111>(&OMEN_POOL, &CHANGING), &BY_PRICE);
+
+const BY_PRICE: [&str; 15] = [
+    "Anvil",
+    "Bank",
+    "Barbarian",
+    "Bishop",
+    "Courier",
+    "Crucible",
+    "Crypt",
+    "Expand",
+    "Forager",
+    "Forge",
+    "Inventor",
+    "King's Cache",
+    "King's Court",
+    "Magnate",
+    "Rabble",
+];
 
 const EVERY_CARD_BUT_FAVORS: [&str; 286] = joined(
     &joined::<279>(
@@ -842,8 +866,9 @@ fn has_both(cards: &[&str]) -> bool {
 /// Ducat, the Projects and Flag Bearer (66, `OWNED_POOL`), those of 62 and the cards around Debt
 /// (67, `DEBT_POOL`), those of 67 and cards and Events of Renaissance and Adventures (68,
 /// `LOOKS_B_POOL`), Watchtower and Sewers beside the cards that act when gained or trashed
-/// (69, `MOVED_AGAIN_POOL`), those of 63, Underling and the Allies (72, `FAVOR_POOL`), or those of 72,
-/// the Omens and the Prophecies (79, `OMEN_POOL`). Each draws, seed for seed,
+/// (69, `MOVED_AGAIN_POOL`), those of 63, Underling and the Allies (72, `FAVOR_POOL`), those of 72,
+/// the Omens and the Prophecies (79, `OMEN_POOL`), or those of 79, the cards that change a cost or a type
+/// and those that read them (90, `PRICE_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
 /// games of a kingdom without the newer cards compare byte for byte. Pool 0 is
 /// every card setup accepts (`EVERY_CARD`), which has no such games.
@@ -890,6 +915,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         69 => Some(&MOVED_AGAIN_POOL),
         72 => Some(&FAVOR_POOL),
         79 => Some(&OMEN_POOL),
+        90 => Some(&PRICE_POOL),
         _ => None,
     }
 }
@@ -2098,48 +2124,17 @@ impl TrashRecord {
     }
 }
 
-/// What the Hinterlands cards count in a turn, read from the plays of the public log apart from
-/// the engine's counters: the Highways, Bridges and Inventors played, which the turn's cost reduction must equal when
-/// buying, as each kind's cost must be its printed cost less them and Cheap, and the Crossroads
-/// played, of which only the first gives three Actions
-/// (`docs/rules/cards/hinterlands.md`).
+/// The Crossroads played in a turn, read from the plays of the public log apart from the engine's
+/// counters: only the first gives three Actions (`docs/rules/cards/hinterlands.md`).
 #[derive(Clone, Copy, Debug, Default)]
 struct TurnCounts {
-    /// Plays of Highway, Bridge and Inventor.
-    cuts: u8,
-    /// Plays of Quarry. No Way replaces them.
-    quarries: u8,
     crossroads: u8,
-    /// The latest play of the log, if it was one of those three, which a Way may replace.
-    cut_last: Option<CardId>,
 }
 
 impl TurnCounts {
-    /// A Highway, a Bridge or an Inventor played by a Way lowers no cost: its instructions do not
-    /// run.
-    fn see(&mut self, s: &State, c: Choice) {
-        if c != Choice::Stop && chooses_way(s).is_some() {
-            if let Some(card) = self.cut_last {
-                self.cuts -= 1 + u8::from(reckless_pile(s) == Some(card));
-            }
-        }
-    }
-
-    fn read(&mut self, s: &State, log: &[Entry]) {
-        let times = |card| 1 + u8::from(reckless_pile(s) == Some(card));
-        for e in log {
-            let Entry::Played { card, .. } = *e else { continue };
-            self.cut_last = [id::HIGHWAY, id::BRIDGE, id::INVENTOR].contains(&card).then_some(card);
-            if let Some(card) = self.cut_last {
-                self.cuts += times(card);
-            }
-            if card == id::QUARRY {
-                self.quarries += times(card);
-            }
-            if card == id::CROSSROADS {
-                self.crossroads += 1;
-            }
-        }
+    fn read(&mut self, log: &[Entry]) {
+        let crossroads = |e: &&Entry| matches!(e, Entry::Played { card: id::CROSSROADS, .. });
+        self.crossroads += log.iter().filter(crossroads).count() as u8;
     }
 
     /// The Actions a choice that plays Crossroads must leave: the play from the Action phase
@@ -2165,30 +2160,7 @@ impl TurnCounts {
         if let Some(want) = actions.filter(|&want| want != s.turn.actions) {
             return Some(format!("{} Actions after a Crossroads, {want} by the plays", s.turn.actions));
         }
-        // Only at the turn's own question: the choice of a Way comes before the play's instructions,
-        // and a gain's Reactions before what the play does after the gain.
-        if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy) && d.kind.step == 0) {
-            return None;
-        }
-        let (has, want) = (s.turn.cheaper, self.cuts);
-        if has != want {
-            return Some(format!("costs lowered by {has}, {want} plays of Highway, Bridge and Inventor"));
-        }
-        let cheap = s.landscapes.traits.as_slice().iter().find(|&&(_, i)| s.landscape_id(i) == id::CHEAP);
-        let action = |k: Slot| tallies::types(s, s.turn.player, s.id(k)).has(Types::ACTION);
-        let in_play = |k: &Slot| s.count(Loc::InPlay(s.turn.player), *k);
-        let actions: u16 = s.kinds.slots().filter(|&k| action(k)).map(|k| u16::from(in_play(&k))).sum();
-        s.kinds.slots().find_map(|k| {
-            let printed = u16::from(info(s.id(k)).cost.unwrap_or_default().coins);
-            // A purchase is in the Buy phase, where a Peddler costs two less for each Action in play.
-            let own = if s.id(k) == id::PEDDLER { 2 * actions } else { 0 };
-            let on_pile = cheap.is_some_and(|&(pile, _)| pile == columns::heading_slot(s, k));
-            let quarried = if action(k) { 2 * u16::from(self.quarries) } else { 0 };
-            let want =
-                printed.saturating_sub(own).saturating_sub(u16::from(want) + u16::from(on_pile) + quarried) as u8;
-            let has = s.cost_of(k).coins;
-            (has != want).then(|| format!("{} costs {has} in a purchase, {want} by the plays", s.id(k).name()))
-        })
+        None
     }
 }
 
@@ -6092,6 +6064,7 @@ struct Game {
     adventures: AdventureRecord,
     names: NameRecord,
     counts: TurnCounts,
+    prices: prices::PriceRecord,
     druid: Option<DruidRecord>,
     empires: Option<EmpiresRecord>,
     debts: DebtRecord,
@@ -6291,6 +6264,7 @@ impl Game {
             adventures: AdventureRecord::default(),
             names: NameRecord::default(),
             counts: TurnCounts::default(),
+            prices: prices::PriceRecord::of(s),
             druid: DruidRecord::of(s),
             empires: EmpiresRecord::of(s),
             debts: DebtRecord::of(s),
@@ -6334,6 +6308,7 @@ impl Game {
         let offered = self.names.offered(s, d, &s.legal());
         let offered = offered.or_else(|| self.columns.as_ref().and_then(|r| r.offered(d, &s.legal())));
         let offered = offered.or_else(|| EngineerRecord::offered(s, d, &s.legal()));
+        let offered = offered.or_else(|| self.prices.offered(s, d, &s.legal()));
         let legal = s.legal().len();
         let named = s.named(c);
         let mut plays = BTreeMap::new();
@@ -6355,7 +6330,7 @@ impl Game {
             self.names.see(d, named);
             self.prosperity.see(d, c, named);
             self.owed.see(s, (s.turn.kind, s.turn.number), s.deciding_play(), d, c);
-            self.counts.see(s, c);
+            self.prices.see(s, c);
             self.menagerie.see(s, s.turn.kind, d, c, named);
             if let Some((owner, card)) = self.moving.see(s, d, c, named) {
                 self.menagerie.sent_back(s, card);
@@ -6577,7 +6552,8 @@ impl Game {
         self.decisions += (legal >= 2) as u64;
         *self.kinds.entry(kind_name(d)).or_default() += 1;
         self.owed.read(s, call.is_some(), &log);
-        self.counts.read(s, &log);
+        self.counts.read(&log);
+        self.prices.read(s, &log, own, began);
         let counted = self.counts.differs(s, before.turn.number, actions);
         let tallied = self.tallies.differs(judged, &before, s, d, c, &log, &self.beside.causes);
         let turns = steps.take_started();
@@ -6619,6 +6595,7 @@ impl Game {
                     .or(owed)
                     .or(added)
                     .or(counted)
+                    .or_else(|| self.prices.differs(s))
                     .or(tallied)
                     .or_else(|| stone_coins(&before, s, d, c))
                     .or_else(|| forum_buys(&before, s, d, c, &log, &self.beside))
@@ -7784,6 +7761,21 @@ mod tests {
         }
         assert!(plays.contains_key(&id::UNDERLING));
         assert!(all.games > 300 && all.caves > 50 && all.circles > 50 && all.lodges > 50 && all.kept > 50, "{all:?}");
+    }
+
+    /// Games of pool 90: each of the four is played, and Curses as Treasures.
+    #[test]
+    fn selfcheck_runs_clean_with_the_changing_costs() {
+        let twice = |c: &&&str| PRICE_POOL.iter().filter(|o| **o == **c).count() > 1;
+        assert_eq!(PRICE_POOL.iter().filter(twice).count(), 0, "a card named twice is drawn twice as often");
+        for agent in [Agent::Uniform, Agent::Greedy] {
+            let r = run(&Config { games: 600, seed: 90, agent, turn_cap: 400, pool: &PRICE_POOL });
+            println!("{r}");
+            assert_eq!(r.failures(), 0, "{r}");
+            for c in [id::QUARRY, id::PEDDLER, id::CHARLATAN, id::GRAND_MARKET, id::CURSE] {
+                assert!(r.plays.get(&c).is_some_and(|&n| n > 0), "{agent:?} plays {}: {:?}", c.name(), r.plays.get(&c));
+            }
+        }
     }
 
     /// Games of pool 79, some with an Ally beside the Prophecy: each Omen takes its Sun, the Prophecy
@@ -11821,7 +11813,7 @@ mod tests {
     }
 
     /// `script` under every record of the self-check: nothing differs, and the game as it then stands.
-    fn scene(g: kit::Game, script: &[Choice]) -> crate::state::State {
+    pub(super) fn scene(g: kit::Game, script: &[Choice]) -> crate::state::State {
         let (found, then) = choices_under_the_records(g, script);
         assert_eq!(found, None, "{script:?}");
         then.s
@@ -11834,7 +11826,7 @@ mod tests {
         then.s
     }
 
-    fn held(s: &crate::state::State, at: Loc, c: CardId) -> u8 {
+    pub(super) fn held(s: &crate::state::State, at: Loc, c: CardId) -> u8 {
         s.slot_of(c).map_or(0, |k| s.count(at, k))
     }
 

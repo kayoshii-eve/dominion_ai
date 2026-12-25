@@ -1240,7 +1240,7 @@ expect scrap_record_reads_the_printed_cost "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/\(Asker::Card\(id::SCRAP\), 0, Choice::Card\(_\)\) => \{/(Asker::Card(id::SCRAP), 0, Choice::Card(card)) => {\n let named = info(card).cost.map(|x| (info(card).types, x));/'" \
   "a_scrap_after_a_highway_owes_one_pick_less"
 expect turn_counts_blind_to_ways "test result: FAILED" \
-  "edit src/selfcheck.rs 's/self\.counts\.see\(s, c\);//'" \
+  "edit src/selfcheck.rs 's/self\.prices\.see\(s, c\);//'" \
   "the_turn_s_costs_are_not_lowered_by_a_highway_played_by_a_plain_way"
 expect highway_lowers_nothing "test result: FAILED" \
   "edit src/cards/hinterlands/highway.rs 's/p\.lower_costs\(1\)/p.lower_costs(0)/'" \
@@ -2048,7 +2048,7 @@ expect menagerie_record_gives_one_of_two_trashes_of_a_step "test result: FAILED"
   "the_menagerie_record_counts_two_effects_of_one_step"
 
 expect highway_record_does_not_wait_for_a_way "test result: FAILED" \
-  "edit src/selfcheck.rs 's/if !s\.decision\(\)\.is_some_and\(\|d\| d\.kind\.asker == Asker::Turn\(Phase::Buy\) && d\.kind\.step == 0\) \{/if !s.decision().is_some_and(|d| d.kind.asker == Asker::Turn(Phase::Buy)) {/'" \
+  "edit src/selfcheck/prices.rs 's/ChooseWay\(w\)\) => waits\(w\.me\.card\(\), w\.follow\)/ChooseWay(w)) => waits(w.me.card(), 0)/'" \
   "the_highway_record_waits_for_a_way_asked_in_the_buy_phase"
 
 expect desperation_stays_bought_for_the_next_turn "test result: FAILED" \
@@ -2247,6 +2247,15 @@ expect grand_market_is_bought_with_a_copper_in_play "test result: FAILED" \
 expect a_curse_is_no_treasure_with_a_charlatan "test result: FAILED" \
   "edit src/cards/prosperity/charlatan.rs 's/Some\(\(id::CURSE, Types::TREASURE\)\)/None/'" \
   "cards::prosperity::charlatan::"
+expect growth_s_chain_forgets_the_quarries "test result: FAILED" \
+  "edit src/setup.rs 's/if self\.has\(id::QUARRY\) \{ dearest/if false { dearest/'" \
+  "a_quarry_makes_a_border_village_one_more_link"
+expect a_crypt_holds_no_curses "test result: FAILED" \
+  "edit src/setup.rs 's/types\.with\(made\(\*c\)\)/types/'" \
+  "a_charlatan_s_curses_are_among_the_treasures"
+expect the_record_forgets_the_quarries "test result: FAILED" \
+  "edit src/selfcheck/prices.rs 's/\(id::QUARRY, \[0, 2\]\)/(id::QUARRY, [0, 0])/'" \
+  "selfcheck::prices::"
 expect hoard_hears_every_purchase "test result: FAILED" \
   "edit src/cards/prosperity/hoard.rs 's/f\.bought && f\.moved\.is_some_and\(\|card\| s\.types_of\(card\)\.has\(Types::VICTORY\)\)/f.bought/'" \
   "cards::prosperity::hoard::"

@@ -2,7 +2,7 @@
 //! the cards (`docs/rules/cards/hinterlands.md`, `docs/rules/cards/intrigue.md`): the counters
 //! and the draws after a play, the coins of Mining Village and Nomads (`gave`, which the other
 //! records that compare coins read too), which cards Border Village, Farmland and Inn may pick, and
-//! that Inn's picks go into a shuffled deck. Bridge's and Highway's cost cut is `TurnCounts`, the
+//! that Inn's picks go into a shuffled deck. Bridge's and Highway's cost cut is `PriceRecord`, the
 //! own triggers `TriggerRecord`, Farmland's points `recount`.
 //!
 //! Not judged: a step that ends its turn (the counters are the next turn's), a play in the same
