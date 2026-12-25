@@ -98,6 +98,8 @@ struct Pick {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct AgainRecord {
+    /// The piles with no card left after the step being read.
+    sold_out: Vec<Slot>,
     pub(super) counts: Again,
     under: Vec<Under>,
     /// The choices the run loop made itself in the step in progress.
@@ -192,7 +194,7 @@ impl AgainRecord {
                 Under::Play { card, asks, owes } => {
                     (*asks > 0 && *owes).then(|| format!("{} had a card to ask about and did not ask", card.name()))
                 }
-                Under::Pick(x) => x.differs(before, s),
+                Under::Pick(x) => x.differs(before, s, &self.sold_out),
             };
             wrong = wrong.or(found);
         }
@@ -365,6 +367,7 @@ impl AgainRecord {
             (Asker::Card(id::PROCESSION), 2, Choice::Card(card)) => Some((d, c, card)),
             _ => None,
         };
+        self.sold_out = s.kinds.slots().filter(|&k| s.count(Loc::Supply, k) == 0).collect();
         let mut gains: std::collections::VecDeque<_> = autos.iter().filter_map(forced).collect();
         let mut called = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(k)) if s.slot_of(k).is_some_and(|k| s.types_of(k).has(Types::RESERVE)) => {
@@ -523,7 +526,8 @@ impl Pick {
     }
 
     /// What the pick still owes, now that all it started is over.
-    fn differs(&self, before: &State, s: &State) -> Option<String> {
+    /// `sold_out`: the piles the step left empty, which `s` does not show when the turn ended in it.
+    fn differs(&self, before: &State, s: &State, sold_out: &[Slot]) -> Option<String> {
         let (by, card) = (self.by.name(), self.card.name());
         if self.left > 0 {
             return Some(format!("{by} owes {} more plays of {card}", self.left));
@@ -537,7 +541,7 @@ impl Pick {
         if !self.trashed && !self.gone {
             return Some(format!("Procession played {card} twice and did not trash it"));
         }
-        let some = |s: &State| s.kinds.slots().any(|k| one_more(s, self.card, k));
+        let some = |s: &State| s.kinds.slots().any(|k| !sold_out.contains(&k) && one_more(s, self.card, k));
         (!self.done && some(before) && some(s)).then(|| format!("Procession gained nothing for {card}"))
     }
 }

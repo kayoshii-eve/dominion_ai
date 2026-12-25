@@ -9159,6 +9159,32 @@ mod tests {
         assert!(ended, "the step that trashes the last card ends the turn");
     }
 
+    /// The second play of a Craftsman under a Procession takes the last card that costs one more than it, and
+    /// its Debt ends the turn in the same step: the Procession has nothing to gain. With one more
+    /// left it asks for it, or takes it without a question.
+    #[test]
+    fn a_procession_gains_nothing_when_its_card_took_the_last_one() {
+        use crate::selfcheck::kit::{card, id, Loc, P0};
+        for left in [1, 2] {
+            let mut g = kit::Game::new(&["Procession", "Craftsman", "Ironworks"]);
+            g.arrange(P0, &[id::PROCESSION, id::CRAFTSMAN], &[id::ESTATE; 9], &[], &[]);
+            g.action_phase();
+            g.drain(id::PROCESSION, g.count(Loc::Supply, id::PROCESSION));
+            g.drain(id::IRONWORKS, g.count(Loc::Supply, id::IRONWORKS) - left);
+            let turn = g.s.turn.number;
+            let script = [id::PROCESSION, id::CRAFTSMAN, id::SILVER, id::IRONWORKS].map(card);
+            let most = usize::MAX;
+            let mut game = Game::of(&g.s, (most, most, most), CHECKS);
+            game.failure = None;
+            for c in script {
+                game.step(&mut g.s, c, &mut g.rng, &mut Steps::measuring());
+                assert_eq!(game.failure.take().map(|f| f.1), None, "{left} left, {c:?}");
+            }
+            assert!(g.s.turn.number > turn, "the last step ends the turn");
+            assert_eq!(g.count(Loc::Supply, id::IRONWORKS), 0, "{left} left");
+        }
+    }
+
     /// The plays a trashed Throne Room or a King's Cache under a Crypt had repeated are lost, and each
     /// record of later effects says so when the engine keeps them: the start of a turn (Caravan,
     /// Lighthouse, Astrolabe), the Curses of Swamp Hag, the card of a Haven, the

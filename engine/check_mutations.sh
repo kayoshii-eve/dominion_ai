@@ -1592,7 +1592,7 @@ expect an_attack_whose_card_is_gone_forgets_the_moat "test result: FAILED" \
   "edit src/turn.rs 's/(playing\.expect\(\"the Attack waits below its window\"\)\.spare_the_other\(\);)/if s.zones.find(attack).is_some() { \$1 }/'" \
   "a_moat_holds_for_a_play_whose_card_has_left_play"
 expect a_repeated_attack_keeps_the_moat "test result: FAILED" \
-  "edit src/turn.rs 's/plan_play\(s, steps, me, played, plays_left - 1, repeats_last, repeats_last\);/let mut me = me;\n                    me.spare_the_other();\n                    plan_play(s, steps, me, played, plays_left - 1, repeats_last, repeats_last);/; s/let me = Me::new\(me\.owner, me\.host, if gone \{ This::Gone \} else \{ me\.this\(\) \}, me\.card\);/let _ = gone;/'" \
+  "edit src/turn.rs 's/plan_play\(s, steps, me, played, plays_left - 1, repeats_last, repeats_last\);/let mut me = me;\n                    me.spare_the_other();\n                    plan_play(s, steps, me, played, plays_left - 1, repeats_last, repeats_last);/; s/let me = me\.follows\(if gone \{ This::Gone \} else \{ me\.this\(\) \}, me\.card\);/let _ = gone;/'" \
   "a_moat_shown_to_one_of_two_plays_answers_that_one"
 expect a_trashed_card_keeps_what_it_repeated "test result: FAILED" \
   "edit src/turn.rs 's/\n    lose_lasting\(s, chance\);//'" \
@@ -1648,6 +1648,9 @@ expect a_lighthouse_only_against_a_card_in_play "test result: FAILED" \
 expect a_cursed_village_judged_after_a_specialist_s_copy "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/return if over \{ self\.village_stopped_short\(s\) \} else \{ None \};/return if over \&\& false { self.village_stopped_short(s) } else { None };/'" \
   "a_cursed_village_is_judged_before_the_copy_a_specialist_gains"
+expect a_procession_owed_a_card_the_step_sold_out "test result: FAILED" \
+  "edit src/selfcheck/again.rs 's/!sold_out\.contains\(\&k\) \&\& //'" \
+  "a_procession_gains_nothing_when_its_card_took_the_last_one"
 expect a_duration_refusal_names_procession "test result: FAILED" \
   "edit src/setup.rs 's/id::ROYAL_CARRIAGE, id::CROWN, id::SPECIALIST\];/id::ROYAL_CARRIAGE, id::CROWN, id::PROCESSION];/'" \
   "a_duration_sent_back_in_its_second_play_loses_its_effect"
@@ -2988,7 +2991,7 @@ expect start_record_without_the_card_of_a_trashed_rats "test result: FAILED" \
   "edit src/selfcheck.rs 's/if sent == Some\(id::RATS\) =>/if sent == Some(id::RATS) \&\& false =>/'" \
   "a_card_trashed_as_a_turn_starts_brings_what_its_trash_does"
 expect start_record_counts_the_possessor_s_hand "test result: FAILED" \
-  "edit src/selfcheck.rs 's/_ if possessor \&\& /_ if false \&\& possessor \&\& /; s/ if d\.subject == s\.turn\.player => Act::Trash/ => Act::Trash/'" \
+  "edit src/selfcheck.rs 's/_ if possessor \&\& /_ if false \&\& possessor \&\& /; s/ if d\.subject == whose => Act::Trash/ if d.subject == whose || true => Act::Trash/'" \
   "what_the_possessor_gains_as_the_turn_starts_leaves_its_player_s_hand"
 expect map_record_counts_what_a_window_moves "test result: FAILED" \
   "edit src/selfcheck/mats.rs 's/if cause\.is_some\(\) \{/if false \{/'" \

@@ -2439,7 +2439,7 @@ mod tests {
     #[test]
     fn a_duration_sent_back_in_its_second_play_loses_its_effect() {
         use crate::selfcheck::kit::*;
-        for by in [id::THRONE_ROOM, id::CROWN, id::SPECIALIST] {
+        for by in [id::THRONE_ROOM, id::CROWN, id::SPECIALIST, id::KINGS_COURT] {
             let refused = Kingdom::from_names(&[by.name(), "Caravan"], &["Way of the Horse"]);
             assert!(matches!(refused, Err(SetupError::Way { .. })), "{}", by.name());
             let mut g = Game::traits(&[by.name(), "Caravan", "Smithy"], &["Way of the Ox"], &[]);
@@ -2453,6 +2453,9 @@ mod tests {
             }
             if by == id::SPECIALIST {
                 g.step(Choice::Mode(0));
+            }
+            if by == id::KINGS_COURT {
+                g.step(Choice::Stop); // The second play, repeated by a card that stays in play.
             }
             g.step(card(id::WAY_OF_THE_HORSE));
             assert_eq!(g.count(Loc::InPlay(P0), id::CARAVAN), 0, "{}", by.name());
