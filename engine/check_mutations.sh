@@ -3550,6 +3550,12 @@ expect a_lost_repeat_of_a_hireling_kept_by_the_record "test result: FAILED" \
 expect a_lost_repeat_of_a_shrine_kept_by_the_record "test result: FAILED" \
   "edit src/selfcheck/lasting.rs 's/!h\.lost && h\.by\.is_none_or\(\|by\| !gone\.contains\(&by\)\)/!h.lost \&\& h.by.is_none_or(|by| true || !gone.contains(\&by))/'" \
   "a_repeater_that_leaves_play_takes_what_it_repeated"
+expect a_copper_drawn_under_play_all_not_counted "test result: FAILED" \
+  "edit src/selfcheck.rs 's/\n        left - played\n/\n        (left - played).max(0)\n/'" \
+  "a_copper_drawn_while_all_treasures_are_played"
+expect a_monkey_s_draw_read_as_a_cultist_s "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/if !\(0\.\.log\.len\(\)\)\.any\(drawn\)/if true || !(0..log.len()).any(drawn)/'" \
+  "a_monkey_that_draws_at_the_ruins_of_a_cultist"
 expect samurai_pays_no_turn "test result: FAILED" \
   "edit src/cards/rising_sun/samurai.rs 's/    p\.each_turn\(me, Start\);\n//'" \
   "selfcheck::lasting_b::samurai_"

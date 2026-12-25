@@ -10,6 +10,8 @@
 //! in it: a record that counts a hand, a pile or a run of gains asks here what caused each.
 //! Forum's Buy, which its own gain brings beside whatever gained it, is counted here too.
 
+use std::borrow::Cow;
+
 use super::moved_b::PUTTERS;
 use super::Asked;
 use crate::decision::{Asker, Choice, Decision};
@@ -315,6 +317,15 @@ impl Beside {
             let trash = super::TRASHING.contains(&(by, d.kind.step));
             self.picks.push(Pick { by, card, trash, turn });
         }
+    }
+
+    /// The log of the step without what a Monkey or a Road Network drew at a gain in it.
+    pub(super) fn but_draws_at_gains<'a>(&self, log: &'a [Entry]) -> Cow<'a, [Entry]> {
+        let drawn = |i: usize| drawn_at_a_gain(log, &self.causes, i);
+        if !(0..log.len()).any(drawn) {
+            return Cow::Borrowed(log);
+        }
+        log.iter().enumerate().filter(|&(i, _)| !drawn(i)).map(|(_, e)| e.clone()).collect()
     }
 
     /// The copies of `card` gained in the step by a cause that is none of `own`: beside what the card

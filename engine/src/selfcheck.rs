@@ -6411,8 +6411,8 @@ fn owed(s: &State) -> Counts {
 }
 
 /// The copies of `k` that left the hand in the step unplayed while "play all" had them still to
-/// play (Sewers, at the Silver a Corsair trashed).
-fn never_played(before: &State, s: &State, k: crate::ids::Slot) -> u64 {
+/// play (Sewers, at the Silver a Corsair trashed), less those that came to it (a Rats trashed there draws).
+fn never_played(before: &State, s: &State, k: crate::ids::Slot) -> i64 {
     let all = before.stack.as_slice().iter().find_map(|f| match *f {
         Frame::Engine(EngineFrame::PlayAll(p)) => Some(p),
         _ => None,
@@ -6420,7 +6420,7 @@ fn never_played(before: &State, s: &State, k: crate::ids::Slot) -> u64 {
     all.filter(|_| autoplays(before, k) && s.turn.number == before.turn.number).map_or(0, |p| {
         let played = i64::from(s.turn.played.get(k)) - i64::from(before.turn.played.get(k));
         let left = i64::from(before.count(Loc::Hand(p), k)) - i64::from(s.count(Loc::Hand(p), k));
-        (left - played).max(0) as u64
+        left - played
     })
 }
 
@@ -6435,7 +6435,7 @@ fn plays_match(s: &State, before: &State, plays: &BTreeMap<CardId, u64>) -> Opti
     s.kinds.slots().find_map(|k| {
         let engine = s.turn.played.get(k) as i64 - before.turn.played.get(k) as i64 + owed_now.get(k) as i64
             - owed_before.get(k) as i64
-            + never_played(before, s, k) as i64;
+            + never_played(before, s, k);
         let counted = plays.get(&s.id(k)).copied().unwrap_or(0) as i64;
         (engine != counted)
             .then(|| (Failure::Invariant, format!("{} played {engine} times, counted {counted}", s.id(k).name())))
@@ -7381,7 +7381,10 @@ impl Game {
             self.failure = r.differs(&before, s, acts, &fired, listened).map(|e| (Failure::Invariant, e));
         }
         if self.failure.is_none() {
-            self.failure = self.villages.differs(&before, s, d, c, &log).map(|e| (Failure::Invariant, e));
+            self.failure = self
+                .villages
+                .differs(&before, s, d, c, &self.beside.but_draws_at_gains(&log))
+                .map(|e| (Failure::Invariant, e));
         }
         let lasting = self.lasting.as_mut().and_then(|r| {
             let wrong = r.differs(&before, s, (d, c), (&log, own), &self.beside, &turns, &hits);
@@ -7430,9 +7433,9 @@ impl Game {
         // Counted at the choice to play all, and never played.
         for k in before.kinds.slots() {
             let gone = never_played(&before, s, k);
-            if gone > 0 {
+            if gone != 0 {
                 let n = self.plays.entry(before.id(k)).or_default();
-                *n = n.saturating_sub(gone);
+                *n = n.saturating_add_signed(-gone);
             }
         }
     }

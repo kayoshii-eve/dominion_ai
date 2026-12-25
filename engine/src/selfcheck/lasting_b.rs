@@ -1008,6 +1008,36 @@ mod records {
         }
     }
 
+    /// The Ruins of a Cultist played under one's own Monkey: the third card drawn is the Monkey's.
+    #[test]
+    fn a_monkey_that_draws_at_the_ruins_of_a_cultist() {
+        for monkey in [true, false] {
+            let hand = [id::VILLAGE, if monkey { id::MONKEY } else { id::VILLAGE }, id::CULTIST];
+            let mut g = of(&["Monkey", "Cultist", "Village"], &hand, &[]);
+            g.arrange(P0, &hand, &DEEP, &[], &[]);
+            let end = scene_until(g, &hand.map(card), 2);
+            assert_eq!(held(&end, Loc::Discard(P1), id::CURSE), 0);
+        }
+    }
+
+    /// "Play all" goes on with the Copper that a Rats draws, trashed by Sewers at the Silver a Corsair took.
+    #[test]
+    fn a_copper_drawn_while_all_treasures_are_played() {
+        let both = [id::SILVER, id::RATS, id::GOLD];
+        let hands = [(&both[..2], None), (&[id::SILVER, id::RATS, id::COPPER], None)];
+        for (hand, trashed) in hands.into_iter().chain([(&both[..], Some(id::RATS)), (&both, Some(id::GOLD))]) {
+            for landscapes in [&["Sewers"][..], &["Sewers", "Tomb"]] {
+                let mut g = Game::traits(&["Corsair", "Rats"], landscapes, &[]);
+                g.arrange(P0, &[id::CORSAIR], &DEEP, &[], &[]);
+                g.arrange(P1, hand, &DEEP, &[], &[]);
+                g.own(P1, id::SEWERS);
+                let mut script = vec![card(id::CORSAIR), Choice::Mode(0), card(id::SEWERS)];
+                script.extend(trashed.map(card));
+                scene_until(g, &script, 4);
+            }
+        }
+    }
+
     /// What one step holds of the plays that attack and of the purchase under a Haunted Woods.
     #[test]
     fn a_purchase_under_haunted_woods_and_a_silver_under_corsair() {
