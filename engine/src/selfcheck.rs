@@ -2376,6 +2376,7 @@ impl OwedRecord {
             id::SKULK => 1 + in_pile(id::GOLD).min(1),
             _ => 1,
         };
+        let castle_silver = Act::ToDiscard(in_pile(id::SILVER).min(1));
         let act = match (d.kind.asker, d.kind.step, c) {
             // An inherited card is called as the Estate.
             (Asker::Turn(Phase::Start), _, Choice::Card(id::ESTATE)) => match s.inherited(d.subject) {
@@ -2425,12 +2426,17 @@ impl OwedRecord {
             (Asker::Card(id::LOST_IN_THE_WOODS), _, Choice::Card(_)) => Act::Lost,
             // Amulet's, Ratcatcher's and Transmogrify's trash is counted with the choice before it.
             (Asker::Card(by), step, Choice::Card(id::RATS)) if TRASHING.contains(&(by, step)) => Act::Drew,
+            (Asker::Card(by), step, Choice::Card(id::CRUMBLING_CASTLE)) if own && TRASHING.contains(&(by, step)) => {
+                castle_silver
+            }
             _ => return,
         };
         self.acts.push((number, act));
         match (act, c) {
             (Act::Sent { .. }, _) if sent == Some(id::RATS) => self.acts.push((number, Act::Drew)),
             (Act::Trash, Choice::Card(id::RATS)) => self.acts.push((number, Act::Drew)),
+            // Counted at the trash: no draw comes before its player takes the Silver.
+            (Act::Trash, Choice::Card(id::CRUMBLING_CASTLE)) if own => self.acts.push((number, castle_silver)),
             (Act::Took(id::MARKET_SQUARE | id::TUNNEL), _) if own => {
                 self.acts.push((number, Act::ToDiscard(in_pile(id::GOLD).min(1))));
             }
@@ -12381,6 +12387,29 @@ mod tests {
             let script = [id::TRANSMOGRIFY, id::MARKET, id::BORDER_VILLAGE, gained].map(card);
             let left = held(&g.s, Loc::Supply, gained);
             assert_eq!(left - held(&scene_until(g, &script, 3), Loc::Supply, gained), 1, "{gained:?}");
+        }
+    }
+
+    /// A Crumbling Castle that a Rope or an Amulet trashes as a turn starts brings a Silver to the
+    /// discard pile, which the next Rope draws from an empty deck, whether or not a Tomb answers the
+    /// trash too.
+    #[test]
+    fn a_castle_trashed_as_a_turn_starts_leaves_a_silver_to_draw() {
+        use kit::*;
+        let castle = card(id::CRUMBLING_CASTLE);
+        let rope = vec![card(id::ROPE), card(id::ROPE), castle];
+        let [coin, trash] = [0, 1].map(Choice::Mode);
+        let amulet = vec![card(id::AMULET), coin, card(id::ROPE), card(id::AMULET), trash, castle];
+        for (first, script) in [(id::ROPE, rope), (id::AMULET, amulet)] {
+            for more in [&[][..], &["Tomb"]] {
+                let k = Kingdom::from_names(&["Rope", "Amulet", "Humble Castle"], more).expect("a kingdom");
+                let mut g = Game::of(k, Rules { auto_single: false }, 17);
+                g.drain(id::HUMBLE_CASTLE, 1);
+                g.arrange(P0, &[first, id::ROPE, id::CRUMBLING_CASTLE], &[], &[], &[]);
+                let silvers = g.count(Loc::Supply, id::SILVER);
+                let s = scene_until(g, &script, 4);
+                assert_eq!(silvers - held(&s, Loc::Supply, id::SILVER), 1, "{first:?} {more:?}");
+            }
         }
     }
 

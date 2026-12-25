@@ -1796,11 +1796,14 @@ expect a_group_gone_unshown_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/\(GROUP_GONE, Place::TurnedUp\) => Place::Discard/(GROUP_GONE, Place::TurnedUp) => Place::Nowhere/'" \
   "cards_passed_over_by_two_plays_are_read_where_they_end"
 expect a_card_put_back_alone_not_read "test result: FAILED" \
-  "edit src/obscheck.rs 's/\(last && cards\.total\(\) == 1\)\.then_some/(last \&\& cards.total() == 99).then_some/'" \
+  "edit src/obscheck.rs 's/\(open && cards\.total\(\) == 1\)\.then_some/(open \&\& cards.total() == 99).then_some/'" \
   "a_card_put_back_alone_and_turned_up_again_is_forgotten"
-expect the_first_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
-  "edit src/obscheck.rs 's/before\.zones\.size\(group\) == 1 && !unshown/before.zones.size(group) >= 1 \&\& !unshown/'" \
-  "a_card_put_back_alone_and_turned_up_again_is_forgotten"
+expect the_first_of_two_kinds_read_as_put_back_openly "test result: FAILED" \
+  "edit src/obscheck.rs 's/iter\(\)\.count\(\) == 1 && !unshown/iter().count() >= 1 \&\& !unshown/'" \
+  "the_order_of_two_cards_put_back_is_not_read"
+expect only_a_card_alone_read_as_put_back_openly "test result: FAILED" \
+  "edit src/obscheck.rs 's/all\(before, group\)\.iter\(\)\.count\(\) == 1 && !unshown/all(before, group).total() == 1 \&\& !unshown/'" \
+  "cards_of_one_kind_put_back_in_the_open_read_the_same"
 expect the_last_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
   "edit src/obscheck.rs 's/ == 1 && !unshown\[player\.index\(\)\];/ == 1 \&\& (!unshown[player.index()] || true);/'" \
   "the_order_of_two_cards_put_back_is_not_read"
@@ -2840,6 +2843,12 @@ expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
 expect beside_without_the_watchtower "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> about\(id::WATCHTOWER, Verb::Trash\)/=> None/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
+expect start_window_forgets_the_silver_of_a_castle "test result: FAILED" \
+  "edit src/selfcheck.rs 's/let castle_silver = Act::ToDiscard\(in_pile\(id::SILVER\)\.min\(1\)\);/let castle_silver = Act::ToDiscard(0);/'" \
+  "a_castle_trashed_as_a_turn_starts_leaves_a_silver_to_draw"
+expect rope_draws_none_as_a_turn_starts "test result: FAILED" \
+  "edit src/cards/plunder/rope.rs 's/p\.draw\(f\.player, 1\);/let _ = f;/'" \
+  "a_castle_trashed_as_a_turn_starts_leaves_a_silver_to_draw"
 expect farmland_record_waits_for_the_next_turn "test result: FAILED" \
   "edit src/selfcheck/villages.rs 's/if !ended && !s/if !s/'" \
   "a_farmland_is_judged_before_the_clean_up_fills_an_empty_pile"
