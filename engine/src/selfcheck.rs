@@ -2437,7 +2437,18 @@ impl OwedRecord {
             _ => 1,
         };
         let castle_silver = Act::ToDiscard(in_pile(id::SILVER).min(1));
+        // A gain's window can open while the turn starts: what is taken there is no effect of the
+        // start of the turn.
+        let in_gain =
+            matches!(s.stack.as_slice().last(), Some(Frame::Engine(EngineFrame::Window(w))) if w.when == When::Gain);
         let act = match (d.kind.asker, d.kind.step, c) {
+            // Monkey's window is the other player's than the one whose turn starts.
+            (Asker::Turn(Phase::Start), 1, Choice::Card(id::MONKEY | id::SECLUDED_SHRINE))
+                if in_gain || d.subject != s.turn.player =>
+            {
+                return
+            }
+            (Asker::Card(id::SECLUDED_SHRINE), _, Choice::Card(_)) if d.subject == s.turn.player => Act::Trash,
             // An inherited card is called as the Estate.
             (Asker::Turn(Phase::Start), _, Choice::Card(id::ESTATE)) => match s.inherited(d.subject) {
                 Heir::Bought(Some(k)) => Act::Took(s.id(k)),
@@ -5857,6 +5868,20 @@ fn owed(s: &State) -> Counts {
     owed
 }
 
+/// The copies of `k` that left the hand in the step unplayed while "play all" had them still to
+/// play (Sewers, at the Silver a Corsair trashed).
+fn never_played(before: &State, s: &State, k: crate::ids::Slot) -> u64 {
+    let all = before.stack.as_slice().iter().find_map(|f| match *f {
+        Frame::Engine(EngineFrame::PlayAll(p)) => Some(p),
+        _ => None,
+    });
+    all.filter(|_| autoplays(before, k) && s.turn.number == before.turn.number).map_or(0, |p| {
+        let played = i64::from(s.turn.played.get(k)) - i64::from(before.turn.played.get(k));
+        let left = i64::from(before.count(Loc::Hand(p), k)) - i64::from(s.count(Loc::Hand(p), k));
+        (left - played).max(0) as u64
+    })
+}
+
 /// The plays counted from a choice against the engine's own count, when the step stayed in one
 /// turn: the plays the engine made this step, plus what the stack owes now less what it owed
 /// before, equal the plays the choice asked for.
@@ -5867,11 +5892,37 @@ fn plays_match(s: &State, before: &State, plays: &BTreeMap<CardId, u64>) -> Opti
     let (owed_now, owed_before) = (owed(s), owed(before));
     s.kinds.slots().find_map(|k| {
         let engine = s.turn.played.get(k) as i64 - before.turn.played.get(k) as i64 + owed_now.get(k) as i64
-            - owed_before.get(k) as i64;
+            - owed_before.get(k) as i64
+            + never_played(before, s, k) as i64;
         let counted = plays.get(&s.id(k)).copied().unwrap_or(0) as i64;
         (engine != counted)
             .then(|| (Failure::Invariant, format!("{} played {engine} times, counted {counted}", s.id(k).name())))
     })
+}
+
+/// The cards Monkey and Road Network of `p` draw as the other player gains `cards`, by the engine's
+/// table: what listens is the table's to say, what it does is written out here.
+fn listener_draws(before: &State, p: Player, cards: &[CardId]) -> [(CardId, usize); 2] {
+    let waits = |card: CardId| -> usize {
+        let of = |e: &&crate::state::Listener| {
+            e.player == p && e.when == When::Gain && e.frame.is_some_and(|f| f.card_id() == card)
+        };
+        before.pending.entries().iter().filter(of).map(|e| usize::from(e.count)).sum()
+    };
+    let victories = cards.iter().filter(|&&c| info(c).types.has(Types::VICTORY)).count();
+    [(id::MONKEY, waits(id::MONKEY) * cards.len()), (id::ROAD_NETWORK, waits(id::ROAD_NETWORK) * victories)]
+}
+
+/// How many Abundances of the turn's player paid in the step from `before` to `s`: each brings one
+/// Buy and three coins at a gain. Read from the engine's table.
+fn abundances_paid(before: &State, s: &State) -> u16 {
+    let waiting = |s: &State| -> u16 {
+        let of = |e: &&crate::state::Listener| {
+            e.player == before.turn.player && e.frame.is_some_and(|f| f.card_id() == id::ABUNDANCE)
+        };
+        s.pending.entries().iter().filter(of).map(|e| e.count).sum()
+    };
+    waiting(before).saturating_sub(waiting(s))
 }
 
 /// Forum's Buy is its gainer's alone, in their own turn, and `before` already holds those that
@@ -6519,6 +6570,11 @@ impl Game {
             let mut raised = before;
             raised.turn.actions += self.beside.landed;
             raised.turn.buys += self.beside.landed_buys;
+            if s.turn.number == raised.turn.number {
+                let paid = abundances_paid(&raised, s);
+                raised.turn.buys += paid as u8;
+                raised.turn.coins += coins_due(&raised, 3 * paid);
+            }
             // The next hand by the Outpost and the Expeditions of the turn, not by the engine's count.
             if has_landscape(&raised, id::EXPEDITION) {
                 let usual = if raised.turn.has(Flag::OutpostPlayed) { 3 } else { 5 };
@@ -6761,6 +6817,14 @@ impl Game {
         }
         for (c, n) in plays {
             *self.plays.entry(c).or_default() += n;
+        }
+        // Counted at the choice to play all, and never played.
+        for k in before.kinds.slots() {
+            let gone = never_played(&before, s, k);
+            if gone > 0 {
+                let n = self.plays.entry(before.id(k)).or_default();
+                *n = n.saturating_sub(gone);
+            }
         }
     }
 }

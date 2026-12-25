@@ -315,7 +315,19 @@ impl NocturneRecord {
         }
         let same_turn = s.turn.number == before.turn.number && s.result.is_none();
         if let Some(p) = self.village.take().filter(|_| same_turn) {
-            if s.size(Loc::Hand(p)) < 6 && s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) > 0 {
+            // A Frigate cuts the hand once the Village has resolved.
+            let cut: u16 = log
+                .iter()
+                .map(|e| match e {
+                    Entry::Moved { player, verb: Verb::DiscardTogether, count, .. }
+                        if *player == p && d.kind.asker == Asker::Card(id::FRIGATE) =>
+                    {
+                        *count
+                    }
+                    _ => 0,
+                })
+                .sum();
+            if s.size(Loc::Hand(p)) + cut < 6 && s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) > 0 {
                 return Some(format!("{} cards in hand after Cursed Village", s.size(Loc::Hand(p))));
             }
         }

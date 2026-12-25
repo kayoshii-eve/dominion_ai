@@ -425,7 +425,15 @@ impl TokenRecord {
                         self.begin_cleanup(before, player);
                         cleaned = true;
                     }
-                    Verb::Gain if cards.contains(&id::LOST_CITY) => self.card[player.other().index()] = Lies::No,
+                    // Monkey's and Road Network's draws take the token, and show nothing under it.
+                    Verb::Gain
+                        if cards.contains(&id::LOST_CITY)
+                            || super::listener_draws(before, player.other(), cards).iter().any(|d| d.1 > 0) =>
+                    {
+                        if to_draw(before, player.other()) > 0 {
+                            self.card[player.other().index()] = Lies::No;
+                        }
+                    }
                     Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether if cards.contains(&id::RATS) => {
                         self.card[player.index()] = Lies::No;
                     }

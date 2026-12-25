@@ -150,6 +150,8 @@ pub(super) struct Beside {
     /// What came in the step in progress, by player; the cards gained; and the cards Locusts and
     /// War trashed.
     pub(super) added: [Added; Player::COUNT],
+    /// The step's choice is a Frigate's pick: what it discards leaves the hand.
+    frigate: bool,
     pub(super) gained: Vec<CardId>,
     pub(super) trashed: [u64; Player::COUNT],
     /// The River's Gifts received in the turn the step began in.
@@ -202,6 +204,7 @@ impl Beside {
             return;
         }
         self.picks.clear();
+        self.frigate = false;
         self.picked(d, c, s.turn.number);
         // The answer moves the card the window is about, from where it was gained to.
         let about = |by, verb| {
@@ -241,6 +244,7 @@ impl Beside {
 
     /// A choice of the step, the run loop's own too, made in turn `turn`.
     pub(super) fn picked(&mut self, d: Decision, c: Choice, turn: u16) {
+        self.frigate |= d.kind.asker == Asker::Card(id::FRIGATE);
         if let (Asker::Card(by), Choice::Card(card)) = (d.kind.asker, c) {
             let trash = super::TRASHING.contains(&(by, d.kind.step));
             self.picks.push(Pick { by, card, trash, turn });
@@ -300,6 +304,10 @@ impl Beside {
                     self.close(s, false)?;
                 }
                 Entry::Moved { player, verb, count, cards, .. } => {
+                    if self.frigate && *verb == Verb::DiscardTogether {
+                        self.added[player.index()].hand -= i64::from(*count);
+                        self.added[player.index()].left += i64::from(*count);
+                    }
                     let token = |p| 1 - super::cards_due(before, p, &log[..i], 1);
                     let turn = if i < begins { before.turn.number } else { s.turn.number };
                     let last = log[..i].last().and_then(|e| match e {
@@ -564,6 +572,13 @@ impl Beside {
                 id::SPRAWLING_CASTLE => opens(c, player, moves(Verb::Gain, 3, 0, 1), place, taken),
                 id::LOST_CITY => opens(c, player.other(), Moves { required: false, ..draw(1) }, None, false),
                 _ => {}
+            }
+        }
+        if verb == Verb::Gain {
+            // Monkey and Road Network draw for their owner at the other player's gain.
+            let p = player.other();
+            for (by, n) in super::listener_draws(before, p, cards) {
+                (0..n).for_each(|_| opens(by, p, draw(1), None, true));
             }
         }
         (by, taken, under)

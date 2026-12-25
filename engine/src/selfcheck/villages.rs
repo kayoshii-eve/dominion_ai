@@ -372,14 +372,6 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     // Debt is paid off a coin at a time, by the run loop where nothing else is legal.
     let paid_off = debt(before) + i64::from(paid.debt) - debt(s);
     coins += earn(gave(before, s, log)) - paid_off;
-    // Abundance: three coins when its wait ends in its player's turn. Which gain ends it is the
-    // engine's table's to say; `lasting_b` judges that.
-    let abundance = |s: &State| {
-        let waits = s.pending.entries().iter().filter(|e| e.player == p);
-        let of = waits.filter(|e| e.frame.is_some_and(|f| f.card_id() == id::ABUNDANCE));
-        of.map(|e| e.count).sum::<u16>()
-    };
-    coins += earn(3 * abundance(before).saturating_sub(abundance(s)));
     let got = i64::from(s.turn.coins);
     if got != coins {
         return Some(format!("{got} coins after {c:?} of {:?}, {coins} due", d.kind.asker));
