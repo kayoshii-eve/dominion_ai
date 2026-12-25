@@ -79,6 +79,13 @@ pub enum SetupError {
         card: CardId,
         why: &'static str,
     },
+    /// Two cards the engine does not run in one kingdom (`why`): Battle Plan beside the Ruins or the
+    /// Knights.
+    Beside {
+        card: CardId,
+        beside: CardId,
+        why: &'static str,
+    },
     /// A kingdom with a Liaison and no Ally (`card` is the Liaison), an Ally with no Liaison, or a
     /// second Ally: a game has exactly one Ally when a Liaison is in it, the card of Way of the
     /// Mouse too, and none otherwise (Allies-2023 p.2).
@@ -214,7 +221,17 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 388] = [
+const RUNS: [Runs; 393] = [
+    // The Clashes. The draw, the Action, the ask; the answer's reveal, then the draw's shuffle window and
+    // the draw again over the second ask.
+    row(id::BATTLE_PLAN, 3, 3, 0),
+    // The coins and the attack; the victim's ask, then the discard's window over nothing.
+    row(id::ARCHER, 2, 2, 0),
+    row(id::WARLORD, 2, 1, 0).starts(2).pins(1).holds(),
+    // One Gold's gain over the ones still due.
+    row(id::TERRITORY, 0, 0, 0).on_gain(2),
+    // The draw, the Action, the coin, the attack; at a gain, the victim's set and its windows.
+    row(id::SKIRMISHER, 4, 1, 0).on_gain(2),
     // The draw, the attack, the ask; the answer's play is the nested play's own level. Victim: the
     // gain's window over the ask (2). Trashed: the draw, or the shuffle window over the draw again.
     row(id::CULTIST, 3, 2, 0).pins(1).on_trash(2),
@@ -1022,7 +1039,13 @@ struct ColumnPile {
 /// The piles of several kinds. A unit that runs another one adds its row here, a row in `RUNS` for
 /// each of its cards, and the first card's name to its pool; the kingdom, the bounds and the zones
 /// read the pile from here.
-const COLUMN_PILES: [ColumnPile; 5] = [
+const COLUMN_PILES: [ColumnPile; 6] = [
+    ColumnPile {
+        kinds: &[id::BATTLE_PLAN, id::ARCHER, id::WARLORD, id::TERRITORY],
+        copies: 4,
+        shuffled: None,
+        types: None,
+    },
     ColumnPile { kinds: &[id::SETTLERS, id::BUSTLING_VILLAGE], copies: 5, shuffled: None, types: None },
     ColumnPile { kinds: &[id::PATRICIAN, id::EMPORIUM], copies: 5, shuffled: None, types: None },
     // Ten cards for each opponent, out of ten of each kind (Dominion-Rules-DarkAges p.3).
@@ -1064,6 +1087,11 @@ const COLUMN_PILES: [ColumnPile; 5] = [
         types: Some(Types::VICTORY.with(Types::CASTLE)),
     },
 ];
+
+/// The cards that may turn any Supply pile (`Plan::rotate`). Not beside the Ruins or the Knights: the
+/// card turned away would lie at the bottom of cards nobody knows, and `Column` holds known cards
+/// only on top of its hidden ones.
+const TURNS_ANY: [CardId; 1] = [id::BATTLE_PLAN];
 
 /// The Ruins, whose pile is in the Supply when a Looter is (Dominion-Rules-DarkAges p.3).
 const RUINS: [CardId; 5] =
@@ -1360,6 +1388,20 @@ impl Kingdom {
         self.kinds_with(|r| r.follow > 1)
     }
 
+    /// The card that may turn any pile and the one that brings a shuffled pile, when both are there.
+    pub(crate) fn turns_shuffled(&self) -> Option<(CardId, CardId)> {
+        let there = |c: &CardId| self.has(*c) || self.mouse == Some(*c);
+        let turns = TURNS_ANY.into_iter().find(there)?;
+        self.brings_shuffled().map(|c| (turns, c))
+    }
+
+    /// The kingdom pile that is a shuffled one, or whose card brings the Ruins.
+    fn brings_shuffled(&self) -> Option<CardId> {
+        let shuffled = |c: &CardId| column_pile(*c).is_some_and(|p| p.shuffled.is_some());
+        let looter = |c: &CardId| info(*c).types.has(Types::LOOTER);
+        self.piles.as_slice().iter().copied().find(|c| shuffled(c) || looter(c))
+    }
+
     /// Why `c` cannot be Way of the Mouse's card in this kingdom: it must be a Kingdom Action,
     /// out of the kingdom, costing 2 or 3 coins and nothing else, not a Duration (the February
     /// 2025 errata) and not a Command, and one the engine runs (Dominion-Menagerie-Rules p.14).
@@ -1376,6 +1418,8 @@ impl Kingdom {
             Some("a Duration card")
         } else if i.types.has(Types::COMMAND) {
             Some("a Command card")
+        } else if TURNS_ANY.contains(&c) && self.brings_shuffled().is_some() {
+            Some("it turns any pile, and one is shuffled")
         } else {
             None
         }
@@ -1935,6 +1979,10 @@ impl Kingdom {
                 let why = "not with an Action Duration card and a card that plays one again: its effects would stay";
                 return Err(SetupError::Way { card, why });
             }
+        }
+        if let Some((card, beside)) = self.turns_shuffled() {
+            let why = "it turns any pile, and a card turned under a shuffled one would be forgotten";
+            return Err(SetupError::Beside { card, beside, why });
         }
         match (self.has_mouse_way(), self.mouse) {
             (false, Some(c)) => Err(SetupError::Mouse { card: Some(c), why: "named without the Way" }),
@@ -2596,7 +2644,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 321, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 323, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]

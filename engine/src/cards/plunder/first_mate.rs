@@ -32,7 +32,7 @@ impl Decide<FirstMate> for First {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|c| s.types_of(c).has(Types::ACTION))
+        a.is_none_or(|c| s.types_of(c).has(Types::ACTION) && !s.barred(self.me.owner(), c))
     }
 
     fn resume(self, h: Hook<'_, FirstMate>, a: Option<Slot>) {
@@ -68,7 +68,7 @@ impl Decide<FirstMate> for Next {
     }
 
     fn allows(&self, s: &State, a: Option<Slot>) -> bool {
-        a.is_none_or(|c| c == self.name && s.types_of(c).has(Types::ACTION))
+        a.is_none_or(|c| c == self.name && s.types_of(c).has(Types::ACTION) && !s.barred(self.me.owner(), c))
     }
 
     fn resume(self, h: Hook<'_, FirstMate>, a: Option<Slot>) {

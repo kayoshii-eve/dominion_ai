@@ -13,8 +13,9 @@ use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
 /// Each pile from the top down with two players, written out here apart from setup's table
-/// (Dominion-Empires-Rules p.4, p.5).
-pub(super) const COLUMNS: [&[(CardId, u8)]; 3] = [
+/// (Dominion-Empires-Rules p.4, p.5; Allies-2023 p.6).
+pub(super) const COLUMNS: [&[(CardId, u8)]; 4] = [
+    &[(id::BATTLE_PLAN, 4), (id::ARCHER, 4), (id::WARLORD, 4), (id::TERRITORY, 4)],
     &[(id::SETTLERS, 5), (id::BUSTLING_VILLAGE, 5)],
     &[(id::PATRICIAN, 5), (id::EMPORIUM, 5)],
     &[
@@ -154,6 +155,15 @@ impl ColumnRecord {
         None
     }
 
+    /// The pile of `c` is turned: the cards of the name on top go under it, and the log says how many.
+    fn turned(&mut self, c: CardId, cards: u8) -> Option<String> {
+        let pile = self.pile(c)?;
+        let run = pile.iter().rev().take_while(|&k| k == &c).count();
+        pile.rotate_right(run);
+        (run != usize::from(cards) || run == 0)
+            .then(|| format!("{cards} {} went under their pile, {run} lay on top", c.name()))
+    }
+
     fn take(&mut self, c: CardId) -> Option<String> {
         let pile = self.pile(c)?;
         if pile.last() == Some(&c) {
@@ -224,6 +234,7 @@ impl ColumnRecord {
                     }
                 }
                 Entry::TurnedUp { card } => wrong = wrong.or(self.turned_up(*card)),
+                Entry::Rotated { card, cards } => wrong = wrong.or(self.turned(*card, *cards)),
                 Entry::Bought { event: id::SALT_THE_EARTH, .. } => self.salted = true,
                 Entry::Moved { player, verb, cards, .. } => {
                     let p = player.index();
@@ -252,8 +263,13 @@ impl ColumnRecord {
                                 wrong = wrong.or(self.returned(*player, c));
                             }
                         }
-                        // The cards of these piles never stay: none is a Duration or plays one.
-                        Verb::Cleanup => self.played[p].clear(),
+                        // Of the cards of these piles only a Warlord stays, and no play comes between the
+                        // Clean-up and `s`.
+                        Verb::Cleanup => {
+                            let stay = s.slot_of(id::WARLORD).map_or(0, |k| s.count(Loc::InPlay(*player), k));
+                            let lords = self.played[p].iter().filter(|&&c| c == id::WARLORD).count();
+                            self.played[p] = vec![id::WARLORD; lords.min(stay.into())];
+                        }
                         _ => {}
                     }
                     if matches!(verb, Verb::LeavePlay | Verb::TrashThis) {

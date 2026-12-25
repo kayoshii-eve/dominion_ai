@@ -114,6 +114,8 @@ use tokens::{cards_due, coins_due, next_hand, Lies, TokenRecord};
 use triggers::TriggerRecord;
 pub use triggers::Triggers;
 
+#[path = "selfcheck/clashes.rs"]
+mod clashes;
 #[path = "selfcheck/events.rs"]
 mod events;
 #[path = "selfcheck/looks.rs"]
@@ -122,6 +124,8 @@ mod looks;
 mod menagerie;
 #[path = "selfcheck/rest_of_turn.rs"]
 mod rest_of_turn;
+use clashes::ClashRecord;
+pub use clashes::Clashes;
 
 #[cfg(test)]
 #[path = "selfcheck/debt_b_scenes.rs"]
@@ -451,7 +455,15 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 321] = joined(&EVERY_CARD_BUT_LASTING, &LASTING);
+pub const EVERY_CARD: [&str; 323] = joined(&EVERY_CARD_BUT_CLASHES, &CLASHES);
+
+const EVERY_CARD_BUT_CLASHES: [&str; 321] = joined(&EVERY_CARD_BUT_LASTING, &LASTING);
+
+/// The Clashes, by the first card of their pile, and Skirmisher.
+const CLASHES: [&str; 2] = ["Battle Plan", "Skirmisher"];
+
+/// `LOOKS_B_POOL`, those two and the partners it lacks, two more piles to turn: pool 96.
+pub const CLASH_POOL: [&str; 113] = joined(&joined::<111>(&LOOKS_B_POOL, &CLASHES), &["Settlers", "Humble Castle"]);
 
 const EVERY_CARD_BUT_LASTING: [&str; 318] = joined(&EVERY_CARD_BUT_REST, &REST_CARDS);
 
@@ -984,6 +996,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         72 => Some(&FAVOR_POOL),
         73 => Some(&COFFERS_POOL),
         74 => Some(&REST_OF_TURN_POOL),
+        96 => Some(&CLASH_POOL),
         _ => None,
     }
 }
@@ -1089,6 +1102,7 @@ pub struct Report {
     pub landmarks: Landmarks,
     pub listeners: Listeners,
     pub lasting: Lasting,
+    pub clashes: Clashes,
     pub moved: MovedOn,
     pub moved_b: MovedB,
     pub owned: Owned,
@@ -2311,7 +2325,8 @@ impl TurnCounts {
 /// (`docs/rules/cards/menagerie.md`), and Outpost owes none. Haven is not here: it owes one card
 /// back to the hand for each card it sets aside. Amulet
 /// owes a choice (`docs/rules/cards/adventures.md`).
-const OWING: [(CardId, [i64; 5]); 23] = [
+const OWING: [(CardId, [i64; 5]); 24] = [
+    (id::WARLORD, [0, 0, 0, 2, 0]),
     (id::SWAMP_HAG, [0, 0, 3, 0, 0]),
     (id::LIGHTHOUSE, [0, 0, 1, 0, 0]),
     (id::ENCHANTRESS, [0, 0, 0, 2, 0]),
@@ -3320,6 +3335,7 @@ fn acts_by_itself(e: &Entry) -> bool {
             id::CRUMBLING_CASTLE,
             id::HAUNTED_CASTLE,
             id::SPRAWLING_CASTLE,
+            id::TERRITORY,
             id::BORDER_VILLAGE,
             id::FARMLAND,
             id::INN,
@@ -5114,6 +5130,7 @@ impl Report {
             landmarks,
             listeners,
             lasting,
+            clashes,
             moved,
             moved_b,
             owned,
@@ -5164,6 +5181,7 @@ impl Report {
         self.landmarks.absorb(&landmarks);
         self.listeners.absorb(&listeners);
         self.lasting.absorb(&lasting);
+        self.clashes.absorb(&clashes);
         self.moved.absorb(&moved);
         self.moved_b.absorb(&moved_b);
         self.owned.absorb(&owned);
@@ -5395,6 +5413,14 @@ impl fmt::Display for Report {
                 t.games, t.together, t.most
             )?;
         }
+        let t = &self.clashes;
+        if t.games > 0 {
+            writeln!(
+                f,
+                "clashes games={} turned={} shown={} barred={} cuts={} golds={}",
+                t.games, t.turned, t.shown, t.barred, t.cuts, t.golds
+            )?;
+        }
         let t = &self.lasting;
         if t.games > 0 {
             writeln!(
@@ -5550,6 +5576,14 @@ pub(crate) fn with_ways(rng: &mut Rng, piles: &[&str], cards: &[&str], ways: &[&
         && rng.below(2) == 1
     {
         piles[3] = "Underling";
+    }
+    // Refused: a card that turns any pile beside a shuffled one. The next card of the pool that is
+    // neither takes its place.
+    if let Some(i) = piles.iter().position(|&n| n == "Battle Plan") {
+        if piles.iter().any(|n| SHUFFLED.contains(n)) {
+            let free = cards.iter().find(|&n| !piles.contains(n) && !SHUFFLED.contains(n));
+            piles[i] = free.expect("a pool of more cards than a kingdom");
+        }
     }
     let piles = &piles[..];
     let k = Kingdom::from_names(piles, &[]).expect("the cards the run loop runs");
@@ -6247,6 +6281,8 @@ pub(crate) fn recount(s: &State) -> [i16; Player::COUNT] {
         let castles = castles.map(|(_, n)| i16::from(n)).sum::<i16>();
         // Duke: a point per Duchy the owner has.
         let duchies = owned.iter().filter(|&(k, _)| s.id(k) == id::DUCHY).map(|(_, n)| i16::from(n)).sum::<i16>();
+        // Territory: a point per name among the owner's Victory cards (Allies-2023 p.8).
+        let lands = owned.iter().filter(|&(k, _)| info(s.id(k)).types.has(Types::VICTORY)).count() as i16;
         // Pasture: a point per Estate the owner has.
         let estates = owned.iter().filter(|&(k, _)| s.id(k) == id::ESTATE).map(|(_, n)| i16::from(n)).sum::<i16>();
         let other = |c: CardId| match c {
@@ -6254,6 +6290,7 @@ pub(crate) fn recount(s: &State) -> [i16; Player::COUNT] {
             c if c == id::VINEYARD => (actions / 3) as i16,
             c if c == id::FAIRGROUNDS => grounds,
             c if c == id::DUKE => duchies,
+            id::TERRITORY => lands,
             id::HUMBLE_CASTLE => castles,
             id::KINGS_CASTLE => 2 * castles,
             c => value(c, owned.total()),
@@ -6330,6 +6367,7 @@ struct Game {
     triggers: Option<TriggerRecord>,
     listeners: Option<ListenerRecord>,
     lasting: Option<LastingRecord>,
+    clashes: Option<ClashRecord>,
     moved: Option<MovedRecord>,
     moved_b: Option<MovedBRecord>,
     owned: Option<OwnedRecord>,
@@ -6534,6 +6572,7 @@ impl Game {
             triggers: TriggerRecord::of(s),
             listeners: ListenerRecord::of(s),
             lasting: LastingRecord::of(s),
+            clashes: ClashRecord::of(s),
             moved: MovedRecord::of(s),
             moved_b: MovedBRecord::of(s),
             owned: OwnedRecord::of(s),
@@ -6566,6 +6605,7 @@ impl Game {
         let offered = self.names.offered(s, d, &s.legal());
         let offered = offered.or_else(|| self.columns.as_ref().and_then(|r| r.offered(d, &s.legal())));
         let offered = offered.or_else(|| EngineerRecord::offered(s, d, &s.legal()));
+        let offered = offered.or_else(|| self.clashes.as_mut().and_then(|r| r.offered(s, d, &s.legal())));
         let legal = s.legal().len();
         let named = s.named(c);
         let mut plays = BTreeMap::new();
@@ -6689,6 +6729,7 @@ impl Game {
             || self.triggers.is_some()
             || self.listeners.is_some()
             || self.lasting.is_some()
+            || self.clashes.is_some()
             || self.moved.is_some()
             || self.moved_b.is_some()
             || self.owned.is_some()
@@ -6990,6 +7031,8 @@ impl Game {
             wrong
         });
         self.failure = self.failure.take().or(lasting.map(|e| (Failure::Invariant, e)));
+        let clashes = self.clashes.as_mut().and_then(|r| r.differs(&before, s, (d, c), &log, &hits, &turns));
+        self.failure = self.failure.take().or(clashes.map(|e| (Failure::Invariant, e)));
         if let (None, Some(r)) = (&self.failure, &mut self.listeners) {
             self.failure = r.differs(&before, s, (&log, plain), &self.beside).map(|e| (Failure::Invariant, e));
         }
@@ -7206,6 +7249,9 @@ fn run_range(cfg: &Config, checks: Checks, range: Range<u64>) -> Report {
         }
         if let Some(t) = &game.lasting {
             r.lasting.absorb(&t.counts);
+        }
+        if let Some(t) = &game.clashes {
+            r.clashes.absorb(&t.counts);
         }
         if let Some(t) = &game.moved {
             r.moved.absorb(&t.counts);

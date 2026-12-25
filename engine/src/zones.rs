@@ -899,6 +899,9 @@ pub(crate) enum Move {
     Reveal(Slot),
     /// Every card in hand becomes seen by both. Public.
     RevealHand,
+    /// Every card in hand but one of this kind becomes seen by both. That one stays hidden is public;
+    /// which one, the other player knows only from the marks the hand had before.
+    RevealRest(Slot),
     /// Deck top to the open set-aside group, face up. Public.
     RevealTop,
     /// The top `n` deck positions become seen by both; they stay. Public.
@@ -1067,6 +1070,7 @@ impl Move {
             Move::DeckToDiscard | Move::Shuffle | Move::ShuffleAsideIntoDeck => Vis::Hidden,
             Move::Reveal(_)
             | Move::RevealHand
+            | Move::RevealRest(_)
             | Move::RevealTop
             | Move::RevealInPlace(_)
             | Move::TopToHand
@@ -1294,6 +1298,15 @@ impl Zones {
                 let o = &mut self.own[p.index()];
                 o.hand_seen = o.hand;
                 did(o.hand.total(), None)
+            }
+            Move::RevealRest(kept) => {
+                let o = &mut self.own[p.index()];
+                let held = o.hand.get(kept);
+                if held == 0 {
+                    return NONE;
+                }
+                o.hand_seen = o.hand.with(kept, o.hand_seen.get(kept).max(held - 1));
+                did(o.hand.total() - 1, None)
             }
             Move::RevealTop => self.from_deck(p, 0, Loc::Aside(p), l, pick),
             Move::RevealInPlace(n) => self.look(p, n, l, pick),
@@ -1872,6 +1885,26 @@ impl Zones {
     /// up: the last is on top. Those under the first lie face down (`face_down`).
     pub(crate) fn column(&self, k: Slot) -> Option<&[Slot]> {
         self.supply.columns.as_slice().iter().find(|c| c.holds(k)).map(|c| c.cards.as_slice())
+    }
+
+    /// The run on top of the pile that `k` belongs to, which a turn of the pile puts under it: the
+    /// top card and the cards of its kind right below it. `None` where a turn changes nothing: a pile
+    /// of one kind, an empty one, one whose cards left are of one kind. A pile with cards face down is
+    /// `None` too, and setup keeps the cards that turn any pile out of its game
+    /// (`Kingdom::turns_shuffled`).
+    pub(crate) fn run_on_top(&self, k: Slot) -> Option<(Slot, u8)> {
+        let column = self.supply.columns.as_slice().iter().find(|c| c.holds(k) && c.hidden == 0)?;
+        let cards = column.cards.as_slice();
+        let top = *cards.last()?;
+        let run = cards.iter().rev().take_while(|&&c| c == top).count();
+        (run < cards.len()).then_some((top, run as u8))
+    }
+
+    /// Puts `run_on_top` under the pile, and returns it.
+    pub(in crate::kernel) fn rotate(&mut self, k: Slot) -> Option<(Slot, u8)> {
+        let (top, run) = self.run_on_top(k)?;
+        self.supply.column_of(k)?.cards.as_mut_slice().rotate_right(usize::from(run));
+        Some((top, run))
     }
 
     /// Test setup, not a game move: the uppermost `k` of its column comes to the top, so that it
@@ -4438,6 +4471,7 @@ mod tests {
         Look,
         Reveal,
         RevealHand,
+        RevealRest,
         RevealTop,
         RevealInPlace,
         TopToHand,
@@ -4592,6 +4626,9 @@ mod tests {
                     None => return false,
                 },
                 "RevealHand" if self.fx.z.size(Loc::Hand(p)) > 0 => Move::RevealHand,
+                "RevealRest" if self.fx.z.size(Loc::Hand(p)) > 1 => {
+                    Move::RevealRest(self.one_of(&self.present(Loc::Hand(p))).expect("a card in hand"))
+                }
                 "RevealTop" if deck > 0 => Move::RevealTop,
                 "RevealInPlace" if deck > 0 => Move::RevealInPlace(1 + self.below(3) as u8),
                 "TopToHand" if deck > 0 => Move::TopToHand,
@@ -4825,6 +4862,7 @@ mod tests {
                 "DiscardFromDeck" => Move::DiscardFromDeck((deck + self.below(3)) as u8),
                 "TrashFromDeck" => Move::TrashFromDeck((deck + self.below(3)) as u8),
                 "Reveal" => Move::Reveal(any(self, Loc::Hand(p))?),
+                "RevealRest" => Move::RevealRest(any(self, Loc::Hand(p))?),
                 "Topdeck" => Move::Topdeck(any(self, Loc::Hand(p))?),
                 "RevealTopdeck" => Move::RevealTopdeck(any(self, Loc::Hand(p))?),
                 "SetAside" => Move::SetAside(any(self, Loc::Hand(p))?),
@@ -5106,9 +5144,8 @@ mod tests {
         fn any_move(&mut self, verb: &str, p: Player) -> Option<Move> {
             let at = self.loc();
             let card = match verb {
-                "Reveal" | "Topdeck" | "RevealTopdeck" | "SetAside" | "ToMat" | "SetAsideDown" | "ToTavern" => {
-                    self.near(Loc::Hand(p))
-                }
+                "Reveal" | "RevealRest" | "Topdeck" | "RevealTopdeck" | "SetAside" | "ToMat" | "SetAsideDown"
+                | "ToTavern" => self.near(Loc::Hand(p)),
                 "Return" | "LookWaiting" => self.near(Loc::Waiting(Group::haven(p))),
                 "AsideToDeck" => self.near(Loc::Aside(p)),
                 "DiscardToDeck" | "DiscardToDeckShown" | "DiscardToHand" => self.near(Loc::Discard(p)),
@@ -5124,6 +5161,7 @@ mod tests {
                 "Draw" => Move::Draw,
                 "Look" => Move::Look(n),
                 "Reveal" => Move::Reveal(card),
+                "RevealRest" => Move::RevealRest(card),
                 "RevealHand" => Move::RevealHand,
                 "RevealTop" => Move::RevealTop,
                 "RevealInPlace" => Move::RevealInPlace(n),
@@ -5288,7 +5326,7 @@ mod tests {
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 43] = [
+    const TWO_WORLD_VERBS: [&str; 44] = [
         "TopToWaiting",
         "SelectAside",
         "ReturnGroup",
@@ -5297,6 +5335,7 @@ mod tests {
         "Look",
         "Reveal",
         "RevealHand",
+        "RevealRest",
         "RevealTop",
         "RevealInPlace",
         "TopToHand",
@@ -5402,6 +5441,7 @@ mod tests {
                 "Draw" => Move::Draw,
                 "Look" => Move::Look(n),
                 "Reveal" => Move::Reveal(self.one_in(hand)?),
+                "RevealRest" => Move::RevealRest(self.one_in(hand)?),
                 "RevealHand" => Move::RevealHand,
                 "RevealTop" => Move::RevealTop,
                 "RevealInPlace" => Move::RevealInPlace(n),
