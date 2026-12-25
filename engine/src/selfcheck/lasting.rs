@@ -17,7 +17,21 @@ use super::{is_landscape, reckless_pile};
 
 /// Attacks whose every play that follows its instructions reaches the other player, unless a Moat
 /// or a Lighthouse keeps it off.
-const REACHES: [CardId; 6] = [id::WITCH, id::MILITIA, id::BUREAUCRAT, id::SEA_WITCH, id::SWAMP_HAG, id::ENCHANTRESS];
+const REACHES: [CardId; 10] = [
+    id::WITCH,
+    id::MILITIA,
+    id::BUREAUCRAT,
+    id::SEA_WITCH,
+    id::SWAMP_HAG,
+    id::ENCHANTRESS,
+    id::SAMURAI,
+    id::HAUNTED_WOODS,
+    id::CORSAIR,
+    id::FRIGATE,
+];
+
+/// The cards after whose play its player is one no Attack of the other affects.
+const SHIELDS: [CardId; 2] = [id::LIGHTHOUSE, id::GUARDIAN];
 
 /// Games with one of the cards, and what they did. Printed only when a game had one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -90,7 +104,7 @@ pub(super) struct LastingRecord {
 impl LastingRecord {
     /// The record at the start of a game with one of the cards; `None` in a game without.
     pub(super) fn of(s: &State) -> Option<LastingRecord> {
-        [id::SWAMP_HAG, id::LIGHTHOUSE, id::ENCHANTRESS]
+        [id::SWAMP_HAG, id::LIGHTHOUSE, id::ENCHANTRESS, id::GUARDIAN]
             .iter()
             .any(|&c| s.slot_of(c).is_some())
             .then(|| LastingRecord { counts: Lasting { games: 1, ..Default::default() }, ..Default::default() })
@@ -147,13 +161,15 @@ impl LastingRecord {
         }
         if let Some((_, n)) = self.lost.as_mut().filter(|l| l.0 == card && how == Play::Again && l.1 > 0) {
             *n -= 1;
-            if [id::SWAMP_HAG, id::LIGHTHOUSE, id::ENCHANTRESS].contains(&card) {
+            let lasting =
+                [id::SWAMP_HAG, id::LIGHTHOUSE, id::GUARDIAN, id::ENCHANTRESS, id::HAUNTED_WOODS, id::CORSAIR, id::FRIGATE];
+            if lasting.contains(&card) {
                 return;
             }
         }
         self.latest = Some((p, self.holds, self.due.len()));
         let times = 1 + u8::from(reckless_pile(s) == Some(card));
-        if card == id::LIGHTHOUSE {
+        if SHIELDS.contains(&card) {
             self.holds.shields[p.index()] = true;
         }
         if !REACHES.contains(&card) {

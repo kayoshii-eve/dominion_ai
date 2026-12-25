@@ -39,6 +39,9 @@ mod landmarks;
 #[path = "selfcheck/lasting.rs"]
 mod lasting;
 #[cfg(test)]
+#[path = "selfcheck/lasting_b.rs"]
+mod lasting_b;
+#[cfg(test)]
 #[path = "selfcheck/lasting_scenes.rs"]
 mod lasting_scenes;
 #[path = "selfcheck/listeners.rs"]
@@ -425,7 +428,8 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 295] = joined(&joined::<292>(&EVERY_CARD_BUT_MOVED_B, &MOVED_B), &LASTING);
+pub const EVERY_CARD: [&str; 305] =
+    joined(&joined::<295>(&joined::<292>(&EVERY_CARD_BUT_MOVED_B, &MOVED_B), &LASTING), &LASTING_B);
 
 const EVERY_CARD_BUT_MOVED_B: [&str; 286] = joined(
     &joined::<279>(
@@ -443,6 +447,23 @@ const EVERY_CARD_BUT_MOVED_B: [&str; 286] = joined(
 
 /// The cards whose effect lasts through the other player's turn, until their player's next one.
 const LASTING: [&str; 3] = ["Swamp Hag", "Lighthouse", "Enchantress"];
+
+/// The other cards whose effect outlives the turn.
+const LASTING_B: [&str; 10] = [
+    "Hireling",
+    "Samurai",
+    "Abundance",
+    "Secluded Shrine",
+    "Monkey",
+    "Guardian",
+    "Haunted Woods",
+    "Corsair",
+    "Frigate",
+    "Road Network",
+];
+
+/// `INTRIGUE_POOL`, those cards and what meets them there: pool 81.
+pub const LASTING_B_POOL: [&str; 89] = joined(&joined::<87>(&INTRIGUE_POOL, &LASTING_B), &["Swamp Hag", "Lighthouse"]);
 
 /// `DEBT_POOL` and those cards: pool 70.
 pub const LASTING_POOL: [&str; 105] = joined(&DEBT_POOL, &LASTING);
@@ -888,6 +909,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         68 => Some(&LOOKS_B_POOL),
         69 => Some(&MOVED_AGAIN_POOL),
         70 => Some(&LASTING_POOL),
+        81 => Some(&LASTING_B_POOL),
         _ => None,
     }
 }

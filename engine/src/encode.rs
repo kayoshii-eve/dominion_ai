@@ -562,7 +562,7 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 20] = [
+const NO_FIELD: [(CardId, &str); 30] = [
     (id::ISLAND, "encoding version 7 has no field for the Island mats"),
     (id::HAVEN, "encoding version 7 has no field for cards that wait set aside"),
     (id::ARCHIVE, "encoding version 7 has no field for cards that wait set aside"),
@@ -576,6 +576,16 @@ const NO_FIELD: [(CardId, &str); 20] = [
     (id::ENCHANTRESS, "encoding version 7 has no field for the effects that last until a player's next turn"),
     (id::HAGGLER, "encoding version 7 has no field for the effects that act on each gain of the turn"),
     (id::LIGHTHOUSE, "encoding version 7 has no field for the effects that last until a player's next turn"),
+    (id::MONKEY, "encoding version 7 has no field for the effects that last until a player's next turn"),
+    (id::GUARDIAN, "encoding version 7 has no field for the effects that last until a player's next turn"),
+    (id::HAUNTED_WOODS, "encoding version 7 has no field for the effects that last until a player's next turn"),
+    (id::CORSAIR, "encoding version 7 has no field for the effects that last until a player's next turn"),
+    (id::FRIGATE, "encoding version 7 has no field for the effects that last until a player's next turn"),
+    (id::HIRELING, "encoding version 7 has no field for the effects that last for the rest of the game or until an event"),
+    (id::SAMURAI, "encoding version 7 has no field for the effects that last for the rest of the game or until an event"),
+    (id::ABUNDANCE, "encoding version 7 has no field for the effects that last for the rest of the game or until an event"),
+    (id::SECLUDED_SHRINE, "encoding version 7 has no field for the effects that last for the rest of the game or until an event"),
+    (id::ROAD_NETWORK, "encoding version 7 has no field for the effects that last for the rest of the game or until an event"),
     (id::SWAMP_HAG, "encoding version 7 has no field for the effects that last until a player's next turn"),
     (id::HOARD, "encoding version 7 has no field for the effects that act on each gain of the turn"),
     (id::WATCHTOWER, "encoding version 7 has no field for the card a window is about or whether it still lies there"),

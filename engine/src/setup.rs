@@ -207,7 +207,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 348] = [
+const RUNS: [Runs; 358] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -261,6 +261,22 @@ const RUNS: [Runs; 348] = [
     row(id::SWAMP_HAG, 1, 1, 0).on_gain(2).starts(2).pins(1),
     // As Band of Misfits: the ask, whose answer is the play in place, a level of its own.
     row(id::OVERLORD, 1, 1, 0).pins(1).in_place(),
+    // In play for good: the draw, or the coin, of each turn's start.
+    row(id::HIRELING, 0, 0, 0).starts(1).pins(1),
+    row(id::SAMURAI, 1, 1, 0).starts(1).pins(1),
+    row(id::ABUNDANCE, 0, 0, 0).on_gain(2).pins(1),
+    // Over the gain window: the ask, the trash step, the trash window; what is trashed there can gain.
+    row(id::SECLUDED_SHRINE, 1, 3, 0).on_gain(3).trashes(2).chains().pins(1),
+    // Its window of its own after the gainer's is counted by `gain_bound` for every level.
+    row(id::MONKEY, 0, 0, 0).on_gain(1).starts(1).pins(1),
+    row(id::GUARDIAN, 0, 0, 0).starts(1).pins(1).holds(),
+    // Over the gain window: the ask and the card it puts on the deck.
+    row(id::HAUNTED_WOODS, 1, 1, 0).on_gain(3).starts(1).pins(1),
+    // Over the window of a Silver's play, a Treasure's: the window, its marks, the trash.
+    row(id::CORSAIR, 2, 4, 1).trashes(1).starts(1).pins(1),
+    // Over the window of a resolved play: the window, its marks, the pick.
+    row(id::FRIGATE, 2, 3, 0).pins(1),
+    row(id::ROAD_NETWORK, 0, 0, 0).on_gain(1),
     row(id::POACHER, 4, 1, 0),
     // The extra turn of the other player.
     row(id::POSSESSION, 1, 0, 0),
@@ -1061,6 +1077,9 @@ fn bought_bound_of(r: &Runs, trash: usize, gain: usize) -> usize {
 /// `SetPhase` below the window, and the window again (`turn::start_turn`, `Window::resume`).
 const START: usize = 3;
 
+/// The cards that hear the other player's gains in a window of their own (`Plan::watch_others`).
+const WATCHERS: [CardId; 2] = [id::MONKEY, id::ROAD_NETWORK];
+
 /// Whether the card registers a listener that acts each time (`Plan::each_time`).
 fn acts_each_time(c: CardId) -> bool {
     Impl::of(c).is_some_and(|i| i.each_frames() > 0)
@@ -1569,7 +1588,11 @@ impl Kingdom {
                 levels * (frames(r) + marks * over_trash)
             })
             .sum();
-        each + chained + chain_sewers + leaf
+        // A card that watches the other player's gains has a second window under the gainer's,
+        // with its marks, at every level.
+        let watched = self.registering().iter().any(|c| WATCHERS.contains(c));
+        let levels = 1 + rows().filter(|r| r.chains).map(|r| kingdom_pile_size(r.card) as usize).sum::<usize>();
+        each + chained + chain_sewers + leaf + if watched { 2 * levels } else { 0 }
     }
 
     /// The frames that firing triggers adds where `r` trashes: the windows of the cards trashed at
@@ -2049,6 +2072,9 @@ impl Kingdom {
             let gives = |c: CardId| from.iter().any(|&(f, by)| info(r.card).types.has(f) && info(c).types.has(by));
             self.follows_twice().any(|c| c == r.card || gives(c))
         };
+        // The marks of what acts at the start of every turn, below the start-of-turn window.
+        let every = self.registering().iter().any(|c| [id::HIRELING, id::SAMURAI].contains(c));
+        let starts = starts + usize::from(every);
         let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), gain, twice(r)));
         let events = self.landscapes.as_slice().iter().filter_map(|&c| find(table, c));
         let bought = events.filter(|r| r.plan > 0).map(|r| bought_bound_of(r, trash(r), gain));
@@ -2066,7 +2092,11 @@ impl Kingdom {
             Some(_) => card_players(piles, table, &plays) + 1,
         };
         let chain = deepest + levels + self.heir_levels(&plays) + self.again_levels(table, &plays);
-        let chain = chain + self.under_levels(table) + self.moved_bound(table);
+        // A window of a play keeps its marks below what acts in it, at every level of plays.
+        let kinds = self.registering();
+        let played = kinds.iter().any(|c| [id::CORSAIR, id::FRIGATE].contains(c));
+        let marks = if played { 1 + levels + self.heir_levels(&plays) + self.again_levels(table, &plays) } else { 0 };
+        let chain = chain + marks + self.under_levels(table) + self.moved_bound(table);
         chain.max(self.sea_trade_bound(table))
     }
 
@@ -2427,7 +2457,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 295, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 305, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]

@@ -38,7 +38,7 @@ use crate::cards::CardFrame;
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Artifact, Boon, CardId, Held, Player, Slot, StateCard, Types};
-use crate::state::{GroupEffect, Policy, State};
+use crate::state::{GroupEffect, Life, Policy, State};
 use crate::turn::{Act, Counter, Drawing, EngineFrame, Flag, GainTo, MayAct, Source, Step, TakeTo, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
 
@@ -1177,8 +1177,8 @@ impl<'a, C> Plan<'a, C> {
     /// of the player it happens to, `Fired::subject`, who picks its order among their own;
     /// `Fired::player` is `me`'s owner. `me.host` stays in play until then. List `t` as `each`. For
     /// `Gain` and `Trash` the row in `RUNS` needs `on_gain` or `on_trash`, as for `each_time`. A
-    /// window of a play (`Played`, `ActionResolved`: Corsair, Frigate) would keep marks below it,
-    /// which `Kingdom::stack_bound` does not count: the first card that needs one adds them.
+    /// window of a play (`Played`, `ActionResolved`: Corsair, Frigate) keeps marks below it, which
+    /// `Kingdom::stack_bound` counts, a level of plays each.
     pub(crate) fn each_time_for_others<L>(&mut self, me: Me, when: When, t: L)
     where
         L: Later<C> + EachTime + Into<CardFrame>,
@@ -1192,13 +1192,24 @@ impl<'a, C> Plan<'a, C> {
     /// the gainer's when the turn is the gainer's (W2), and `me`'s owner is asked what it asks.
     /// The frames that wait below that window are the turn player's: one of them that names a card
     /// `me`'s owner may not know must settle before the gain. `me.host` stays in play until then.
-    /// List `t` as `each`.
-    #[expect(dead_code, reason = "Monkey's unit; `gain_bound` then counts the second window and its marks")]
+    /// A play whose lasting part is lost (`Hook::lasts`) is heard until the end of the turn, in
+    /// which the other player can still gain. List `t` as `each`.
     pub(crate) fn watch_others<L>(&mut self, me: Me, t: L)
     where
         L: Later<C> + EachTime + Into<CardFrame>,
     {
-        self.steps.defer(me.owner, Some(me.host), When::Gain, Policy::WATCH_OTHERS, Some(t.into()));
+        let life = if self.steps.lasts() { Policy::WATCH_OTHERS.life } else { Life::ThisTurn };
+        let policy = Policy { life, ..Policy::WATCH_OTHERS };
+        self.steps.defer(me.owner, Some(me.host), When::Gain, policy, Some(t.into()));
+    }
+
+    /// `watch_others` for the rest of the game, with no card kept in play (Road Network).
+    pub(crate) fn watch_others_for_good<L>(&mut self, owner: Player, t: L)
+    where
+        L: Later<C> + EachTime + Into<CardFrame>,
+    {
+        let policy = Policy { life: Life::Game, ..Policy::WATCH_OTHERS };
+        self.steps.defer(owner, None, When::Gain, policy, Some(t.into()));
     }
 
     /// Until `me`'s owner's next turn starts, no Attack another player plays affects them, as if
@@ -1222,14 +1233,12 @@ impl<'a, C> Plan<'a, C> {
     /// Run `t` for `me`'s owner at the next `when` of theirs that `t.wants`, in this turn or any
     /// later one; `me.host` stays in play until then (Secluded Shrine, Abundance). Two copies
     /// both answer the one event.
-    #[expect(dead_code, reason = "for the card units that wait for it (Secluded Shrine, Abundance)")]
     pub(crate) fn next_time<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, when: When, t: L) {
         self.steps.defer(me.owner, Some(me.host), when, Policy::NEXT_TIME, Some(t.into()));
     }
 
     /// Run `t` at the start of each later turn of `me`'s owner, for the rest of the game; `me.host`
     /// stays in play (Hireling, Samurai). List `t` as `each`.
-    #[expect(dead_code, reason = "Hireling's and Samurai's units; `setup::START` then counts the window's marks")]
     pub(crate) fn each_turn<L>(&mut self, me: Me, t: L)
     where
         L: Later<C> + EachTime + Into<CardFrame>,
@@ -1358,7 +1367,7 @@ pub(crate) fn pick_answer<C, P: Selects<C>>(
 
 /// Whether `Kingdom::stack_bound` counts the marks a window at `when` keeps below it.
 fn marks_counted(when: When) -> bool {
-    matches!(when, When::Gain | When::Trash | When::Discard)
+    matches!(when, When::Gain | When::Trash | When::Discard | When::Played | When::ActionResolved)
 }
 
 /// A pause struct listed as `each`: setup counts it against `state::EACH_TIME_CAP`.
