@@ -3446,6 +3446,12 @@ expect growth_s_bound_forgets_the_supply "test result: FAILED" \
 expect growth_s_bound_counts_a_hex_too_few "test result: FAILED" \
   "edit src/setup.rs 's/const LEADING_HEXES: usize = 4;/const LEADING_HEXES: usize = 3;/'" \
   "the_hexes_that_lead_to_a_gain"
+expect prophecy_record_keeps_growth_due_with_nothing_left "test result: FAILED" \
+  "edit src/selfcheck/prophecy.rs 's/\*surely &= supply_has\(/*surely \&= true || supply_has(/'" \
+  "a_listener_that_takes_the_last_cheaper_card_leaves_growth_nothing"
+expect prophecy_record_lets_growth_bring_nothing "test result: FAILED" \
+  "edit src/selfcheck/prophecy.rs 's/\*surely &= supply_has\(/*surely \&= false \&\& supply_has(/'" \
+  "a_listener_that_takes_the_last_cheaper_card_leaves_growth_nothing"
 expect prophecy_record_gives_the_emperor_s_card_to_anyone "test result: FAILED" \
   "edit src/selfcheck/prophecy.rs 's/if a\.d\.subject != p \|\| /if a.d.subject != p \&\& false \&\& /'" \
   "the_record_reports_the_last_sun_s_card_given_to_the_other_player"

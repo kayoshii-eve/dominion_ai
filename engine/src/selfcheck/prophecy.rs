@@ -265,6 +265,10 @@ impl ProphecyRecord {
                 }
             }
         }
+        // What another effect of the same window gained first can be the last cheaper card.
+        for (t, surely) in self.owing.iter_mut().flatten() {
+            *surely &= supply_has(s, |k| costs_less(s, s.id(k), *t)).0;
+        }
         for (p, card) in given {
             if let Some(wrong) = self.grow(before, s, p, card) {
                 return Some(wrong);
@@ -645,6 +649,32 @@ mod tests {
             })],
         );
     }
+    /// Haggler, chosen before Growth in the window of one Silver, takes the last cheaper card: Growth has
+    /// none to bring. With more Coppers in the pile it is due, and the record misses its card.
+    #[test]
+    fn a_listener_that_takes_the_last_cheaper_card_leaves_growth_nothing() {
+        // Growth's Copper and its answer, when there is one, are kept from the record.
+        let kept_back: Spoil = |_, log, answers| {
+            let had = answers.len();
+            answers.retain(|a| a.d.kind.asker != Asker::Card(id::GROWTH));
+            if answers.len() < had {
+                let last = log.iter().rposition(|e| gain_of(e) == Some((P0, id::COPPER)));
+                log.remove(last.expect("Growth's Copper"));
+            }
+        };
+        for (left, why) in [(1, ""), (4, "Growth brought no card for a Silver")] {
+            let mut g = game("Growth", &["Haggler"], &[], 1, &[id::HAGGLER]);
+            g.run_steps(&[crate::turn::Step::TakeSun { player: P0 }]);
+            g.play(id::HAGGLER);
+            g.until(P0, Phase::Buy);
+            g.add_coins(3);
+            for (c, keep) in [(id::CURSE, 0), (id::ESTATE, 0), (id::COPPER, left)] {
+                g.drain(c, g.count(Loc::Supply, c) - keep);
+            }
+            assert_eq!(says(g, &[id::SILVER, id::HAGGLER].map(card), kept_back), why, "{left} Coppers");
+        }
+    }
+
     /// The card of the last Sun is the taker's: the record names a gain that the other player made.
     #[test]
     fn the_record_reports_the_last_sun_s_card_given_to_the_other_player() {
