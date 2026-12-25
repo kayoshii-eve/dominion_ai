@@ -466,10 +466,11 @@ pub const EVERY_CARD: [&str; 330] = joined(&joined::<326>(&EVERY_CARD_BUT_OMENS,
 const CHANGING: [&str; 4] = ["Quarry", "Peddler", "Charlatan", "Grand Market"];
 
 /// `OMEN_POOL`, those four, and beside them cards that read a cost or ask for a Treasure or an
-/// Action, one that plays a Treasure in the Action phase, and one more that lowers the costs: pool 90.
-pub const PRICE_POOL: [&str; 126] = joined(&joined::<111>(&OMEN_POOL, &CHANGING), &BY_PRICE);
+/// Action, some that play a Treasure in the Action phase or twice, one more that lowers the costs, and
+/// Enchantress, which keeps a play from lowering them: pool 90.
+pub const PRICE_POOL: [&str; 133] = joined(&joined::<111>(&OMEN_POOL, &CHANGING), &BY_PRICE);
 
-const BY_PRICE: [&str; 15] = [
+const BY_PRICE: [&str; 22] = [
     "Anvil",
     "Bank",
     "Barbarian",
@@ -485,6 +486,13 @@ const BY_PRICE: [&str; 15] = [
     "King's Court",
     "Magnate",
     "Rabble",
+    "Butcher",
+    "Credit",
+    "Enchantress",
+    "Galleria",
+    "Plaza",
+    "Sculptor",
+    "Tiara",
 ];
 
 const EVERY_CARD_BUT_OMENS: [&str; 321] = joined(&EVERY_CARD_BUT_LASTING, &LASTING);
@@ -12028,7 +12036,11 @@ mod tests {
     }
 
     /// `choices_under_the_records`, until turn `end` starts: also the game as it then stands.
-    fn records_until(mut g: kit::Game, script: &[Choice], end: u16) -> (Option<String>, kit::Game, kit::Game) {
+    pub(super) fn records_until(
+        mut g: kit::Game,
+        script: &[Choice],
+        end: u16,
+    ) -> (Option<String>, kit::Game, kit::Game) {
         use kit::*;
         g.action_phase();
         let mut game = records_of(&g);

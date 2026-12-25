@@ -256,6 +256,46 @@ mod tests {
         assert_eq!(g.coins(), 8);
     }
 
+    /// Credit reads the cost in the Buy phase: a Peddler with two Actions in play brings four Debt, and
+    /// after a Tiara played a Quarry twice none.
+    #[test]
+    fn credit_owes_what_the_card_costs_in_the_buy_phase() {
+        let [village, tiara, quarry, credit, peddler] =
+            [id::VILLAGE, id::TIARA, id::QUARRY, id::CREDIT, id::PEDDLER].map(card);
+        for (hand, script, debt) in [
+            (vec![id::VILLAGE; 2], vec![village, village, STOP, credit, peddler], 4),
+            (
+                vec![id::VILLAGE, id::VILLAGE, id::TIARA, id::QUARRY],
+                vec![village, village, tiara, quarry, STOP, credit, peddler],
+                0,
+            ),
+        ] {
+            let mut g = ready(Game::traits(&["Peddler", "Village", "Quarry", "Tiara"], &["Credit"], &[]), &hand, &[]);
+            g.add_coins(2);
+            let named: Vec<Choice> = script.iter().copied().filter(|&c| c != STOP).collect();
+            scene(g, &named);
+            g.set_buys(2);
+            script.iter().for_each(|&c| g.step(c));
+            assert_eq!((g.debt(P0), g.count(Loc::Discard(P0), id::PEDDLER)), (debt, 1), "{hand:?}");
+        }
+    }
+
+    /// The first Action of the turn under an Enchantress follows none of its instructions: a Highway
+    /// lowers nothing, the next one does, and a Quarry, no Action, always does.
+    #[test]
+    fn a_highway_an_enchantress_replaces_lowers_nothing() {
+        let piles = ["Enchantress", "Highway", "Quarry", "King's Court"];
+        let mut g = Game::with(&piles, Rules { auto_single: false }, 17);
+        g.arrange(P0, &[id::ENCHANTRESS], &COPPERS, &[], &[]);
+        g.arrange(P1, &[id::HIGHWAY, id::HIGHWAY, id::QUARRY, id::GOLD], &COPPERS, &[], &[]);
+        let [enchantress, highway, quarry] = [id::ENCHANTRESS, id::HIGHWAY, id::QUARRY].map(card);
+        let script = [enchantress, highway, enchantress, highway, quarry, card(id::GOLD), card(id::KINGS_COURT)];
+        // Seven less one and two: the four coins buy it.
+        assert_eq!(held(&scene(g, &script), Loc::Discard(P1), id::KINGS_COURT), 0, "as turn 2 starts");
+        let (_, _, then) = super::super::tests::records_until(g, &script, 3);
+        assert_eq!(held(&then.s, Loc::Discard(P1), id::KINGS_COURT), 1);
+    }
+
     /// Curses under the records of what counts, trashes and plays Treasures.
     #[test]
     fn curses_are_treasures_to_every_record() {
@@ -268,6 +308,9 @@ mod tests {
             (id::KINGS_CACHE, vec![card(id::KINGS_CACHE), curse, all]),
             (id::PENDANT, vec![curse, card(id::PENDANT)]),
             (id::ANVIL, vec![card(id::ANVIL), curse, card(id::SILVER)]),
+            (id::TIARA, vec![card(id::TIARA), curse, curse]),
+            (id::PLAZA, vec![card(id::PLAZA), curse]),
+            (id::SCULPTOR, vec![card(id::SCULPTOR), curse]),
             (id::CHARLATAN, vec![card(id::CHARLATAN), all]),
         ] {
             let piles: &[&str] = if by == id::CHARLATAN { &["Charlatan"] } else { &["Charlatan", by.name()] };

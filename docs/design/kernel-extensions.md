@@ -135,7 +135,7 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 - 買えるかの判定は `Behavior::MAY_BUY`（Grand Market）で、`BuyAnswer::each` が、払える札だけに聞く。獲得は妨げない。
 - 観測は計算の元だけを持つ。行に種類ごとの今の値段と種別の欄がないので、`check_setup` は Quarry、Peddler、Charlatan を Highway と同じ理由で拒む。Grand Market は合法手が条件を表すので受け付ける。
 - 自己検査の独立の記録は `selfcheck/prices.rs`（`PriceRecord`）である。決定のたびに、全部の種類の値段と種別を、公開のログの使用（Quarry、Highway、Bridge、Inventor）、積みの底で待つフェイズ、場の Action、Cheap、`types_in_game`、Inheritance から計算し、`cost_of` と `types_of` に比べる。まだ指示に従っていない使用は引く。購入の決定では、買える札の並びも比べる。値段か種別を変える札を足す単位は、ここに項を足す。
-- 自己検査のプール 90（`PRICE_POOL`）: プール 79 の札、この4枚、値段か種別を読む札 15 枚。
+- 自己検査のプール 90（`PRICE_POOL`）: プール 79 の札、この4枚、値段か種別を読むか、値引きに関わる札 22 枚。
 - 準備の上限: `Kingdom::treasures` は Charlatan の対局で Curse を数える。Crypt が脇に置ける札が 10 枚増える。
 - 次にこの読みを使う札に足りないもの:
 
