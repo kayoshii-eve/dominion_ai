@@ -1677,9 +1677,11 @@ impl Kingdom {
 
     /// The most cards that follow a card gained which `starts` takes, each for the one before it: a
     /// Treasure brings a cheaper card by Growth, a Border Village by itself. `starts` is given the cost of
-    /// the card too, and the costs are those with the Trait and any number of Highways: these make no
-    /// card dearer than another, but at 0 coins a card can cost less than one with Debt or a Potion that
-    /// it was not comparable to.
+    /// the card too, and the costs are those with the Trait and any number of Highways and Quarries.
+    /// Highways make no card dearer than another, but at 0 coins a card can cost less than one with Debt or
+    /// a Potion that it was not comparable to. Quarries lower the Actions alone, so a Border Village comes
+    /// to cost less than a Treasure as dear as it, and is one more link between that and a cheaper one. A
+    /// Peddler brings nothing, and where it ends a chain a Copper does.
     fn links_from(&self, starts: impl Fn(CardId, &dyn Fn(CardId) -> Cost) -> bool) -> usize {
         let printed = |c: CardId| {
             let cost = info(c).cost.unwrap_or_default();
@@ -1688,9 +1690,13 @@ impl Kingdom {
         };
         let kinds = self.pile_kinds();
         let mixed = kinds.iter().map(|&c| printed(c)).any(|c| c.potion || c.debt > 0);
-        let highways = if mixed { kinds.iter().map(|&c| printed(c).coins).max().unwrap_or(0) } else { 0 };
-        let longest = |n: u8| {
-            let cost = |c: CardId| Cost { coins: printed(c).coins.saturating_sub(n), ..printed(c) };
+        let dearest = kinds.iter().map(|&c| printed(c).coins).max().unwrap_or(0);
+        let highways = if mixed { dearest } else { 0 };
+        let quarries = if self.has(id::QUARRY) { dearest.div_ceil(2) } else { 0 };
+        let longest = |(n, q): (u8, u8)| {
+            let action = |c: CardId| info(c).types.has(Types::ACTION);
+            let off = |c: CardId| n + if action(c) { 2 * q } else { 0 };
+            let cost = |c: CardId| Cost { coins: printed(c).coins.saturating_sub(off(c)), ..printed(c) };
             let mut by_cost: Vec<CardId> = kinds.clone();
             by_cost.sort_by_key(|&c| cost(c).coins as u16 + cost(c).debt as u16 + u16::from(cost(c).potion));
             let mut links: Vec<(CardId, usize)> = Vec::with_capacity(by_cost.len());
@@ -1700,7 +1706,7 @@ impl Kingdom {
             }
             links.iter().filter(|&&(c, _)| starts(c, &cost)).map(|&(_, n)| n).max().unwrap_or(0)
         };
-        (0..=highways).map(longest).max().unwrap_or(0)
+        (0..=highways).flat_map(|n| (0..=quarries).map(move |q| (n, q))).map(longest).max().unwrap_or(0)
     }
 
     /// The frames of the chains of Growth (`gain_bound`) that start inside another, 0 without Growth.
@@ -3811,13 +3817,14 @@ mod tests {
         let chapel = k(&["Chapel", "Collection", "Village"]);
         assert_eq!(trash(&chapel, &RUNS), 0);
         assert_eq!(trash(&chapel, &table), 3 * 2 + 2 + 2, "four windows, the first in the row of Chapel");
-        // Setup refuses none of 20,000 kingdoms of pools 58, 63, 64, 72 and 79, nor of all the cards it accepts.
+        // Setup refuses none of 20,000 kingdoms of pools 58, 63, 64, 72, 79 and 90, nor of all the cards it accepts.
         let pools = [
             (58, &crate::selfcheck::LISTENER_POOL[..]),
             (63, &crate::selfcheck::VILLAGE_POOL),
             (64, &crate::selfcheck::MOVED_POOL),
             (72, &crate::selfcheck::FAVOR_POOL),
             (79, &crate::selfcheck::OMEN_POOL),
+            (90, &crate::selfcheck::PRICE_POOL),
             (0, &crate::selfcheck::EVERY_CARD),
         ];
         for (n, pool) in pools {
@@ -3832,6 +3839,46 @@ mod tests {
             assert!(heard > 100, "pool {n}: {heard}");
             println!("20,000 kingdoms of pool {n}, {heard} with a listener: none refused; worst (stack, pending, each time) {worst:?}");
         }
+    }
+
+    /// With Growth a Gold brings a Silver and that a Copper, and a Border Village as dear as the Gold is
+    /// no link between them. With a Quarry the Quarry itself is one, and after two of them the Border
+    /// Village costs less than a Silver and is another. The game does what the bound counts.
+    #[test]
+    fn a_quarry_makes_a_border_village_one_more_link_of_growth_s_chain() {
+        use crate::selfcheck::kit::*;
+        const CHAIN: [CardId; 5] = [id::GOLD, id::QUARRY, id::SILVER, id::BORDER_VILLAGE, id::COPPER];
+        let k = |by: &str| Kingdom::from_names(&["Poet", "Border Village", by], &["Growth"]).expect("a kingdom");
+        let from_gold = |k: &Kingdom| k.links_from(|c, _| c == id::GOLD);
+        assert_eq!([k("Village"), k("Quarry")].map(|k| from_gold(&k)), [2, 4]);
+
+        let mut g = Game::of(k("Quarry"), Rules::default(), 17);
+        g.set_sun(1);
+        g.arrange(P0, &[id::POET, id::QUARRY, id::QUARRY], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::POET);
+        assert_eq!(g.sun(), 0);
+        g.add_coins(4);
+        g.set_buys(2);
+        g.until(P0, Phase::Treasure);
+        g.step(card(id::QUARRY));
+        g.step(card(id::QUARRY));
+        g.until(P0, Phase::Buy);
+        for c in CHAIN {
+            g.step(card(c));
+        }
+        let gained = CHAIN.map(|c| g.count(Loc::Discard(P0), c));
+        assert_eq!(gained, [1; 5]);
+    }
+
+    /// A Crypt can set aside as many Treasures as the game has, and with a Charlatan the ten Curses
+    /// are Treasures too: the bound on cards that wait counts them.
+    #[test]
+    fn a_charlatan_s_curses_are_among_the_treasures_a_crypt_sets_aside() {
+        let k = |by: &str| Kingdom::from_names(&["Crypt", by], &[]).expect("runs");
+        let (with, without) = (k("Charlatan"), k("Village"));
+        assert_eq!(with.treasures(), without.treasures() + 10);
+        assert_eq!(with.waiting_bound(), without.waiting_bound() + 10);
     }
 
     /// Each kind whose trigger stays has a bit of its own in a window's used set, whatever other
