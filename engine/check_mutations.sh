@@ -3716,6 +3716,9 @@ expect soothsayer_record_counts_a_draw_before_the_curse "test result: FAILED" \
 expect owed_record_lets_a_replaced_play_owe "test result: FAILED" \
   "edit src/selfcheck.rs 's/ && !lost && other != Some\(i\) \{/ \&\& !lost \&\& other != Some(usize::MAX) {/'" \
   "a_replaced_play_owes_nothing_and_takes_nothing_back"
+expect event_record_waits_for_a_card_growth_took "test result: FAILED" \
+  "edit src/selfcheck/events.rs 's/Some\(c\) != next && gone\(c\)/Some(c) != next \&\& gone(c) \&\& false/'" \
+  "what_comes_beside_a_counted_card_is_in_no_count_of_that_card"
 expect obscheck_credits_the_omen_s_reveal_to_the_last_asker "test result: FAILED" \
   "edit src/obscheck.rs 's/\{ of_omen\.or\(by\) \}/{ _ = of_omen; by }/'" \
   "the_reveal_after_the_last_sun_s_card_is_the_omen_s"

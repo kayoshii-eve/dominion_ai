@@ -177,7 +177,17 @@ impl EventRecord {
             s.stack.as_slice().iter().filter(gain).count()
         };
         if let Some(mut due) = self.due.take() {
+            // Growth's cards are not in this log: one of them can be the last of a pile the text names
+            // later.
+            let gone = |c: CardId| s.slot_of(c).is_some_and(|k| s.in_supply(k) && s.count(Loc::Supply, k) == 0);
+            let skip = |due: &mut Due, next: Option<CardId>| {
+                let rest = due.want[usize::from(due.made)..usize::from(due.len)].iter();
+                due.made += rest.take_while(|&&c| Some(c) != next && gone(c)).count() as u8;
+            };
             for &(p, c) in &gained {
+                if p == due.gainer {
+                    skip(&mut due, Some(c));
+                }
                 if p == due.gainer && due.made < due.len && c == due.want[usize::from(due.made)] {
                     due.made += 1;
                 } else {
@@ -187,6 +197,7 @@ impl EventRecord {
             if waiting() > 0 && s.turn.number == before.turn.number {
                 self.due = Some(due);
             } else {
+                skip(&mut due, None);
                 if due.made != due.len {
                     wrong = Some(format!("{:?} made {} gains, {} by its text", due.event, due.made, due.len));
                 }
