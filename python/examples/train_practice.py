@@ -45,6 +45,7 @@ def main() -> None:
     p.add_argument("--hours", type=float, default=4.0)
     p.add_argument("--eval-every", type=int, default=2_000_000)
     p.add_argument("--trash-rule", type=float, nargs=2, help="Settings.ruled, for the beginning of a run")
+    p.add_argument("--seed", type=int, default=1)
     p.add_argument("--pause", default="")
     p.add_argument("--battery", type=Path)
     a = p.parse_args()
@@ -57,7 +58,7 @@ def main() -> None:
         return
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
-    torch.manual_seed(1)
+    torch.manual_seed(a.seed)
     settings = Settings(ruled=tuple(a.trash_rule) if a.trash_rule else None)
     net = Net(NetConfig(a.width, a.layers, facts=True)).to(device)
     learner, state = Learner(net, settings), {"update": 0, "decisions": 0, "games": 0, "begun": time.time(), "resumed": 0, "at": 0}
@@ -71,9 +72,10 @@ def main() -> None:
     def say(text: str) -> None:
         (out / "status.txt").write_text(f"{time.strftime('%m-%d %H:%M')} {text}\n")
 
+    more = [a.seed] if a.seed > 1 else []
     wait, progress = Pause(a.pause, a.battery, say), [float(state["decisions"])]
-    rng = np.random.default_rng([5, state["resumed"]])
-    collector = Collector(Games(source(rng, progress), settings.rows), net, settings, np.random.default_rng([6, state["resumed"]]))
+    rng = np.random.default_rng([5, state["resumed"], *more])
+    collector = Collector(Games(source(rng, progress), settings.rows), net, settings, np.random.default_rng([6, state["resumed"], *more]))
     whole, practice, averaged = collections.deque(maxlen=200), collections.deque(maxlen=200), copy.deepcopy(net)
 
     def judged() -> None:
