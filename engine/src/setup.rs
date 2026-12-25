@@ -213,7 +213,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 375] = [
+const RUNS: [Runs; 385] = [
     // The draw, the attack, the ask; the answer's play is the nested play's own level. Victim: the
     // gain's window over the ask (2). Trashed: the draw, or the shuffle window over the draw again.
     row(id::CULTIST, 3, 2, 0).pins(1).on_trash(2),
@@ -903,6 +903,26 @@ const RUNS: [Runs; 375] = [
     row(id::ACTING_TROUPE, 2, 0, 0).trashes(1),
     // An Event: the gain over the second ask.
     row(id::BALL, 0, 0, 0),
+    // The Action, the Buy, the Coffers.
+    row(id::CANDLESTICK_MAKER, 3, 0, 0),
+    // The draw, the Actions, the ask; the discard and the Coffers.
+    row(id::PLAZA, 3, 2, 0),
+    // The Coffers and the ask; the answer's trash and its window over the number asked.
+    row(id::BUTCHER, 2, 2, 0).trashes(1),
+    // The draw; its gain gives the Villagers.
+    row(id::LACKEYS, 1, 0, 0).on_gain(1),
+    // The coins and the Buy; its gain gives the Coffers.
+    row(id::SPICES, 2, 0, 0).on_gain(1),
+    // The draw and the Buy; a Coffers and a Villager at a gain and at a trash.
+    row(id::SILK_MERCHANT, 2, 0, 0).on_gain(2).on_trash(2),
+    // The draw and the ask; the answer's trash and the Villagers.
+    row(id::RECRUITER, 2, 2, 0).trashes(1),
+    // The ask; the answer's gain keeps `Gained`, `Deliver` and the window.
+    row(id::SCULPTOR, 1, 3, 0),
+    // The Coffers and the attack; the victim's ask.
+    row(id::VILLAIN, 2, 1, 0),
+    // The coins, the ask and `Listen`; the answer's trash. Later, two coins at each trash.
+    row(id::PRIEST, 3, 1, 0).trashes(1).on_trash(1),
     // The cards that use the card just gained. Over a gain window: the ask, whose answer is the
     // move.
     row(id::GHOST_TOWN, 0, 0, 0).starts(3).pins(1),
@@ -1166,7 +1186,9 @@ type Gains = Option<fn(CardId) -> bool>;
 /// there. `Kingdom::sewers_bound` counts a card as a level of a loop when it can gain a card that
 /// trashes as it is gained. The test `every_card_that_hears_a_trash_says_what_it_gains` fails on a
 /// card left out, and on one that gains what its entry does not allow.
-const TRASH_GAINS: [(CardId, Gains); 12] = [
+const TRASH_GAINS: [(CardId, Gains); 14] = [
+    (id::PRIEST, None),
+    (id::SILK_MERCHANT, None),
     (id::SIR_VANDER, Some(|c| c == id::GOLD)),
     // A cheaper card: any one.
     (id::CATACOMBS, Some(|_| true)),
@@ -2566,7 +2588,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 308, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 318, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -3296,6 +3318,22 @@ mod tests {
             "Cave Dwellers starts",
             "Acting Troupe trashes",
             "Acting Troupe plan",
+            "Plaza cont",
+            "Butcher trashes",
+            "Butcher plan",
+            "Butcher cont",
+            "Lackeys plan",
+            "Silk Merchant plan",
+            "Recruiter trashes",
+            "Recruiter plan",
+            "Recruiter cont",
+            "Sculptor plan",
+            "Sculptor cont",
+            "Villain plan",
+            "Villain cont",
+            "Priest trashes",
+            "Priest plan",
+            "Priest cont",
             "Night Watchman cont",
             "Pouch plan",
             "Tracker trashes",
@@ -4265,7 +4303,7 @@ mod tests {
     #[test]
     fn nothing_that_hears_a_gold_draws_or_discards() {
         // Watchtower and Trappers' Lodge move the card. Tomb gives a token. Haggler hears a card bought, Hoard and
-        // Groundskeeper a Victory card, Collection an Action, Galleria a card of 3 or 4. Sewers draws nothing itself, but the Rats it trashes from the
+        // Groundskeeper a Victory card, Collection an Action, Galleria a card of 3 or 4. Priest gives coins. Sewers draws nothing itself, but the Rats it trashes from the
         // hand does, which `moved_bound` counts a level each.
         let known = [
             id::MARKET_SQUARE,
@@ -4278,6 +4316,7 @@ mod tests {
             id::TRAPPERS_LODGE,
             id::GALLERIA,
             id::GROUNDSKEEPER,
+            id::PRIEST,
         ];
         // These four only put the gained card on the deck.
         let onto = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA];

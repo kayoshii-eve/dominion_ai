@@ -643,7 +643,6 @@ impl<'a, C> Plan<'a, C> {
 
     /// `p` returns `n` Coffers for no coin (Butcher). The card asks how many, at most
     /// `State::coffers`.
-    #[allow(dead_code, reason = "a verb for the card units that wait for the tokens")]
     pub(crate) fn remove_coffers(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::RemoveCoffers(p, n)))
     }

@@ -1825,6 +1825,7 @@ Shelters はこの単位にない。これらの札の対局も初期デッキ�
 - Baker のある対局は、準備で各プレイヤーが Coffers 1 を持つ（`setup.rs`）。
 - 合法手の上限: 種類 63、ランドスケープ 6、モード 8、Stop の 78 で、`Legal::MAX`（128）は変わらない。
 - 独立の記録（`selfcheck/tokens.rs` の `TokenRecord`）: 使う手と公開のログから、各プレイヤーの Coffers と Villagers（得た数から使った数を引く）と、-1 Card のトークン（Relic の後に置かれ、引いたら外れる）と、-1 コインのトークン（Ball の購入で置かれ、コインを得たら外れる）を数え、1手ごとに状態と比べる。トークンの下で1枚だけ引く指示と1コインだけ得る指示は、ログに何も残さずにトークンを外す。そのため、それを行うカードを記録が自分の表に持ち（必ず引くもの、引くかもしれないもの、相手に引かせるもの、コインを与えるもの）、その手に引きもコインも表のカードもないのに消えたトークンと、外れるはずの手の後に残ったトークンを誤りとする。山札も捨て札も空のプレイヤーは、どの引きもログに出ないので、その間は消えても誤りとしない。Way の脇の札でコインを与えるのは Way of the Sheep だけで、使うと -1 コインのトークンは必ず外れる。
+- Renaissance と Guilds の10枚（Candlestick Maker、Plaza、Butcher、Lackeys、Spices、Silk Merchant、Recruiter、Sculptor、Villain、Priest）: 獲得と廃棄で得るトークンは、その手を行った人のものである。Butcher が取り除く数は、廃棄とその効果の後に 1 個ずつ聞く（もう1個か、ここまでか）。Priest は「このターンに廃棄のたびに働く効果」を行の欄が持たないので、`check_setup` が拒む。10枚の Coffers と Villagers は `TokenRecord` が `selfcheck/coffers.rs` で数える。自己検査のプール 73（`COFFERS_POOL`）は、プール 52 にこの10枚と Sewers、Watchtower、Baker、Ducat を足す。
 - 手札とコインを数えるほかの記録は、`coins_due`（この手で得るはずのコイン）、`cards_due`（引くはずの枚数）、`next_hand`（次の手札の枚数）の3つで、手の前の状態とその手のログからトークンの分を引く。カードの単位が枚数やコインを数える記録を足す時も、これを通す。Way の数、始まりの窓の持ち越し、次の手札の Druid と Squirrel の分も同じである。
 
 ## 使用ごとの脇の群の単位

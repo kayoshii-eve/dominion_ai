@@ -33,6 +33,11 @@ mod ally_scenes;
 mod alone;
 #[path = "selfcheck/beside.rs"]
 mod beside;
+#[path = "selfcheck/coffers.rs"]
+mod coffers;
+#[cfg(test)]
+#[path = "selfcheck/coffers_scenes.rs"]
+mod coffers_scenes;
 #[path = "selfcheck/columns.rs"]
 mod columns;
 #[path = "selfcheck/favors.rs"]
@@ -439,25 +444,31 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 308] = joined(&EVERY_CARD_BUT_REST, &REST_CARDS);
+pub const EVERY_CARD: [&str; 318] = joined(&EVERY_CARD_BUT_REST, &REST_CARDS);
 
-const EVERY_CARD_BUT_REST: [&str; 299] = joined(&EVERY_CARD_BUT_FAVORS, &FAVORS);
+const EVERY_CARD_BUT_REST: [&str; 309] = joined(&EVERY_CARD_BUT_FAVORS, &FAVORS);
 
-const EVERY_CARD_BUT_FAVORS: [&str; 294] = joined(&EVERY_CARD_BUT_MOVED_B, &MOVED_B);
+const EVERY_CARD_BUT_FAVORS: [&str; 304] = joined(&EVERY_CARD_BUT_MOVED_B, &MOVED_B);
 
-const EVERY_CARD_BUT_MOVED_B: [&str; 288] = joined(
-    &joined::<281>(
-        &joined::<279>(
-            &joined::<273>(
-                &joined::<270>(
-                    &joined::<263>(&joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED), &COLUMNS),
-                    &VILLAGES,
+const EVERY_CARD_BUT_MOVED_B: [&str; 298] = joined(
+    &joined::<291>(
+        &joined::<281>(
+            &joined::<279>(
+                &joined::<273>(
+                    &joined::<270>(
+                        &joined::<263>(
+                            &joined::<260>(&joined::<256>(&EVERY_CARD_BUT_COLUMNS, &TOKENS), &OWNED),
+                            &COLUMNS,
+                        ),
+                        &VILLAGES,
+                    ),
+                    &MOVED,
                 ),
-                &MOVED,
+                &AROUND_DEBT,
             ),
-            &AROUND_DEBT,
+            &SHUFFLED,
         ),
-        &SHUFFLED,
+        &COFFERS_CARDS,
     ),
     &LOOKS_B,
 );
@@ -473,6 +484,24 @@ const FAVORS: [&str; 5] = ["Underling", "Cave Dwellers", "Circle of Witches", "T
 
 /// `VILLAGE_POOL`, the cards that act after an Action has resolved, and those five: pool 72.
 pub const FAVOR_POOL: [&str; 102] = joined(&joined::<97>(&VILLAGE_POOL, &["Baker"]), &FAVORS);
+
+/// The cards of Renaissance and Guilds around Coffers and Villagers.
+const COFFERS_CARDS: [&str; 10] = [
+    "Candlestick Maker",
+    "Plaza",
+    "Butcher",
+    "Lackeys",
+    "Spices",
+    "Silk Merchant",
+    "Recruiter",
+    "Sculptor",
+    "Villain",
+    "Priest",
+];
+
+/// `INTRIGUE_POOL`, those ten and the partners they meet: pool 73.
+pub const COFFERS_POOL: [&str; 91] =
+    joined(&joined::<87>(&INTRIGUE_POOL, &COFFERS_CARDS), &["Sewers", "Watchtower", "Baker", "Ducat"]);
 
 /// The cards that move the card just gained, that name their own place of gain, and that act when
 /// discarded.
@@ -885,7 +914,8 @@ fn has_both(cards: &[&str]) -> bool {
 /// (67, `DEBT_POOL`), those of 67 and cards and Events of Renaissance and Adventures (68,
 /// `LOOKS_B_POOL`), Watchtower and Sewers beside the cards that act when gained or trashed
 /// (69, `MOVED_AGAIN_POOL`), those of 65 and the cards with a shuffled pile (71, `SHUFFLED_POOL`),
-/// those of 63, Underling and the Allies (72, `FAVOR_POOL`), those of 52 and the cards around Debt
+/// those of 63, Underling and the Allies (72, `FAVOR_POOL`), those of 52 and ten cards around
+/// Coffers and Villagers with their partners (73, `COFFERS_POOL`), those of 52 and the cards around Debt
 /// and the rest of the turn (74, `REST_OF_TURN_POOL`), or those of 52 and the cards that use the
 /// card just gained (75, `MOVED_B_POOL`). Each draws, seed for seed,
 /// the kingdoms the self-check drew when its last card was the newest one the engine ran, so the
@@ -935,6 +965,7 @@ pub fn pool(n: usize) -> Option<&'static [&'static str]> {
         69 => Some(&MOVED_AGAIN_POOL),
         71 => Some(&SHUFFLED_POOL),
         72 => Some(&FAVOR_POOL),
+        73 => Some(&COFFERS_POOL),
         74 => Some(&REST_OF_TURN_POOL),
         _ => None,
     }
@@ -1793,7 +1824,10 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 70] = [
+const TRASHING: [(CardId, u8); 73] = [
+    (id::BUTCHER, 0),
+    (id::RECRUITER, 0),
+    (id::PRIEST, 0),
     (id::DAME_ANNA, 1),
     (id::DAME_JOSEPHINE, 1),
     (id::DAME_MOLLY, 1),
@@ -2327,6 +2361,9 @@ struct OwedRecord {
     /// what its player had then. A turn may open and end in one step, after the next one has
     /// started, so the count is with its own turn.
     due: BTreeMap<u16, (BTreeMap<CardId, i64>, Counters)>,
+    /// The Coffers and Villagers spent in such a window, by the number of its turn. The window can
+    /// also give them (Lackeys that Transmogrify gains), so what was held says nothing of it.
+    spent: BTreeMap<u16, (i64, i64)>,
     /// What the choices of a start-of-turn window did, in their order, each with the number of
     /// the turn it was asked in: an answer the run loop gives itself is seen before the start of
     /// its turn is read, and one step can hold the choices of two turns.
@@ -2689,6 +2726,15 @@ impl OwedRecord {
         None
     }
 
+    fn spent_a_token(&mut self, number: u16, c: Choice) {
+        let spent = self.spent.entry(number).or_default();
+        if c == Choice::SPEND_COFFERS {
+            spent.0 += 1;
+        } else {
+            spent.1 += 1;
+        }
+    }
+
     /// The first difference when the start-of-turn window of turn `number` closes, its player
     /// having `now`. A turn starts with one Action, one Buy and no coins (Dominion2nd p.4, p.5), and in
     /// the window only the owed effects add to them and only Debt takes coins. The hand is
@@ -2717,7 +2763,7 @@ impl OwedRecord {
             return Some(format!("turn {number}: {} Boons and Hexes received, {brought} by {acts:?}", fates.len()));
         }
         let given = |of: fn(&Added) -> i64| fates.iter().map(of).sum::<i64>();
-        let (villagers, coffers) = (at.villagers - now.villagers, at.coffers - now.coffers);
+        let (coffers, villagers) = self.spent.remove(&number).unwrap_or_default();
         // The -1 coin token takes one of the first coins, a Coffers' or a Boon's too.
         let coins = coins + given(|f| f.coins + f.nomads);
         let coins = coins - i64::from(at.minus_coin && coins + coffers > 0);
@@ -3061,7 +3107,9 @@ impl CountRecord {
             |what: &str, got: i64, want: i64| (got != want).then(|| format!("{what}: {got}, {want} by the count"));
         match (asked.filter(|(by, _)| !self.again.contains(by)), card) {
             (Some((id::CRUCIBLE, 0)), Some((_, k))) => {
-                let trashed = u16::from(before.cost_of(k).coins) + gave;
+                // Priest played earlier in the turn pays for this trash too.
+                let priests = 2 * villages::priests_waiting(before);
+                let trashed = u16::from(before.cost_of(k).coins) + gave + priests;
                 return wrong("Crucible's coins", coins, paid(trashed.into()));
             }
             (Some((id::FIGURINE, 0)), _) => {
@@ -3589,7 +3637,9 @@ impl EmpiresRecord {
         }
         self.counts.checked += 1;
         let (a, b, p) = (&before.turn, &s.turn, before.turn.player);
-        let coins = i64::from(coins_due(before, due.coins as u16 + gave));
+        // A Priest that waits pays two for each card its player trashed in the step.
+        let priests = 2 * villages::priests_waiting(before) * villages::trashed_by(p, log);
+        let coins = i64::from(coins_due(before, due.coins as u16 + gave + priests));
         let draws = i64::from(cards_due(before, p, &[], due.drawn as u16));
         let paid = event.and_then(|e| info(e).cost).map_or(0, |c| i64::from(c.coins));
         let has = [i64::from(b.actions), i64::from(b.buys), i64::from(b.coins)];
@@ -6410,6 +6460,9 @@ impl Game {
         let mut plays = BTreeMap::new();
         let mut call = None;
         // A token move plays nothing and asks the same decision again: no oracle sees it.
+        if c.is_token_move(d.kind) && c != Choice::PAY_DEBT {
+            self.owed.spent_a_token(s.turn.number, c);
+        }
         if !c.is_token_move(d.kind) {
             plays_of(s, d, c, &mut plays);
             self.resolving.at_turn(s.turn.number);
@@ -6607,6 +6660,7 @@ impl Game {
         let mut wrong = self.adventures.see(d, c, named);
         for a in autos {
             self.counted.auto(a.decision, a.choice, a.card);
+            self.tokens.auto(&a);
             plays_of(s, a.decision, a.choice, &mut plays);
             self.traits.see(s, a.decision, a.choice);
             self.trashes.see(a.turn, a.decision, a.choice);
@@ -11332,8 +11386,6 @@ mod tests {
             buys: 1,
             coins: 0,
             debt: 3,
-            coffers: 0,
-            villagers: 0,
             minus_card: false,
             minus_coin: false,
             hand: 5,
@@ -11355,8 +11407,6 @@ mod tests {
             buys: 6,
             coins: 5,
             debt: 1,
-            coffers: 0,
-            villagers: 0,
             minus_card: false,
             minus_coin: false,
             hand: 22,
@@ -11501,6 +11551,77 @@ mod tests {
         }
         assert_eq!((script.next(), &game.failure), (None, &None), "the whole script was played");
         (game.trash_differs(&g.s), next_turn, g)
+    }
+
+    /// Lackeys that Transmogrify gains as a turn starts gives its Villagers inside the start-of-turn
+    /// window, where the turn's Actions are compared.
+    #[test]
+    fn tokens_given_as_a_turn_starts_are_not_read_as_spent() {
+        use kit::*;
+        let mut g = Game::new(&["Transmogrify", "Lackeys"]);
+        g.arrange(P0, &[id::TRANSMOGRIFY], &[id::ESTATE; 6], &[], &[]);
+        let script = [id::TRANSMOGRIFY, id::TRANSMOGRIFY, id::LACKEYS].map(card);
+        let (found, _, at) = records_until(g, &script, 4);
+        assert_eq!(found, None);
+        assert_eq!(at.count(Loc::Supply, id::LACKEYS), 9);
+    }
+
+    /// Priest's coins for a later trash can be picked in the window of that trash, whose answer
+    /// gives no coins otherwise.
+    #[test]
+    fn priests_coins_picked_in_a_window_are_not_a_failure() {
+        use kit::*;
+        let k = Kingdom::from_names(&["Priest", "Chapel", "Village", "Farmland"], &["Tomb"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::VILLAGE, id::PRIEST, id::CHAPEL, id::ESTATE, id::COPPER], &[], &[], &[]);
+        let script = [id::VILLAGE, id::PRIEST, id::ESTATE, id::CHAPEL, id::COPPER, id::PRIEST].map(card);
+        let (found, _, _) = records_until(g, &script, 2);
+        assert_eq!(found, None);
+    }
+
+    /// Two plays of Priest wait as one entry: both pay, in the window that Tomb shares and beside
+    /// Crucible's own coins.
+    #[test]
+    fn a_throne_roomed_priest_pays_twice_for_a_later_trash() {
+        use kit::*;
+        for (trasher, event) in [(id::CHAPEL, Some(id::TOMB)), (id::CRUCIBLE, None)] {
+            // Farmland brings in the record that counts the coins of a window.
+            let piles = ["Priest", "Throne Room", "Village", "Farmland", trasher.name()];
+            let events: Vec<&str> = event.map(CardId::name).into_iter().collect();
+            let k = Kingdom::from_names(&piles, &events).expect("a kingdom");
+            let mut g = Game::of(k, Rules::default(), 17);
+            let hand =
+                [id::VILLAGE, id::THRONE_ROOM, id::PRIEST, trasher, id::ESTATE, id::ESTATE, id::COPPER, id::CURSE];
+            g.arrange(P0, &hand, &[], &[], &[]);
+            let mut script = [id::VILLAGE, id::THRONE_ROOM, id::PRIEST, id::ESTATE, id::ESTATE, trasher, id::COPPER]
+                .map(card)
+                .to_vec();
+            script.extend(event.map(card));
+            let (found, _, _) = records_until(g, &script, 2);
+            assert_eq!(found, None, "{}", trasher.name());
+        }
+    }
+
+    #[test]
+    fn a_priest_that_waits_pays_for_sacrifices_trash() {
+        use kit::*;
+        let k = Kingdom::from_names(&["Priest", "Sacrifice", "Village"], &[]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::VILLAGE, id::PRIEST, id::SACRIFICE, id::ESTATE, id::CURSE], &[], &[], &[]);
+        let script = [id::VILLAGE, id::PRIEST, id::ESTATE, id::SACRIFICE, id::CURSE].map(card);
+        let (found, _, _) = records_until(g, &script, 2);
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn crucibles_coins_count_priests_for_the_same_trash() {
+        use kit::*;
+        let k = Kingdom::from_names(&["Priest", "Crucible", "Village"], &[]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 17);
+        g.arrange(P0, &[id::VILLAGE, id::PRIEST, id::CRUCIBLE, id::ESTATE, id::COPPER], &[id::ESTATE], &[], &[]);
+        let script = [id::VILLAGE, id::PRIEST, id::ESTATE, id::CRUCIBLE, id::ESTATE].map(card);
+        let (found, _, _) = records_until(g, &script, 2);
+        assert_eq!(found, None);
     }
 
     /// Both kinds of the Reckless pile in play in one turn, which random games seldom reach as the

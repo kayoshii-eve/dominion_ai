@@ -326,3 +326,149 @@ fn galleria_and_groundskeeper_hear_a_knight_by_its_own_cost_and_type() {
         assert_eq!((g.buys(), g.vp_tokens()[0]), (buys, tokens), "{}", knight.name());
     }
 }
+
+/// Priest pays for what its player trashes later in the turn: Ruins of the hand, and the Knight that
+/// goes with the one it trashed; not for the Knight the other player trashed.
+#[test]
+fn priest_pays_for_ruins_and_for_the_knight_of_its_player() {
+    let mut g = game(&["Priest", "Cultist", "Chapel"], &[]);
+    let hand = [id::PRIEST, id::CHAPEL, id::COPPER, id::RUINED_VILLAGE, id::SURVIVORS];
+    g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+    g.set_actions(3);
+    let script = [id::PRIEST, id::COPPER, id::CHAPEL, id::RUINED_VILLAGE, id::SURVIVORS].map(card);
+    assert_eq!(stepped(g, &script).coins(), 2 + 2 * 2);
+
+    let mut g = game(&["Priest", "Dame Anna", "Chapel"], &[]);
+    g.arrange(P0, &[id::PRIEST, id::COPPER, id::DAME_SYLVIA, id::CHAPEL], &[id::COPPER; 8], &[], &[]);
+    g.arrange(P1, &[], &[id::SIR_MARTIN, id::COPPER, id::COPPER, id::COPPER], &[], &[]);
+    g.set_actions(3);
+    let g = stepped(g, &[id::PRIEST, id::COPPER, id::DAME_SYLVIA].map(card));
+    assert_eq!([id::SIR_MARTIN, id::DAME_SYLVIA].map(|c| g.count(Loc::Trash, c)), [1, 1]);
+    assert_eq!(g.coins(), 2 + 2 + 2);
+}
+
+/// Change's trash pays two coins under a Priest, and the Debt is still the difference of the costs.
+/// Spices gives its Coffers for the gain.
+#[test]
+fn change_under_a_priest_gains_spices() {
+    let mut g = game(&["Priest", "Change", "Spices", "Village"], &[]);
+    let hand = [id::PRIEST, id::COPPER, id::CHANGE, id::ESTATE, id::VILLAGE];
+    g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+    g.set_actions(3);
+    let g = stepped(g, &[id::PRIEST, id::COPPER, id::CHANGE, id::ESTATE, id::SPICES].map(card));
+    assert_eq!((g.coins(), g.debt(P0), g.tokens(P0)), (4, 3, (2, 0, 0)));
+}
+
+/// A Coffers spent before Change resolves pays the Debt of a Litter, and Change trashes and gains.
+#[test]
+fn a_coffers_pays_the_debt_before_change() {
+    let mut g = game(&["Candlestick Maker", "Litter", "Change", "Village"], &[]);
+    let hand = [id::CANDLESTICK_MAKER, id::LITTER, id::CHANGE, id::ESTATE, id::VILLAGE];
+    g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+    let start = [id::CANDLESTICK_MAKER, id::LITTER].map(card);
+    let kept = stepped(g, &[&start[..], &[card(id::CHANGE), Choice::Stop]].concat());
+    assert_eq!((kept.coins(), kept.debt(P0), kept.tokens(P0).0), (3, 1, 1));
+    let paid = [Choice::SPEND_COFFERS, Choice::PAY_DEBT, card(id::CHANGE), card(id::ESTATE), card(id::SILVER)];
+    let g = stepped(g, &[&start[..], &paid].concat());
+    assert_eq!((g.coins(), g.debt(P0), g.count(Loc::Discard(P0), id::SILVER)), (0, 1, 1));
+}
+
+/// Capital City's payment can come from Coffers: spent while it asks about the discard.
+#[test]
+fn coffers_pay_capital_city() {
+    let mut g = game(&["Butcher", "Capital City", "Village"], &[]);
+    let hand = [id::BUTCHER, id::CAPITAL_CITY, id::ESTATE, id::VILLAGE];
+    g.arrange(P0, &hand, &[id::COPPER; 8], &[], &[]);
+    g.set_actions(2);
+    let start = [card(id::BUTCHER), Choice::Stop, card(id::CAPITAL_CITY)];
+    let spend = [Choice::SPEND_COFFERS, Choice::SPEND_COFFERS, Choice::Stop, NO];
+    let g = stepped(g, &[&start[..], &spend].concat());
+    // The two left of the hand, Capital City's card and the two it pays for.
+    assert_eq!((g.coins(), g.tokens(P0).0, g.size(Loc::Hand(P0))), (0, 0, 5));
+}
+
+/// Credit's Spices gives two Coffers, which pay two of the five Debt.
+#[test]
+fn credit_gains_spices_and_its_coffers_pay_debt() {
+    let mut g = game(&["Spices", "Village"], &["Credit"]);
+    g.arrange(P0, &[id::SILVER], &[id::COPPER; 8], &[], &[]);
+    g.set_buys(2);
+    let spend = [Choice::SPEND_COFFERS, Choice::PAY_DEBT, Choice::SPEND_COFFERS, Choice::PAY_DEBT];
+    let g = stepped(g, &[&[id::SILVER, id::CREDIT, id::SPICES].map(card)[..], &spend].concat());
+    assert_eq!((g.debt(P0), g.coins(), g.tokens(P0).0), (3, 0, 0));
+}
+
+/// Villain takes a card that costs two or more; at the start of the turn after it Cave Dwellers
+/// discards another for a card, and its player still holds four.
+#[test]
+fn cave_dwellers_after_a_villain() {
+    let mut g = game(&["Villain", "Underling"], &["Cave Dwellers"]);
+    g.step(Choice::Stop);
+    g.arrange(P0, &[id::VILLAIN], &[id::COPPER; 12], &[], &[]);
+    g.arrange(P1, &[id::ESTATE, id::SILVER, id::COPPER, id::COPPER, id::CURSE], &[id::GOLD; 6], &[], &[]);
+    // With Coffers to spend each phase of P0's turn asks.
+    let stop = Choice::Stop;
+    let script = [card(id::VILLAIN), card(id::ESTATE), stop, stop, stop, card(id::CAVE_DWELLERS), card(id::CURSE)];
+    let g = stepped(g, &script);
+    assert_eq!((g.turn().0, g.size(Loc::Hand(P1)), g.count(Loc::Hand(P1), id::GOLD)), (P1, 4, 1));
+    assert_eq!((g.size(Loc::Discard(P1)), g.favors()[1], g.tokens(P0).0), (2, 0, 2));
+}
+
+/// Lackeys and Spices give their tokens for the gain wherever Trappers' Lodge puts the card, before it
+/// or after it; Sculptor's card goes from the hand.
+#[test]
+fn tokens_of_a_gain_come_beside_trappers_lodge() {
+    for first in [card(id::LACKEYS), card(LODGE)] {
+        let mut g = game(&["Lackeys", "Sculptor", "Underling"], &["Trappers' Lodge"]);
+        g.arrange(P0, &[id::SCULPTOR, id::SCULPTOR], &[id::COPPER; 8], &[], &[]);
+        g.set_actions(2);
+        let second = if first == card(LODGE) { card(id::LACKEYS) } else { card(LODGE) };
+        let mut script = vec![card(id::SCULPTOR), card(id::LACKEYS), first];
+        // The last of the two runs by itself when it asks nothing.
+        script.extend((second == card(LODGE)).then_some(second));
+        let g = stepped(g, &script);
+        assert_eq!((g.count(Loc::Deck(P0), id::LACKEYS), g.tokens(P0), g.favors()[0]), (1, (0, 2, 0), 0));
+    }
+}
+
+/// A Silk Merchant that a Knight's attack trashes gives its owner the tokens; the Knight stays.
+#[test]
+fn a_knight_trashes_a_silk_merchant() {
+    let mut g = game(&["Silk Merchant", "Dame Anna"], &[]);
+    g.arrange(P0, &[id::SIR_BAILEY, id::SILVER], &[id::COPPER; 8], &[], &[]);
+    g.arrange(P1, &[], &[id::SILK_MERCHANT, id::COPPER, id::COPPER], &[], &[]);
+    let g = stepped(g, &[card(id::SIR_BAILEY)]);
+    assert_eq!((g.count(Loc::Trash, id::SILK_MERCHANT), g.tokens(P1), g.tokens(P0)), (1, (1, 1, 0), (0, 0, 0)));
+    assert_eq!(g.played(id::SIR_BAILEY), 1);
+}
+
+/// Butcher trashes a Sir Vander, whose Gold comes first, and takes a Coffers off for the Knight on top.
+#[test]
+fn butcher_trades_a_sir_vander_for_the_knight_on_top() {
+    let mut g = game(&["Butcher", "Dame Anna", "Village"], &[]);
+    g.arrange(P0, &[id::BUTCHER, id::SIR_VANDER, id::VILLAGE], &[id::COPPER; 8], &[], &[]);
+    g.set_actions(2);
+    g.show_on_pile(id::SIR_DESTRY);
+    // The window of the trash asks too: a Coffers can be spent in it.
+    let mut g = stepped(g, &[id::BUTCHER, id::SIR_VANDER, id::SIR_VANDER].map(card));
+    assert_eq!(g.count(Loc::Discard(P0), id::GOLD), 1);
+    assert_eq!(g.tokens(P0).0, 2);
+    // How many Coffers to take off, none, and the card.
+    while !g.legal().contains(&card(id::SIR_DESTRY)) {
+        let legal = g.legal();
+        g.step(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+    }
+    g.step(card(id::SIR_DESTRY));
+    assert_eq!(g.count(Loc::Discard(P0), id::SIR_DESTRY), 1);
+}
+
+/// Practice plays a Priest twice: its second trash is paid for by the first play.
+#[test]
+fn practice_plays_a_priest_twice() {
+    let mut g = game(&["Priest", "Village"], &["Practice"]);
+    g.arrange(P0, &[id::PRIEST, id::GOLD, id::ESTATE, id::CURSE], &[id::COPPER; 8], &[], &[]);
+    g.set_buys(2);
+    let script = [Choice::Stop, card(id::GOLD), card(id::PRACTICE), card(id::PRIEST), card(id::ESTATE)];
+    let g = stepped(g, &script);
+    assert_eq!((g.coins(), g.count(Loc::Trash, id::CURSE)), (2 + 2 + 2, 1), "the last card is trashed unasked");
+}

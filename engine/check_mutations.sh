@@ -3573,6 +3573,44 @@ expect selfcheck_lets_galleria_buys_differ "test result: FAILED" \
   "edit src/selfcheck/rest_of_turn.rs 's/i64::from\(s.turn.buys\) != want/false/'" \
   a_purchase_beside_galleria_with_a_wrong
 
+# Coffers and Villagers.
+expect candlestick_maker_gives_no_coffers "test result: FAILED" \
+  "edit src/cards/guilds/candlestick_maker.rs 's/p\.add_coffers\(me\.owner\(\), 1\);//'" \
+  "selfcheck::coffers::"
+expect plaza_discards_any_card "test result: FAILED" \
+  "edit src/cards/guilds/plaza.rs 's/a\.is_none_or\(\|c\| s\.types_of\(c\)\.has\(Types::TREASURE\)\)/a.is_none_or(|_| s.size(Loc::Hand(self.owner)) > 0)/'" \
+  "selfcheck::coffers::"
+expect butcher_returns_coffers_for_a_coin "test result: FAILED" \
+  "edit src/cards/guilds/butcher.rs 's/p\.remove_coffers\(self\.owner, 1\);/p.remove_coffers(self.owner, 1);\n                p.add_coins(1);/'" \
+  "selfcheck::coffers::"
+expect lackeys_gives_one_villager "test result: FAILED" \
+  "edit src/cards/renaissance/lackeys.rs 's/add_villagers\(f\.player, 2\)/add_villagers(f.player, 1)/'" \
+  "selfcheck::coffers::"
+expect spices_gained_gives_one_coffers "test result: FAILED" \
+  "edit src/cards/renaissance/spices.rs 's/add_coffers\(f\.player, 2\)/add_coffers(f.player, 1)/'" \
+  "selfcheck::coffers::"
+expect silk_merchant_pays_the_turn_player "test result: FAILED" \
+  "edit src/cards/renaissance/silk_merchant.rs 's/let mut p = h\.plan\(\);\n    p\.add_coffers\(f\.player/let turn = h.state().turn_player();\n    let mut p = h.plan();\n    p.add_coffers(turn/'" \
+  "selfcheck::coffers::"
+expect recruiter_gives_one_villager "test result: FAILED" \
+  "edit src/cards/renaissance/recruiter.rs 's/add_villagers\(self\.owner, coins\)/add_villagers(self.owner, 1)/'" \
+  "selfcheck::coffers::"
+expect sculptor_gains_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/renaissance/sculptor.rs 's/GainTo::Hand\)/GainTo::Discard)/'" \
+  "selfcheck::coffers::"
+expect villain_takes_a_card_of_one_coin "test result: FAILED" \
+  "edit src/cards/renaissance/villain.rs 's/s\.cost_of\(card\)\.coins >= 2/s.cost_of(card).coins >= 1/'" \
+  "selfcheck::coffers::"
+expect villain_attacks_a_hand_of_four "test result: FAILED" \
+  "edit src/cards/renaissance/villain.rs 's/h\.hand_size\(victim\) < 5/h.hand_size(victim) < 4/'" \
+  "selfcheck::coffers::"
+expect priest_counts_its_own_trash "test result: FAILED" \
+  "edit src/cards/renaissance/priest.rs 's/(p\.ask\(TrashOne \{ owner: me\.owner\(\) \}\);)\n    (p\.then\(Listen \{ owner: me\.owner\(\) \}\);)/\$2\n    \$1/'" \
+  "selfcheck::coffers::"
+expect priest_pays_three_for_a_later_trash "test result: FAILED" \
+  "edit src/cards/renaissance/priest.rs 's/h\.plan\(\)\.add_coins\(2\)/h.plan().add_coins(3)/'" \
+  "selfcheck::villages::"
+
 if [[ $list == yes ]]; then
   exit 0
 fi
