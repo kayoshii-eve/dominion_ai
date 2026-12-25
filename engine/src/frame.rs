@@ -689,6 +689,8 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } | Step::HexOthers(me) => public(me, v),
         // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
         Step::Gain { player: _, card: _, to: _, own: _, bought: _ } => {}
+        // The step names the pile; its top card is known to nobody or to both.
+        Step::GainTop { player: _, pile: _, to: _ } => {}
         // The trash is face up.
         Step::GainFromTrash { player: _, card: _, to: _ } => {}
         // The card is the window's, declared there.

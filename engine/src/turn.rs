@@ -539,6 +539,13 @@ pub(crate) enum Step {
         /// `player` bought the card (`Moved::by`).
         bought: bool,
     },
+    /// The top card of the pile that `pile` names, whichever it is: nobody can know it before the gain
+    /// (Loot).
+    GainTop {
+        player: Player,
+        pile: Slot,
+        to: GainTo,
+    },
     GainFromTrash {
         player: Player,
         card: Slot,
@@ -2441,8 +2448,8 @@ fn end_turn(s: &mut State, chance: &mut dyn Chance) {
         }
     }
     s.extra.end_turn(p);
-    let provinces_gone = s.slot_of(id::PROVINCE).is_some_and(|k| s.count(Loc::Supply, k) == 0);
-    if provinces_gone || s.empty_supply_piles() >= 3 {
+    let gone = |c: CardId| s.slot_of(c).is_some_and(|k| s.count(Loc::Supply, k) == 0);
+    if gone(id::PROVINCE) || gone(id::COLONY) || s.empty_supply_piles() >= 3 {
         s.result = Some(score(s));
     }
 }
@@ -2718,6 +2725,7 @@ impl Step {
             | Step::Play { .. }
             | Step::Replay { .. }
             | Step::Gain { .. }
+            | Step::GainTop { .. }
             | Step::GainFromTrash { .. }
             | Step::TakeMoved { .. }
             | Step::RevealMoved
@@ -2859,6 +2867,10 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
         Step::Gain { player, card, to, own, bought } => {
             gain(s, steps, chance, (player, card, to), Move::Gain, (own, bought))
         }
+        Step::GainTop { player, pile, to } => match s.zones.turn_up_top(&s.kinds, pile, chance) {
+            Some(card) => gain(s, steps, chance, (player, card, to), Move::Gain, (true, false)),
+            None => Outcome::default(),
+        },
         Step::GainFromTrash { player, card, to } => {
             gain(s, steps, chance, (player, card, to), Move::GainFromTrash, (true, false))
         }

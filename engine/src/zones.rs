@@ -380,9 +380,9 @@ pub(crate) struct Supply {
     /// down in a column (`Column::hidden`), every copy that can be there: the ten Ruins of a game
     /// are out of fifty, and nobody knows which. `Zones::left_in_pile` counts the pile.
     counts: Counts,
-    piles: Inline<Pile, 24>,
-    /// One for each `PileOrder::Column`, at most one for each kingdom pile and the Ruins.
-    columns: Inline<Column, 12>,
+    piles: Inline<Pile, { crate::setup::ALL_PILES }>,
+    /// One for each `PileOrder::Column`, at most one for each kingdom pile, the Ruins and the Loots.
+    columns: Inline<Column, { crate::setup::COLUMNS }>,
 }
 
 /// The cards of a pile of several kinds, from the bottom up. A card put back lies on top, so equal
@@ -394,7 +394,8 @@ pub(crate) struct Supply {
 /// known card leaves, `Chance` turns the next one up out of `Supply::face_down`, as it fixes an
 /// unknown position of a deck. A card put back covers a known one, so several can be known.
 ///
-/// Loot will be such a pile with no card known at all, which nothing turns up.
+/// Of a `covered` pile (Loot) the top lies face down too: `Zones::turn_up_top` turns it up as it is
+/// gained (DomPlunder p.3), and only cards put back are known.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Column {
     /// The pile's kinds have neighbouring slots: `first`, the kind on top as the game starts and
@@ -404,15 +405,19 @@ pub(crate) struct Column {
     /// The cards both players know, over the `hidden` ones.
     cards: Inline<Slot, COLUMN_CAP>,
     hidden: u8,
+    covered: bool,
 }
 
-/// Cards of a pile of several kinds: at most 16, four each of four kinds.
+/// The known cards of a pile of several kinds: at most 16, four each of four kinds. Of the Loots only
+/// the two Spell Scrolls go back to their pile, by a Way: a card that puts any Loot back (Panic) needs
+/// room for all 30.
 const COLUMN_CAP: usize = 16;
 
 /// The value of an unused column. `Slot` has no `Default`, so that card code cannot make one.
 impl Default for Column {
     fn default() -> Column {
-        Column { first: Slot::FIRST, last: Slot::FIRST, cards: Inline::filled(Slot::FIRST), hidden: 0 }
+        let cards = Inline::filled(Slot::FIRST);
+        Column { first: Slot::FIRST, last: Slot::FIRST, cards, hidden: 0, covered: false }
     }
 }
 
@@ -495,18 +500,29 @@ impl Supply {
         set
     }
 
-    /// Turns up the next card of each shuffled pile whose last known card has left it.
+    /// Turns up the next card of each shuffled pile whose last known card has left it, but for a
+    /// covered one.
     fn turn_up(&mut self, pick: &mut Picker<'_>) {
         for i in 0..self.columns.len() {
-            let column = self.columns.as_slice()[i];
-            if column.cards.len() == 0 && column.hidden > 0 {
-                if let Some(k) = pick.pile(&self.face_down(&column)) {
-                    let column = &mut self.columns.as_mut_slice()[i];
-                    column.cards.push(k);
-                    column.hidden -= 1;
+            if !self.columns.as_slice()[i].covered {
+                if let Some(k) = self.turn_up_next(i, pick) {
+                    pick.show(k);
                 }
             }
         }
+    }
+
+    /// The next card of column `i` when none of it is known and it holds one, known from now on.
+    fn turn_up_next(&mut self, i: usize, pick: &mut Picker<'_>) -> Option<Slot> {
+        let column = self.columns.as_slice()[i];
+        if column.cards.len() == 0 && column.hidden > 0 {
+            let k = pick.peek(Player::P0, DrawKind::Pile, &self.face_down(&column))?;
+            let column = &mut self.columns.as_mut_slice()[i];
+            column.cards.push(k);
+            column.hidden -= 1;
+            return Some(k);
+        }
+        None
     }
 }
 
@@ -796,7 +812,7 @@ impl Default for Waiting {
 }
 
 /// Most cards that wait set aside at once, both players' together (`Kingdom::waiting_bound`).
-pub(crate) const WAITING_CAP: usize = 352;
+pub(crate) const WAITING_CAP: usize = 387;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Zones {
@@ -1138,13 +1154,11 @@ impl Picker<'_> {
         self.peek(player, DrawKind::Top, set)
     }
 
-    /// The next card of a shuffled Supply pile, out of `set`, turned up for both players.
-    fn pile(&mut self, set: &Counts) -> Option<Slot> {
-        let k = self.peek(Player::P0, DrawKind::Pile, set)?;
+    /// The next card of a shuffled pile lies face up on it from now on, for the players' logs.
+    fn show(&mut self, k: Slot) {
         if let Some(j) = self.chance.journal() {
             j.turned_up(self.kinds.id_of(k));
         }
-        Some(k)
     }
 
     /// The card of a deck position, out of the deck's unknown cards.
@@ -1748,8 +1762,8 @@ impl Zones {
         Some(z)
     }
 
-    /// Setup: a pile of the Supply, or beside it when `in_supply` is false. At most 24 piles
-    /// (capacity table), which setup checks before it adds them.
+    /// Setup: a pile of the Supply, or beside it when `in_supply` is false. At most
+    /// `setup::ALL_PILES`, the piles of every kind of setup together.
     pub(in crate::kernel) fn add_pile(&mut self, kind: Slot, in_supply: bool) {
         self.supply.piles.push(Pile { order: PileOrder::Uniform(kind), in_supply, tokens: [0; 2] });
     }
@@ -1803,6 +1817,31 @@ impl Zones {
         if let Some(j) = chance.journal() {
             j.pile_laid();
         }
+    }
+
+    /// Setup: a pile beside the Supply of `cards` cards, all face down, out of every copy `counts` holds
+    /// of `kinds`, which have neighbouring slots. The first names the pile (Loot).
+    pub(in crate::kernel) fn add_covered(&mut self, of: &[Slot], cards: u8) {
+        let order = PileOrder::Column(self.supply.columns.len() as u8);
+        let column = Column { first: of[0], last: of[of.len() - 1], hidden: cards, covered: true, ..Column::default() };
+        self.supply.columns.push(column);
+        self.supply.piles.push(Pile { order, in_supply: false, tokens: [0; 2] });
+    }
+
+    /// The card on top of the pile that `pile` names, which both players know from now on: `Chance`
+    /// draws it when it lay face down. For the gain that takes it at once, whose own entry in the
+    /// players' logs names it. `None` for an empty pile.
+    pub(in crate::kernel) fn turn_up_top(
+        &mut self,
+        kinds: &KindTable,
+        pile: Slot,
+        chance: &mut dyn Chance,
+    ) -> Option<Slot> {
+        let Some(i) = self.supply.columns.as_slice().iter().position(|c| c.holds(pile)) else {
+            return (self.supply.counts.get(pile) > 0).then_some(pile);
+        };
+        self.supply.turn_up_next(i, &mut Picker { kinds, chance });
+        self.supply.columns.as_slice()[i].cards.last().copied()
     }
 
     /// Setup: the cards of the pile that `pile` names go back to it from play (Reckless). Of a pile
@@ -1883,11 +1922,16 @@ impl Zones {
 
     /// Test setup, not a game move: the uppermost `k` of its column comes to the top, so that it
     /// can be taken. The other cards keep their order. One that lies face down trades places with the
-    /// lowest known card.
+    /// lowest known card, or lies face up on a pile of which no card is known.
     #[cfg(any(test, kani))]
     pub(crate) fn bring_up(&mut self, k: Slot) {
         let left = self.supply.counts.get(k) > 0;
         if let Some(column) = self.supply.column_of(k).filter(|_| left) {
+            if column.cards.len() == 0 {
+                column.cards.push(k);
+                column.hidden -= 1;
+                return;
+            }
             let known = column.cards.as_slice().iter().rposition(|&c| c == k);
             if let Some(i) = known.or(Some(0).filter(|_| column.hidden > 0)) {
                 column.cards.as_mut_slice()[i] = k;

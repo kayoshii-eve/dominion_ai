@@ -167,7 +167,13 @@ pub(crate) struct TraitRule {
 pub(crate) enum Companion {
     /// Replaces one starting Copper of each player (Dominion-Nocturne-Rules p.2).
     Heirloom(CardId),
-    /// A non-Supply pile set out beside the Supply.
+    /// Replaces a starting Estate of each player: one of the three Shelters, which come together
+    /// with the game's setting (`Kingdom::with_shelters`) and not with a card. It has no pile.
+    Shelter(CardId),
+    /// A non-Supply pile set out beside the Supply, of the size `setup::BESIDE` gives it (Horse,
+    /// Spoils). Its cards are gained with `Plan::gain` and go back with `Plan::to_pile`; no choice
+    /// of a Supply card offers them. One of several kinds goes by its first card and lies face down
+    /// (`LOOT`).
     Pile(CardId),
     /// An Artifact the card gives; nobody holds it at first. It is no kind.
     Artifact(Artifact),
@@ -176,18 +182,27 @@ pub(crate) enum Companion {
 impl Companion {
     pub(crate) fn card(self) -> CardId {
         match self {
-            Companion::Heirloom(c) | Companion::Pile(c) => c,
+            Companion::Heirloom(c) | Companion::Shelter(c) | Companion::Pile(c) => c,
             Companion::Artifact(a) => a.card(),
         }
     }
 
-    /// The kind it adds to the game, if it is a card.
+    /// The kind it adds to the game, if it is a card: of a pile of several kinds the one that names it.
     pub(crate) fn kind(self) -> Option<CardId> {
         match self {
-            Companion::Heirloom(c) | Companion::Pile(c) => Some(c),
+            Companion::Heirloom(c) | Companion::Shelter(c) | Companion::Pile(c) => Some(c),
             Companion::Artifact(_) => None,
         }
     }
+}
+
+/// The `COMPANIONS` of every card that gains a Loot: the pile of all fifteen kinds, which goes by the
+/// first of them.
+pub(crate) const LOOT: &[Companion] = &[Companion::Pile(crate::ids::id::AMPHORA)];
+
+/// The Loot pile, for `Plan::gain_top` in a card that declares `LOOT`.
+pub(crate) fn loot_pile(s: &State) -> Slot {
+    s.slot_of(crate::ids::id::AMPHORA).expect("a card that gains a Loot declares LOOT")
 }
 
 /// "When `when` happens, while this is in `live`, `fire` may (or must) run."
@@ -860,6 +875,13 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Gain { player: p, card, to, own: true, bought: false })
     }
 
+    /// `p` gains the top card of `pile`, whichever it is: a Loot, of `loot_pile` (DomPlunder p.3). Nobody
+    /// knows it before the step runs; then it is in the `Outcome` and in the window. An empty pile
+    /// gives none. For several, write the step as often: each is gained after the last one's window.
+    pub(crate) fn gain_top(&mut self, p: Player, pile: Slot, to: GainTo) -> Did<'_, 'a, C> {
+        self.step(Step::GainTop { player: p, pile, to })
+    }
+
     /// The gain of a card `p` bought.
     pub(in crate::kernel) fn gain_bought(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
         self.step(Step::Gain { player: p, card, to, own: true, bought: true })
@@ -1370,8 +1392,8 @@ impl<'a, C> Plan<'a, C> {
     }
 
     /// Run `t` at the start of each later turn of `me`'s owner, for the rest of the game; `me.host`
-    /// stays in play (Hireling, Samurai). List `t` as `each`.
-    #[expect(dead_code, reason = "Hireling's and Samurai's units; `setup::START` then counts the window's marks")]
+    /// stays in play (Endless Chalice, Hireling, Samurai). List `t` as `each`, and the card in
+    /// `setup::MARKS_THE_START`: the window keeps marks.
     pub(crate) fn each_turn<L>(&mut self, me: Me, t: L)
     where
         L: Later<C> + EachTime + Into<Frame>,
@@ -2054,8 +2076,9 @@ pub(crate) use knight;
 /// What a card module imports.
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
-        frames, holds, knight, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, GroupFn, Hook, Live, Me, PlayFn,
-        PlayId, PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
+        frames, holds, knight, loot_pile, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, GroupFn, Hook, Live,
+        Me, PlayFn, PlayId, PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
+        LOOT,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then, Turned};
     pub(crate) use crate::ids::{id, Artifact, Boon, CardId, Cost, Held, Player, Slot, StateCard, Types};

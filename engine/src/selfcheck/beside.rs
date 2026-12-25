@@ -73,7 +73,8 @@ const MARKET_SQUARE: &[Moves] =
 const TUNNEL: &[Moves] = &[Moves { card: Some(id::TUNNEL), ..moves(Verb::RevealDiscarded, 1, 0, 0) }, gain(id::GOLD)];
 
 /// The moves a card makes when it is trashed (`docs/rules/cards/dark_ages.md`).
-const TRASHED: [(CardId, Moves); 8] = [
+const TRASHED: [(CardId, Moves); 9] = [
+    (id::OVERGROWN_ESTATE, Moves { required: false, ..draw(1) }),
     (id::SIR_VANDER, gain(id::GOLD)),
     (id::CRUMBLING_CASTLE, gain(id::SILVER)),
     (id::RATS, Moves { required: false, ..draw(1) }),
@@ -655,8 +656,10 @@ mod tests {
     fn every_trigger_at_a_trash_is_read_or_known() {
         // Market Square is read at the window it is chosen in (`see`); Tomb, Flag Bearer and Nomads
         // move no card, and Nomads' coins are `villages::gave`'s; Sewers trashes at a choice of its own;
-        // Silk Merchant moves no card, and `TokenRecord` reads its tokens.
+        // Silk Merchant moves no card, and `TokenRecord` reads its tokens. Jewelled Egg gains a Loot, which
+        // `LootRecord` counts.
         let known = [id::MARKET_SQUARE, id::TOMB, id::NOMADS, id::FLAG_BEARER, id::SEWERS, id::SILK_MERCHANT];
+        let known = [&known[..], &[id::JEWELLED_EGG]].concat();
         for c in (0..crate::CARD_COUNT as u16).map(CardId) {
             let at_a_trash = |card: Impl| (0..).map_while(|i| card.trigger(i)).any(|t| t.when == When::Trash);
             if Impl::of(c).is_some_and(at_a_trash) {

@@ -286,7 +286,9 @@ fn play_gives(card: CardId) -> Option<[u16; 4]> {
         id::RUINED_LIBRARY => [0, 0, 0, 1],
         id::RUINED_MARKET => [0, 1, 0, 0],
         id::RUINED_VILLAGE => [1, 0, 0, 0],
-        id::CULTIST | id::SIR_DESTRY => [0, 0, 0, 2],
+        id::CULTIST | id::SIR_DESTRY | id::YOUNG_WITCH => [0, 0, 0, 2],
+        id::BANDIT_CAMP => [2, 0, 0, 1],
+        id::NECROPOLIS => [2, 0, 0, 0],
         id::DAME_MOLLY => [2, 0, 0, 0],
         id::DAME_SYLVIA => [0, 0, 2, 0],
         id::SIR_BAILEY => [1, 0, 0, 1],
@@ -422,8 +424,11 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
         // left open, for an Inn, and for an Attack whose victim may be asked, one pass or two may
         // have run.
         let asking = card == id::MINING_VILLAGE && s.decision().is_some_and(|d| d.kind.asker == Asker::Card(card));
-        let attacks = card == id::CULTIST || super::knights::KNIGHTS.contains(&card);
-        let unsaid = card == id::INN || attacks || card == id::MINING_VILLAGE && !asking;
+        let attacks = [id::CULTIST, id::YOUNG_WITCH].contains(&card) || super::knights::KNIGHTS.contains(&card);
+        // The gain of a Spoils can ask (Watchtower) before the Bandit Camp's second pass.
+        let gaining = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::Gain);
+        let stopped = card == id::BANDIT_CAMP && s.stack.as_slice().iter().any(gaining);
+        let unsaid = card == id::INN || attacks || stopped || card == id::MINING_VILLAGE && !asking;
         // A Souk's loss waits while its player has Debt to pay with the coins it gave.
         let waits = card == id::SOUK && s.decision().is_some_and(pays_before_loss);
         if again && unsaid || draws > 0 && card == id::SOUK {

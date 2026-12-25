@@ -49,7 +49,7 @@
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,772 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 20,378 バイトである。下の表のうちまだ作っていない分の和は、表の下に書く。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,880 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 20,454 バイトである。下の表のうちまだ作っていない分の和は、表の下に書く。
 
 フレームの積みの上限は `STACK_CAP` = 800 である。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
 
@@ -73,7 +73,7 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 | Z 脇の札と追放 | 追放のマット（人ごとの `Counts`）。脇は今の `Waiting` の束と、束ごとの効果の表 `GroupEffect` | +126、脇は +1,246（実測） | 使用ごとに束の効果が1項目（5 バイト）、最も悪い王国で 120 |
 | M 順のある山 | 山ごとの知っている札の列と場の札を使った順 244（M1、計算）。裏向きの枚数、Ruins の列、`WAITING_CAP` の 8 枚 60（M2、実測） | +304 | なし |
 | B 山とランドスケープのトークン | 山は今の `Pile::tokens`。人ごとの 6 つのトークンの場所、ランドスケープごとの数 | +18 | 使用の前の足し 1 段 |
-| X 準備で加わる山、返却、交換 | `Companion` に種類を足す。準備の選択 | +4 | 種類が増える（上限 63） |
+| X 準備で加わる山、返却、交換 | `Companion` に種類を足す。足した山の札と種類（`Landscapes::added`）、山の列、`WAITING_CAP` の 35 枚 | +80（実測） | 種類が増える（上限 63） |
 | R 持ち主のあるランドスケープ | 人ごとのキューブのビット、Artifact の持ち主、聞き手のあるランドスケープのビット、Sun | +16（実測、Sun を除く） | ランドスケープの聞き手は表に入れない |
 | O 手番でない人の使用 | なし。数を足す手順にプレイヤーを付ける | 0 | 相手の使用の段が、手番の使用の上に積まれる |
 | H ターンの記録 | 今のターンの獲得の `Counts`、各人の前のターンの獲得の `Counts`、小さい数 3 | +192 | なし |
@@ -81,7 +81,7 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 | D 山札の順と名指し | Shadow の裏面の印（位置ごとに 1 ビット、2人分） | +256 | なし |
 | E 追加ターンと終わり | `TurnKind` を足し、飛ばす数と終わりの一巡 | +4 | 追加ターンの列の容量 4 を数え直す |
 
-L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、Z の追放のマットの 126、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 606 バイトである（計算。Sun は見積り）。全部を作ると `State` は 20,378 バイトになり、`print_sizes` の上限はこの和である。見積りより大きいのは M で、見積りは M1 が 134、M2 が 3 だった。M1 の 244 は列 222 と使った順 22 の和（計算）、M2 の 60 は列に足した 44 と待つ札の 16 の和で、実測とも合う。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
+L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、Z の追放のマットの 126、B の 18、R の Sun の 1、H の 192、D の 256、E の 4 で、和は 602 バイトである（計算。Sun は見積り）。全部を作ると `State` は 20,454 バイトになり、`print_sizes` の上限はこの和である。見積りより大きいのは M と X で、見積りは M1 が 134、M2 が 3、X が 4 だった。X の 80 のうち 70 は待つ札の 35 枚である（計算）。M1 の 244 は列 222 と使った順 22 の和（計算）、M2 の 60 は列に足した 44 と待つ札の 16 の和で、実測とも合う。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
 
 以下、仕組みごとに、データ、手順、窓、誰が決めるか、誰が見るか、検査が覚えることを書く。
 
@@ -89,9 +89,9 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 次の節に書く。単位は2つである。L1 は自分の出来事を自分のターンの間だけ聞くもの、L2 はターンをまたぐもの、相手の出来事を聞くもの、いつも成り立つ事実である。どちらも作った。
 
-- L1 の動詞は `each_time`、L2 の動詞は `each_time_for_others`、`watch_others`、`unaffected_until_next_turn`、`instead_for_others`、`next_time`、`each_turn` である。どれをどの文に使うかは `card.rs` の「Later effects」に書いてある。後の2つと `watch_others` を使う札はまだなく、表に手で登録したテストだけが確かめる。Enchantress の置き換えと Way は、使う人がどちらか1つを選ぶので（[empires.md](../rules/cards/empires.md)）、置き換えは `ChooseWay` の選択肢に並ぶ。
+- L1 の動詞は `each_time`、L2 の動詞は `each_time_for_others`、`watch_others`、`unaffected_until_next_turn`、`instead_for_others`、`next_time`、`each_turn` である。どれをどの文に使うかは `card.rs` の「Later effects」に書いてある。`each_turn` は Endless Chalice が使う。`next_time` と `watch_others` を使う札はまだなく、表に手で登録したテストだけが確かめる。Enchantress の置き換えと Way は、使う人がどちらか1つを選ぶので（[empires.md](../rules/cards/empires.md)）、置き換えは `ChooseWay` の選択肢に並ぶ。
 - 容量: 準備の `pending_bound` は、`later` と `each` の変種の数にプレイヤーの数を掛け、24 を超える王国を拒む。`each_time_bound` は `each` だけを、プレイヤーの数を掛けずに数え、11 を超える王国を拒む。`Marks` の番号は窓のプレイヤーの窓に並ぶ項目だけの順だからである。1つの変種は1つの `Policy` で登録するので、2人の項目は別々の人の窓に並び（`Listener::acts_for`）、1人の窓には変種ごとに1つである。
-- まだ数えていないフレーム: 受け入れた札が窓の下に `Marks` を積むのは、獲得、廃棄、捨て札の窓だけなので、`stack_bound` はそこだけを数える。Corsair と Frigate（使用の窓の下の `Marks`）、Hireling と Samurai（ターンの始めの窓の下の `Marks`、`setup::START`）、Monkey（獲得の2つ目の窓とその `Marks`、`gain_bound`）は、その札の単位が足す。最初の2枚は `marks_counted` の `debug_assert!` が、ほかは動詞の `#[expect(dead_code)]` が、足す前に知らせる。
+- まだ数えていないフレーム: 受け入れた札が窓の下に `Marks` を積むのは、獲得、廃棄、捨て札の窓だけなので、`stack_bound` はそこだけを数える。Corsair と Frigate（使用の窓の下の `Marks`）、Hireling と Samurai（ターンの始めの窓の下の `Marks`。Endless Chalice と同じく `setup::MARKS_THE_START` に足す）、Monkey（獲得の2つ目の窓とその `Marks`、`gain_bound`）は、その札の単位が足す。最初の2枚は `marks_counted` の `debug_assert!` が、ほかは動詞の `#[expect(dead_code)]` が、足す前に知らせる。
 - 問い: Q-0060、Q-0061、Q-0102、Q-0135、Q-0180、Q-0213、Q-0320、Q-0321。
 - 観測、ログ、符号化: 登録は公開の使用から決まるので、観測は表をそのまま写す。表が札の種類や束の番号を持つ時は、`Holds` で宣言する。ログは今の行いで足りる。行に足す欄は下の「待つ効果の欄」に書く。
 - 自己検査: 登録と、働いた数を、使った札と公開のログから数える記録。働くべき出来事に働かないことと、2度働くことの両方で落ちる植えた誤りを1つずつ持つ。
@@ -150,14 +150,14 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 - Grotto: 群から捨て札への移動が要る。
 - Quartermaster: 置き場が空でも効果が続き、置き場は札1枚に1つである。今は群が空になると効果が終わり、番号が空く。
 - ターンの始めに手札から使う最初の札に働く効果: 群の順で結果が変わりうる。順を尋ねない条件（`Window::order_matters`）を一緒に変える。
-- `WAITING_CAP` は 352 である。王国を変えながら探して見つかった最大で、証明ではない。これを超える王国は準備が断る。
+- `WAITING_CAP` は 387 である。王国を変えながら探して見つかった最大で、証明ではない。これを超える王国は準備が断る。
 - 問い: Q-0114。Delay の札が表向きかは出典で決まっていない（[menagerie.md](../rules/cards/menagerie.md)）。
 - 検査: 裏向きの束は、今の Haven の決まりで足りる。Crypt と Research は枚数が公開で、中身は持ち主だけが知る。
 
 ### M 順のある山
 
 - 単位 M1 のコードがある。分割された山と Castle の山は下から上への種類の列（`PileOrder::Column`、1つの山は 16 枚まで）で、戻した札は一番上に載るので、同じ種類が離れて並ぶことがある。順は公開である。形は [engine-architecture.md](engine-architecture.md) の「順のある山」にある。Settlers、Bustling Village、Patrician、Emporium、8種の Castle が動く。Catapult/Rocks と Sauna/Avanto は、同じ表に行を足す形で後の単位が作る。
-- 単位 M2 の Ruins と Knights は、同じ列（`PileOrder::Column`）に、裏向きの枚数（`Column::hidden`）を足した山である。列は表になった札だけを持ち、最後の 1 枚が離れた時に、次の札を `Chance`（`DrawKind::Pile`）が、まだ見えていない札から選ぶ（山札の不明な位置と同じ）。戻した札は、見えている札の上に載る。Loot は一番上も見えないので、見えている札のない列になる（後の単位）。Ruins の5種、Cultist、Knights の10種が動く。山の上のトークン（単位 B）は山に1つなので、この山でも同じ場所に付く。トークンを置く札はまだない。
+- 単位 M2 の Ruins と Knights は、同じ列（`PileOrder::Column`）に、裏向きの枚数（`Column::hidden`）を足した山である。列は表になった札だけを持ち、最後の 1 枚が離れた時に、次の札を `Chance`（`DrawKind::Pile`）が、まだ見えていない札から選ぶ（山札の不明な位置と同じ）。戻した札は、見えている札の上に載る。単位 M3 の Loot は一番上も見えないので、見えている札のない列（`Column::covered`）である。獲得の手順（`Step::GainTop`、動詞は `Plan::gain_top`）が山を指し、獲得の時に `Chance` が残りから1枚を選ぶ。戻した札だけが上に見え、次の獲得はそれを取る。Loot の 13 種、Jewelled Egg、Looting が動く。Jewels は、待つ効果が自分の札を山札の下へ動かす手順を、Puzzle Box は、ターンの終わりに戻る脇の札を待つ。その間、Loot を獲得する札を使う対局は作れない。Ruins の5種、Cultist、Knights の10種が動く。山の上のトークン（単位 B）は山に1つなので、この山でも同じ場所に付く。トークンを置く札はまだない。
 - 値段と種別を読む「山」は、今の一番上の札である。空の山は、列が空の山である。Trait は、始めに一番上にある種類の名前で山に付く。
 - 種類の数: 452 の王国の山から 10 を選ぶ王国 1,000,000 個で、山と一緒に入る札を足した種類は最も多くて 48 だった（使い捨てのスクリプトの実測。Loot を使う Event は足していない）。基本の札と Shelter、Platinum、Horse などの 14 を足しても 63 に収まる。Black Market と、わざと選んだ王国は `TooManyKinds` で拒む。
 - 問い: Q-0080、Q-0217。
@@ -173,6 +173,7 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 ### X 準備で加わる山、返却、交換
 
 - Rewards、Travellers、Horse、Spoils、Wish、Bat、Imp、Ghost は `Companion::Pile` で足りる。Bane、Ferryman の相手、Shelter、Platinum と Colony は、準備の選択を `Kingdom` の欄にする。終わりの条件に Colony の山を足す。
+- 山を足す札は準備の表 `ADDS` の行で、足した山は `Landscapes::added`（誰のために足したか）が持つ。札は `State::added_for` で読む。今の行は Young Witch の Bane である。
 - 返却は今の `to_pile`。交換（単位 X2）は、返す、取る、を1つの手順にし、獲得の窓を開かない。取る札の種別か山が合わない時は何もしない。
 - 問い: Q-0082、Q-0083、Q-0110、Q-0111。
 - 検査: 札の数の恒等式に、交換を足す。

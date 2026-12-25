@@ -1,6 +1,6 @@
 # Plunder のカード（王国 40 種、Loot 15 種、Event 15 種、Trait 15 種）
 
-2人戦に入りうる Plunder の札すべての裁定を、私たちの言葉で短く書く。王国のカード 40 種、Loot 15 種、Event 15 種、Trait 15 種である。エンジンが動かすのは、王国のカードの Silver Mine、Tools、Pilgrim、Maroon、Swamp Shacks、Pendant、Crucible、Figurine、First Mate、King's Cache、Rope、Longship、Enlarge の 13 種と、Trait の Cheap と Reckless である。ほかの項は実装の拠り所になる。カードの文面は写さない。
+2人戦に入りうる Plunder の札すべての裁定を、私たちの言葉で短く書く。王国のカード 40 種、Loot 15 種、Event 15 種、Trait 15 種である。エンジンが動かすのは、王国のカードの Silver Mine、Tools、Pilgrim、Maroon、Swamp Shacks、Pendant、Crucible、Figurine、First Mate、King's Cache、Rope、Longship、Enlarge の 13 種と、Trait の Cheap と Reckless である。Jewelled Egg、Looting と Loot の 13 種は、検査の対局でだけ動く。Loot は 15 種が一緒に対局に入り、Jewels（次のターンの始めに山札の下へ行く）と Puzzle Box（脇に置いた札がターンの終わりに戻る）がまだだからである。ほかの項は実装の拠り所になる。カードの文面は写さない。
 
 出典の記号は次のとおりである。どれも手元だけにあり、リポジトリには入れない（[ADR 0007](../../adr/0007-external-sources-stay-local.md)）。ルールブックとページが違う所では、後の裁定が今の規則である（[ADR 0006](../../adr/0006-current-edition-only.md)）。
 
@@ -56,7 +56,7 @@ Duration の残り方の一般の決まりは [seaside.md](seaside.md) の「共
 
 ### 財宝を出す
 
-- Plunder の財宝には、引く、廃棄する、選ぶ、順で結果が変わる、というものが多い。まとめて出す（Q-0006）候補は、出すだけで決定がなく損もない Abundance、Jewelled Egg、Rope、Doubloons、Figurehead、Endless Chalice である（読み）。
+- Plunder の財宝には、引く、廃棄する、選ぶ、順で結果が変わる、というものが多い。まとめて出す（Q-0006）候補は、出すだけで決定がなく損もない Abundance、Jewelled Egg、Rope、Doubloons、Figurehead、Endless Chalice、Shield である（読み。Shield は [未決の質問](../open-questions.md) Q-0680）。
 
 ### Loot
 

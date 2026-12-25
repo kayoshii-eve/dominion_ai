@@ -100,6 +100,10 @@ fn setup_message(e: &SetupError) -> String {
         SetupError::UnknownName(name) => format!("no card named '{name}'"),
         SetupError::NotImplemented(c) => format!("{} has no implementation in the engine", c.name()),
         SetupError::NotRunYet(c) => format!("the engine does not run {} yet", c.name()),
+        SetupError::LootsMissing { card, missing } => {
+            let missing: Vec<_> = missing.iter().map(|c| c.name()).collect();
+            format!("{} gains Loots, and the engine does not run {} yet", card.name(), missing.join(" and "))
+        }
         SetupError::NotAKingdomPile(c) => format!("{} is not a kingdom pile", c.name()),
         SetupError::NotALandscape(c) => format!("{} is not a landscape", c.name()),
         SetupError::Duplicate(c) => format!("{} is named twice", c.name()),
@@ -112,6 +116,8 @@ fn setup_message(e: &SetupError) -> String {
         SetupError::RuleUnknown => "the rule that chooses kingdoms is not known".to_string(),
         SetupError::Mouse { card: Some(c), why } => format!("{} cannot be Way of the Mouse's card: {why}", c.name()),
         SetupError::Mouse { card: None, why } => format!("Way of the Mouse: {why}"),
+        SetupError::Added { by, pile: Some(c), why } => format!("{} for {}: {why}", c.name(), by.name()),
+        SetupError::Added { by, pile: None, why } => format!("{}: {why}", by.name()),
         SetupError::Way { card, why } => format!("{}: {why}", card.name()),
         SetupError::Ally { card, why } => format!("{}: {why}", card.name()),
         SetupError::Trait { card, why } => format!("Trait: {}: {why}", card.name()),
@@ -125,34 +131,54 @@ fn setup_error(e: SetupError) -> PyErr {
     PyValueError::new_err(format!("kingdom: {}", setup_message(&e)))
 }
 
-/// The `traits` argument, a dict from each Trait's name to its pile's, as pairs in the dict's
-/// own order, so that the same call builds the same kingdom in every process.
-fn trait_pairs(traits: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, String)>> {
+/// The `traits` or the `added` argument (`what`), a dict from each card's name to its pile's, as pairs
+/// in the dict's own order, so that the same call builds the same kingdom in every process.
+fn pile_pairs(what: &str, pairs: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, String)>> {
+    let whose = if what == "traits" { "Trait's" } else { "card's" };
     let pair = |(t, pile): (Bound<'_, PyAny>, Bound<'_, PyAny>)| match (t.extract(), pile.extract()) {
         (Ok(t), Ok(pile)) => Ok((t, pile)),
         _ => Err(PyTypeError::new_err(format!(
-            "traits maps each Trait's name to its pile's name, two strings, not {t}: {pile}"
+            "{what} maps each {whose} name to its pile's name, two strings, not {t}: {pile}"
         ))),
     };
-    traits.into_iter().flat_map(|d| d.iter()).map(pair).collect()
+    pairs.into_iter().flat_map(|d| d.iter()).map(pair).collect()
 }
 
-/// Ten kingdom cards by name, the landscapes (Events, Ways), Way of the Mouse's card and the
-/// Traits with their piles.
-fn kingdom(
-    names: &[String],
-    landscapes: &[String],
-    mouse: Option<&str>,
-    traits: &[(String, String)],
-) -> PyResult<Kingdom> {
+/// What a caller asks of a kingdom beside its ten cards.
+#[derive(Default)]
+struct Asked {
+    /// Events, Ways, Traits.
+    landscapes: Vec<String>,
+    /// Way of the Mouse's card.
+    mouse: Option<String>,
+    /// Each Trait with its pile.
+    traits: Vec<(String, String)>,
+    /// Each card whose setup adds a pile, with that pile (Young Witch and the Bane).
+    added: Vec<(String, String)>,
+    colony: bool,
+    shelters: bool,
+}
+
+/// Ten kingdom cards by name, with what is asked beside them.
+fn kingdom(names: &[String], asked: &Asked) -> PyResult<Kingdom> {
+    let Asked { landscapes, mouse, traits, added, colony, shelters } = asked;
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let lands: Vec<&str> = landscapes.iter().map(String::as_str).collect();
     let mut k = Kingdom::from_names(&refs, &lands).map_err(setup_error)?;
+    for (by, pile) in added {
+        k = k.with_added(by, pile).map_err(setup_error)?;
+    }
     if let Some(card) = mouse {
         k = k.with_mouse(card).map_err(setup_error)?;
     }
     for (name, pile) in traits {
         k = k.with_trait(name, pile).map_err(setup_error)?;
+    }
+    if *colony {
+        k = k.with_colony().map_err(setup_error)?;
+    }
+    if *shelters {
+        k = k.with_shelters().map_err(setup_error)?;
     }
     if names.len() != 10 {
         return Err(PyValueError::new_err(format!("kingdom: names {} kingdom cards, not ten", names.len())));
@@ -170,16 +196,15 @@ fn set_up(k: Kingdom, rules: Rules, chance: &mut Rng) -> PyResult<State> {
 
 /// The kingdom a caller named, or `None` for random ones; landscapes, Traits and a Way's card
 /// need a named kingdom.
-fn named_kingdom(
-    kingdom: Option<Vec<String>>,
-    landscapes: Vec<String>,
-    mouse: Option<String>,
-    traits: Vec<(String, String)>,
-) -> PyResult<Option<Kingdom>> {
+fn named_kingdom(kingdom: Option<Vec<String>>, asked: Asked) -> PyResult<Option<Kingdom>> {
+    let Asked { landscapes, mouse, traits, added, colony, shelters } = &asked;
+    let nothing = landscapes.is_empty() && mouse.is_none() && traits.is_empty() && added.is_empty();
     match kingdom {
-        Some(names) => Ok(Some(self::kingdom(&names, &landscapes, mouse.as_deref(), &traits)?)),
-        None if landscapes.is_empty() && mouse.is_none() && traits.is_empty() => Ok(None),
-        None => Err(PyValueError::new_err("kingdom: landscapes, Traits and a Way's card need a named kingdom")),
+        Some(names) => Ok(Some(self::kingdom(&names, &asked)?)),
+        None if nothing && !colony && !shelters => Ok(None),
+        None => Err(PyValueError::new_err(
+            "kingdom: landscapes, Traits, a Way's card, an added pile, Colony and Shelters need a named kingdom",
+        )),
     }
 }
 
@@ -187,7 +212,7 @@ fn named_kingdom(
 /// says which entry it is about.
 fn listed_kingdoms(lists: &[Vec<String>], rules: Rules, seed: u64) -> PyResult<ListedKingdoms> {
     let one = |names: &Vec<String>| {
-        let k = kingdom(names, &[], None, &[])?;
+        let k = kingdom(names, &Asked::default())?;
         set_up(k, rules, &mut Rng::new(seed))?;
         Ok(k)
     };
@@ -241,7 +266,7 @@ struct NativeVecEnv {
 #[pymethods]
 impl NativeVecEnv {
     #[new]
-    #[pyo3(signature = (n, seed, kingdom=None, auto_single=true, turn_limit=DEFAULT_TURN_LIMIT, landscapes=Vec::new(), mouse=None, traits=None, kingdoms=None))]
+    #[pyo3(signature = (n, seed, kingdom=None, auto_single=true, turn_limit=DEFAULT_TURN_LIMIT, landscapes=Vec::new(), mouse=None, traits=None, kingdoms=None, added=None, colony=false, shelters=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         #[pyo3(from_py_with = games_arg)] n: usize,
@@ -253,10 +278,14 @@ impl NativeVecEnv {
         mouse: Option<String>,
         traits: Option<Bound<'_, PyDict>>,
         kingdoms: Option<Vec<Vec<String>>>,
+        added: Option<Bound<'_, PyDict>>,
+        colony: bool,
+        shelters: bool,
     ) -> PyResult<Self> {
         let rules = Rules { auto_single };
-        let traits = trait_pairs(traits.as_ref())?;
-        let named = named_kingdom(kingdom, landscapes, mouse, traits)?;
+        let traits = pile_pairs("traits", traits.as_ref())?;
+        let added = pile_pairs("added", added.as_ref())?;
+        let named = named_kingdom(kingdom, Asked { landscapes, mouse, traits, added, colony, shelters })?;
         let rule: Box<dyn KingdomRule + Send + Sync> = match (named, kingdoms) {
             (Some(_), Some(_)) => {
                 return Err(PyValueError::new_err("name one kingdom or a list of kingdoms, not both"))
@@ -504,7 +533,7 @@ impl Game {
     /// A new game of the ten kingdom cards named by `kingdom`, its chance outcomes from `seed`.
     /// It holds the true state: the referee's object.
     #[new]
-    #[pyo3(signature = (kingdom, seed, auto_single=true, turn_limit=DEFAULT_TURN_LIMIT, landscapes=Vec::new(), mouse=None, traits=None))]
+    #[pyo3(signature = (kingdom, seed, auto_single=true, turn_limit=DEFAULT_TURN_LIMIT, landscapes=Vec::new(), mouse=None, traits=None, added=None, colony=false, shelters=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         kingdom: Vec<String>,
@@ -514,9 +543,14 @@ impl Game {
         landscapes: Vec<String>,
         mouse: Option<String>,
         traits: Option<Bound<'_, PyDict>>,
+        added: Option<Bound<'_, PyDict>>,
+        colony: bool,
+        shelters: bool,
     ) -> PyResult<Self> {
         let mut chance = Rng::new(seed);
-        let k = self::kingdom(&kingdom, &landscapes, mouse.as_deref(), &trait_pairs(traits.as_ref())?)?;
+        let traits = pile_pairs("traits", traits.as_ref())?;
+        let added = pile_pairs("added", added.as_ref())?;
+        let k = self::kingdom(&kingdom, &Asked { landscapes, mouse, traits, added, colony, shelters })?;
         let state = set_up(k, Rules { auto_single }, &mut chance)?;
         let kinds = Kinds::of(&state.observe(Player::P0));
         Ok(Game::of(state, chance, kinds, turn_limit))
@@ -535,7 +569,7 @@ impl Game {
         #[pyo3(from_py_with = limit_arg)] turn_limit: u16,
     ) -> PyResult<Self> {
         let mut chance = Rng::new(seed);
-        let k = self::kingdom(&kingdom, &[], None, &[])?;
+        let k = self::kingdom(&kingdom, &Asked::default())?;
         let cards = |named: &[(String, u8)]| {
             let card = |name: &str| {
                 CardId::by_name(name).ok_or_else(|| PyValueError::new_err(format!("no card named {name:?}")))

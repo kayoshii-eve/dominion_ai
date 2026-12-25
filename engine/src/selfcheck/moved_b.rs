@@ -35,7 +35,8 @@ impl MovedB {
 }
 
 /// The cards whose yes puts a gained card on the deck.
-pub(super) const PUTTERS: [CardId; 4] = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA];
+pub(super) const PUTTERS: [CardId; 5] =
+    [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA, id::INSIGNIA];
 
 /// A card gained while effects stood registered.
 #[derive(Clone, Copy, Debug)]
@@ -158,7 +159,7 @@ impl MovedBRecord {
             match e {
                 Entry::Played { player, card, .. } => {
                     self.tracker = (*card == id::TRACKER).then_some(*player);
-                    if matches!(*card, id::TRACKER | id::TIARA) {
+                    if matches!(*card, id::TRACKER | id::TIARA | id::INSIGNIA) {
                         self.standing[player.index()] += 1;
                     }
                 }
