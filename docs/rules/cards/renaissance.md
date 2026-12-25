@@ -1,6 +1,6 @@
 # Renaissance の王国カード、Artifact、Project（全50種）
 
-2人戦の対局に入る Renaissance の札を全部扱う。王国カード 25 種、王国カードに付く Artifact 5 種、Project 20 種である。このうちエンジンが動かすのは、王国カードの Acting Troupe、Ducat、Flag Bearer、Hideout、Old Witch、Scholar、Seer、Artifact の Flag、Project の Barracks、Fair、Sewers である（Key はエンジンにあるが、与える札がまだないので対局には出ない）。カードの文面は写さず、私たちの言葉で書く。コストと種別は `data/cards/renaissance/` による。
+2人戦の対局に入る Renaissance の札を全部扱う。王国カード 25 種、王国カードに付く Artifact 5 種、Project 20 種である。このうちエンジンが動かすのは、王国カードの Acting Troupe、Ducat、Experiment、Flag Bearer、Hideout、Inventor、Lackeys、Mountain Village、Old Witch、Priest、Recruiter、Scholar、Sculptor、Seer、Silk Merchant、Spices、Villain、Artifact の Flag、Project の Barracks、Fair、Sewers である（Key はエンジンにあるが、与える札がまだないので対局には出ない）。カードの文面は写さず、私たちの言葉で書く。コストと種別は `data/cards/renaissance/` による。
 
 主な出典は `sources/rulebooks/text/Renaissance~Rulebook~English~2021.txt` と同じ PDF で、以下「p.N」は PDF のページ番号である。コインの数は PDF の画像で読んだ。このルールブックより後の変更は、次の資料に従う。どれもリポジトリに入れない。
 

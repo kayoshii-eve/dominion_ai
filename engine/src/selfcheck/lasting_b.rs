@@ -497,6 +497,22 @@ fn guardian_pays_in_an_extra_turn() {
     assert_eq!((g.turn().1, g.coins()), (TurnKind::Outpost, 1));
 }
 
+/// A Ruins is an Action card: the one a Cultist hands out in the other player's turn uses the wait
+/// up, to no use.
+#[test]
+fn a_ruins_gained_in_the_other_turn_uses_abundance_up() {
+    let mut g = start(&["Abundance", "Cultist"], &[id::ABUNDANCE], &[id::CULTIST]);
+    g.until(P0, Phase::Treasure);
+    g.step(card(id::ABUNDANCE));
+    g.next_turn();
+    g.arrange(P1, &[id::CULTIST], &COPPERS, &[], &[]);
+    g.action_phase();
+    g.play(id::CULTIST);
+    assert_eq!((g.turn().0, g.coins(), g.buys(), g.pending()), (P1, 0, 1, 0));
+    g.next_turn();
+    assert_eq!((g.turn().0, g.coins(), g.buys()), (P0, 0, 1));
+}
+
 /// Games of the pool of these cards.
 #[test]
 fn selfcheck_runs_clean_with_these_cards() {

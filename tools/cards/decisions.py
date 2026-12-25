@@ -205,6 +205,8 @@ def moments(text: str) -> set[str]:
         whens.add("StartOfTurn")
     if re.search(r"\bwatch_others(_for_good)?\(", text):
         whens.add("Gain")
+    if "HandCleanup" in whens:  # Clean-up has a second window, right before the hand is discarded
+        whens.add("CleanupStart")
     return {m for m, w in MOMENTS.items() if w in whens}
 
 
