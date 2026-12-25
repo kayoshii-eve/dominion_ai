@@ -1772,7 +1772,7 @@ pub(crate) use registry;
 /// One group of `Frame`'s cards. `build.rs` writes the calls, and says why there are groups.
 macro_rules! frame_group {
     ($Group:ident; $( $Name:ident => $($seg:ident)::+ ),* $(,)?) => {
-        /// One variant per implemented card, holding that card's pause enum.
+        /// One variant per implemented card of the group, holding that card's pause enum.
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub(crate) enum $Group { $( $Name($($seg)::+ :: Frame) ),* }
 

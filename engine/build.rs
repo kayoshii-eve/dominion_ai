@@ -270,7 +270,7 @@ fn frame(cards: &[(usize, String, String)]) -> String {
     }
     let each = |f: &dyn Fn(usize) -> String| groups.keys().map(|g| f(*g)).collect::<String>();
     let variants = each(&|g| format!("    Cards{g}(Cards{g}),\n"));
-    let arms = each(&|g| format!("            $crate::cards::Frame::Cards{g}($c) => $card,\n"));
+    let arms = each(&|g| format!("                $crate::cards::Frame::Cards{g}($c) => $card,\n"));
     let enums: String = groups.iter().map(|(g, list)| format!("frame_group! {{ Cards{g};\n{list}}}\n")).collect();
     format!(
         "/// One paused computation: the turn structure's and the engine's steps (`Engine`), or a card's
@@ -281,12 +281,17 @@ pub(crate) enum Frame {{
     Engine(EngineFrame),
 {variants}}}
 
-/// `of_frame!(f, e => .., c => ..)`: what the engine's frame `e`, or a card's `c`, answers.
+/// `of_frame!(f, e => .., c => ..)`: what the engine's frame `e`, or a card's `c`, answers. The
+/// engine's is matched first and alone: most frames are the engine's, and to tell the groups apart
+/// for every frame makes a game 0.3 percent more instructions.
 macro_rules! of_frame {{
     ($f:expr, $e:pat => $engine:expr, $c:pat => $card:expr) => {{
         match $f {{
             $crate::cards::Frame::Engine($e) => $engine,
-{arms}        }}
+            card => match card {{
+{arms}                $crate::cards::Frame::Engine(_) => unreachable!(),
+            }},
+        }}
     }};
 }}
 pub(crate) use of_frame;
