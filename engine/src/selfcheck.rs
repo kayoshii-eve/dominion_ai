@@ -11830,8 +11830,9 @@ mod tests {
         let mut g = Game::new(&["Highway", "Farmland", "Smithy"]);
         g.arrange(P0, &[id::HIGHWAY, id::GOLD, id::GOLD, id::ESTATE], &[id::COPPER; 8], &[], &[]);
         g.action_phase();
-        let script = [id::HIGHWAY, id::GOLD, id::GOLD, id::FARMLAND, id::ESTATE];
-        scene(g, &script.map(card));
+        let [highway, gold, farmland, estate] =
+            [id::HIGHWAY, id::GOLD, id::FARMLAND, id::ESTATE].map(card);
+        scene(g, &[highway, gold, gold, farmland, estate]);
     }
 
     /// A Catacombs that a Hideout trashes is no Victory card: no Curse comes with its gain.

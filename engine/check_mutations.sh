@@ -3507,6 +3507,30 @@ expect waiting_tunnels_left_unmarked_for_the_other_player "and the observation t
 expect tunnels_waiting_to_be_shown_counted_by_the_observation_check "test result: FAILED" \
   "edit src/obscheck.rs 's/\.filter\(\|g\| !unseen\(g\)\)//'" \
   "the_number_of_tunnels_waiting"
+expect an_answer_forgotten_in_one_world_alone "test result: FAILED" \
+  "edit src/obscheck.rs 's/let \[read_a, read_b\] = \&answers_forgotten_together\(\[read_a, read_b\]\);//'" \
+  "an_answer_forgotten_in_one_world_is_forgotten_in_both"
+expect any_buy_phase_question_taken_for_a_purchase "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/\(d\.kind\.asker, d\.kind\.step\) == \(Asker::Turn\(Phase::Buy\), 0\)/d.kind.asker == Asker::Turn(Phase::Buy)/'" \
+  "a_question_of_the_buy_phase_that_buys_nothing_keeps_the_soothsayer"
+expect a_hunting_lodge_record_one_card_off "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/let left = has \+ /let left = has - 1 + /'" \
+  "a_hunting_lodge_s_new_hand_draws_the_gold_of_its_tunnel"
+expect a_raze_discard_before_its_take_unread "test result: FAILED" \
+  "edit src/selfcheck/looks.rs 's/if early \|\| /if /'" \
+  "a_raze_discards_nothing_before_its_take"
+expect gains_dropped_as_the_turn_ends "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/let ended = s\.turn\.number != before\.turn\.number;/let ended = false;/'" \
+  "the_record_reports_a_question_missing_when_the_turn_ends"
+expect a_gain_judged_only_at_a_phase_s_question "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/asking \&\& windows\(s, g\.by\) == 0/asking \&\& g.by != g.by/'" \
+  "the_record_reports_a_question_missing_once_the_window_is_gone"
+expect a_farmland_that_owes_nothing_once_costs_are_cut "test result: FAILED" \
+  "edit src/cards/hinterlands/farmland.rs 's/\.plus\(2\);/.plus(2 + 20 * u8::from(h.state().turn.cheaper > 0));/'" \
+  "a_farmland_under_a_highway_still_owes_its_gain"
+expect a_hideout_curses_for_a_catacombs "test result: FAILED" \
+  "edit src/cards/renaissance/hideout.rs 's/s\.types_of\(card\)\.has\(Types::VICTORY\)\.then/(s.types_of(card).has(Types::VICTORY) || s.id(card) == id::CATACOMBS).then/'" \
+  "a_hideout_that_trashes_a_catacombs_gains_no_curse"
 
 if [[ $list == yes ]]; then
   exit 0

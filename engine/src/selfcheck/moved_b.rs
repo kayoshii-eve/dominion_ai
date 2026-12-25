@@ -135,7 +135,12 @@ impl MovedBRecord {
         if self.wrong.is_some() {
             return self.wrong.take();
         }
-        if s.turn.number != before.turn.number || s.status().over().is_some() {
+        let over = s.status().over().is_some();
+        // A turn that ends in the step: its gains are those before the Clean-up.
+        let ended = s.turn.number != before.turn.number;
+        let cleanup = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. });
+        let (log, after) = log.split_at(log.iter().position(|e| ended && cleanup(e)).unwrap_or(log.len()));
+        if over {
             *self = MovedBRecord { counts: self.counts, ..Default::default() };
             return None;
         }
@@ -171,14 +176,27 @@ impl MovedBRecord {
                 _ => {}
             }
         }
+        // Gains are asked about in their windows: with none of its player's open a gain is judged, and
+        // at a phase's own question every gain is.
         let quiet = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
-        if !quiet {
-            return None;
+        let asking = s.decision().is_some();
+        let (judged, open): (Vec<_>, Vec<_>) =
+            self.open.drain(..).partition(|g| ended || quiet || asking && windows(s, g.by) == 0);
+        self.open = open;
+        // The copies on the discard pile without those the Clean-up put there.
+        let lying = |g: &Gain| {
+            let cleaned = after.iter().map(|e| match e {
+                Entry::Moved { player, verb: Verb::Cleanup, cards, .. } if *player == g.by => {
+                    cards.iter().filter(|&&c| c == g.card).count() as u8
+                }
+                _ => 0,
+            });
+            discarded(s, g.by, g.card).saturating_sub(cleaned.sum())
+        };
+        let missed = judged.into_iter().find(|g| g.asked < g.due && g.piled.is_some_and(|n| n > 0 && lying(g) >= n));
+        if ended {
+            *self = MovedBRecord { counts: self.counts, ..Default::default() };
         }
-        let missed = self
-            .open
-            .drain(..)
-            .find(|g| g.asked < g.due && g.piled.is_some_and(|n| n > 0 && discarded(s, g.by, g.card) >= n));
         missed.map(|g| format!("a gain is asked about less often than effects stand registered: {g:?}"))
     }
 }

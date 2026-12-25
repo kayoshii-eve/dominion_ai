@@ -1840,6 +1840,13 @@ fn forgotten_by_famine(read: &Read) -> Read {
     Read { answer: read.answer, shown }
 }
 
+/// Both reads without their answer when `lasting` drops the answer of either: the worlds took the
+/// same decision, and one world's shuffle would leave that answer in the other read alone.
+fn answers_forgotten_together(reads: [&Read; 2]) -> [Read; 2] {
+    let forgotten = reads.iter().any(|r| r.answer.is_some() && lasting(r).answer.is_none());
+    reads.map(|r| Read { answer: r.answer.filter(|a| !(forgotten && a.plays_of.is_some())), ..r.clone() })
+}
+
 /// `read` without the acts whose cards lie `Nowhere`: no mark can hold them, so they neither have
 /// to show in the observation nor explain one that shows them.
 fn lasting(read: &Read) -> Read {
@@ -2018,6 +2025,7 @@ fn known_card_left(worlds: [&State; 2], viewer: Player, reads: [&Read; 2]) -> bo
 /// something no state keeps, or the engine may have shown something during the step, or failed
 /// to record what it showed, that the equal states no longer carry.
 fn read_apart(a: &State, b: &State, viewer: Player, read_a: &Read, read_b: &Read) -> Result<Apart, &'static str> {
+    let [read_a, read_b] = &answers_forgotten_together([read_a, read_b]);
     let (va, vb) = (visible(a, viewer), visible(b, viewer));
     if a.observe(viewer) != b.observe(viewer) {
         let [ra, rb] = [read_a, read_b].map(|r| lasting(&forgotten_by_famine(r)));

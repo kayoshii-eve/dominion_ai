@@ -34,7 +34,7 @@ impl NameRecord {
     pub(super) fn see(&mut self, d: Decision, named: Option<(Types, Cost)>) {
         // What a purchase gains is no play's: in a possessed turn a Curse bought goes to the
         // possessor, the other player.
-        if d.kind.asker == Asker::Turn(Phase::Buy) {
+        if (d.kind.asker, d.kind.step) == (Asker::Turn(Phase::Buy), 0) {
             self.latest = None;
         }
         if let (Asker::Card(id::REMAKE), 0, Some((_, cost))) = (d.kind.asker, d.kind.step, named) {
