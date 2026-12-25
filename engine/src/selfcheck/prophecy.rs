@@ -396,6 +396,18 @@ impl ProphecyRecord {
         if let Some(wrong) = not_gained(&gained, log) {
             return Some(wrong);
         }
+        // An Omen is the turn player's, and so is the start of a turn. A possessor gains in their place.
+        for a in answers.iter().filter(|a| a.d.kind.asker == Asker::Card(id::KIND_EMPEROR)) {
+            let (Choice::Card(card), Some(at)) = (a.c, [before, s].into_iter().find(|s| s.turn.number == a.turn))
+            else {
+                continue;
+            };
+            let p = at.turn.player;
+            let to = if at.turn.kind == TurnKind::Possessed { p.other() } else { p };
+            if a.d.subject != p || !log.iter().any(|e| gain_of(e) == Some((to, card))) {
+                return Some(format!("Kind Emperor's {} of turn {} is not {to:?}'s: {log:?}", card.name(), a.turn));
+            }
+        }
         if let ([a], [card], [e]) = (answers, &gained[..], log) {
             let hand = |s: &State, p| s.slot_of(*card).map_or(0, |k| s.count(Loc::Hand(p), k));
             let p = a.d.subject;

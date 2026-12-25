@@ -168,7 +168,7 @@ mod tests {
         assert_eq!(g.asks().map(|a| (a.0, a.1)), Some((P1, Asker::Turn(Phase::Treasure))));
     }
 
-    /// In a possessed turn the possessor picks and gains the card, to their hand.
+    /// In a possessed turn the possessor picks and gains the card, to their discard pile.
     #[test]
     fn in_a_possessed_turn_the_possessor_gains_the_card() {
         let k = Kingdom::from_names(&["Poet", "Possession", "Village"], &["Kind Emperor"]).expect("a kingdom");
@@ -184,6 +184,7 @@ mod tests {
         assert_eq!((g.actor(), g.asks()), (Some(P0), Some((P1, EMPEROR, 0))));
         let had = g.count(Loc::Hand(P1), id::VILLAGE);
         g.step(card(id::VILLAGE));
-        assert_eq!((g.count(Loc::Hand(P1), id::VILLAGE), g.s.owned_named(P0, id::VILLAGE)), (had, 1));
+        let there = [Loc::Hand(P0), Loc::Discard(P0)].map(|at| g.count(at, id::VILLAGE));
+        assert_eq!((g.count(Loc::Hand(P1), id::VILLAGE), there), (had, [0, 1]));
     }
 }
