@@ -6,6 +6,7 @@
 //! are empty, and the victory tokens the cards of these piles give when they are gained or trashed.
 
 use crate::decision::{Asker, Choice, Decision, Legal};
+use crate::frame::Auto;
 use crate::ids::{id, info, CardId, Player, Slot, Types};
 use crate::state::State;
 use crate::turn::Phase;
@@ -69,7 +70,10 @@ pub(super) fn left_in_pile(s: &State, heading: CardId) -> u16 {
 
 /// Whether the act gains or trashes its cards.
 fn acts(verb: Verb) -> bool {
-    matches!(verb, Verb::Gain | Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck)
+    matches!(
+        verb,
+        Verb::Gain | Verb::GainFromTrash | Verb::Trash | Verb::TrashThis | Verb::TrashTogether | Verb::TrashFromDeck
+    )
 }
 
 #[derive(Clone, Debug)]
@@ -200,8 +204,9 @@ impl ColumnRecord {
         Some(format!("{} is offered from under another card", card.name()))
     }
 
-    /// The first difference after the step from `before` to `s`, whose acts are `log`.
-    pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry]) -> Option<String> {
+    /// The first difference after the step from `before` to `s`, whose acts are `log` and in which
+    /// the engine answered `autos` itself.
+    pub(super) fn differs(&mut self, before: &State, s: &State, autos: &[Auto], log: &[Entry]) -> Option<String> {
         // Actions and Victory cards in play at each act: those before the step, those the step
         // played or took out.
         let counted = [Types::ACTION, Types::VICTORY];
@@ -209,6 +214,9 @@ impl ColumnRecord {
         let mut in_play =
             counted.map(|t| [Player::P0, Player::P1].map(|p| i64::from(before.count_of(Loc::InPlay(p), t))));
         let mut wrong = None;
+        // Lurker's trash from the Supply takes a card off its pile, as Salt the Earth's does.
+        let supply_pick = |d: Decision| d.kind.asker == Asker::Card(id::LURKER) && d.kind.step == 1;
+        self.salted |= before.decision().is_some_and(supply_pick) || autos.iter().any(|a| supply_pick(a.decision));
         for e in log {
             // The Grand Castle's own reveal comes before anything else is played or bought.
             if matches!(e, Entry::Played { .. } | Entry::Bought { .. } | Entry::Moved { verb: Verb::Cleanup, .. }) {
@@ -264,8 +272,8 @@ impl ColumnRecord {
                     for &c in cards {
                         self.tokens[p] += match c {
                             id::CRUMBLING_CASTLE if acts(*verb) => 1,
-                            id::EMPORIUM if *verb == Verb::Gain && in_play[0][p] >= 5 => 2,
-                            id::GRAND_CASTLE if *verb == Verb::Gain => {
+                            id::EMPORIUM if matches!(verb, Verb::Gain | Verb::GainFromTrash) && in_play[0][p] >= 5 => 2,
+                            id::GRAND_CASTLE if matches!(verb, Verb::Gain | Verb::GainFromTrash) => {
                                 // An empty hand is not shown.
                                 self.grand = Some(*player);
                                 in_play[1][p]
@@ -347,7 +355,7 @@ mod tests {
     fn says(after: &Game, log: &[Entry]) -> String {
         let before = piles();
         let mut r = ColumnRecord::of(&before.s).expect("two such piles");
-        r.differs(&before.s, &after.s, log).unwrap_or_default()
+        r.differs(&before.s, &after.s, &[], log).unwrap_or_default()
     }
 
     /// A gain that the log shows and the pile did not lose, one that the pile lost twice, and one of
@@ -401,7 +409,7 @@ mod tests {
             let mut r = ColumnRecord::of(&g.s).expect("two such piles");
             let log = plays.iter().map(|&c| entered(c)).chain(sent.map(|c| moved(Verb::LeavePlay, c)));
             let log: Vec<Entry> = log.chain(back.iter().map(|&c| moved(Verb::ReturnFromPlay, c))).collect();
-            r.differs(&g.s, &g.s, &log).unwrap_or_default().contains("went back")
+            r.differs(&g.s, &g.s, &[], &log).unwrap_or_default().contains("went back")
         };
         assert!(!says(&[S, B, S], None, &[S, B, S]));
         assert!(says(&[S, B], None, &[B, S]), "the other order");
@@ -429,7 +437,7 @@ mod tests {
         let g = Game::new(&["Patrician", "Humble Castle"]);
         let tokens = |log: &[Entry]| {
             let mut r = ColumnRecord::of(&g.s).expect("two such piles");
-            r.differs(&g.s, &g.s, log);
+            r.differs(&g.s, &g.s, &[], log);
             r.tokens
         };
         let crumbling = [moved(Verb::Gain, id::CRUMBLING_CASTLE), moved(Verb::Trash, id::CRUMBLING_CASTLE)];

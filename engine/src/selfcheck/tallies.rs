@@ -293,7 +293,9 @@ impl Tallies {
                     let is_curse = cards.as_slice() == [id::CURSE];
                     match verb {
                         Verb::Draw | Verb::SetAside if own => left = left.saturating_sub(*count),
-                        Verb::Discard | Verb::DiscardTogether | Verb::Gain if own => left += count,
+                        Verb::Discard | Verb::DiscardTogether | Verb::Gain | Verb::GainFromTrash if own => {
+                            left += count
+                        }
                         _ => {}
                     }
                     if *verb == Verb::Gain && cards.contains(&id::CURSE) {

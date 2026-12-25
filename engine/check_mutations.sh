@@ -3512,6 +3512,53 @@ expect records_take_a_called_card_for_the_first_action "test result: FAILED" \
   "edit src/selfcheck.rs 's/!calls && player == p && before/player == p \&\& before/; s/let calls = called/let _ = called/'" \
   "only_the_first_action_of_a_charmed_turn_is_replaced"
 
+# Trash-b: the cards that trash, or gain from the trash.
+expect raid_marks_its_buyer "test result: FAILED" \
+  "edit src/cards/adventures/raid.rs 's/p\.give_minus_card\(buyer\.other\(\)\);/p.give_minus_card(buyer);/'" \
+  "selfcheck::trash_b::"
+expect maelstrom_asks_a_hand_of_four "test result: FAILED" \
+  "edit src/cards/plunder/maelstrom.rs 's/const HOLDING: u16 = 5;/const HOLDING: u16 = 4;/'" \
+  "selfcheck::trash_b::"
+expect feodum_gains_two_silvers "test result: FAILED" \
+  "edit src/cards/dark_ages/feodum.rs 's/for _ in 0\.\.3 \{/for _ in 0..2 {/'" \
+  "selfcheck::trash_b::"
+expect feodum_pays_the_turns_player "test result: FAILED" \
+  "edit src/cards/dark_ages/feodum.rs 's/p\.gain\(f\.player, silver,/p.gain(f.player.other(), silver,/'" \
+  "selfcheck::trash_b::"
+expect graverobber_gains_to_the_discard_pile "test result: FAILED" \
+  "edit src/cards/dark_ages/graverobber.rs 's/h\.plan\(\)\.gain_from_trash\(self\.owner, card, GainTo::DeckTop\);/h.plan().gain_from_trash(self.owner, card, GainTo::Discard);/'" \
+  "selfcheck::trash_b::"
+expect rogue_reaches_seven "test result: FAILED" \
+  "edit src/cards/dark_ages/rogue.rs 's/cost\.le\(Cost::coins\(6\)\)/cost.le(Cost::coins(8))/'" \
+  "selfcheck::trash_b::"
+expect rogue_gains_and_attacks "test result: FAILED" \
+  "edit src/cards/dark_ages/rogue.rs 's/p\.ask\(FromTrash \{ owner: me\.owner\(\) \}\);\n    \} else \{/p.ask(FromTrash { owner: me.owner() });\n        p.attack_others(me, Hit);\n    } else {/'" \
+  "selfcheck::trash_b::"
+expect lurker_trashes_a_treasure "test result: FAILED" \
+  "edit src/cards/intrigue/lurker.rs 's/s\.types_of\(card\)\.has\(Types::ACTION\) && s\.count/s.types_of(card).has(Types::TREASURE) && s.count/'" \
+  "selfcheck::trash_b::"
+expect mint_trashes_durations "test result: FAILED" \
+  "edit src/cards/prosperity/mint.rs 's/ && !types\.has\(Types::DURATION\)//'" \
+  "selfcheck::trash_b::"
+expect investment_gives_two_coins "test result: FAILED" \
+  "edit src/cards/prosperity/investment.rs 's/p\.add_coins\(1\);/p.add_coins(2);/'" \
+  "selfcheck::trash_b::"
+expect the_columns_record_misses_an_answered_lurker "test result: FAILED" \
+  "edit src/selfcheck/columns.rs 's/ \|\| autos\.iter\(\)\.any\(\|a\| supply_pick\(a\.decision\)\);/;/'" \
+  "the_columns_record_takes_a_pick_of_lurker_the_engine_answers"
+expect mint_reads_the_turns_player "test result: FAILED" \
+  "edit src/cards/prosperity/mint.rs 's/h\.plan\(\)\.pick\(Treasures \{ owner: f\.player \}\);/let owner = h.state().turn_player();\n    h.plan().pick(Treasures { owner });/'" \
+  "selfcheck::trash_b_rules::"
+expect mint_shows_the_whole_hand "test result: FAILED" \
+  "edit src/cards/prosperity/mint.rs 's/p\.reveal\(self\.owner, card\);/p.reveal_hand(self.owner);/'" \
+  "selfcheck::trash_b_rules::"
+expect graverobber_ignores_potion_and_debt "test result: FAILED" \
+  "edit src/cards/dark_ages/graverobber.rs 's/s\.cost_of\(card\)\.le\(s\.cost_of\(self\.this\)\.plus\(3\)\)/s.cost_of(card).coins <= s.cost_of(self.this).coins + 3/'" \
+  "selfcheck::trash_b_rules::"
+expect raid_stops_at_three_silvers "test result: FAILED" \
+  "edit src/cards/adventures/raid.rs 's/left: silvers \}/left: silvers.min(3) }/'" \
+  "selfcheck::trash_b_rules::"
+
 # Unit m2-moved-b: the cards that use the card just gained.
 expect a_gain_offered_to_the_deck_once_the_card_has_left "test result: FAILED" \
   "edit src/cards/menagerie/way_of_the_seal.rs 's/f\.lies$/true/m'" \
@@ -3574,7 +3621,7 @@ expect a_trash_of_sewers_not_read_as_a_turn_starts "test result: FAILED" \
   "edit src/selfcheck.rs 's/id::DUCAT \| id::SEWERS\), 0, Choice::Card\(_\)/id::DUCAT), 0, Choice::Card(_)/'" \
   "a_turn_that_ends_as_its_start_window_closes_counts_the_last_trash"
 expect the_moves_of_a_game_with_possession_not_kept "test result: FAILED" \
-  "edit src/selfcheck.rs 's/\[id::FORUM, id::POSSESSION, id::PRIEST\]/[id::FORUM, id::PRIEST]/'" \
+  "edit src/selfcheck.rs 's/(id::FORUM,\\n +)id::POSSESSION,/\$1/'" \
   "a_possessed_player_s_card_may_be_shuffled_in_the_step_that_returns_it"
 expect a_war_that_found_no_card_takes_the_next_trash "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/o\.by == id::WAR\)\.for_each/o.by == id::WAR \&\& false).for_each/'" \

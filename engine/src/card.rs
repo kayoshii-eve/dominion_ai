@@ -873,7 +873,6 @@ impl<'a, C> Plan<'a, C> {
 
     /// `p` gains `card` from the trash, a gain like any other (Lurker, Graverobber). Nothing when no
     /// copy is there.
-    #[allow(dead_code, reason = "made by a verb no card uses yet")]
     pub(crate) fn gain_from_trash(&mut self, p: Player, card: Slot, to: GainTo) -> Did<'_, 'a, C> {
         self.step(Step::GainFromTrash { player: p, card, to })
     }

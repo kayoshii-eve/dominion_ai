@@ -92,7 +92,9 @@ const AFTER_AN_ACTION: [CardId; 2] = [id::ROYAL_CARRIAGE, id::COIN_OF_THE_REALM]
 
 fn gain_of(e: &Entry) -> Option<(Player, CardId)> {
     match e {
-        Entry::Moved { player, verb: Verb::Gain, cards, .. } => cards.first().map(|&c| (*player, c)),
+        Entry::Moved { player, verb: Verb::Gain | Verb::GainFromTrash, cards, .. } => {
+            cards.first().map(|&c| (*player, c))
+        }
         _ => None,
     }
 }

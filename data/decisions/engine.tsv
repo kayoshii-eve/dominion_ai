@@ -430,6 +430,22 @@ Priest	1	step:TrashOne
 Recruiter	1	step:TrashOne		
 Sculptor	1	step:GainToHand		
 Villain	1	step:Discard		
+Graverobber	1	step:Choose		
+Graverobber	2	step:FromTrash		
+Graverobber	3	step:TrashOne		
+Graverobber	4	step:GainUpTo		
+Rogue	1	step:FromTrash		
+Rogue	2	step:TrashOne		
+Rogue	3	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Lurker	1	step:Choose		
+Lurker	2	step:FromSupply		
+Lurker	3	step:FromTrash		
+Maelstrom	1	step:Three		
+Maelstrom	2	step:One		
+Investment	1	step:TrashOne		
+Investment	2	step:Choose		
+Mint	1	step:Show		
+Mint	forced	step:Treasures		cannot matter: every Treasure in play that is no Duration goes
 Night Watchman	1	step:DiscardLooked		
 Night Watchman	2	step:Place		
 Tracker	1	step:Put		

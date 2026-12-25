@@ -35,8 +35,12 @@ const TRASH_THEMSELVES: [CardId; 6] =
     [id::TREASURE_MAP, id::TRAGIC_HERO, id::PIXIE, id::ACTING_TROUPE, id::HORN_OF_PLENTY, id::SMALL_CASTLE];
 
 /// The cards that offer to trash themselves from play, with the answer that does.
-const OFFERS_TRASH: [(CardId, Choice); 3] =
-    [(id::MINING_VILLAGE, Choice::Mode(1)), (id::ENGINEER, Choice::Mode(1)), (id::RAZE, Choice::Mode(0))];
+const OFFERS_TRASH: [(CardId, Choice); 4] = [
+    (id::MINING_VILLAGE, Choice::Mode(1)),
+    (id::ENGINEER, Choice::Mode(1)),
+    (id::RAZE, Choice::Mode(0)),
+    (id::INVESTMENT, Choice::Mode(1)),
+];
 
 /// The cards whose gain brings another one.
 const TWO: [CardId; 2] = [id::PORT, id::EXPERIMENT];

@@ -549,8 +549,9 @@ impl Kinds {
 }
 
 /// The cards and landscapes that give victory tokens.
-pub(crate) const TOKEN_GIVERS: [CardId; 11] = [
+pub(crate) const TOKEN_GIVERS: [CardId; 12] = [
     id::GROUNDSKEEPER,
+    id::INVESTMENT,
     id::TOMB,
     id::CHARIOT_RACE,
     id::SACRIFICE,

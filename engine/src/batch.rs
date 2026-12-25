@@ -1924,6 +1924,7 @@ mod tests {
             "Hoard",
             "Humble Castle",
             "Inventor",
+            "Investment",
             "Island",
             "Lighthouse",
             "Monument",
