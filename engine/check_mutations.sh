@@ -3315,7 +3315,7 @@ expect the_columns_record_misses_an_answered_lurker "test result: FAILED" \
   "edit src/selfcheck/columns.rs 's/ \|\| autos\.iter\(\)\.any\(\|a\| supply_pick\(a\.decision\)\);/;/'" \
   "the_columns_record_takes_a_pick_of_lurker_the_engine_answers"
 expect mint_reads_the_turns_player "test result: FAILED" \
-  "edit src/cards/prosperity/mint.rs 's/h\.plan\(\)\.pick\(Treasures \{ owner: f\.player \}\);/let owner = h.state().turn.player;\n    h.plan().pick(Treasures { owner });/'" \
+  "edit src/cards/prosperity/mint.rs 's/h\.plan\(\)\.pick\(Treasures \{ owner: f\.player \}\);/let owner = h.state().turn_player();\n    h.plan().pick(Treasures { owner });/'" \
   "selfcheck::trash_b_rules::"
 expect mint_shows_the_whole_hand "test result: FAILED" \
   "edit src/cards/prosperity/mint.rs 's/p\.reveal\(self\.owner, card\);/p.reveal_hand(self.owner);/'" \
