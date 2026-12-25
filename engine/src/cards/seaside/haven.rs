@@ -40,7 +40,7 @@ impl Decide<Haven> for SetAside {
         let mut p = h.plan();
         if self.lasts {
             p.set_aside_down(Group::haven(self.me.owner()), card);
-            p.at_next_turn(self.me, NextTurn);
+            p.at_next_turn_for(self.me, NextTurn, card);
         } else {
             p.strand(self.me.owner(), card);
         }

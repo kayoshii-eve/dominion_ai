@@ -102,6 +102,112 @@ mod tests {
         }
     }
 
+    /// Goes on in P0's turn until all that is played is done: P1 shows a Moat to each Attack but the
+    /// first `unshown`, and P0 does the first choice of `does` whenever it is legal, once each.
+    /// How many Attacks opened a window, P1's hand, and the cards of P1's deck trashed.
+    fn attacked(g: &mut Game, mut unshown: u8, mut does: Vec<Choice>) -> (u8, u16, u8) {
+        let mut windows = 0;
+        while !matches!(g.asks(), Some((P0, Asker::Turn(_), 0))) {
+            let c = if g.asks() == WINDOW {
+                windows += 1;
+                if unshown > 0 {
+                    Choice::Stop
+                } else {
+                    card(id::MOAT)
+                }
+            } else if does.first().is_some_and(|&c| g.legal().contains(&c)) {
+                does.remove(0)
+            } else if g.legal().contains(&Choice::Stop) {
+                Choice::Stop
+            } else {
+                g.legal()[0]
+            };
+            unshown -= u8::from(g.asks() == WINDOW && unshown > 0);
+            g.step(c);
+        }
+        assert_eq!(does, [], "each was done");
+        (windows, g.size(Loc::Hand(P1)), g.count(Loc::Trash, id::SILVER))
+    }
+
+    /// A Moat is shown to a play and holds for it (Dominion2nd p.13), wherever the card played is by
+    /// then: sent back to its pile by a Way in its first play under a Throne Room, before the second
+    /// play attacks by itself, by the Supply card a Band of Misfits plays, or by the card of the
+    /// Mouse. A Militia no Moat was shown to takes two cards, a Swindler one from the deck.
+    #[test]
+    fn a_moat_holds_for_a_play_whose_card_has_left_play() {
+        let horse = Choice::Card(id::WAY_OF_THE_HORSE);
+        let mouse = Choice::Card(id::WAY_OF_THE_MOUSE);
+        let piles = ["Moat", "Throne Room", "King's Court", "Militia", "Band of Misfits", "Mining Village"];
+        let hit = (3, 0);
+        let wrong: Vec<_> = [
+            (id::THRONE_ROOM, id::MILITIA, "", vec![card(id::MILITIA), horse], 2, hit),
+            (id::KINGS_COURT, id::MILITIA, "", vec![card(id::MILITIA), horse], 3, hit),
+            (
+                id::THRONE_ROOM,
+                id::BAND_OF_MISFITS,
+                "",
+                vec![card(id::BAND_OF_MISFITS), horse, card(id::MILITIA)],
+                1,
+                hit,
+            ),
+            (
+                id::THRONE_ROOM,
+                id::MINING_VILLAGE,
+                "Swindler",
+                vec![card(id::MINING_VILLAGE), Choice::Mode(1), mouse],
+                1,
+                (5, 1),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(by, played, aside, does, attacks, (hand, trashed))| {
+            let mut g = if aside.is_empty() {
+                Game::traits(&piles, &["Way of the Horse"], &[])
+            } else {
+                Game::mouse(&piles, aside, Rules::default(), 17)
+            };
+            g.arrange(P0, &[by, played], &[id::GOLD; 9], &[], &[]);
+            g.arrange(P1, &P1_HAND, &[id::SILVER, id::COPPER], &[], &[]);
+            g.action_phase();
+            g.set_actions(2);
+            let mut bare = g;
+            g.play(by);
+            let shown = attacked(&mut g, 0, does.clone());
+            bare.play(by);
+            let last = attacked(&mut bare, attacks, does);
+            let differs = (shown, last) != ((attacks, 5, 0), (attacks, hand, trashed));
+            differs.then(|| format!("{} on {}: {shown:?} shown, {last:?} not", by.name(), played.name()))
+        })
+        .collect();
+        assert_eq!(wrong, [""; 0]);
+    }
+
+    /// Q-0013: each play is answered by itself. Of an Attack played twice, by any of the cards that do
+    /// so, the play a Moat was shown to spares its player and the other one does not.
+    #[test]
+    fn a_moat_shown_to_one_of_two_plays_answers_that_one() {
+        for by in [id::THRONE_ROOM, id::CROWN, id::PROCESSION, id::SPECIALIST] {
+            for shown in [0, 1] {
+                let mut g = Game::new(&["Moat", "Witch", by.name()]);
+                g.arrange(P0, &[by, id::WITCH], &[id::GOLD; 9], &[], &[]);
+                g.arrange(P1, &P1_HAND, &[], &[], &[]);
+                g.action_phase();
+                g.play(by);
+                g.step(card(id::WITCH));
+                for play in [0, 1] {
+                    if (by, play) == (id::SPECIALIST, 1) {
+                        g.step(Choice::Mode(0));
+                    }
+                    assert_eq!(g.asks(), WINDOW, "{} play {play}", by.name());
+                    let before = g.count(Loc::Discard(P1), id::CURSE);
+                    g.step(if play == shown { card(id::MOAT) } else { Choice::Stop });
+                    let cursed = g.count(Loc::Discard(P1), id::CURSE) - before;
+                    assert_eq!(cursed, u8::from(play != shown), "{} play {play}, shown to {shown}", by.name());
+                }
+            }
+        }
+    }
+
     /// Assumption (Q-0005): one Attack offers each Reaction kind once, so a second Moat in the
     /// same hand is not offered again; Stop is the only other choice.
     #[test]

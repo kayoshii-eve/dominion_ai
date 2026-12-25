@@ -745,3 +745,25 @@ fn a_replaced_play_owes_nothing_and_takes_nothing_back() {
     // Until both have started a turn once more.
     super::tests::scene_until(g, &[Choice::Stop, card(id::ENCHANTRESS), Choice::Stop, card(id::CARAVAN)], 6);
 }
+
+/// With Great Leader each play gives an Action, the second of a Duration card too. A Throne Room that stays
+/// in play has both plays of its Fishing Village act as the next turn starts; one that Procession trashes
+/// takes the repeated play's effect with it.
+#[test]
+fn a_duration_played_twice_under_great_leader() {
+    let twice = [id::THRONE_ROOM, id::FISHING_VILLAGE];
+    for (hand, now, next) in [(&twice[..], 7, (3, 2)), (&[&[id::PROCESSION], &twice[..]].concat(), 9, (2, 1))] {
+        let mut g = came_true(LEADER, &["Procession", "Throne Room", "Fishing Village"], hand, &[id::COPPER; 10]);
+        g.play(hand[0]);
+        hand[1..].iter().for_each(|&c| g.step(card(c)));
+        assert_eq!((g.actions(), g.coins()), (now, 2), "{hand:?}");
+        let gone = g.count(Loc::Trash, id::THRONE_ROOM);
+        assert_eq!(gone, u8::from(hand.len() > 2));
+        let turn = g.turn().2;
+        while g.turn().2 < turn + 2 {
+            let legal = g.legal();
+            g.step(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+        }
+        assert_eq!((g.turn().0, g.actions(), g.coins()), (P0, next.0, next.1), "{hand:?}");
+    }
+}

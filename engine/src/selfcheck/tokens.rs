@@ -109,7 +109,7 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 89] = [
+const GIVES_COINS: [CardId; 90] = [
     id::SPICES,
     id::PRIEST,
     id::DAME_SYLVIA,
@@ -144,6 +144,7 @@ const GIVES_COINS: [CardId; 89] = [
     id::COURIER,
     id::COURTIER,
     id::CRUCIBLE,
+    id::CRYSTAL_BALL,
     id::CURSED_GOLD,
     id::CUTPURSE,
     id::FESTIVAL,
@@ -491,7 +492,7 @@ impl TokenRecord {
             }
         }
         // A purchase can cost more than the Nomads bought gives back.
-        if same_turn && s.turn.coins > before.turn.coins || super::villages::gave(before, s, log) > 0 {
+        if same_turn && s.turn.coins > before.turn.coins || super::villages::gave(before, s, (d, c), log) > 0 {
             self.coin[t] = Lies::No;
         }
         // A draw of any size that finds no card shows nothing and takes the token (Q-0100).
@@ -679,7 +680,8 @@ mod tests {
                 spoil(&mut g);
             }
             let log = watched.journal.in_order_seen_by(P0);
-            r.read(&before, &g.s, d, c, &log, None, &mut TrashRecord::default(), 0);
+            let other = crate::selfcheck::replaced(&before, &g.s, (d, c), (&log, log.len()));
+            r.read(&before, &g.s, d, c, &log, other, &mut TrashRecord::default(), 0);
             if let Some(wrong) = r.differs(&before, &g.s, 0) {
                 return wrong;
             }
@@ -769,6 +771,23 @@ mod tests {
                 assert_ne!(says(g, &[c], spoil), "", "{name}, wrong {i}");
             }
         }
+    }
+
+    /// A play that Enchantress takes the instructions of draws the other player no card, so their -1
+    /// Card token stays.
+    #[test]
+    fn a_play_enchantress_replaced_leaves_the_other_player_s_card_token() {
+        let mut g = Game::new(&["Enchantress", "Council Room"]);
+        g.arrange(P0, &[id::ENCHANTRESS], &[id::COPPER; 12], &[], &[]);
+        g.arrange(P1, &[id::COUNCIL_ROOM], &[id::COPPER; 12], &[], &[]);
+        g.action_phase();
+        g.play(id::ENCHANTRESS);
+        g.next_turn();
+        g.action_phase();
+        g.set_tokens(P0, 0, 0, CARD);
+        let picks = [Choice::Card(id::COUNCIL_ROOM)];
+        assert_eq!(says(g, &picks, |_| {}), "");
+        assert!(says(g, &picks, |g| marks(g, P0, 0)).contains("holds"));
     }
 
     /// Werewolf gives no coin; played at Night as Way of the Sheep it does, which takes the coin
