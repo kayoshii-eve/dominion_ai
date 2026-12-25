@@ -81,13 +81,19 @@ def drawn(p: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 def policy_of(net: EntityTransformer, rng: np.random.Generator | None = None):
-    """``solo.Policy``: the likeliest action, or with ``rng`` one drawn."""
+    """``solo.Policy``: the likeliest action, or with ``rng`` one drawn. A net with ``always``, a function of
+    one row and its mask, takes the action that says where it says one (-1: none)."""
+    always = getattr(net, "always", None)
 
     def policy(obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
         tokens = tokenize(obs, mask)
         p, _ = answer(net, tokens)
         column = p.argmax(1) if rng is None else drawn(p, rng)
-        return tokens.action[np.arange(len(p)), column]
+        taken = tokens.action[np.arange(len(p)), column]
+        if always:
+            told = np.array([always(o, m) for o, m in zip(obs, mask)], np.int64)
+            taken = np.where(told >= 0, told, taken)
+        return taken
 
     return policy
 

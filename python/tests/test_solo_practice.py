@@ -90,3 +90,23 @@ def test_what_the_rule_chose_is_copied_and_fades():
     c.seen = 300.0
     c.held = [[] for _ in c.held]
     assert not c.collect()[0]["ruled"].any()
+
+
+def test_a_net_with_a_standing_rule_plays_by_it():
+    from dominion.selfplay.solo_practice import trash_rule
+
+    net = Net(NetConfig(16, 1, facts=True))
+    net.always = trash_rule
+    policy, games, told = policy_of(net, np.random.default_rng(3)), Games(source(np.random.default_rng(4), [0.0]), 32), 0
+    for _ in range(300):
+        if len(games.rows):
+            obs, mask = games.obs, games.mask
+            taken = policy(obs, mask)
+            for o, m, a in zip(obs, mask, taken):
+                want = trash_rule(o, m)
+                assert m[a] and (want < 0 or a == want)
+                told += want >= 0
+        else:
+            taken = np.zeros(0, np.int64)
+        games.step(taken)
+    assert told > 20

@@ -20,7 +20,7 @@ from dominion.selfplay import effects
 from dominion.selfplay.net import EntityTransformer, NetConfig
 from dominion.selfplay.solo import Games, evaluate, summary
 from dominion.selfplay.solo_learn import policy_of
-from dominion.selfplay.solo_practice import Collector, Learner, Net, Settings, exam_decks, source, without
+from dominion.selfplay.solo_practice import Collector, Learner, Net, Settings, exam_decks, source, trash_rule, without
 
 
 def exam(net, each: int = 32, wait=lambda: None) -> dict:
@@ -45,6 +45,7 @@ def main() -> None:
     p.add_argument("--hours", type=float, default=4.0)
     p.add_argument("--eval-every", type=int, default=2_000_000)
     p.add_argument("--trash-rule", type=float, nargs=2, help="Settings.ruled, for the beginning of a run")
+    p.add_argument("--always-rule", action="store_true", help="the trash rule from beginning to end, and in the exams")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--pause", default="")
     p.add_argument("--battery", type=Path)
@@ -59,8 +60,10 @@ def main() -> None:
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed)
-    settings = Settings(ruled=tuple(a.trash_rule) if a.trash_rule else None)
+    settings = Settings(ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
     net = Net(NetConfig(a.width, a.layers, facts=True)).to(device)
+    if a.always_rule:
+        net.always = trash_rule
     learner, state = Learner(net, settings), {"update": 0, "decisions": 0, "games": 0, "begun": time.time(), "resumed": 0, "at": 0}
     if (out / "last.pt").exists():
         d = torch.load(out / "last.pt", weights_only=True, map_location=device)
