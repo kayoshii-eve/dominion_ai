@@ -70,6 +70,7 @@ class Config:
     foresee: bool = False  # ``net.NetConfig.foresee``
     backward: float = 0.0  # share of the games side by side that begin near their end: ``explore.Backward``
     card_vectors: str = "learnt"  # a key of ``CARD_VECTORS``
+    thinned: float = 0.0  # share of the games side by side that begin without some starting cards: ``explore.lean``
 
 
 class _Awake:
@@ -106,7 +107,9 @@ class Run:
         self.player = Sampler(self.net, self.draws)
         self.learner = Learner(self.net, config.settings, self.orders)
         fixed = config.kingdom and Split(tuple(sorted(config.kingdom)), (), ())
-        self.collector = Collector(config.rows, config.seed, kingdoms=fixed, backward=config.backward)
+        self.collector = Collector(
+            config.rows, config.seed, kingdoms=fixed, backward=config.backward, thinned=config.thinned
+        )
         self.kingdoms = [fixed.train] if fixed else list(split().new_sets)
         self.order = Backward()
         self.updates = self.decisions = 0
@@ -283,6 +286,7 @@ def main() -> None:
     p.add_argument("--facts", action="store_true", help="the network reads tokens.FACTS")
     p.add_argument("--foresee", action="store_true", help="the network also says at every decision how the game will end")
     p.add_argument("--backward", type=float, default=0.0, help="share of games begun near their end, then ever farther")
+    p.add_argument("--thinned", type=float, default=0.0, help="share of games begun without some starting cards")
     p.add_argument("--kingdom", help="ten cards with commas between: every game is on them")
     p.add_argument("--every", type=int, default=16, help="updates from one evaluation to the next")
     p.add_argument("--all-every", type=int, default=64, help="the same against every fixed player")
@@ -294,7 +298,16 @@ def main() -> None:
         signal.signal(s, lambda *_: stop.append(True))
     settings = Settings(trace=args.trace)
     config = Config(
-        args.size, args.seed, kingdom, args.rows, settings, args.facts, args.foresee, args.backward, args.card_vectors
+        size=args.size,
+        seed=args.seed,
+        kingdom=kingdom,
+        rows=args.rows,
+        settings=settings,
+        facts=args.facts,
+        foresee=args.foresee,
+        backward=args.backward,
+        card_vectors=args.card_vectors,
+        thinned=args.thinned,
     )
     run = Run(config, args.device)
     go(run, args.out, args.decisions, args.every, args.all_every, args.games, stop)
