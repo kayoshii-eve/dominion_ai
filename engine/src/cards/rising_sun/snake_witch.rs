@@ -63,7 +63,6 @@ impl Decide<SnakeWitch> for Reveal {
         a.is_none() || may_return(s, self.me)
     }
 
-    /// The other player's immunity is read before the card leaves play, which forgets it.
     fn resume(self, h: Hook<'_, SnakeWitch>, a: Option<Accept>) {
         if a.is_none() {
             return;
