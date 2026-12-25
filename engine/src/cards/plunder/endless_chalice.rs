@@ -59,7 +59,10 @@ mod tests {
             assert_eq!((g.turn().0, g.coins(), g.buys()), (P1, 0, 1), "not in the other player's turn");
             g.next_turn();
             assert_eq!((g.turn().0, g.coins(), g.buys()), (P0, 4, 5));
-            assert_eq!((g.count(Loc::InPlay(P0), id::ENDLESS_CHALICE), g.count(Loc::InPlay(P0), id::KINGS_CACHE)), (2, 1));
+            assert_eq!(
+                (g.count(Loc::InPlay(P0), id::ENDLESS_CHALICE), g.count(Loc::InPlay(P0), id::KINGS_CACHE)),
+                (2, 1)
+            );
         }
     }
 

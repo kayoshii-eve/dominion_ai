@@ -4967,6 +4967,59 @@ mod tests {
         assert_eq!(k.start(Rules::default(), &mut Rng::new(1)), Err(SetupError::TooManyKinds { need, max: MAX_KINDS }));
     }
 
+    /// Random games whose decks are full of Loots, beside any card setup accepts: the stack, the
+    /// effects that wait and the pinned records stay within the bounds, and the zones hold together.
+    /// What the cards do is the business of their own tests and of the self-check.
+    #[test]
+    fn random_games_with_loots_stay_within_the_bounds() {
+        use crate::selfcheck::kit::Game;
+        let mut rng = Rng::new(8201);
+        let (mut games, mut stack, mut played, mut gained) = (0, 0, 0u32, 0u32);
+        while games < 300 {
+            let mut k = crate::selfcheck::random_kingdom_of(&mut rng, &crate::selfcheck::EVERY_CARD);
+            k.trial = true;
+            let on = |k: &Kingdom, c: CardId| {
+                k.traits.as_slice().iter().chain(k.added.as_slice()).any(|a| a.0 == c || a.1 == c)
+            };
+            let Some(i) = (0..k.piles.len()).find(|&i| !on(&k, k.piles.as_slice()[i])) else { continue };
+            k.set_pile(i, id::JEWELLED_EGG);
+            if k.liaison().is_none() && k.allies().next().is_some()
+                || k.start(Rules::default(), &mut Rng::new(1)).is_err()
+            {
+                continue;
+            }
+            games += 1;
+            let mut g = Game::of(k.clone(), Rules::default(), games);
+            for p in [P0, P1] {
+                let mut loots: Vec<CardId> = LOOTS.into_iter().chain([id::JEWELLED_EGG; 3]).collect();
+                for i in 0..loots.len() {
+                    let j = i + rng.below((loots.len() - i) as u32) as usize;
+                    loots.swap(i, j);
+                }
+                g.arrange(p, &loots[..5], &loots[5..10], &[&loots[10..], &[id::COPPER, id::ESTATE]].concat(), &[]);
+            }
+            let left = |g: &Game| g.s.zones.left_in_pile(slot(&g.s, id::AMPHORA)) as u32;
+            let before = left(&g);
+            for _ in 0..600 {
+                if g.s.decision().is_none() {
+                    break;
+                }
+                let legal = g.legal();
+                let c = legal[rng.below(legal.len() as u32) as usize];
+                played += u32::from(LOOTS.iter().any(|&l| c == crate::selfcheck::kit::card(l)));
+                g.step(c);
+                assert_eq!(g.s.zones.violation(), None, "after {c:?} in {:?}", k.piles());
+            }
+            gained += before.saturating_sub(left(&g));
+            let bounds = [k.stack_bound(), k.waiting_effects_bound(), k.pinned_bound()];
+            let seen = [g.max.stack, g.max.pending, g.max.pinned];
+            assert!(seen.iter().zip(bounds).all(|(&n, bound)| n <= bound), "{seen:?} of {bounds:?} in {:?}", k.piles());
+            stack = stack.max(g.max.stack);
+        }
+        println!("{games} games: deepest stack {stack}, {played} choices of a Loot, {gained} Loots gained");
+        assert!(played > 1_000 && gained > 100);
+    }
+
     /// King's Court is ten more cards that play a card; the count of the kingdoms it makes setup
     /// refuse is printed. Forge, whose set is of any size, is not refused with Tomb.
     #[test]
