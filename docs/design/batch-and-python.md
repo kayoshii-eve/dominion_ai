@@ -390,7 +390,7 @@ Python のテスト（`cd python && uv run --locked pytest -q`）:
 
 ## 速さ
 
-エンジンと `VecEnv` の速さの測定、時間の行き先、測り方は [speed.md](speed.md) にある（Python の `VecEnv` の表もそこにある）。この節は、そこにない2つの測定を書く。測った木は、`bench/speed.py` が入った 6b3d310 のコードである（`git log --diff-filter=A --format='%h %s' -- python/bench/speed.py` が `6b3d310 feat(python): time the package from Python by part` を出す。測った時の木は記録していないので、推した値である）。符号化は版 1 で、その後に版 3 になった。版 3 の行を書く時間は、ここでは測り直していない。共有のマシン（Apple M4 Max、16 コア）で、ほかの仕事が動いている間に3巡交互に測り、値は3回の中央値で、括弧は最小から最大である。1スレッドで、王国は準備が受け入れるカードから対局ごとに10枚、`auto_single` は真、方策は合法手から一様に選ぶ。
+エンジンと `VecEnv` の速さの測定、時間の行き先、測り方は [speed.md](speed.md) にある（Python の `VecEnv` は M1 の木の値の要点だけが「履歴」にある）。この節は、そこにない2つの測定を書く。測った木は、`bench/speed.py` が入った 6b3d310 のコードである（`git log --diff-filter=A --format='%h %s' -- python/bench/speed.py` が `6b3d310 feat(python): time the package from Python by part` を出す。測った時の木は記録していないので、推した値である）。符号化は版 1 で、その後に版 3 になった。版 3 の行を書く時間は、ここでは測り直していない。共有のマシン（Apple M4 Max、16 コア）で、ほかの仕事が動いている間に3巡交互に測り、値は3回の中央値で、括弧は最小から最大である。1スレッドで、王国は準備が受け入れるカードから対局ごとに10枚、`auto_single` は真、方策は合法手から一様に選ぶ。
 
 Rust の駆動（`cd engine && ./target/release/examples/batch speed <行の数> <2000000 / 行の数> <巡>`）。方策は Rust で印を読んで選ぶ。ns は1決定あたりで、エンジン、新しい対局、行を書く時間は `VecEnv` の計時（`Timing`）から読んだ。
 
