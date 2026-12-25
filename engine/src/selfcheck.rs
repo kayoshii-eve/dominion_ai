@@ -12476,6 +12476,17 @@ mod tests {
         assert!(says(&asks).expect("the Inn stayed").contains("not put on the deck"));
     }
 
+    /// Under two Highways a Farmland gained by an Inventor trashes a Duchy: no card costs exactly 5. The
+    /// Inventor's own cut, after that, brings the Province there.
+    #[test]
+    fn a_farmland_is_judged_before_the_cut_of_the_inventor_that_gained_it() {
+        use kit::*;
+        let mut g = Game::new(&["Highway", "Inventor", "Farmland"]);
+        g.arrange(P0, &[id::HIGHWAY, id::HIGHWAY, id::INVENTOR, id::DUCHY], &[id::COPPER; 8], &[], &[]);
+        let s = scene(g, &[id::HIGHWAY, id::HIGHWAY, id::INVENTOR, id::FARMLAND, id::DUCHY].map(card));
+        assert_eq!(held(&s, Loc::Supply, id::PROVINCE), 8);
+    }
+
     /// Cards of two units in one step, each game played by hand first: the records find nothing, and
     /// the Supply lost and the trash took what the rules say.
     #[test]
