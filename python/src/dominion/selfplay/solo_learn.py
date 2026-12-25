@@ -31,6 +31,9 @@ from dominion.selfplay.tokens import Tokens, tokenize
 
 MIDDLE, SPREAD = -20.0, 8.0
 FORCED, RARE = 0.3, 0.005
+QUIET = 0.3
+"""Advantages are divided by their spread, but by no less than this, in turns: a piece in which no choice
+mattered would else teach noise at full strength."""
 
 
 @dataclass(frozen=True)
@@ -51,13 +54,25 @@ class Settings:
     exploring: float = 0.25
 
 
+WIDE, STEP = 32, 128
+"""Batches go to the device ``WIDE`` actions wide and, when playing, in multiples of ``STEP`` rows: MPS
+keeps memory for every shape it has seen."""
+
+
+def widened(tokens: Tokens) -> Tokens:
+    more = ((0, 0), (0, max(0, WIDE - tokens.action.shape[1])))
+    return tokens._replace(action=np.pad(tokens.action, more, constant_values=-1), read=np.pad(tokens.read, more))
+
+
 def answer(net: EntityTransformer, tokens: Tokens) -> tuple[np.ndarray, np.ndarray]:
     """Probabilities ``(n, a)`` and values ``(n,)``."""
-    device = next(net.parameters()).device
+    device, (n, a) = next(net.parameters()).device, tokens.action.shape
+    more = -n % STEP
+    full = (np.concatenate([x, np.repeat(x[:1], more, 0)]) for x in widened(tokens))
     with torch.no_grad():
-        out = net(Tokens(*(torch.from_numpy(x).to(device) for x in tokens)))
-        said = torch.cat([out.policy.exp(), out.win[:, None]], 1).float().cpu().numpy()
-    return said[:, :-1], MIDDLE + SPREAD * said[:, -1]
+        out = net(Tokens(*(torch.from_numpy(x).to(device) for x in full)))
+        said = torch.cat([out.policy.exp(), out.win[:, None]], 1).float().cpu().numpy()[:n]
+    return said[:, :a], MIDDLE + SPREAD * said[:, -1]
 
 
 def drawn(p: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -193,8 +208,8 @@ class Learner:
         def put(x: np.ndarray) -> torch.Tensor:
             return torch.from_numpy(x).to(self.device)
 
-        tokens = Tokens(*map(put, data["tokens"]))
-        normal = (data["gain"] - data["gain"].mean()) / (data["gain"].std() + 1e-8)
+        tokens = Tokens(*map(put, widened(data["tokens"])))
+        normal = (data["gain"] - data["gain"].mean()) / max(float(data["gain"].std()), QUIET)
         push = policy_weight(data["weight"], data["forced"], np.exp(data["before"]), normal).astype(np.float32)
         gain, column, before, weight = map(put, (normal, data["column"], data["before"], push))
         own = put((~data["forced"]).astype(np.float32))
@@ -226,6 +241,8 @@ class Learner:
             if float(torch.stack(rows[first:])[:, 4].mean()) > s.drift:
                 break
         said = torch.stack(rows).float().cpu().numpy()
+        if self.device.type == "mps":
+            torch.mps.empty_cache()
         names = ("loss", "policy", "value", "entropy", "kl", "clipped", "grad_norm")
         left = np.var(data["target"] - data["value"]) / max(float(np.var(data["target"])), 1e-8)
         forced = data["forced"]

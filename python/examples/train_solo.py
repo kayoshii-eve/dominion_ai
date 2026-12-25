@@ -39,7 +39,7 @@ from dominion.selfplay.opponents import ChapelMoney, DoubleWitch, VillageSmithy
 from dominion.selfplay.solo import FIRST_GAME, Ended, Games, Spec, evaluate, held_out, summary, training
 from dominion.selfplay.solo_learn import Collector, Learner, Settings, policy_of
 
-BETTER, PATIENCE, LEAST, LOW = 0.1, 15_000_000, 20_000_000, 0.35
+BETTER, PATIENCE, LEAST, LOW = 0.1, 15_000_000, 20_000_000, 0.45
 EVAL_EVERY = 1_000_000  # decisions
 KEEP_EVERY = 10_000_000
 

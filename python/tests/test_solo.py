@@ -46,7 +46,17 @@ def test_a_game_without_a_buy_ends_at_the_cap_as_a_bad_result():
     ended = evaluate(lambda obs, mask: np.where(mask[:, STOP], STOP, mask.argmax(1)), games(FIRST_GAME, 3))
     for e in ended:
         assert (e.reached, e.turns, e.provinces, e.deck) == (False, CAP, 0, 10)
-        assert e.result == pytest.approx(e.bonus.total() - CAP - 4 * MISSING)
+        assert e.result == pytest.approx(-CAP - (4 - 3.5 / 8) * MISSING)  # 7 Coppers in 10 cards, no bonus
+
+
+def test_among_bad_ends_the_richer_deck_is_better_and_every_good_end_is_better_still():
+    def silver(obs, mask):
+        out = BigMoneyRule(1)(obs, mask)
+        province = FIRST_CARD + card_number("Province")
+        return np.where(out == province, STOP, out)
+
+    for e in evaluate(silver, games(FIRST_GAME, 3)):
+        assert not e.reached and -CAP - (4 - 3.5 / 8) * MISSING < e.result <= -CAP - 3 * MISSING
 
 
 def test_three_empty_piles_before_the_fourth_province_are_a_bad_end():

@@ -6,8 +6,10 @@ game has its own ten kingdom cards. It ends when the fourth Province has left th
 gains none, so the learner gained it), or badly: when the learner's own turn would pass ``CAP``, or by
 the rules first (three empty piles).
 
-The result of a game is ``bonus - turns``; a bad end counts as ``CAP`` turns and ``MISSING`` more for
-each Province not gained. Nothing is discounted. ``bonus`` is at most ``BONUS_MAX`` turns in all.
+The result of a game is ``bonus - turns``, and the bonus is at most ``BONUS_MAX`` turns in all. A bad end
+has no bonus, or buying nothing would pay (the smallest deck): it counts as ``CAP`` turns and ``MISSING``
+more for each Province not gained, less up to one ``MISSING`` for how near the deck's Treasures are to 8
+coins a hand. That grades bad ends among themselves only: every good end is better. Nothing is discounted.
 
 In an exploring game a random ``Plan`` is drawn before the game: kingdom cards to buy and starting cards
 to trash. At a decision where it names a card, that card is taken with probability ``FOLLOW`` and
@@ -26,6 +28,7 @@ import numpy as np
 from dominion import layout
 from dominion._core import FIRST_CARD, KINDS, Game, card_number
 from dominion.batch import VecEnv
+from dominion.policies import PLAY_ALL
 from dominion.selfplay.kingdoms import BASE, Kingdom, _ten
 from dominion.solitaire import SETS, decline, own_turn_of
 
@@ -39,7 +42,9 @@ _ACTIONS = np.array([card_number(c) for c in BASE if c != "Gardens"])
 _PROVINCE, _CURSE, _CHAPEL = card_number("Province"), card_number("Curse"), card_number("Chapel")
 _MINE = [layout.ZONES.index(f"{z}0") for z in ("hand", "deck", "discard", "in_play", "tavern", "aside")]
 _SUPPLY, _TRASH = layout.ZONES.index("supply"), layout.ZONES.index("trash")
-_BUY = layout.PHASES.index("buy")
+_BUY, _TREASURE = layout.PHASES.index("buy"), layout.PHASES.index("treasure")
+_MONEY = [FIRST_CARD + card_number(c) for c in ("Gold", "Silver")]
+_COINS = {card_number(c): v for c, v in (("Copper", 1), ("Silver", 2), ("Gold", 3))}
 
 SHARE, PER_TURN, PER_GAME, SMALL = 0.4, 0.4, 0.4, 0.8
 """The most each part of the bonus is worth, in turns."""
@@ -68,7 +73,9 @@ def bonus(actions_owned, owned, played, turns) -> Bonus:
 
 @dataclass(frozen=True)
 class Plan:
-    """Kingdom cards to buy, each up to a number of copies, and cards to trash with a Chapel."""
+    """Kingdom cards to buy, each up to a number of copies, and cards to trash with a Chapel. Beside them it
+    plays the Treasures and buys Provinces, and Gold or Silver when it wants no card on offer: without
+    that no game of an untrained policy reaches a Province, and nothing tells good play from bad."""
 
     copies: dict[int, int]  # by card number
     trash: tuple[int, ...] = ()
@@ -83,17 +90,19 @@ class Plan:
 
     def wants(self, obs: np.ndarray, mask: np.ndarray, rng: np.random.Generator) -> int:
         """The action the plan names at one row, or -1. When buying: a Province if one is on offer,
-        else a card of the plan still short of its copies, drawn among those on offer."""
+        else a card of the plan still short of its copies, drawn among those on offer, else a Treasure."""
         asker, card = int(layout.get(obs, "asker")), layout.get(obs, "card")
         if layout.get(obs, "asker_kind") == 1:
             return next((FIRST_CARD + c for c in self.trash if asker == _CHAPEL and mask[FIRST_CARD + c]), -1)
+        if asker == _TREASURE and mask[PLAY_ALL]:
+            return PLAY_ALL
         if asker != _BUY:
             return -1
         if mask[FIRST_CARD + _PROVINCE]:
             return FIRST_CARD + _PROVINCE
         own = layout.get(obs, "known")[_MINE].sum(0)
         short = [c for c, n in self.copies.items() if mask[FIRST_CARD + c] and own[card == c].sum() < n]
-        return FIRST_CARD + int(rng.choice(short)) if short else -1
+        return FIRST_CARD + int(rng.choice(short)) if short else next((a for a in _MONEY if mask[a]), -1)
 
 
 @dataclass(frozen=True)
@@ -113,7 +122,7 @@ class Ended:
     turns: int  # CAP when not reached
     provinces: int
     result: float
-    bonus: Bonus
+    bonus: Bonus  # as the cards say; ``result`` holds it only when reached
     owned: dict[int, int]  # card number -> copies at the end
     gained: dict[int, int]  # by the learner; Curses are left out, the idle seat takes them from a Witch
     played: dict[int, int]  # Actions
@@ -222,7 +231,9 @@ class Games:
         def named(counts: np.ndarray) -> dict[int, int]:
             return {int(c): int(m) for c, m in zip(card, counts) if c >= 0 and m}
 
-        result = float(extra.total()) - turns - MISSING * max(GOAL - provinces, 0)
+        hand = 5 * sum(v * owned[card == c].sum() for c, v in _COINS.items()) / max(owned.sum(), 5)
+        far = 0.0 if reached else GOAL - provinces - min(hand / 8, 1)
+        result = (float(extra.total()) if reached else 0.0) - turns - MISSING * float(far)
         extra = Bonus(*map(float, extra))
         return Ended(self.spec[i], reached, turns, provinces, result, extra, named(owned), named(gained), named(plays), int(piles[1].sum()))
 
