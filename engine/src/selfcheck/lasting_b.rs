@@ -506,11 +506,14 @@ fn the_other_player_does_not_see_a_card_drawn_at_their_gain() {
 /// The order in which the buyer put their hand on the deck is theirs alone.
 #[test]
 fn the_order_under_haunted_woods_is_the_buyer_s_secret() {
-    // A Guardian comes to the hand, and the window of its gain waits below the question.
+    // A Guardian comes to the hand, and the window of its gain waits below the question for the second
+    // effect.
     for (bought, held) in [(id::SILVER, id::DUCHY), (id::GUARDIAN, id::GUARDIAN)] {
         let mut worlds = [0, 1].map(|_| {
-            let mut g = start(&["Haunted Woods", "Guardian"], &[id::HAUNTED_WOODS], &[]);
-            g.play(id::HAUNTED_WOODS);
+            let mut g =
+                start(&["Haunted Woods", "Guardian", "Throne Room"], &[id::THRONE_ROOM, id::HAUNTED_WOODS], &[]);
+            g.play(id::THRONE_ROOM);
+            g.step(card(id::HAUNTED_WOODS));
             shop(&mut g, &[id::GOLD]);
             let more = if bought == held { &[id::ESTATE][..] } else { &[id::ESTATE, held] };
             g.arrange(P1, more, &COPPERS, &[], &[]);
@@ -737,6 +740,21 @@ mod records {
             g.arrange(P1, &[id::BEGGAR], &DEEP, &[], &[]);
             g.set_actions(2);
             scene(g, &[id::MONKEY, id::MILITIA, id::BEGGAR].map(card));
+        }
+    }
+
+    /// The Monkey's draw comes a step after the gain, once the gainer has answered a window of it: it is not
+    /// the card a Soothsayer owes for a Curse.
+    #[test]
+    fn a_monkey_that_draws_a_step_after_the_gain() {
+        let k = Kingdom::from_names(&["Monkey", "Soothsayer", "Underling"], &["Trappers' Lodge"]).expect("a kingdom");
+        for lodge in [false, true] {
+            let mut g = Game::of(k, Rules::default(), 5);
+            g.arrange(P0, &[id::MONKEY], &DEEP, &[], &[]);
+            g.arrange(P1, &[id::SOOTHSAYER], &DEEP, &[], &[]);
+            let mut script = vec![card(id::MONKEY), card(id::SOOTHSAYER)];
+            script.extend(lodge.then_some(card(id::TRAPPERS_LODGE)));
+            scene_until(g, &script, 4);
         }
     }
 

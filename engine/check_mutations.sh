@@ -3385,6 +3385,9 @@ expect beggar_s_record_blind_to_a_monkey_between "test result: FAILED" \
 expect way_s_record_blind_to_a_shrine "test result: FAILED" \
   "edit src/selfcheck.rs 's/ \| \(id::SECLUDED_SHRINE, _\) => \{/ => {/'" \
   "a_shrine_that_trashes_at_the_gain_of_a_way"
+expect beside_blind_to_a_monkey_a_step_later "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/filter\(\|_\| verb == Verb::Draw \&\& count == 1\)/filter(|_| false \&\& verb == Verb::Draw \&\& count == 1)/'" \
+  "a_monkey_that_draws_a_step_after_the_gain"
 expect frigate_s_cut_read_as_the_card_s "test result: FAILED" \
   "edit src/selfcheck/nocturne.rs 's/ \+ cut\[p\.index\(\)\] < 6/ + 0 * cut[p.index()] < 6/'" \
   "selfcheck::lasting_b::records::"

@@ -1894,8 +1894,10 @@ Swamp Hag、Lighthouse、Enchantress を動かす。自己検査のプール 70�
 Hireling、Samurai、Abundance、Secluded Shrine、Monkey、Guardian、Haunted Woods、Corsair、Frigate、Road Network（Project）も動かす。自己検査のプール 81（`LASTING_B_POOL`）は、`INTRIGUE_POOL` にこの10枚と Swamp Hag、Lighthouse を足す。
 
 - Monkey と Road Network は、相手の獲得の窓とは別の、持ち主の窓で聞く。Road Network は `Plan::watch_others_for_good` でゲームの終わりまで聞く。
-- Corsair と Frigate の窓は、使用の窓で獲得の印を下に持つ。`Kingdom::stack_bound` は使用の段ごとに1つ数える。
+- Corsair と Frigate の窓は、使用の窓で獲得の印を下に持つ。`Kingdom::stack_bound` は使用の段ごとに1つ数える。Royal Carriage の使い直しは、Frigate が待つ間も自分の窓を開く（`Step::Replay`）。使い直しも1回の使用だからである。
+- Haunted Woods が手札を山札に置く間に、手札に獲得した札（Guardian）がいつ手札を離れたかは、置いた人だけが知る。獲得の窓は両方に見えるので、最初の1枚の前にその札を見失う（`Step::HandLeaves`）。手札は全部なくなるので、その後の働きは変わらない。
+- エンジンが自分で答えた選択（`frame::Auto`）は、聞かれた時のターンのプレイヤーと窓を持つ。手の後の状態は次のターンのことがあり、記録はそこから読まない。
 
-- 自己検査の記録 `LastingRecord`（`selfcheck/lasting.rs`）は、何が続いているかを公開のログの使用と答えから、何をしたかを獲得と答えとエンジンの Attack が届いた相手から数え、フェイズの決定のたびに比べる。Hex と Boon の獲得は `Beside` が外した後のログで読む。購入の途中の Cursed Village が Plague を呼ぶことがあるからである。
+- 自己検査の記録 `LastingRecord`（`selfcheck/lasting.rs`）は、何が続いているかを公開のログの使用と答えから、何をしたかを獲得と答えとエンジンの Attack が届いた相手から数え、フェイズの決定のたびに比べる。ログは手の全部を読み、Hex と Boon の獲得は購入の Curse に数えない。購入の途中の Cursed Village が Plague を呼ぶことがあるからである。Monkey、Road Network、Corsair、Abundance、Secluded Shrine は、出来事ごとに働くはずの回数を使用とログから数え、答えの回数とエンジンの表の両方と比べる。Haunted Woods と Frigate は、働いた後の手札の枚数で比べる。
 - Enchantress が指示を置き換えた使用は、ほかの記録から見ると、使ったのに何もしない札である。`replaced`（`selfcheck.rs`）が、手のログの中のその1枚の場所を言い、記録はそれだけを飛ばす。同じターンのほかの使用は、Enchantress のない対局と同じに調べる。
 - Enchantress のある対局では、自己検査は `auto_single` を使わない。置き換えの答えを、手として受け取るためである。

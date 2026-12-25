@@ -346,6 +346,12 @@ impl Beside {
         let ended = s.turn.number != before.turn.number;
         let begins = if ended { log.len() - of_latest } else { log.len() };
         let cuts = self.cuts(log);
+        // The -1 Card token takes the one card of a player's first draw.
+        for p in [Player::P0, Player::P1].into_iter().filter(|&p| before.has_minus_card(p)) {
+            if let Some(i) = self.drawing.iter().position(|d| d.1 == p) {
+                self.drawing.remove(i);
+            }
+        }
         let mut taken = Vec::new();
         for (i, e) in log.iter().enumerate() {
             if i == begins {
@@ -539,6 +545,14 @@ impl Beside {
         let its = |p: &Pick| cards.contains(&p.card) && p.trash == trashes && p.turn <= turn && received(p.by);
         let named = asked.then(|| self.picks.iter().position(its)).flatten();
         let pick = named.map(|i| self.picks.remove(i).by);
+        // A question the run loop answered itself: the gain may lie a step back, and the draw is all there
+        // is to see (`LastingRecord` counts those due).
+        let its = |d: &(u16, Player, CardId)| (d.0, d.1) == (turn, player);
+        if let Some(i) = self.drawing.iter().position(its).filter(|_| verb == Verb::Draw && count == 1) {
+            let by = self.drawing.remove(i).2;
+            let to_come = vec![Moves { required: false, ..draw(1) }];
+            self.open.push(Open { by, player, to_come, place: None, taken: true, of_trash: false, under: 0 });
+        }
         let found = self.open.iter().enumerate().rev().find_map(|(i, o)| {
             let its = |m: &Moves| fits(m) && (pick.is_some() || m.card.is_some() || unasked(o.by, verb, cards));
             let at = o.to_come.iter().position(its).filter(|_| owner(o) == player)?;
@@ -643,14 +657,6 @@ impl Beside {
                 id::SPRAWLING_CASTLE => opens(c, player, moves(Verb::Gain, 3, 0, 1), place, taken),
                 id::LOST_CITY => opens(c, player.other(), Moves { required: false, ..draw(1) }, None, false),
                 _ => {}
-            }
-        }
-        if matches!(verb, Verb::Gain | Verb::GainFromTrash) {
-            // Their question comes after the gain, and an answer the run loop gives itself tells no more
-            // than that it came: `LastingRecord` counts the draws due.
-            let its = |&(t, p, _): &(u16, Player, CardId)| t == turn && p != player;
-            for (_, p, by) in self.drawing.extract_if(.., |x| its(x)) {
-                opens(by, p, Moves { required: false, ..draw(1) }, None, true);
             }
         }
         (by, taken, under)
