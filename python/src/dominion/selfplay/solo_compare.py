@@ -1,13 +1,14 @@
 """One-player learning without a value: games are judged against other games of the same kingdom.
 
-An update takes a few kingdoms. In each, the policy plays ``GROUP`` games, and every decision of a game
-is credited with the game's result less the group's mean: nothing predicts how a game ends.
+The policy's own games are only the measure. Judging them against each other would teach next to nothing:
+one player with one habit, so what tells two of its games apart is the shuffle.
 
-Beside them ways of buying are searched. A ``Way`` names cards to get and starting cards to trash for a
+In a few kingdoms an update searches ways of buying. A ``Way`` names cards to get and starting cards to trash for a
 whole game; where it names nothing the policy decides, so it asks "the policy, but with these cards".
 Random ways play a few games, the best are varied and play again, and the last one meets the policy on
 fresh games with the same seeds. Only if it wins there by a clear margin are its games learnt, by the
-likelihood of what it did. A way that loses teaches nothing, so trying a card never speaks against it.
+likelihood of what it named. A way that loses teaches nothing about buying, so trying a card never speaks
+against it; but the games of either teach how to play the hands of decks the policy would not build.
 """
 
 from __future__ import annotations
@@ -84,13 +85,14 @@ class Moves:
     tokens: list
     column: list
     before: list
+    named: list  # whether the way chose, not the policy
 
 
 def play(net, specs: list[Spec], rng: np.random.Generator, keep=lambda spec: False, wait=lambda: None, rows: int = 768):
     """Every game to its end, in order, with the moves of those ``keep`` names."""
     tagged = [Spec(s.kingdom, s.seed, s.plan, i) for i, s in enumerate(specs)]
     games, ended = Games(iter(tagged), min(rows, len(tagged))), {}
-    moves = {i: Moves([], [], []) for i, s in enumerate(specs) if keep(s)}
+    moves = {i: Moves([], [], [], []) for i, s in enumerate(specs) if keep(s)}
     while len(ended) < len(tagged):
         wait()
         actions = np.zeros(0, np.int64)
@@ -101,13 +103,14 @@ def play(net, specs: list[Spec], rng: np.random.Generator, keep=lambda spec: Fal
             column = drawn(p, rng)
             choice = mask.sum(1) > 1
             for j, i in enumerate(games.rows):
-                spec = games.spec[i]
+                spec, named = games.spec[i], -1
                 if spec.plan is not None and choice[j] and (named := spec.plan.wants(obs[j], mask[j], rng)) >= 0:
                     column[j] = np.flatnonzero(t.action[j] == named)[0]
                 if choice[j] and spec.tag in moves:
                     m = moves[spec.tag]
                     m.tokens.append(tuple(x[j] for x in t))
                     m.column.append(int(column[j]))
+                    m.named.append(named >= 0)
                     m.before.append(float(np.log(max(p[j, column[j]], 1e-30))))
             actions = t.action[np.arange(len(column)), column]
         ended.update({e.spec.tag: e for _, e in games.step(actions)})
@@ -122,7 +125,6 @@ class Found:
     error: float
     policy: list[Ended]
     best: list[Ended]
-    policy_moves: list[Moves]
     best_moves: list[Moves]
 
     @property
@@ -161,7 +163,7 @@ def search(net, kingdoms: list[Kingdom], rng: np.random.Generator, wait=lambda: 
     for k, w in zip(kingdoms, ways):
         seeds = [int(s) for s in rng.integers(1 << 62, size=GROUP)]
         specs += [Spec(k, s) for s in seeds] + [Spec(k, s, w) for s in seeds]
-    ended, moves = play(net, specs, rng, keep=lambda s: True, wait=wait)
+    ended, moves = play(net, specs, rng, keep=lambda s: s.plan is not None, wait=wait)
     count += len(ended)
     found = []
     for i, (k, w) in enumerate(zip(kingdoms, ways)):
@@ -169,7 +171,7 @@ def search(net, kingdoms: list[Kingdom], rng: np.random.Generator, wait=lambda: 
         own, other = ended[a:b], ended[b : b + GROUP]
         gap = np.array([y.result - x.result for x, y in zip(own, other)])
         found.append(Found(k, w, float(gap.mean()), float(gap.std(ddof=1) / GROUP**0.5), own, other,
-                           [moves[j] for j in range(a, b)], [moves[j] for j in range(b, b + GROUP)]))  # fmt: skip
+                           [moves[j] for j in range(b, b + GROUP)]))  # fmt: skip
     return found, count
 
 
@@ -203,20 +205,23 @@ class Settings:
 
 
 def arrays(found: list[Found]) -> dict:
-    """The decisions to learn from. ``credit`` is of the policy's own games, ``copy`` the weight of the
-    likelihood in a winning way's games; one of the two is 0."""
+    """The decisions to learn from, all from the games of the ways that met the policy. What a winning way
+    named is copied, with weight ``copy``. What the policy decided itself, above all the play of the hand,
+    has a ``credit`` against the other games of the same way: they buy alike, so buying is not judged."""
     tokens, column, before, credit, copy = [], [], [], [], []
     for f in found:
-        groups = [(f.policy_moves, credits(np.array([e.result for e in f.policy]), np.array([len(m.column) for m in f.policy_moves])), np.zeros(GROUP))]
-        if f.won:
-            groups.append((f.best_moves, np.zeros(GROUP), np.full(GROUP, min(f.margin / 2, 1.5))))
-        for games, own, other in groups:
-            for m, c, w in zip(games, own, other):
-                tokens += m.tokens
-                column += m.column
-                before += m.before
-                credit += [c] * len(m.column)
-                copy += [w] * len(m.column)
+        own = [len(m.named) - sum(m.named) for m in f.best_moves]
+        good = credits(np.array([e.result for e in f.best]), np.maximum(own, 1))
+        weight = min(f.margin / 2, 1.5) if f.won else 0.0
+        for m, c in zip(f.best_moves, good):
+            for t, col, b, named in zip(m.tokens, m.column, m.before, m.named):
+                if named and not weight:
+                    continue
+                tokens.append(t)
+                column.append(col)
+                before.append(b)
+                credit.append(0.0 if named else c)
+                copy.append(weight if named else 0.0)
     fields = []
     for i, name in enumerate(Tokens._fields):
         values = [t[i] for t in tokens]
@@ -254,7 +259,8 @@ class Learner:
                 moved, own = said - before[part], (copy[part] == 0).float()
                 ratio, g = moved.clamp(max=10).exp(), credit[part]
                 policy = -(own * torch.minimum(ratio * g, ratio.clamp(1 - s.clip, 1 + s.clip) * g)).mean()
-                imitation = -(copy[part] * said).mean()
+                # Few moves of a game are named: their mean is over themselves, not over all moves.
+                imitation = -(copy[part] * said).sum() / (copy[part] > 0).sum().clamp(min=size / 32)
                 entropy = -(out.policy.exp() * out.policy.masked_fill(out.policy == -torch.inf, 0)).sum(1).mean()
                 self.optimizer.zero_grad()
                 (policy + s.imitate * imitation - s.entropy * entropy).backward()
