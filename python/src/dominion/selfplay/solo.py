@@ -1,0 +1,285 @@
+"""One-player games for training: the turns until the learner has gained four Provinces, plus a bounded
+bonus. NumPy only; ``solo_learn`` holds the learner.
+
+The learner sits at seat 0 of an engine game and the other seat is idle (``solitaire.decline``). Every
+game has its own ten kingdom cards. It ends when the fourth Province has left the Supply (the idle seat
+gains none, so the learner gained it), or badly: when the learner's own turn would pass ``CAP``, or by
+the rules first (three empty piles).
+
+The result of a game is ``bonus - turns``; a bad end counts as ``CAP`` turns and ``MISSING`` more for
+each Province not gained. Nothing is discounted. ``bonus`` is at most ``BONUS_MAX`` turns in all.
+
+In an exploring game a random ``Plan`` is drawn before the game: kingdom cards to buy and starting cards
+to trash. At a decision where it names a card, that card is taken with probability ``FOLLOW`` and
+otherwise the network's policy is drawn from, so the action's true probability is known and no legal
+action loses its chance. Everything else, the play of the hand above all, is the policy's.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import NamedTuple
+
+import numpy as np
+
+from dominion import layout
+from dominion._core import FIRST_CARD, KINDS, Game, card_number
+from dominion.batch import VecEnv
+from dominion.selfplay.kingdoms import BASE, Kingdom, _ten
+from dominion.solitaire import SETS, decline, own_turn_of
+
+GOAL = 4
+CAP = 40
+MISSING = 3.0
+FOLLOW = 0.7
+FIRST_GAME: Kingdom = tuple(sorted(SETS["First Game"]))
+
+_ACTIONS = np.array([card_number(c) for c in BASE if c != "Gardens"])
+_PROVINCE, _CURSE, _CHAPEL = card_number("Province"), card_number("Curse"), card_number("Chapel")
+_MINE = [layout.ZONES.index(f"{z}0") for z in ("hand", "deck", "discard", "in_play", "tavern", "aside")]
+_SUPPLY, _TRASH = layout.ZONES.index("supply"), layout.ZONES.index("trash")
+_BUY = layout.PHASES.index("buy")
+
+SHARE, PER_TURN, PER_GAME, SMALL = 0.4, 0.4, 0.4, 0.8
+"""The most each part of the bonus is worth, in turns."""
+BONUS_MAX = SHARE + PER_TURN + PER_GAME + SMALL
+
+
+class Bonus(NamedTuple):
+    share: np.ndarray | float  # Actions among the cards owned at the end, full at one half
+    per_turn: np.ndarray | float  # Actions played a turn, full at 3
+    per_game: np.ndarray | float  # Actions played in the game, full at 30
+    small: np.ndarray | float  # fewer cards owned at the end is always more, down to 0 at 40 cards
+
+    def total(self):
+        return self.share + self.per_turn + self.per_game + self.small
+
+
+def bonus(actions_owned, owned, played, turns) -> Bonus:
+    """In turns. ``owned`` counts every card the learner owns at the end, wherever it lies."""
+    return Bonus(
+        SHARE * np.minimum(actions_owned / np.maximum(owned, 1) / 0.5, 1),
+        PER_TURN * np.minimum(played / np.maximum(turns, 1) / 3, 1),
+        PER_GAME * np.minimum(played / 30, 1),
+        SMALL * np.maximum(1 - owned / 40, 0),
+    )
+
+
+@dataclass(frozen=True)
+class Plan:
+    """Kingdom cards to buy, each up to a number of copies, and cards to trash with a Chapel."""
+
+    copies: dict[int, int]  # by card number
+    trash: tuple[int, ...] = ()
+
+    @staticmethod
+    def draw(rng: np.random.Generator, kingdom: Kingdom) -> Plan:
+        """Two to five of the ten cards, one to three copies of each; in two plans of three Estates are
+        trashed, in one of three Coppers too. All drawn evenly."""
+        cards = rng.choice(kingdom, rng.integers(2, 6), replace=False)
+        trash = ("Curse", "Estate", "Copper")[: (0, 2, 3)[rng.integers(3)]]
+        return Plan({card_number(str(c)): int(rng.integers(1, 4)) for c in cards}, tuple(map(card_number, trash)))
+
+    def wants(self, obs: np.ndarray, mask: np.ndarray, rng: np.random.Generator) -> int:
+        """The action the plan names at one row, or -1. When buying: a Province if one is on offer,
+        else a card of the plan still short of its copies, drawn among those on offer."""
+        asker, card = int(layout.get(obs, "asker")), layout.get(obs, "card")
+        if layout.get(obs, "asker_kind") == 1:
+            return next((FIRST_CARD + c for c in self.trash if asker == _CHAPEL and mask[FIRST_CARD + c]), -1)
+        if asker != _BUY:
+            return -1
+        if mask[FIRST_CARD + _PROVINCE]:
+            return FIRST_CARD + _PROVINCE
+        own = layout.get(obs, "known")[_MINE].sum(0)
+        short = [c for c, n in self.copies.items() if mask[FIRST_CARD + c] and own[card == c].sum() < n]
+        return FIRST_CARD + int(rng.choice(short)) if short else -1
+
+
+@dataclass(frozen=True)
+class Spec:
+    """One game to play. ``tag`` is the caller's."""
+
+    kingdom: Kingdom
+    seed: int
+    plan: Plan | None = None
+    tag: int = 0
+
+
+@dataclass(frozen=True)
+class Ended:
+    spec: Spec
+    reached: bool
+    turns: int  # CAP when not reached
+    provinces: int
+    result: float
+    bonus: Bonus
+    owned: dict[int, int]  # card number -> copies at the end
+    gained: dict[int, int]  # by the learner; Curses are left out, the idle seat takes them from a Witch
+    played: dict[int, int]  # Actions
+    trashed: int
+
+    @property
+    def deck(self) -> int:
+        return sum(self.owned.values())
+
+    @property
+    def actions_played(self) -> int:
+        return sum(self.played.values())
+
+
+def _owned(obs: np.ndarray) -> np.ndarray:
+    """``(n, KINDS)`` every card of the learner, from either seat's row."""
+    own = layout.get(obs, "known")[:, _MINE].sum(1, dtype=np.int64)
+    return own + layout.get(obs, "unknown") * (layout.get(obs, "viewer") == 1)[:, None]
+
+
+def _piles(obs: np.ndarray) -> np.ndarray:
+    """``(n, 2, KINDS)`` the Supply and the trash."""
+    return layout.get(obs, "known")[:, [_SUPPLY, _TRASH]].astype(np.int64)
+
+
+class Games:
+    """``rows`` games side by side, taken from ``specs``; a row whose turn comes after the last spec
+    idles. Between steps ``rows`` are those where the learner decides, ``obs`` and ``mask`` copies."""
+
+    def __init__(self, specs: Iterator[Spec], rows: int):
+        self.specs, self.n = specs, rows
+        self.env = VecEnv(rows, 0, kingdom=FIRST_GAME)
+        self.batch = self.env.reset()
+        self.spec: list[Spec | None] = [None] * rows
+        self.supply0 = np.zeros((rows, KINDS), np.int64)
+        self.plays = np.zeros((rows, KINDS), np.int64)
+        self.now = np.zeros((rows, KINDS), np.int64)
+        self._deal(np.arange(rows))
+        self._look()
+
+    def _deal(self, rows: np.ndarray) -> None:
+        if not len(rows):
+            return
+        games, seeds = [], []
+        for i in rows:
+            self.spec[i] = next(self.specs, None)
+            spec = self.spec[i] or Spec(FIRST_GAME, 0)
+            games.append(Game(list(spec.kingdom), spec.seed))
+            seeds.append(spec.seed + 1)
+        self.env.place(rows, games, np.array(seeds, np.uint64), self.batch)
+        self.supply0[rows] = _piles(self.batch.obs[rows])[:, 0]
+        self.plays[rows] = self.now[rows] = 0
+
+    def _look(self) -> None:
+        self.live = np.array([s is not None for s in self.spec])
+        self.rows = np.flatnonzero(self.live & (self.batch.seat == 0))
+
+    @property
+    def obs(self) -> np.ndarray:
+        return self.batch.obs[self.rows]
+
+    @property
+    def mask(self) -> np.ndarray:
+        return self.batch.mask[self.rows]
+
+    def step(self, actions: np.ndarray) -> list[tuple[int, Ended]]:
+        """Answers ``rows`` with ``actions`` and the idle seat's itself; the rows whose games ended."""
+        batch, get = self.batch, layout.get
+        answers, _ = decline(batch.mask)
+        answers[self.rows] = actions
+        number = get(batch.obs, "turn_number").astype(np.int64)
+        turn = own_turn_of(number, 0)
+        cards0, owned0, piles0 = get(batch.obs, "card").copy(), _owned(batch.obs), _piles(batch.obs)
+        self.env.step(answers, out=batch)
+
+        done = batch.done
+        cards, owned, piles = get(batch.obs, "card").copy(), _owned(batch.obs), _piles(batch.obs)
+        if done.any():  # the last position is not shown: what left the Supply and was not trashed is the learner's
+            cards[done] = cards0[done]
+            piles[done, 0], piles[done, 1] = batch.ended_supply[done], batch.ended_trash[done]
+            came = piles0[done].sum(1) - piles[done].sum(1)
+            owned[done] = owned0[done] + np.where(cards[done] == _CURSE, 0, came)
+        number1, player1 = get(batch.obs, "turn_number").astype(np.int64), get(batch.obs, "turn_player")
+        passed = ~done & (number1 != number)
+        self.plays[passed] += self.now[passed]
+        self.now[passed] = 0
+        mine = ~done & (player1 == 0)
+        self.now[mine] = np.maximum(self.now[mine], get(batch.obs, "turn_played")[mine])
+
+        provinces = ((self.supply0 - piles[:, 0]) * (cards == _PROVINCE)).sum(1)
+        late = ~done & mine & (own_turn_of(number1, 0) > CAP)
+        over = np.flatnonzero(self.live & (done | late | (provinces >= GOAL)))
+        ended = [(int(i), self._end(i, cards[i], owned[i], piles[i], int(provinces[i]), int(turn[i]))) for i in over]
+        self._deal(np.union1d(over, np.flatnonzero(done)))
+        self._look()
+        return ended
+
+    def _end(self, i, card, owned, piles, provinces: int, turn: int) -> Ended:
+        reached = provinces >= GOAL
+        turns = turn if reached else CAP
+        action = np.isin(card, _ACTIONS)
+        plays = (self.plays[i] + self.now[i]) * action
+        extra = bonus(owned[action].sum(), owned.sum(), plays.sum(), turn)
+        gained = np.where(card == _CURSE, 0, self.supply0[i] - piles[0])
+
+        def named(counts: np.ndarray) -> dict[int, int]:
+            return {int(c): int(m) for c, m in zip(card, counts) if c >= 0 and m}
+
+        result = float(extra.total()) - turns - MISSING * max(GOAL - provinces, 0)
+        extra = Bonus(*map(float, extra))
+        return Ended(self.spec[i], reached, turns, provinces, result, extra, named(owned), named(gained), named(plays), int(piles[1].sum()))
+
+
+HELD_OUT_SEED = 20261225
+
+
+def held_out(kingdoms: int = 200) -> tuple[Kingdom, ...]:
+    """The random kingdoms of the evaluation; no training game has one of them."""
+    rng, found = np.random.default_rng(HELD_OUT_SEED), {}
+    while len(found) < kingdoms:
+        if (k := _ten(rng, BASE)) != FIRST_GAME:
+            found[k] = None
+    return tuple(found)
+
+
+def training(rng: np.random.Generator, exploring: float, only: Kingdom | None = None) -> Iterator[Spec]:
+    """Games without end, a share ``exploring`` of them with a plan; ``only`` fixes the kingdom."""
+    kept = {*held_out(), FIRST_GAME}
+    while True:
+        kingdom = only or _ten(rng, BASE)
+        if only is None and kingdom in kept:
+            continue
+        plan = Plan.draw(rng, kingdom) if rng.random() < exploring else None
+        yield Spec(kingdom, int(rng.integers(1 << 62)), plan)
+
+
+Policy = Callable[[np.ndarray, np.ndarray], np.ndarray]
+
+
+def evaluate(policy: Policy, specs: list[Spec], rows: int = 256, wait: Callable[[], None] = lambda: None) -> list[Ended]:
+    """Every game of ``specs`` to its end, in their order. ``policy(obs, mask) -> actions``."""
+    tagged = [Spec(s.kingdom, s.seed, s.plan, i) for i, s in enumerate(specs)]
+    games, out = Games(iter(tagged), min(rows, len(tagged))), {}
+    while len(out) < len(tagged):
+        wait()
+        actions = policy(games.obs, games.mask) if len(games.rows) else np.zeros(0, np.int64)
+        out.update({e.spec.tag: e for _, e in games.step(actions)})
+    return [out[i] for i in range(len(tagged))]
+
+
+def summary(ended: list[Ended]) -> dict:
+    """Means over games; ``turns`` counts a bad end as ``CAP``."""
+
+    def mean(f: Callable[[Ended], float]) -> float:
+        return float(np.mean([f(e) for e in ended]))
+
+    return {
+        "games": len(ended),
+        "turns": mean(lambda e: e.turns),
+        "turns_sd": float(np.std([e.turns for e in ended])),
+        "reached": mean(lambda e: e.reached),
+        "result": mean(lambda e: e.result),
+        "bonus": mean(lambda e: e.bonus.total()),
+        **{f"bonus_{name}": mean(lambda e, i=i: e.bonus[i]) for i, name in enumerate(Bonus._fields)},
+        "actions_per_turn": mean(lambda e: e.actions_played / e.turns),
+        "actions_per_game": mean(lambda e: e.actions_played),
+        "deck": mean(lambda e: e.deck),
+        "trashed": mean(lambda e: e.trashed),
+    }
