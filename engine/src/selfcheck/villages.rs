@@ -219,9 +219,22 @@ fn held_back(s: &State) -> u16 {
 /// trash window was still to be answered before it. A bound and not a full count: which of those
 /// windows paid in the step is not read.
 fn priest_owes_at_most(before: &State, log: &[Entry]) -> i64 {
-    let p = before.turn.player;
-    let open: usize = before
-        .stack
+    let open = trash_windows(before);
+    2 * i64::from(priests_waiting(before)) * (i64::from(trashed_by(before.turn.player, log)) + open as i64)
+}
+
+/// The coins Priest's effects can have paid in the step: all of them, or up to all where a trash
+/// window that was or is open can hold some back.
+pub(super) fn priests_paid(before: &State, s: &State, log: &[Entry]) -> std::ops::RangeInclusive<u16> {
+    let most = priest_owes_at_most(before, log) as u16;
+    let held = trash_windows(before) + trash_windows(s) > 0;
+    (if held { 0 } else { most })..=most
+}
+
+/// The trash windows of the turn's player still to be answered.
+fn trash_windows(s: &State) -> usize {
+    let p = s.turn.player;
+    s.stack
         .as_slice()
         .iter()
         .map(|f| match f {
@@ -231,8 +244,7 @@ fn priest_owes_at_most(before: &State, log: &[Entry]) -> i64 {
             }
             _ => 0,
         })
-        .sum();
-    2 * i64::from(priests_waiting(before)) * (i64::from(trashed_by(p, log)) + open as i64)
+        .sum()
 }
 
 /// The Priests whose effect for the trashes of the turn waits: plays of one kind are one entry.

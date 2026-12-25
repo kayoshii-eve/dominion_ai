@@ -198,7 +198,7 @@ impl MenagerieRecord {
         log: &[Entry],
         way_waits: bool,
         beside: &super::Beside,
-        gave: u16,
+        (gave, priests): (u16, std::ops::RangeInclusive<u16>),
     ) -> Option<String> {
         // A card put into play is there to go back. One played again may have gone back the first
         // time, unless its first play did not run: by a Way, and then each play asks for the Way and
@@ -318,15 +318,21 @@ impl MenagerieRecord {
             silvers(s).saturating_sub(is.silvers),
         );
         let more = beside.added[before.turn.player.index()];
-        let due = (
-            before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
-                - beside.landed,
-            before.turn.buys + gives.buys + more.buys as u8 - beside.landed_buys,
-            before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers + more.coins as u16 + gave),
-            silvers(before).saturating_sub(was.silvers + gives.silvers + others),
-        );
+        let due = |priests: u16| {
+            (
+                before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
+                    - beside.landed,
+                before.turn.buys + gives.buys + more.buys as u8 - beside.landed_buys,
+                before.turn.coins
+                    + super::coins_due(before, was.coins + gives.coins + coffers + more.coins as u16 + gave + priests),
+                silvers(before).saturating_sub(was.silvers + gives.silvers + others),
+            )
+        };
         let player = s.turn.player;
-        (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))
+        // Priest played earlier in the turn pays for the trash of Scrap too.
+        let most = due(*priests.end());
+        (!priests.step_by(2).any(|n| has == due(n)))
+            .then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {most:?} due"))
     }
 }
 

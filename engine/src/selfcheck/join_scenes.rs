@@ -623,3 +623,16 @@ fn a_draw_for_a_curse_comes_after_trappers_lodge_is_declined() {
     let g = stepped(g, &[card(id::LITTER), card(id::SOOTHSAYER), Choice::Stop, Choice::Stop]);
     assert_eq!((g.turn().0, g.size(Loc::Hand(P1)), g.count(Loc::Discard(P1), id::CURSE)), (P1, held + 1, 1));
 }
+
+/// Priest pays two coins for the card Scrap trashes: one that gives nothing more, and one whose cost
+/// gives all six in the same step, a coin among them.
+#[test]
+fn priest_pays_for_the_trash_of_a_scrap() {
+    for (trashed, coins) in [(id::COPPER, 4), (id::GOLD, 5)] {
+        let mut g = game(&["Priest", "Scrap", "Village"], &[]);
+        let hand = [id::VILLAGE, id::PRIEST, id::SCRAP, id::ESTATE, trashed, id::DUCHY];
+        g.arrange(P0, &hand, &[id::COPPER; 9], &[], &[]);
+        let g = stepped(g, &[id::VILLAGE, id::PRIEST, id::ESTATE, id::SCRAP, trashed].map(card));
+        assert_eq!(g.coins(), coins, "{}", trashed.name());
+    }
+}

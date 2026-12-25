@@ -6689,6 +6689,7 @@ impl Game {
             || events::reads_moves(s)
             || looks::reads_moves(s)
             || s.slot_of(id::FORUM).is_some()
+            || s.slot_of(id::PRIEST).is_some()
             || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
@@ -6928,7 +6929,8 @@ impl Game {
         if let Some(wrong) = self.moving.stepped(&before, s) {
             self.failure = self.failure.take().or(Some((Failure::Invariant, wrong)));
         }
-        let counted = self.menagerie.stepped(&before, s, d, c, plain, chooses_way(s).is_some(), &self.beside, gave);
+        let gave_all = (gave, villages::priests_paid(&before, s, &log));
+        let counted = self.menagerie.stepped(&before, s, d, c, plain, chooses_way(s).is_some(), &self.beside, gave_all);
         self.failure = self.failure.take().or_else(|| counted.map(|e| (Failure::Invariant, e)));
         self.failure = self.failure.take().or_else(|| looks.map(|e| (Failure::Invariant, e)));
         if self.failure.is_none() {
