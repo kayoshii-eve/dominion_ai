@@ -1020,8 +1020,12 @@ fn runs(c: CardId) -> Option<&'static Runs> {
 }
 
 fn find(table: &[Runs], c: CardId) -> Option<&Runs> {
+    // A test's own table has other rows.
+    if table.len() != RUNS.len() {
+        return table.iter().find(|r| r.card == c);
+    }
     let row = table.get(usize::from(PLACES[usize::from(c.0)]))?;
-    debug_assert_eq!(row.card, c, "a table has the rows of `RUNS`, each in its place");
+    debug_assert_eq!(row.card, c, "a table as long as `RUNS` has its rows, each in its place");
     Some(row)
 }
 
