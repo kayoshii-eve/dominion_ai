@@ -3270,6 +3270,9 @@ expect quest_counts_what_possession_returns "test result: FAILED" \
 expect raze_leaves_the_rest_on_the_deck "test result: FAILED" \
   "edit src/cards/adventures/raze.rs 's/p\.discard_top\(self\.owner, self\.rest\);/let _ = self.rest;/'" \
   "selfcheck_runs_clean_with_the_looks"
+expect a_later_reveal_is_the_grand_castle_s "test result: FAILED" \
+  "edit src/selfcheck/columns.rs 's/Entry::Played \{ \.\. \} \| Entry::Bought/Entry::Bought/'" \
+  "the_tokens_are_counted_from_the_log"
 expect a_token_move_compared_with_the_step_after_it "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/s\.stack\.as_slice\(\) == before\.stack\.as_slice\(\)/s.stack.len() == before.stack.len()/'" \
   "the_coins_after_a_coffers_in_the_window_of_a_nomads_are_the_nomads"
