@@ -438,3 +438,8 @@ Way of the Seal	2	step:Put
 Travelling Fair	1	step:Put		
 Tiara	1	step:Put		
 Tiara	2	step:Choose		
+Samurai	1	step:Discard		
+Secluded Shrine	1	step:Trash		
+Haunted Woods	1	step:PutOnDeck		
+Frigate	1	step:Discard		
+Corsair	after-play	-		recorded: Q-0660 the trash is in the window before the Treasure's instructions, which run all the same

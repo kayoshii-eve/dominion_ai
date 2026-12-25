@@ -125,6 +125,7 @@ before-play	Sauna	any		docs/rules/cards/dominion.md
 before-play	Enlightenment	any		docs/rules/cards/rising_sun.md	
 before-play	Good Harvest	any		docs/rules/cards/rising_sun.md	
 before-play	Panic	any		docs/rules/cards/rising_sun.md	
+before-play	Corsair	any	the trash of the first Silver or Gold among other effects before its instructions; what else answers the play of this Treasure	Seaside rulebook 2026 p4 (face and note)	the rules put the trash after the play; the engine does it here (Q-0660)
 after-play	Coin of the Realm	any	versus Royal Carriage and other after-play effects; which Action was just played	Adventures2022 p6	
 after-play	Royal Carriage	any	versus Coin of the Realm and other after-play effects	Adventures2022 p9	
 after-play	Circle of Witches	any		docs/rules/cards/allies.md	

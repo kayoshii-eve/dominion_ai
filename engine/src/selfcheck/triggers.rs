@@ -378,7 +378,9 @@ fn reacted(
     let (reaction, brings, n) = REACTIONS[i];
     let of =
         |e: &Entry, v: Verb, c: CardId| matches!(e, Entry::Moved { verb, cards, .. } if *verb == v && cards[..] == [c]);
-    let mut rest = log.iter().zip(causes).skip_while(|(e, _)| matches!(e, Entry::Chose(_)));
+    // What the other player draws at the first gain comes between the two.
+    let rest = log.iter().zip(causes).enumerate().filter(|&(j, _)| !super::beside::drawn_at_a_gain(log, causes, j));
+    let mut rest = rest.map(|(_, e)| e).skip_while(|(e, _)| matches!(e, Entry::Chose(_)));
     let left = rest.next().is_some_and(|(e, _)| {
         of(e, Verb::Discard, reaction) && matches!(e, Entry::Moved { player, .. } if *player == p)
     });

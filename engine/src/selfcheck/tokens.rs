@@ -20,7 +20,7 @@ use crate::turn::{EngineFrame, Flag, Phase, TurnKind};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::{coffers, has_landscape, reckless_pile, OwedRecord, TrashRecord};
+use super::{coffers, has_landscape, reckless_pile, Asked, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
 const DRAWS_ONE: [CardId; 55] = [
@@ -107,7 +107,7 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 90] = [
+const GIVES_COINS: [CardId; 94] = [
     id::SPICES,
     id::PRIEST,
     id::DAME_SYLVIA,
@@ -141,6 +141,10 @@ const GIVES_COINS: [CardId; 90] = [
     id::COUNT,
     id::COURIER,
     id::COURTIER,
+    id::ABUNDANCE,
+    id::CORSAIR,
+    id::FRIGATE,
+    id::SECLUDED_SHRINE,
     id::CRUCIBLE,
     id::CRYSTAL_BALL,
     id::CURSED_GOLD,
@@ -201,9 +205,18 @@ const GIVES_COINS: [CardId; 90] = [
 ];
 
 /// The Durations whose later effect draws one card, and those whose later effect gives coins.
-const DRAWS_ONE_LATER: [CardId; 3] = [id::CARAVAN, id::ROPE, id::GHOST_TOWN];
-const GIVES_COINS_LATER: [CardId; 7] =
-    [id::RAIDER, id::AMULET, id::ASTROLABE, id::FISHING_VILLAGE, id::MERCHANT_SHIP, id::LIGHTHOUSE, id::SWAMP_HAG];
+const DRAWS_ONE_LATER: [CardId; 6] = [id::CARAVAN, id::ROPE, id::GHOST_TOWN, id::HIRELING, id::CORSAIR, id::MONKEY];
+const GIVES_COINS_LATER: [CardId; 9] = [
+    id::RAIDER,
+    id::AMULET,
+    id::ASTROLABE,
+    id::FISHING_VILLAGE,
+    id::MERCHANT_SHIP,
+    id::LIGHTHOUSE,
+    id::SWAMP_HAG,
+    id::GUARDIAN,
+    id::SAMURAI,
+];
 
 /// Whether a one-less token lies before its player, as far as the choices and the log tell.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -343,6 +356,14 @@ impl TokenRecord {
             self.coffers[a.decision.subject.index()] += coffers;
             self.villagers[a.decision.subject.index()] += villagers;
         }
+        self.drawn_at_a_gain(&Asked::by_itself(a), a.decision, a.choice);
+    }
+
+    /// The draw of Monkey or Road Network takes the -1 Card token, and shows nothing under it.
+    fn drawn_at_a_gain(&mut self, at: &Asked, d: Decision, c: Choice) {
+        if let Some(id::MONKEY | id::ROAD_NETWORK) = super::taken_at_a_gain(at, d, c) {
+            self.card[d.subject.index()] = Lies::No;
+        }
     }
 
     /// Follows the tokens through the step in which the choice `c` of `d` led from `before` to
@@ -390,6 +411,7 @@ impl TokenRecord {
                 self.card[d.subject.index()] = Lies::No;
             }
         }
+        self.drawn_at_a_gain(&Asked::of(before), d, c);
         // A Reaction can still save the victim while it is asked.
         let asked = |p: Player| same_turn && s.decision().is_some_and(|d| d.subject == p);
         if let Some(victim) = self.attacked {
@@ -854,7 +876,7 @@ mod tests {
             &OTHER_DRAWS_ONE,
             &DRAWS_ONE_LATER,
             &[id::LOST_CITY, id::SEA_TRADE, id::WAY_OF_THE_PIG, id::THE_SEAS_GIFT, id::THE_RIVERS_GIFT],
-            &[id::CATACOMBS, id::MAROON, id::SHEPHERD, id::CAVE_DWELLERS, id::ENCHANTRESS],
+            &[id::CATACOMBS, id::MAROON, id::SHEPHERD, id::CAVE_DWELLERS, id::ENCHANTRESS, id::ROAD_NETWORK],
         ]
         .concat();
         let sets = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cards")).expect("the cards");

@@ -62,6 +62,8 @@ pub(super) struct RestRecord {
     trashed: Option<Slot>,
     /// A purchase while a Galleria counts: the Buys before it and the cards of 3 or 4 gained.
     bought: Option<(i64, i64)>,
+    /// The Buys of the Abundances that paid in the step in progress.
+    pub(super) paid: i64,
 }
 
 impl RestRecord {
@@ -166,6 +168,10 @@ impl RestRecord {
                 }
                 _ => {}
             }
+        }
+        let paid = std::mem::take(&mut self.paid);
+        if let Some((had, _)) = &mut self.bought {
+            *had += paid;
         }
         // A card played on the way may bring Buys of its own.
         if !same_turn || played {

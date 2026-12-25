@@ -172,14 +172,15 @@ impl AlliesRecord {
         }
     }
 
-    /// The first difference after the step that answered `d` with `c` from `before`.
+    /// The first difference after the step that answered `d` with `c` from `before`. `cut`: the cards Frigates
+    /// took out of each hand in it, once the Action had resolved.
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
-        d: Decision,
-        c: Choice,
+        (d, c): (Decision, Choice),
         log: &[Entry],
+        cut: [u16; Player::COUNT],
     ) -> Option<String> {
         // Paying off Debt or spending a Coffers is offered at a card's decision and answers nothing
         // of it, but the run loop may finish the card in the same step, once one choice is left.
@@ -231,7 +232,7 @@ impl AlliesRecord {
             let busy = s.decision().is_some_and(|d| d.kind.asker == Asker::Card(card));
             if !busy {
                 self.hand = None;
-                let got = s.size(Loc::Hand(q));
+                let got = s.size(Loc::Hand(q)) + cut[q.index()];
                 let drew_up = mate_left(before, s) && got > want && (got == 6 || got < 6 && cards_left(s, q) == 0);
                 if got != want && !drew_up && !ran_on(before, s, card) {
                     return Some(format!("{} left {got} cards in hand, not {want}", card.name()));
@@ -506,7 +507,7 @@ mod tests {
             record.see(a.decision, a.choice);
         }
         let log = watched.journal.in_order_seen_by(P0);
-        assert_eq!(record.differs(&before, &g.s, d, c, &log), None);
+        assert_eq!(record.differs(&before, &g.s, (d, c), &log, [0; 2]), None);
         assert!(record.hunt.is_none(), "Hunter's cards were judged in this step");
     }
 
@@ -548,7 +549,7 @@ mod tests {
             record.see(a.decision, a.choice);
         }
         let log = watched.journal.in_order_seen_by(d.subject);
-        offered.or_else(|| record.differs(&before, &g.s, d, c, &log))
+        offered.or_else(|| record.differs(&before, &g.s, (d, c), &log, [0; 2]))
     }
 
     /// Steps each choice and then the next turn's first: the record finds nothing.

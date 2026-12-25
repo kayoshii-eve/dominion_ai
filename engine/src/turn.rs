@@ -825,6 +825,12 @@ pub(crate) enum Step {
         player: Player,
         attack: PlayRef,
     },
+    /// The whole hand of `player` is about to leave it, one hidden card at a time (Haunted Woods). A card
+    /// just gained to it is lost sight of now: which of the moves takes it is not for the other player to
+    /// know, and the windows about it are in their sight.
+    HandLeaves {
+        player: Player,
+    },
 }
 
 /// The engine's frames.
@@ -1409,8 +1415,8 @@ impl Window {
             .filter(|_| imp.wants(s, || self.fired(s, Source::Card(k), None)))
     }
 
-    /// A window after a play that only an Ally hears: the cards on the Tavern mat wait for the one
-    /// after an Action played from its owner's cards, which asks about them once.
+    /// A window after a play that only an Ally or a waiting effect (Frigate) hears: the cards on the
+    /// Tavern mat wait for the one after an Action played from its owner's cards, which asks about them once.
     fn for_an_ally(&self) -> bool {
         self.when == When::ActionResolved && matches!(self.about, About::InPlace(_))
     }
@@ -3102,6 +3108,20 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
             playing.expect("the Attack waits below its window").spare_the_other();
             none
         }
+        Step::HandLeaves { player } => {
+            for i in 0..s.stack.len() {
+                match &mut s.stack.as_mut_slice()[i] {
+                    Frame::Engine(EngineFrame::Window(Window { about: About::Moved(Moved { by, .. }), .. }))
+                    | Frame::Engine(EngineFrame::Deliver { outcome: Outcome { by, .. }, .. })
+                        if by.to_hand() && by.player() == player =>
+                    {
+                        *by = by.gone();
+                    }
+                    _ => {}
+                }
+            }
+            none
+        }
         Step::Replay { target, by, lasts } => {
             let Some(r) = target.host() else { return Some(none) };
             let PlayId { owner, card, at } = target;
@@ -3123,11 +3143,12 @@ fn run_step(st: Step, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance)
                 // One play and no `Resolved`: the replay runs inside the target's `ActionResolved`
                 // window, which opens again after it and offers the next call, and the target's own
                 // `NextPlay`, below that window, keeps its record busy until its last play is done. An
-                // Ally that hears a play has acted in that window perhaps, and this is another play: it
-                // has a window of its own.
+                // Ally or a Frigate that hears a play has acted in that window perhaps, and this is
+                // another play: it has a window of its own.
                 plan_one(s, steps, me, card, lasts);
-                if landscape_hears(s, When::ActionResolved) {
-                    open(s, steps, Window::new(When::ActionResolved, owner, About::InPlace(card)));
+                let window = Window::new(When::ActionResolved, owner, About::InPlace(card));
+                if landscape_hears(s, When::ActionResolved) || s.pending.marks(&window).is_some() {
+                    open(s, steps, window);
                 }
             }
             Outcome { moved: 1, card: Some(card), play: Some(PlayId { owner, card, at: PlayAt::Over(r) }), ..none }

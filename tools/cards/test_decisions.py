@@ -58,10 +58,10 @@ class Accepting(unittest.TestCase):
         self.assertTrue(any("Masquerade is accepted" in p for p in self.found({"Masquerade": NO_PAUSE})))
 
     def test_a_card_accepted_without_its_effect_at_a_shared_moment_fails(self):
-        self.assertNotIn("Hireling", self.built)
-        said = "Hireling is accepted by the engine and does nothing at start-of-turn, where together.tsv lists it"
-        self.assertEqual(self.found({"Hireling": NO_PAUSE}), {said})
-        self.assertEqual(self.found({"Hireling": "at_next_turn(me);" + NO_PAUSE}), set())
+        self.assertNotIn("Riverboat", self.built)
+        said = "Riverboat is accepted by the engine and does nothing at start-of-turn, where together.tsv lists it"
+        self.assertEqual(self.found({"Riverboat": NO_PAUSE}), {said})
+        self.assertEqual(self.found({"Riverboat": "at_next_turn(me);" + NO_PAUSE}), set())
 
     def test_a_pause_no_row_speaks_of_fails(self):
         more = self.built["Chapel"].replace("Frame {", "Frame {\n    ask Again(Again),", 1)

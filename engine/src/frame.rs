@@ -28,6 +28,14 @@ impl Frame {
     pub(crate) fn card(&self) -> Option<CardId> {
         of_frame!(self, _ => None, f => Some(f.card_id()))
     }
+
+    /// The event of a window; `None` for every other frame.
+    fn window(&self) -> Option<When> {
+        match self {
+            Frame::Engine(EngineFrame::Window(w)) => Some(w.when),
+            _ => None,
+        }
+    }
 }
 
 /// Search copies the stack with every clone. A pause struct that grows `Frame` past this fails
@@ -128,10 +136,12 @@ pub(crate) struct Auto {
     pub decision: Decision,
     pub choice: Choice,
     pub turn: TurnKind,
-    /// The number of the turn it was asked in: one step can end a turn and start the next.
+    /// The number and the player of the turn it was asked in: one step can end a turn and start the
+    /// next.
     pub number: u16,
-    /// Whose turn that was.
     pub player: Player,
+    /// The event of the window that asked it (`State::asking_window`).
+    pub window: Option<When>,
     /// The play whose card asked it (`State::deciding_play`).
     pub play: Option<Me>,
     /// The types and the cost the card the choice names had when it was asked (`State::named`): the
@@ -203,6 +213,8 @@ struct Deferred {
     owner: Player,
     /// The play it hangs on, and the card that play set aside in a shared group. `None`: on no card.
     play: Option<(Me, Option<Slot>)>,
+    /// It goes as the turn ends (`Steps::drop_lasting`).
+    lost: bool,
     when: When,
     policy: Policy,
     /// `None`: an entry that only keeps its card in play (`Plan::hold_until_next_turn`).
@@ -352,14 +364,17 @@ impl Steps {
         self.lasts = lasts;
     }
 
-    /// Drops the entries registered since the last flush that last past this turn: a play
+    /// The entries registered since the last flush that last past this turn: a play
     /// repeated by a card that is not in play loses them at the end of the turn (the supplied
-    /// page on the February 2025 errata). Entries for this turn stay; they expire with it. One that
-    /// already holds (`Life::UntilMyTurn`) goes at once too: until the turn ends nobody can tell,
-    /// for the other player takes no turn, buys nothing and plays no Attack in it. A lasting effect
-    /// that hears the other player's gains in one's own turn breaks that and must stay to its end.
+    /// page on the February 2025 errata). One that can act in this very turn is lost from the start, as
+    /// if its card had left play (`Share`). The others go at once, one that already holds
+    /// (`Life::UntilMyTurn`) too: until the turn ends nobody can tell, for the other player takes no turn,
+    /// buys nothing and plays no Attack in it. Entries for this turn stay; they expire with it.
     pub(crate) fn drop_lasting(&mut self) {
-        self.deferred.retain(|d| d.policy.life == Life::ThisTurn);
+        self.deferred.retain(|d| d.policy.life == Life::ThisTurn || d.policy.acts_this_turn());
+        for d in &mut self.deferred {
+            d.lost = d.policy.life != Life::ThisTurn;
+        }
         debug_assert!(self.groups.is_empty(), "a play whose effects are lost strands its group (`Plan::strand_group`)");
     }
 
@@ -373,12 +388,12 @@ impl Steps {
     }
 
     pub(crate) fn defer_for(&mut self, me: Me, when: When, policy: Policy, frame: Option<Frame>, aside: Option<Slot>) {
-        self.deferred.push(Deferred { owner: me.owner(), play: Some((me, aside)), when, policy, frame });
+        self.deferred.push(Deferred { owner: me.owner(), play: Some((me, aside)), lost: false, when, policy, frame });
     }
 
     /// A later effect that hangs on no card in play.
-    pub(crate) fn defer_this_turn(&mut self, owner: Player, when: When, policy: Policy, frame: Option<Frame>) {
-        self.deferred.push(Deferred { owner, play: None, when, policy, frame });
+    pub(crate) fn defer_unheld(&mut self, owner: Player, when: When, policy: Policy, frame: Option<Frame>) {
+        self.deferred.push(Deferred { owner, play: None, lost: false, when, policy, frame });
     }
 
     /// Moves the planned steps onto the stack and the deferred effects into `State::pending`,
@@ -399,7 +414,7 @@ impl Steps {
             s.pending.add_group(e);
         }
         for d in self.deferred.drain(..) {
-            let share = d.play.map(|(me, aside)| Share::of(me, aside, s.zones.find(me.host).is_some()));
+            let share = d.play.map(|(me, aside)| Share::of(me, aside, !d.lost && s.zones.find(me.host).is_some()));
             s.pending.add(d.owner, d.when, d.policy, share, d.frame);
         }
         if let Some(m) = &mut self.measure {
@@ -679,6 +694,7 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::TopToWaiting { player: _, group: _ }
         | Step::SetAsideSelected { from: _, group: _ }
         | Step::ReturnGroup { group: _ }
+        | Step::HandLeaves { player: _ }
         | Step::StrandGroup { group: _ } => {}
         Step::Replay { target, by, lasts: _ } => {
             public(target, v);
@@ -1003,6 +1019,7 @@ impl State {
                                     turn,
                                     number,
                                     player,
+                                    window: top.window(),
                                     play,
                                     card,
                                     plays,
@@ -1024,6 +1041,11 @@ impl State {
             }
             steps.flush(self);
         }
+    }
+
+    /// The event of the window whose question waits, when it is a window's.
+    pub(crate) fn asking_window(&self) -> Option<When> {
+        self.stack.last().and_then(Frame::window)
     }
 
     /// The play whose card asks the decision on top of the stack: the nearest `Resolved` below it, or
@@ -1533,8 +1555,8 @@ mod paths {
     fn deferred_effects_enter_the_table_in_registration_order() {
         let (mut s, _) = game(&[], &[]);
         let mut steps = Steps::new();
-        steps.defer_this_turn(Player::P1, When::StartOfTurn, Policy::NEXT_START, None);
-        steps.defer_this_turn(P0, When::StartOfTurn, Policy::NEXT_START, None);
+        steps.defer_unheld(Player::P1, When::StartOfTurn, Policy::NEXT_START, None);
+        steps.defer_unheld(P0, When::StartOfTurn, Policy::NEXT_START, None);
         steps.flush(&mut s);
         let players: Vec<Player> = s.pending.entries().iter().map(|e| e.player).collect();
         assert_eq!(players, [Player::P1, P0]);

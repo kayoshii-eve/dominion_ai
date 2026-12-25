@@ -23,16 +23,19 @@ pub(crate) const MAX_KINDS: usize = 63;
 /// card unit's row puts a legal kingdom over it.
 pub(crate) const STACK_CAP: usize = 800;
 /// Distinct pending effects alive at once. Identical ones merge into one entry with a count,
-/// so the bound is the number of distinct (player, timing, frame) values. The setup bound
-/// (`Kingdom::pending_bound`) is the kernel unit's work.
-pub(crate) const PENDING_CAP: usize = 24;
+/// so the bound is the number of distinct (player, timing, policy, frame) values
+/// (`Kingdom::pending_bound`). 32 holds every kingdom of the search in `setup.rs`
+/// (`pending_bounds_and_the_worst_kingdom`) but those made of the cards that need the most: setup
+/// refuses them.
+pub(crate) const PENDING_CAP: usize = 32;
 
 /// Most plays whose set-aside groups wait at once, both players' together
 /// (`Kingdom::groups_bound`): the most any kingdom needs, so setup refuses none for it.
 pub(crate) const GROUPS_CAP: usize = 120;
 
 /// Most `Share`s of the pending effects at once, both players' together
-/// (`Kingdom::shares_bound`): the most any kingdom needs, so setup refuses none for it.
+/// (`Kingdom::shares_bound`). As with `PENDING_CAP`, setup refuses the kingdoms made of the cards that need
+/// the most (`share_bounds_and_the_worst_kingdom`).
 pub(crate) const SHARES_CAP: usize = 300;
 
 pub(crate) type Stack = Inline<Frame, STACK_CAP>;
@@ -745,6 +748,12 @@ impl Policy {
     pub(crate) const WATCH_OTHERS: Policy = Policy { acts: Acts::Owner, ..Policy::OTHERS_EACH_TIME };
     pub(crate) const NEXT_TIME: Policy = Policy { life: Life::Game, ..Policy::MINE };
     pub(crate) const EACH_TURN: Policy = Policy { life: Life::Game, uses: Uses::EachTime, ..Policy::MINE };
+
+    /// Whether an entry that lasts past the turn can act in the turn it is registered in: it waits for a gain
+    /// of its own player or of the other, who can gain in this turn too.
+    pub(crate) fn acts_this_turn(self) -> bool {
+        matches!(self, Policy::NEXT_TIME | Policy::WATCH_OTHERS)
+    }
 }
 
 /// A later effect: run `frame` for `player` at `when`, as `policy` says, `count` times over. The
@@ -859,12 +868,13 @@ impl Share {
     const HIDDEN: u8 = 1 << 6;
     const LOST: u8 = 1 << 7;
 
-    /// One copy, registered by the play `me`. `in_play`: its card is; when not, the copy is lost already.
-    pub(in crate::kernel) fn of(me: Me, aside: Option<Slot>, in_play: bool) -> Share {
+    /// One copy, registered by the play `me`. `stands`: its card is in play, and so is the one that repeated
+    /// the play; when not, the copy is lost already.
+    pub(in crate::kernel) fn of(me: Me, aside: Option<Slot>, stands: bool) -> Share {
         let (host, by) = me.hangs_on();
         let aside = aside.map_or(Share::NO_CARD, |k| k.index() as u8);
         let share = Share { copies: Share::ONE, host: host.ix() as u8, by, aside };
-        if in_play {
+        if stands {
             share
         } else {
             share.lost()
@@ -1239,7 +1249,8 @@ impl Pending {
         self.listeners.len() + self.groups.len()
     }
 
-    /// One copy of the `Once` entry `i` resolves: the count drops, and the entry goes at zero.
+    /// One copy of the `Once` entry `i` resolves: the count drops, and the entry goes at zero. All its copies
+    /// answer the one event, so its shares go with the last of them.
     pub(in crate::kernel) fn take_one(&mut self, i: usize) -> Listener {
         let e = self.listeners.as_mut_slice()[i];
         if e.count > 1 {

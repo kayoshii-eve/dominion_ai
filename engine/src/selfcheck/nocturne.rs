@@ -232,12 +232,14 @@ impl NocturneRecord {
     }
 
     /// The first difference after the step from `before` to `s`, whose public log is `log`. `other`:
-    /// the place in it of a play whose instructions do not run (`replaced`).
+    /// the place in it of a play whose instructions do not run (`replaced`). `cut`: the cards Frigates took
+    /// out of each hand in it.
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
         (log, other): (&[Entry], Option<usize>),
+        cut: [u16; Player::COUNT],
     ) -> Option<String> {
         if s.turn.number != before.turn.number {
             self.idols = 0;
@@ -325,14 +327,14 @@ impl NocturneRecord {
             // A Specialist asks as soon as the play is over, and what the copy it gains brings (a Hex) can
             // take cards from the hand too.
             let over = asks == Some((Asker::Card(id::SPECIALIST), 2));
-            return if over { self.village_stopped_short(s) } else { None };
+            return if over { self.village_stopped_short(s, cut) } else { None };
         }
         self.last = [0; 2];
         if self.turned[0] != self.turned[1] || self.received[0] != self.received[1] {
             return Some(format!("Boons turned over (owed, shown) {:?} and received {:?}", self.turned, self.received));
         }
         let same_turn = s.turn.number == before.turn.number && s.result.is_none();
-        if let Some(short) = self.village_stopped_short(s).filter(|_| same_turn) {
+        if let Some(short) = self.village_stopped_short(s, cut).filter(|_| same_turn) {
             return Some(short);
         }
         let treasure = [id::COPPER, id::SILVER, id::GOLD]
@@ -348,9 +350,10 @@ impl NocturneRecord {
     }
 
     /// The latest Cursed Village is over with fewer than six cards in hand and some left to draw.
-    fn village_stopped_short(&mut self, s: &State) -> Option<String> {
+    fn village_stopped_short(&mut self, s: &State, cut: [u16; Player::COUNT]) -> Option<String> {
         let p = self.village.take()?;
         let (hand, left) = (s.size(Loc::Hand(p)), s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)));
-        (hand < 6 && left > 0).then(|| format!("{hand} cards in hand after Cursed Village"))
+        // A Frigate cuts the hand once the Village has resolved.
+        (hand + cut[p.index()] < 6 && left > 0).then(|| format!("{hand} cards in hand after Cursed Village"))
     }
 }

@@ -214,7 +214,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 392] = [
+const RUNS: [Runs; 402] = [
     // The draw, the attack, the ask; the answer's play is the nested play's own level. Victim: the
     // gain's window over the ask (2). Trashed: the draw, or the shuffle window over the draw again.
     row(id::CULTIST, 3, 2, 0).pins(1).on_trash(2),
@@ -290,6 +290,23 @@ const RUNS: [Runs; 392] = [
     row(id::SWAMP_HAG, 1, 1, 0).on_gain(2).starts(2).pins(1),
     // As Band of Misfits: the ask, whose answer is the play in place, a level of its own.
     row(id::OVERLORD, 1, 1, 0).pins(1).in_place(),
+    // In play for good: the draw, or the coin, of each turn's start.
+    row(id::HIRELING, 0, 0, 0).starts(1).pins(1),
+    row(id::SAMURAI, 1, 1, 0).starts(1).pins(1),
+    row(id::ABUNDANCE, 0, 0, 0).on_gain(2).pins(1),
+    // Over the gain window: the ask, the trash step, the trash window; what is trashed there can gain.
+    row(id::SECLUDED_SHRINE, 1, 3, 0).on_gain(3).trashes(2).chains().pins(1),
+    // Its window of its own after the gainer's is counted by `gain_bound` for every level.
+    row(id::MONKEY, 0, 0, 0).on_gain(1).starts(1).pins(1),
+    row(id::GUARDIAN, 0, 0, 0).starts(1).pins(1).holds(),
+    // Over the gain window: the ask, below the mark of the hand that leaves, and the card it puts on the
+    // deck.
+    row(id::HAUNTED_WOODS, 1, 1, 0).on_gain(3).starts(1).pins(1),
+    // Over the window of a Silver's play, a Treasure's: the window, its marks, the trash.
+    row(id::CORSAIR, 2, 4, 1).trashes(1).starts(1).pins(1),
+    // Over the window of a resolved play: the window, its marks, the pick.
+    row(id::FRIGATE, 2, 3, 0).pins(1),
+    row(id::ROAD_NETWORK, 0, 0, 0).on_gain(1),
     row(id::POACHER, 4, 1, 0),
     // The extra turn of the other player.
     row(id::POSSESSION, 1, 0, 0),
@@ -1185,6 +1202,9 @@ fn bought_bound_of(r: &Runs, trash: usize, gain: usize) -> usize {
 /// `SetPhase` below the window, and the window again (`turn::start_turn`, `Window::resume`).
 const START: usize = 3;
 
+/// The cards that hear the other player's gains in a window of their own (`Plan::watch_others`).
+const WATCHERS: [CardId; 2] = [id::MONKEY, id::ROAD_NETWORK];
+
 /// Whether the card registers a listener that acts each time (`Plan::each_time`).
 fn acts_each_time(c: CardId) -> bool {
     Impl::of(c).is_some_and(|i| i.each_frames() > 0)
@@ -1572,15 +1592,17 @@ impl Kingdom {
     }
 
     /// The frames that cards keep below the plays they start (`Runs::under`), one set for each
-    /// level of a chain that can be a play of theirs. With a landscape that hears each play, a
-    /// replay keeps its window below it, over the window that offered Royal Carriage
-    /// (`Step::Replay`): one frame more for each copy, which is called once a turn.
+    /// level of a chain that can be a play of theirs. With a landscape or a Frigate that hears each
+    /// play, a replay keeps its window below it, over the window that offered Royal Carriage
+    /// (`Step::Replay`): one frame more for each copy, which is called once a turn, and a Frigate's
+    /// marks.
     fn under_levels(&self, table: &[Runs]) -> usize {
         let rows = || self.kingdom_kinds().filter_map(|c| find(table, c));
         let kept: usize = rows().filter(|r| r.under > 0).map(|r| r.under * self.levels_of(r.card, table)).sum();
         let heard = self.landscape_hears(When::ActionResolved);
-        let replays = if heard && self.has(id::ROYAL_CARRIAGE) { kingdom_pile_size(id::ROYAL_CARRIAGE) } else { 0 };
-        kept + usize::from(replays)
+        let window = if self.has(id::FRIGATE) { 2 } else { usize::from(heard) };
+        let replays = if self.has(id::ROYAL_CARRIAGE) { kingdom_pile_size(id::ROYAL_CARRIAGE) } else { 0 };
+        kept + window * usize::from(replays)
     }
 
     /// The levels Inheritance adds to a chain of plays. An Estate's play plays the card under
@@ -1757,7 +1779,11 @@ impl Kingdom {
                 levels * (frames(r) + marks * over_trash)
             })
             .sum();
-        each + chained + chain_sewers + leaf
+        // A card that watches the other player's gains has a second window under the gainer's,
+        // with its marks, at every level.
+        let watched = self.registering().iter().any(|c| WATCHERS.contains(c));
+        let levels = 1 + rows().filter(|r| r.chains).map(|r| kingdom_pile_size(r.card) as usize).sum::<usize>();
+        each + chained + chain_sewers + leaf + if watched { 2 * levels } else { 0 }
     }
 
     /// The frames that firing triggers adds where `r` trashes: the windows of the cards trashed at
@@ -2262,6 +2288,9 @@ impl Kingdom {
             let gives = |c: CardId| from.iter().any(|&(f, by)| info(r.card).types.has(f) && info(c).types.has(by));
             self.follows_twice().any(|c| c == r.card || gives(c))
         };
+        // The marks of what acts at the start of every turn, below the start-of-turn window.
+        let every = self.registering().iter().any(|c| [id::HIRELING, id::SAMURAI].contains(c));
+        let starts = starts + usize::from(every);
         let deepest = rows().map(|r| stack_bound_of(r, fires, starts, trash(r), gain, twice(r)));
         let bought = landscapes().filter(|r| r.plan > 0).map(|r| bought_bound_of(r, trash(r), gain));
         let deepest = deepest.chain(bought).max().unwrap_or(0);
@@ -2280,7 +2309,11 @@ impl Kingdom {
             Some(_) => card_players(piles, table, &plays) + 1,
         };
         let chain = deepest + levels + self.heir_levels(&plays) + self.again_levels(table, &plays);
-        let chain = chain + self.under_levels(table) + self.moved_bound(table);
+        // A window of a play keeps its marks below what acts in it, at every level of plays.
+        let kinds = self.registering();
+        let played = kinds.iter().any(|c| [id::CORSAIR, id::FRIGATE].contains(c));
+        let marks = if played { 1 + levels + self.heir_levels(&plays) + self.again_levels(table, &plays) } else { 0 };
+        let chain = chain + marks + self.under_levels(table) + self.moved_bound(table);
         chain.max(self.sea_trade_bound(table))
     }
 
@@ -2305,14 +2338,17 @@ impl Kingdom {
         1 + self.trash_bound_over(table, &sea_trade, self.trash_windows(false))
     }
 
-    /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
-    /// frame is zero-sized and identical ones merge: each player can hold one entry per
-    /// `later` struct of each kind and Boon (`Impl::later_frames`: Merchant 1, Caravan 1, The
-    /// River's Gift 1), whoever's events it hears and in whoever's window it stands. The entries
-    /// without a frame are one value per player for each of their two kinds (`Runs::holds`), so a
-    /// kind that registers one (Outpost, Lighthouse) adds at most one per player. A play that follows its
-    /// instructions twice (Reckless) registers the same entries again, which merge.
+    /// Distinct pending entries are (player, timing, policy, later variant), since a later
+    /// frame is zero-sized and identical ones merge. So the number of copies in play, their replays
+    /// (Throne Room, King's Court, Royal Carriage, Reckless) and the turns they stay add to an
+    /// entry's count and never an entry. What each verb of `Plan` adds, for each player:
+    /// - `at_next_turn`, `this_turn`, `each_time`, `each_time_for_others`, `instead_for_others`,
+    ///   `each_turn`, `next_time`, `watch_others`, `watch_others_for_good`: one entry for its struct, of one policy
+    ///   (`Impl::later_frames`: Merchant 1, Caravan 1, Swamp Hag 2, The River's Gift 1);
+    /// - `hold_until_next_turn`, `unaffected_until_next_turn`: one without a frame, one value for each
+    ///   of the two whatever the card, counted for each kind that registers one (`Runs::holds`).
     ///
+    /// The plays whose lasting part is lost wait in the same entry: `Share` tells them apart.
     /// The effects of set-aside groups are apart (`groups_bound`).
     pub(crate) fn pending_bound(&self) -> usize {
         self.pending_bound_in(&RUNS)
@@ -2685,7 +2721,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 325, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 335, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -2714,12 +2750,13 @@ mod tests {
         for r in RUNS.iter().filter(|r| Impl::of(r.card).is_some_and(|i| i.each_frames() > 0)) {
             let name = r.card.name();
             let types = info(r.card).types;
-            let mut g = if types.has(Types::WAY) || types.has(Types::EVENT) {
+            let bought = types.has(Types::EVENT) || types.has(Types::PROJECT);
+            let mut g = if types.has(Types::WAY) || bought {
                 Game::traits(&["Village"], &[name], &[])
             } else {
                 Game::new(&[name])
             };
-            if types.has(Types::EVENT) {
+            if bought {
                 g.buy_phase(P0, &[id::GOLD, id::GOLD]);
             } else {
                 let played = if types.has(Types::WAY) { id::VILLAGE } else { r.card };
@@ -3021,6 +3058,21 @@ mod tests {
             "Swamp Hag starts",
             "Overlord plan",
             "Overlord cont",
+            "Hireling starts",
+            "Samurai plan",
+            "Samurai cont",
+            "Samurai starts",
+            "Secluded Shrine plan",
+            "Monkey starts",
+            "Guardian starts",
+            "Haunted Woods plan",
+            "Haunted Woods cont",
+            "Haunted Woods starts",
+            "Corsair plan",
+            "Corsair fires",
+            "Corsair starts",
+            "Frigate plan",
+            "Frigate cont",
             "Poacher cont",
             "Possession plan",
             "Ratcatcher trashes",
@@ -3664,7 +3716,8 @@ mod tests {
             RUNS.iter().filter(|r| is_pile(r.card) && !acts_each_time(r.card)).max_by_key(|r| f(r)).expect("rows").card
         };
         let mut listeners = vec![deepest_own(|r| r.on_trash), deepest_own(|r| r.on_gain)];
-        listeners.extend(RUNS.iter().map(|r| r.card).filter(|&c| is_pile(c) && acts_each_time(c)));
+        let hears = |r: &&Runs| r.on_gain > 0 || r.on_trash > 0;
+        listeners.extend(RUNS.iter().filter(hears).map(|r| r.card).filter(|&c| is_pile(c) && acts_each_time(c)));
         // The widest trash of a hand: the listeners and the piles whose copies have own triggers,
         // then any others; outside the piles, the Way's card, Cursed Gold and Will-o'-Wisp.
         let mut widest: Vec<CardId> = RUNS.iter().filter(|r| is_pile(r.card)).map(|r| r.card).collect();
@@ -3678,7 +3731,13 @@ mod tests {
         };
         // A landscape that listens adds its frames to those of the piles.
         let beside = RUNS.iter().filter(|r| !is_pile(r.card) && acts_each_time(r.card)).map(|r| r.on_gain);
-        let gain = accepted(&listeners).gain_bound(&RUNS) + beside.sum::<usize>();
+        // A kingdom holds `PILES` of them at most: the deepest.
+        let gain_of = |c: CardId| RUNS.iter().find(|r| r.card == c).map_or(0, |r| r.on_gain);
+        let mut gainers = listeners.clone();
+        gainers.sort_by_key(|&c| (std::cmp::Reverse(gain_of(c)), c));
+        gainers.dedup();
+        gainers.truncate(PILES);
+        let gain = accepted(&gainers).gain_bound(&RUNS) + beside.sum::<usize>();
 
         let mut piles: Vec<(usize, CardId)> =
             RUNS.iter().filter(|r| is_pile(r.card)).map(|r| (r.pins * size(r.card), r.card)).collect();
@@ -4408,7 +4467,13 @@ mod tests {
         ]
         .map(worst);
         println!("{worst:?}");
-        assert_eq!(worst.iter().map(|w| w.0).max(), Some(SHARES_CAP));
+        // Setup refuses the kingdoms made of the Durations that leave the most behind; those drawn from the
+        // pools need fewer (`pending_bounds_and_the_worst_kingdom`).
+        let k = Kingdom::from_names(&worst[1].1, &[]).expect("a kingdom");
+        assert!(k.pending_bound() <= PENDING_CAP && k.shares_bound() > SHARES_CAP);
+        let refused =
+            SetupError::Capacity { what: "shares of pending effects", need: k.shares_bound(), max: SHARES_CAP };
+        assert_eq!(k.capacity(), Err(refused));
     }
 
     #[test]
@@ -4474,6 +4539,16 @@ mod tests {
             id::GROUNDSKEEPER,
             id::PRIEST,
             id::SWAMP_HAG,
+            // The other player's effects and those of a turn's start: what Haunted Woods, Road
+            // Network and Monkey hear of a Gold gained by Market Square is not bought, no Victory
+            // card, or a draw of the other player's alone.
+            id::HAUNTED_WOODS,
+            id::MONKEY,
+            id::ROAD_NETWORK,
+            id::HIRELING,
+            id::SAMURAI,
+            id::CORSAIR,
+            id::FRIGATE,
         ];
         // These four only put the gained card on the deck.
         let onto = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA];
@@ -5317,6 +5392,42 @@ mod tests {
         refused(3, &[(id::VILLAGE, 6)]);
         refused(3, &[(id::WITCH, 1)]);
         refused(0, &mine);
+    }
+
+    /// The bound verb by verb, and the kingdom that needs the most: the piles with the most effects, Way
+    /// of the Mouse with a Merchant, a second Way, Travelling Fair and Road Network. Setup refuses it.
+    /// The kingdoms drawn from the pool with the most such cards need fewer.
+    #[test]
+    fn pending_bounds_and_the_worst_kingdom() {
+        let bound = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("a kingdom").pending_bound();
+        let two = ["Swamp Hag", "Haunted Woods", "Corsair", "Lighthouse", "Guardian", "Enchantress"];
+        assert_eq!(two.map(|c| bound(&[c])), [4; 6]);
+        assert_eq!(["Hireling", "Samurai", "Frigate"].map(|c| bound(&[c])), [2; 3]);
+        assert_eq!(["Abundance", "Secluded Shrine", "Monkey"].map(|c| bound(&[c])), [2, 2, 4]);
+        // Neither the copies nor what plays them again adds an entry.
+        assert_eq!(bound(&["Hireling", "King's Court", "Royal Carriage", "Throne Room"]), 2);
+
+        let piles = RUNS.iter().map(|r| r.card).filter(|&c| info(c).class == Class::Kingdom && heading(c) == c);
+        let mut piles: Vec<(usize, &str)> = piles.map(|c| (bound(&[c.name()]), c.name())).collect();
+        piles.sort_unstable_by(|a, b| b.cmp(a));
+        let ten: Vec<&str> = piles.iter().take(10).map(|p| p.1).collect();
+        let k = Kingdom::from_names(&ten, &["Way of the Seal", "Travelling Fair", "Road Network"]).expect("a kingdom");
+        println!("the most effects that wait: {} by {ten:?} and three landscapes", k.pending_bound());
+        let need = k.pending_bound();
+        assert!(need > PENDING_CAP);
+        assert_eq!(k.capacity(), Err(SetupError::Capacity { what: "pending effects", need, max: PENDING_CAP }));
+
+        for (n, games) in [(81, 20_000), (0, 20_000)] {
+            let (mut rng, mut most) = (Rng::new(n), [0; 4]);
+            for _ in 0..games {
+                let k =
+                    crate::selfcheck::random_kingdom_of(&mut rng, crate::selfcheck::pool(n as usize).expect("a pool"));
+                assert_eq!(k.capacity(), Ok(()), "{k:?}");
+                let bounds = [k.pending_bound(), k.shares_bound(), k.each_time_bound(), k.stack_bound()];
+                most = [0, 1, 2, 3].map(|i| most[i].max(bounds[i]));
+            }
+            println!("{games} kingdoms of pool {n}: none refused; worst (pending, shares, each time, stack) {most:?}");
+        }
     }
 
     /// Merchant registers one later effect, so each player can hold one entry: 2. It registers

@@ -568,7 +568,7 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 26] = [
+const NO_FIELD: [(CardId, &str); 36] = [
     (id::ENCHANTRESS, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::LIGHTHOUSE, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::SWAMP_HAG, "encoding version 8 has no field for the effects that last until a player's next turn"),
@@ -591,6 +591,31 @@ const NO_FIELD: [(CardId, &str); 26] = [
     (id::DEN_OF_SIN, WINDOW_CARD),
     (id::TRACKER, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::TIARA, "encoding version 8 has no field for the effects that act on each gain of the turn"),
+    (id::MONKEY, "encoding version 8 has no field for the effects that last until a player's next turn"),
+    (id::GUARDIAN, "encoding version 8 has no field for the effects that last until a player's next turn"),
+    (id::HAUNTED_WOODS, "encoding version 8 has no field for the effects that last until a player's next turn"),
+    (id::CORSAIR, "encoding version 8 has no field for the effects that last until a player's next turn"),
+    (id::FRIGATE, "encoding version 8 has no field for the effects that last until a player's next turn"),
+    (
+        id::HIRELING,
+        "encoding version 8 has no field for the effects that last for the rest of the game or until an event",
+    ),
+    (
+        id::SAMURAI,
+        "encoding version 8 has no field for the effects that last for the rest of the game or until an event",
+    ),
+    (
+        id::ABUNDANCE,
+        "encoding version 8 has no field for the effects that last for the rest of the game or until an event",
+    ),
+    (
+        id::SECLUDED_SHRINE,
+        "encoding version 8 has no field for the effects that last for the rest of the game or until an event",
+    ),
+    (
+        id::ROAD_NETWORK,
+        "encoding version 8 has no field for the effects that last for the rest of the game or until an event",
+    ),
     (id::PROCESSION, "encoding version 8 has no field for the trash and the gain that wait for a play to end"),
     (id::SPECIALIST, "encoding version 8 has no field for the card a question is about"),
     (id::CROWN, "encoding version 8 is not checked with an Action played in the Buy phase"),
@@ -674,7 +699,7 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         let card = [id::WEREWOLF, id::SKULK, id::CURSED_VILLAGE].into_iter().find(in_game).unwrap_or(id::WEREWOLF);
         return Err(SetupError::NotEncoded { card, why: "encoding version 8 has no field for the States" });
     }
-    let no_field = NO_FIELD.iter().find(|&&(c, _)| obs.known(Zone::Supply, c) > 0 || obs.mouse() == Some(c));
+    let no_field = NO_FIELD.iter().find(|&&(c, _)| in_game(&c));
     if let Some(&(card, why)) = no_field {
         return Err(SetupError::NotEncoded { card, why });
     }
@@ -1630,7 +1655,10 @@ mod tests {
         use crate::selfcheck::kit::Game;
         use crate::state::Rules;
         let mouse = Game::mouse(&["Village"], "Native Village", Rules::default(), 3);
-        let piles = NO_FIELD.iter().map(|&(c, _)| (c, Game::new(&[c.name()])));
+        let piles = NO_FIELD.iter().map(|&(c, _)| match c {
+            id::ROAD_NETWORK => (c, Game::traits(&["Village"], &[c.name()], &[])),
+            _ => (c, Game::new(&[c.name()])),
+        });
         for (want, g) in piles.chain([(id::NATIVE_VILLAGE, mouse)]) {
             for viewer in [P0, P1] {
                 match check_setup(&g.s.observe(viewer)) {
@@ -1638,7 +1666,7 @@ mod tests {
                         assert_eq!(card, want);
                         assert!(why.contains("encoding version 8"), "{why}");
                     }
-                    other => panic!("{other:?}"),
+                    other => panic!("{want:?} {other:?}"),
                 }
             }
         }
