@@ -121,6 +121,7 @@ class Settings:
     decisions: int = 32_768
     epochs: int = 2
     minibatch: int = 2048
+    piece: int = 2048  # of a minibatch at once; smaller for a large network
     trace: float = 0.95
     clip: float = 0.2
     entropy_play: float = 0.01
@@ -272,17 +273,20 @@ class Learner:
         for _ in range(s.epochs):
             order, first = torch.randperm(n, device=self.device), len(rows)
             for at in range(0, n - size + 1, size):
-                part = order[at : at + size]
-                out = self.net(Tokens(*(x[part] for x in tokens)))
-                moved = out.policy.gather(1, column[part, None])[:, 0] - before[part]
-                ratio, g = moved.exp(), gain[part]
-                policy = -torch.minimum(ratio * g, ratio.clamp(1 - s.clip, 1 + s.clip) * g).mean()
-                value = nn.functional.smooth_l1_loss(out.win, target[part])
-                entropy = -(out.policy.exp() * out.policy.masked_fill(out.policy == -torch.inf, 0)).sum(1)
-                told = 1 - free[part]
-                copied = -(told * out.policy.gather(1, column[part, None])[:, 0]).sum() / told.sum().clamp(min=size / 64)
+                whole = order[at : at + size]
                 self.optimizer.zero_grad()
-                (policy + s.copy * copied + s.value * value - (open_[part] * entropy).mean()).backward()
+                told_all, sums = (1 - free[whole]).sum().clamp(min=size / 64), 0.0
+                for part in whole.split(s.piece):  # the same gradient as at once, in less memory
+                    out = self.net(Tokens(*(x[part] for x in tokens)))
+                    moved = out.policy.gather(1, column[part, None])[:, 0] - before[part]
+                    ratio, g = moved.exp(), gain[part]
+                    policy = -torch.minimum(ratio * g, ratio.clamp(1 - s.clip, 1 + s.clip) * g).sum() / size
+                    value = nn.functional.smooth_l1_loss(out.win, target[part], reduction="sum") / size
+                    entropy = -(out.policy.exp() * out.policy.masked_fill(out.policy == -torch.inf, 0)).sum(1)
+                    copied = -((1 - free[part]) * out.policy.gather(1, column[part, None])[:, 0]).sum() / told_all
+                    (policy + s.copy * copied + s.value * value - (open_[part] * entropy).sum() / size).backward()
+                    drift = ((ratio - 1 - moved) * free[part]).sum() / size
+                    sums = sums + torch.stack([policy, value, entropy.sum() / size, drift]).detach()
                 norm = nn.utils.clip_grad_norm_(self.net.parameters(), s.norm)
                 self.steps += 1
                 for group in self.optimizer.param_groups:
@@ -293,7 +297,7 @@ class Learner:
                     now = self.net.state_dict()
                     for k, v in self.mean.items():
                         v.lerp_(now[k], 1 - keep) if v.is_floating_point() else v.copy_(now[k])
-                    rows.append(torch.stack([policy, value, entropy.mean(), ((ratio - 1 - moved) * free[part]).mean(), norm]))
+                    rows.append(torch.cat([sums, norm[None]]))
             epochs += 1
             if float(torch.stack(rows[first:])[:, 3].mean()) > s.drift:
                 break

@@ -76,7 +76,7 @@ def main() -> None:
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed)
-    settings = Settings(ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
+    settings = Settings(piece=2048 if a.width * a.layers < 2000 else 512, ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
     net = Net(NetConfig(a.width, a.layers, facts=True), effects_more.table() if a.intrigue else None).to(device)
     if a.start:
         old = torch.load(a.start, weights_only=True, map_location=device)["net"]

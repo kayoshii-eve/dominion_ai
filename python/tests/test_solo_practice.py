@@ -1,7 +1,9 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
-pytest.importorskip("torch")
+torch = pytest.importorskip("torch")
 from dominion.selfplay.kingdoms import BASE, _ten  # noqa: E402
 from dominion.selfplay.net import NetConfig  # noqa: E402
 from dominion.selfplay.solo import Games, Spec, evaluate  # noqa: E402
@@ -110,3 +112,18 @@ def test_a_net_with_a_standing_rule_plays_by_it():
             taken = np.zeros(0, np.int64)
         games.step(taken)
     assert told > 20
+
+
+def test_a_minibatch_in_pieces_learns_the_same():
+    torch.manual_seed(5)
+    rng, s = np.random.default_rng(5), Settings(rows=32, decisions=600, minibatch=256, epochs=1)
+    net = Net(NetConfig(16, 1, facts=True))
+    data, _ = Collector(Games(source(rng, [0.0]), 32), net, s, rng).collect()
+    said = []
+    for piece in (256, 100):
+        twin = Net(NetConfig(16, 1, facts=True))
+        twin.load_state_dict(net.state_dict())
+        torch.manual_seed(6)
+        said.append((Learner(twin, replace(s, piece=piece)).learn(data), twin.state_dict()))
+    assert all(np.isclose(said[0][0][k], said[1][0][k], atol=1e-4) for k in said[0][0])
+    assert all(torch.allclose(a, b, atol=1e-5) for a, b in zip(said[0][1].values(), said[1][1].values()))
