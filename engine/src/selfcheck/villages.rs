@@ -11,7 +11,7 @@
 
 use crate::decision::{Asker, Choice, Decision, DecisionKind};
 use crate::frame::Frame;
-use crate::ids::{id, info, CardId, Cost, Types};
+use crate::ids::{id, info, CardId, Cost, Slot, Types};
 use crate::state::State;
 use crate::turn::{About, EngineFrame, Phase, Step, When};
 use crate::view::{Entry, Verb};
@@ -31,8 +31,9 @@ pub(super) struct VillageRecord {
     /// Souks gained and cards their player picked to trash, since then too.
     souks: u32,
     trashed: u32,
-    /// The cost Farmland's pick must have, from the trash until the pick.
-    two_more: Option<Cost>,
+    /// The cost Farmland's pick must have, from the trash until the pick, and how much less cards cost
+    /// then: the Inventor that gained the Farmland cuts the costs after it.
+    two_more: Option<(Cost, u8)>,
     wrong: Option<String>,
 }
 
@@ -52,10 +53,10 @@ impl VillageRecord {
                 s.slot_of(by).is_some_and(|b| cost.lt(s.cost_of(b)))
             }
             (id::FARMLAND, 0) => {
-                self.two_more = Some(cost.plus(2));
+                self.two_more = Some((cost.plus(2), s.turn.cheaper));
                 true
             }
-            (id::FARMLAND, 1) => self.two_more.take() == Some(cost) && card != id::FARMLAND,
+            (id::FARMLAND, 1) => self.two_more.take().is_some_and(|t| t.0 == cost) && card != id::FARMLAND,
             (id::INN, 1) => types.has(Types::ACTION),
             (id::SOUK, 0) => {
                 self.trashed += 1;
@@ -117,19 +118,22 @@ impl VillageRecord {
         }
         let two_more = self.two_more.take();
         let at = if ended { before } else { s };
-        let pile = |fits: &dyn Fn(Cost, CardId) -> bool| {
+        let pile = |fits: &dyn Fn(Slot) -> bool| {
             let left = |k| s.count(Loc::Supply, k) > 0 && before.count(Loc::Supply, k) > 0;
             let mut kinds = s.kinds.slots().filter(|&k| s.in_supply(k) && left(k));
-            kinds.any(|k| fits(at.cost_of(k), s.id(k)))
+            kinds.any(fits)
         };
         if gained > picked {
             let limit = s.slot_of(id::BORDER_VILLAGE).map(|k| at.cost_of(k))?;
-            if pile(&|cost, _| cost.lt(limit)) {
+            if pile(&|k| at.cost_of(k).lt(limit)) {
                 return Some(format!("{gained} Border Villages gained gave {picked} cards"));
             }
         }
-        let cost = two_more?;
-        pile(&|c, card| c == cost && card != id::FARMLAND).then(|| format!("Farmland gained nothing for {cost:?}"))
+        let (cost, cheaper) = two_more?;
+        let mut then = *at;
+        then.turn.cheaper = cheaper;
+        let fits = |k: Slot| then.cost_of(k) == cost && s.id(k) != id::FARMLAND;
+        pile(&fits).then(|| format!("Farmland gained nothing for {cost:?}"))
     }
 }
 

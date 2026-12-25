@@ -11600,6 +11600,23 @@ mod tests {
         }
     }
 
+    /// The only card at two more than the Estate a Farmland trashes is a Reckless Smithy in play, which
+    /// the Clean-up puts back on its empty pile before the next turn starts at a Rope's question.
+    #[test]
+    fn a_farmland_is_judged_before_the_clean_up_fills_an_empty_pile() {
+        use kit::*;
+        let mut g = Game::traits(&["Rope", "Smithy", "Farmland"], &["Reckless"], &[("Reckless", "Smithy")]);
+        let bought = [id::SMITHY, id::GOLD, id::GOLD, id::ESTATE, id::CURSE];
+        g.arrange(P0, &[id::CURSE; 5], &bought, &[], &[]);
+        g.arrange(P1, &[id::ROPE, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        for c in [id::ROPE, id::SMITHY] {
+            g.drain(c, g.count(Loc::Supply, c));
+        }
+        let script = [id::ROPE, id::SMITHY, id::GOLD, id::GOLD, id::FARMLAND, id::ESTATE, id::COPPER];
+        let s = scene_until(g, &script.map(card), 5);
+        assert_eq!(held(&s, Loc::Supply, id::SMITHY), 1);
+    }
+
     /// The second Experiment comes a step after the one Amass gains, in a game whose log no other record
     /// reads.
     #[test]

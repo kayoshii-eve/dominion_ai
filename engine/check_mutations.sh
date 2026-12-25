@@ -2840,12 +2840,9 @@ expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
 expect beside_without_the_watchtower "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> about\(id::WATCHTOWER, Verb::Trash\)/=> None/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
-expect farmland_record_waits_for_the_next_turn_s_window "test result: FAILED" \
-  "edit src/selfcheck/villages.rs 's/if !ended && !s/if (!ended || s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)))) \&\& !s/'" \
-  "a_farmland_s_gain_is_judged_at_the_costs_of_its_own_turn"
-expect farmland_record_waits_for_a_card_s_question_of_the_next_turn "test result: FAILED" \
-  "edit src/selfcheck/villages.rs 's/if !ended && !s/if (!ended || s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Card(_)))) \&\& !s/'" \
-  "a_farmland_s_gain_is_judged_when_its_turn_ends_at_a_card_s_question"
+expect farmland_record_waits_for_the_next_turn "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/if !ended && !s/if !s/'" \
+  "a_farmland_is_judged_before_the_clean_up_fills_an_empty_pile"
 expect followed_record_reads_the_log_at_its_question_only "test result: FAILED" \
   "edit src/selfcheck/tallies.rs 's/\[id::AMASS, id::GATHER\]\.iter\(\)\.any\(\|&e\| super::has_landscape\(s, e\)\)/s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Card(id::AMASS | id::GATHER)))/'" \
   "the_experiment_after_the_one_of_an_amass_is_read"
@@ -3371,6 +3368,9 @@ expect a_castle_brings_two_silvers "test result: FAILED" \
 expect a_hex_put_back_before_it_is_followed "test result: FAILED" \
   "edit src/turn.rs 's/(let Some\(hex\) = turned\.or_else\(\|\| next_hex\(s, chance\)\) else \{ return Some\(none\) \};)/s.fate.hexes_discard |= turned.map_or(0, |h| h.bit());\n            let Some(hex) = turned.or_else(|| next_hex(s, chance)) else { return Some(none) };\n            s.fate.hexes_discard |= hex.bit();/'" \
   "a_hex_that_asks_is_not_put_back_yet"
+expect farmland_record_reads_the_costs_after_an_inventor_s_cut "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/then\.turn\.cheaper = cheaper;/let _ = (\&mut then, cheaper);/'" \
+  "a_farmland_is_judged_before_the_cut_of_the_inventor_that_gained_it"
 expect sewers_bound_hears_no_landscape "test result: FAILED" \
   "edit src/setup.rs 's/usize::from\(self\.rows\(table\)\.any/usize::from(rows().any/'" \
   "sewers_loop_counts_the_marks"
