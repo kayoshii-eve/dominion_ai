@@ -3611,6 +3611,20 @@ expect priest_pays_three_for_a_later_trash "test result: FAILED" \
   "edit src/cards/renaissance/priest.rs 's/h\.plan\(\)\.add_coins\(2\)/h.plan().add_coins(3)/'" \
   "selfcheck::villages::"
 
+# Where the units joined on 2026-12-25 meet.
+expect a_card_the_lodge_moved_still_waits_for_its_question "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/\(id::TRAPPERS_LODGE, 1\),/return,/'" \
+  "two_gains_of_one_name_are_asked_about_apart"
+expect a_card_the_lodge_takes_out_of_the_hand_is_missed "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/=> about\(id::TRAPPERS_LODGE, Verb::TakeMoved\)/=> None/'" \
+  "trappers_lodge_takes_a_card_out_of_the_hand_of_a_way"
+expect a_question_in_clean_up_ends_it_for_the_card_token "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/ \&\& !before\.stack\.as_slice\(\)\.iter\(\)\.any\(to_discard\)/ \&\& { _ = to_discard; true }/'" \
+  "a_kept_hand_is_drawn_beside_with_the_minus_card_token"
+expect a_way_is_not_told_of_gallerias_buy "test result: FAILED" \
+  "edit src/selfcheck.rs 's/due\.has\[4\] \+= u16::from\(buys\);/_ = (due, buys);/'" \
+  "galleria_hears_the_copy_of_a_way"
+
 if [[ $list == yes ]]; then
   exit 0
 fi

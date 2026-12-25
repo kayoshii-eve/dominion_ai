@@ -472,3 +472,28 @@ fn practice_plays_a_priest_twice() {
     let g = stepped(g, &script);
     assert_eq!((g.coins(), g.count(Loc::Trash, id::CURSE)), (2 + 2 + 2, 1), "the last card is trashed unasked");
 }
+
+/// A card Coastal Haven keeps and the card of The River's Gift both come beside the five of the next
+/// hand.
+#[test]
+fn coastal_haven_beside_the_rivers_gift_of_a_tracker() {
+    let mut g = game(&["Tracker", "Underling"], &["Coastal Haven"]);
+    g.set_boons(&[id::THE_RIVERS_GIFT], &[]);
+    g.arrange(P0, &[id::TRACKER, id::ESTATE, id::DUCHY], &[id::COPPER; 12], &[], &[]);
+    let script = [card(id::TRACKER), Choice::Stop, card(id::COASTAL_HAVEN), card(id::DUCHY)];
+    let g = stepped(g, &script);
+    assert_eq!((g.turn().0, g.size(Loc::Hand(P0)), g.count(Loc::Hand(P0), id::DUCHY)), (P1, 7, 1));
+}
+
+/// An Estate that plays the card under its token gives that card's Favor or Coffers once.
+#[test]
+fn an_inherited_card_gives_its_token_once() {
+    for (heir, favors, coffers) in [(id::UNDERLING, 2, 0), (id::CANDLESTICK_MAKER, 1, 1)] {
+        let mut g = game(&["Underling", "Candlestick Maker"], &["Inheritance", "Cave Dwellers"]);
+        g.step(Choice::Stop);
+        g.set_heir(P0, heir);
+        g.arrange(P0, &[id::ESTATE, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+        let g = stepped(g, &[card(id::ESTATE)]);
+        assert_eq!((g.favors()[0], g.tokens(P0).0), (favors, coffers), "{}", heir.name());
+    }
+}
