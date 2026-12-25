@@ -48,9 +48,9 @@ pub(crate) struct Answers(Inline<Chosen, ANSWERS_CAP>);
 /// the window or the decision that the inner one started over.
 fn belongs(f: &Frame, card: CardId) -> bool {
     match f {
-        Frame::Card(c) => c.card_id() == card,
         Frame::Engine(EngineFrame::MayAct(m)) => m.card == card,
         Frame::Engine(f) => matches!(f, EngineFrame::Step(_) | EngineFrame::Looked { .. }),
+        f => f.card() == Some(card),
     }
 }
 
@@ -79,7 +79,7 @@ impl Answers {
     pub(in crate::kernel) fn settle(&mut self, stack: &[Frame]) {
         while let Some(a) = self.0.last() {
             let mut own = stack.iter().skip(a.floor as usize).take_while(|f| belongs(f, a.card));
-            if own.any(|f| matches!(f, Frame::Card(_))) {
+            if own.any(|f| f.card().is_some()) {
                 return;
             }
             self.0.pop();

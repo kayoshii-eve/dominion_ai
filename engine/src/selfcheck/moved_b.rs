@@ -99,10 +99,14 @@ impl MovedBRecord {
             }
             return;
         }
-        let Asker::Card(by) = d.kind.asker else { return };
-        let Choice::Mode(m) = c else { return };
+        let (by, m) = match (d.kind.asker, d.kind.step, c) {
+            (Asker::Card(by), _, Choice::Mode(m)) => (by, m),
+            // Trappers' Lodge is paid as it is taken up: that is its yes.
+            (Asker::Turn(_), 1, Choice::Card(id::TRAPPERS_LODGE)) => (id::TRAPPERS_LODGE, 1),
+            _ => return,
+        };
         let put = PUTTERS.contains(&by);
-        if !put && by != id::WATCHTOWER {
+        if !put && !matches!(by, id::WATCHTOWER | id::TRAPPERS_LODGE) {
             return;
         }
         let Some(card) = super::moved::about(s) else { return };
@@ -110,7 +114,8 @@ impl MovedBRecord {
         let asked_about = |g: &Gain| g.by == p && g.card == card && g.window == window;
         let at = self.open.iter().rposition(asked_about).filter(|&i| self.open[i].asked < self.open[i].due);
         if !put {
-            // A Watchtower's trash moves it. Its deck does not move a card gained there (Q-0541).
+            // A Watchtower's trash moves it. Its deck and the Lodge's do not move a card gained there
+            // (Q-0541).
             match at {
                 Some(i) if m == 0 => drop(self.open.remove(i)),
                 at => self.yes = at,

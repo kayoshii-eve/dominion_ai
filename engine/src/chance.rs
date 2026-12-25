@@ -53,6 +53,9 @@ pub enum DrawKind {
     /// The card shown on top of a discard pile: out of the cards discarded together, or out of
     /// what is left after a card left the pile.
     Top,
+    /// The next card of a shuffled Supply pile (Ruins, Knights), turned up for both players. It is
+    /// no player's: the event names P0.
+    Pile,
 }
 
 /// An answer to a `DrawEvent`: one of its kinds. Opaque so that a source cannot name a kind
@@ -108,7 +111,8 @@ impl DrawEvent<'_> {
 pub enum FateDeck {
     Boons,
     Hexes,
-    /// Obelisk's pile, drawn at setup: an index is a kingdom pile's place in the kingdom.
+    /// Obelisk's pile, drawn at setup: an index is a kingdom pile's place in the kingdom, the number
+    /// of kingdom piles for the Ruins.
     ObeliskPiles,
 }
 

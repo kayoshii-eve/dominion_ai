@@ -195,7 +195,7 @@ impl MenagerieRecord {
         log: &[Entry],
         way_waits: bool,
         beside: &super::Beside,
-        gave: u16,
+        (gave, priests): (u16, std::ops::RangeInclusive<u16>),
     ) -> Option<String> {
         // A card put into play is there to go back. One played again may have gone back the first
         // time, unless its first play did not run: by a Way, and then each play asks for the Way and
@@ -317,15 +317,21 @@ impl MenagerieRecord {
             silvers(s).saturating_sub(is.silvers),
         );
         let more = beside.added[before.turn.player.index()];
-        let due = (
-            before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
-                - beside.landed,
-            before.turn.buys + gives.buys + more.buys as u8 - beside.landed_buys,
-            before.turn.coins + super::coins_due(before, was.coins + gives.coins + coffers + more.coins as u16 + gave),
-            silvers(before).saturating_sub(was.silvers + gives.silvers + others),
-        );
+        let due = |priests: u16| {
+            (
+                before.turn.actions + was.actions - waited + gives.actions + called + villager + more.actions as u8
+                    - beside.landed,
+                before.turn.buys + gives.buys + more.buys as u8 - beside.landed_buys,
+                before.turn.coins
+                    + super::coins_due(before, was.coins + gives.coins + coffers + more.coins as u16 + gave + priests),
+                silvers(before).saturating_sub(was.silvers + gives.silvers + others),
+            )
+        };
         let player = s.turn.player;
-        (has != due).then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {due:?} due"))
+        // Priest played earlier in the turn pays for the trash of Scrap too.
+        let most = due(*priests.end());
+        (!priests.step_by(2).any(|n| has == due(n)))
+            .then(|| format!("{player:?} has {has:?} Actions, Buys, coins and Silvers, {most:?} due"))
     }
 }
 
@@ -407,6 +413,7 @@ impl MovingWays {
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         let asks = |way, step| next == Some((Asker::Card(way), step));
         let same_turn = super::turn_goes_on(before, s);
+        let returned = self.back.map(|b| before.pile_of(b.1));
         if let Some((p, card, pile, played)) = self.back.take() {
             // With no gain made yet, the pile holds the card: what a gain brings can take another.
             let unmoved = !matches!(self.owes, Some(Owes::Gain(_))) || asks(id::WAY_OF_THE_BUTTERFLY, 1);
@@ -421,8 +428,12 @@ impl MovingWays {
             Some(Owes::Trash) => !asks(id::WAY_OF_THE_GOAT, 0),
             Some(Owes::Offer) => !asks(id::WAY_OF_THE_BUTTERFLY, 0),
             Some(Owes::Gain(cost)) if !asks(id::WAY_OF_THE_BUTTERFLY, 1) => {
-                // Read before the step, which can end the turn and with it a Highway's discount.
-                let at_cost = |k| before.in_supply(k) && before.count(Loc::Supply, k) > 0 && before.cost_of(k) == cost;
+                // Read before the step, which can end the turn and with it a Highway's discount. The
+                // card sent back lies on what its pile offered then, and costs one less.
+                let at_cost = |k| {
+                    let there = before.in_supply(k) && before.count(Loc::Supply, k) > 0;
+                    there && Some(before.pile_of(k)) != returned && before.cost_of(k) == cost
+                };
                 let found = before.kinds.slots().any(at_cost);
                 if !found {
                     self.owes = None;
@@ -441,7 +452,7 @@ impl MovingWays {
 /// Whether a First Mate is still asking for copies: it draws up to six in the step that leaves it
 /// none to offer, which can be the step of a Hunting Lodge's new hand.
 fn mate_waits(s: &State) -> bool {
-    s.stack.as_slice().iter().any(|f| matches!(f, Frame::Card(c) if c.card_id() == id::FIRST_MATE))
+    s.stack.as_slice().iter().any(|f| f.card() == Some(id::FIRST_MATE))
 }
 
 /// Whether a play around the four cards' can still follow its instructions: its second pass on
@@ -462,7 +473,7 @@ fn more_from_outside(s: &State) -> bool {
 /// besides the one that asks for a card now.
 fn groom_waits(s: &State) -> bool {
     let asking = usize::from(s.decision().is_some_and(|d| d.kind.asker == Asker::Card(id::GROOM)));
-    let groom = |f: &&Frame| matches!(f, Frame::Card(c) if c.card_id() == id::GROOM);
+    let groom = |f: &&Frame| f.card() == Some(id::GROOM);
     s.stack.as_slice().iter().filter(groom).count() > asking
 }
 

@@ -5,7 +5,8 @@
 //! next decision that the caller must see.
 
 use crate::card::{Fired, Me};
-use crate::cards::CardFrame;
+use crate::cards::of_frame;
+pub(crate) use crate::cards::Frame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
 use crate::ids::{Boon, CardId, Cost, Player, Slot, Types};
@@ -16,23 +17,21 @@ use crate::turn::{
 };
 use crate::zones::{Counts, Group, Loc, PlayRef};
 
-/// One paused computation: the turn structure's and the engine's steps (`Engine`) or a card's
-/// pause (`Card`). `CardFrame` has one variant per registered card, so a pause struct that is
-/// not listed in its card's `frames!` has no `Into<CardFrame>` and cannot be planned.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Frame {
-    Engine(EngineFrame),
-    Card(CardFrame),
-}
-
 impl Default for Frame {
     fn default() -> Frame {
         Frame::Engine(EngineFrame::Idle)
     }
 }
 
+impl Frame {
+    /// The card whose pause this is; `None` for the engine's frames.
+    pub(crate) fn card(&self) -> Option<CardId> {
+        of_frame!(self, _ => None, f => Some(f.card_id()))
+    }
+}
+
 /// Search copies the stack with every clone. A pause struct that grows `Frame` past this fails
-/// to compile. Of the 12 bytes the engine's tag and the card's take one each, so a card's `enum
+/// to compile. Of the 12 bytes `Frame`'s tag and the card's take one each, so a card's `enum
 /// Frame` has 10: a `Me` takes 5 of them, a handle 2.
 pub(crate) const FRAME_MAX: usize = 12;
 const _: () = assert!(core::mem::size_of::<Frame>() <= FRAME_MAX);
@@ -56,7 +55,7 @@ const TEST_PASSES: u32 = 10_000;
 /// `cards/`), so card code cannot run a hook or `pick_answer` on its own.
 pub(crate) struct Steps {
     planned: Spill<Frame>,
-    deferred: Spill<Deferred>,
+    deferred: Vec<Deferred>,
     /// The self-check's measurements, taken at each flush when present. Outside the state, so
     /// measuring changes no game.
     measure: Option<Measure>,
@@ -86,8 +85,6 @@ pub(crate) struct Counters {
     pub buys: i64,
     pub coins: i64,
     pub debt: i64,
-    pub coffers: i64,
-    pub villagers: i64,
     pub minus_card: bool,
     pub minus_coin: bool,
     pub hand: i64,
@@ -105,8 +102,6 @@ impl Counters {
             buys: t.buys.into(),
             coins: t.coins.into(),
             debt: s.tokens[p.index()].debt.into(),
-            coffers: s.tokens[p.index()].coffers.into(),
-            villagers: s.tokens[p.index()].villagers.into(),
             minus_card: s.has_minus_card(p),
             minus_coin: s.has_minus_coin(p),
             hand: size(Loc::Hand(p)),
@@ -199,30 +194,23 @@ impl<T: Copy + Default> Spill<T> {
     fn pop(&mut self) -> Option<T> {
         self.more.pop().or_else(|| self.inline.pop())
     }
-
-    /// Every item in the order pushed, emptying the list.
-    fn drain_in_order(&mut self) -> impl Iterator<Item = T> {
-        let items: Vec<T> = self.inline.as_slice().iter().copied().chain(self.more.drain(..)).collect();
-        self.inline = Inline::default();
-        items.into_iter()
-    }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 struct Deferred {
     owner: Player,
     host: Option<PlayRef>,
     when: When,
     policy: Policy,
     /// `None`: an entry that only keeps `host` in play (`Plan::hold_until_next_turn`).
-    frame: Option<CardFrame>,
+    frame: Option<Frame>,
 }
 
 impl Steps {
     pub(in crate::kernel) fn new() -> Steps {
         Steps {
             planned: Spill::new(),
-            deferred: Spill::new(),
+            deferred: Vec::new(),
             measure: None,
             auto: Vec::new(),
             lasts: true,
@@ -285,9 +273,7 @@ impl Steps {
     /// Entries registered and not flushed yet that only keep a card in play.
     #[cfg(test)]
     pub(in crate::kernel) fn holds(&self) -> usize {
-        let mut d = self.deferred.inline.as_slice().to_vec();
-        d.extend(&self.deferred.more);
-        d.iter().filter(|e| e.frame.is_none()).count()
+        self.deferred.iter().filter(|e| e.frame.is_none()).count()
     }
 
     /// A play follows its card's instructions, `again` when it has followed them before.
@@ -370,9 +356,7 @@ impl Steps {
     /// for the other player takes no turn, buys nothing and plays no Attack in it. A lasting effect
     /// that hears the other player's gains in one's own turn breaks that and must stay to its end.
     pub(crate) fn drop_lasting(&mut self) {
-        for d in self.deferred.drain_in_order().filter(|d| d.policy.life == Life::ThisTurn).collect::<Vec<_>>() {
-            self.deferred.push(d);
-        }
+        self.deferred.retain(|d| d.policy.life == Life::ThisTurn);
         debug_assert!(self.groups.is_empty(), "a play whose effects are lost strands its group (`Plan::strand_group`)");
     }
 
@@ -386,7 +370,7 @@ impl Steps {
         host: Option<PlayRef>,
         when: When,
         policy: Policy,
-        frame: Option<CardFrame>,
+        frame: Option<Frame>,
     ) {
         self.deferred.push(Deferred { owner, host, when, policy, frame });
     }
@@ -408,10 +392,8 @@ impl Steps {
         for e in self.groups.drain(..) {
             s.pending.add_group(e);
         }
-        if self.deferred.len() > 0 {
-            for d in self.deferred.drain_in_order() {
-                s.pending.add(d.owner, d.when, d.policy, d.host, d.frame);
-            }
+        for d in self.deferred.drain(..) {
+            s.pending.add(d.owner, d.when, d.policy, d.host, d.frame);
         }
         if let Some(m) = &mut self.measure {
             let (records, pinned) = s.zones.records(s.pending.hosts());
@@ -556,10 +538,7 @@ pub(crate) fn public<T: Public>(x: &mut T, v: &mut dyn Hidden) {
 
 impl Holds for Frame {
     fn hidden(&mut self, v: &mut dyn Hidden) {
-        match self {
-            Frame::Engine(f) => f.hidden(v),
-            Frame::Card(f) => f.hidden(v),
-        }
+        of_frame!(self, f => f.hidden(v), f => f.hidden(v))
     }
 }
 
@@ -808,20 +787,14 @@ pub(crate) fn apply_pick<C, P: Selects<C>>(p: &P, s: &mut State, c: Choice) -> R
 
 impl Paused for Frame {
     fn asking(&self, s: &State) -> Option<Asking> {
-        match self {
-            Frame::Engine(f) => f.asking(s),
-            Frame::Card(f) => f.asking(s),
-        }
+        of_frame!(self, f => f.asking(s), f => f.asking(s))
     }
 
     /// A decision's own answers, then the token moves allowed now: a Villagers, a Coffers, paying
     /// off Debt. A decision with no answer of its own still ends (or completes its pick) without
     /// asking, so a token never turns an effect with nothing to choose into a decision.
     fn legal(&self, s: &State, out: &mut Legal) {
-        match self {
-            Frame::Engine(f) => f.legal(s, out),
-            Frame::Card(f) => f.legal(s, out),
-        }
+        of_frame!(self, f => f.legal(s, out), f => f.legal(s, out));
         if out.is_empty() {
             return;
         }
@@ -852,46 +825,32 @@ impl Paused for Frame {
             }
             return Ok(Answered::Stays);
         }
-        match self {
-            Frame::Engine(f) => f.answer(s, steps, c),
-            Frame::Card(f) => {
-                let done = f.answer(s, steps, c)?;
-                if let (Some(a), Choice::Mode(mode)) = (asking, c) {
-                    let by = s.actor(a.subject);
-                    s.answers.note(s.stack.as_slice(), f.card_id(), by, mode);
-                }
-                Ok(done)
-            }
+        let done = of_frame!(self, f => f.answer(s, steps, c), f => f.answer(s, steps, c))?;
+        if let (Some(a), Choice::Mode(mode), Some(card)) = (asking, c, self.card()) {
+            let by = s.actor(a.subject);
+            s.answers.note(s.stack.as_slice(), card, by, mode);
         }
+        Ok(done)
     }
 
     fn proceed(self, s: &mut State, steps: &mut Steps, chance: &mut dyn Chance) {
-        match self {
-            Frame::Engine(f) => f.proceed(s, steps, chance),
-            Frame::Card(f) => f.proceed(s, steps, chance),
-        }
+        of_frame!(self, f => f.proceed(s, steps, chance), f => f.proceed(s, steps, chance))
     }
 
     fn deliver(self, s: &State, steps: &mut Steps, d: Delivery) {
-        match self {
-            Frame::Engine(f) => f.deliver(s, steps, d),
-            Frame::Card(f) => f.deliver(s, steps, d),
-        }
+        of_frame!(self, f => f.deliver(s, steps, d), f => f.deliver(s, steps, d))
     }
 
     fn wants(&self, s: &State, f: &Fired) -> bool {
-        match self {
-            Frame::Engine(_) => true,
-            Frame::Card(c) => c.wants(s, f),
-        }
+        of_frame!(self, _ => true, c => c.wants(s, f))
     }
 
     fn is_after(&self) -> bool {
-        matches!(self, Frame::Card(c) if c.is_after())
+        of_frame!(self, _ => false, f => f.is_after())
     }
 
     fn is_pick(&self) -> bool {
-        matches!(self, Frame::Card(c) if c.is_pick())
+        of_frame!(self, _ => false, f => f.is_pick())
     }
 }
 
@@ -1094,7 +1053,7 @@ mod tests {
 
 /// G3 as a property over random sets: the real `pick_legal` and `apply_pick` driven through a
 /// pause with a random source, minimum, maximum and `allows` filter. It is never planned, so it
-/// never becomes a `CardFrame`.
+/// never becomes a `Frame`.
 #[cfg(test)]
 mod set_picks {
     use std::cell::Cell;
@@ -1122,8 +1081,8 @@ mod set_picks {
         allows: u64,
     }
 
-    impl From<Spec> for CardFrame {
-        fn from(_: Spec) -> CardFrame {
+    impl From<Spec> for Frame {
+        fn from(_: Spec) -> Frame {
             unreachable!("the property drives the pick functions directly")
         }
     }

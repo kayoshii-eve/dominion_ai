@@ -203,6 +203,8 @@ def moments(text: str) -> set[str]:
     whens = set(re.findall(r"\bWhen::(\w+)", text))
     if re.search(r"\bat_next_turn\(|\bkeep_group\(", text):
         whens.add("StartOfTurn")
+    if "HandCleanup" in whens:  # Clean-up has a second window, right before the hand is discarded
+        whens.add("CleanupStart")
     return {m for m, w in MOMENTS.items() if w in whens}
 
 

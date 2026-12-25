@@ -5,10 +5,17 @@ Amulet	3	step:Choose
 Amulet	4	step:TrashOne		
 Artificer	1	step:Discard		
 Artificer	2	step:Gain		
+Asceticism	1	step:OneMore		
+Asceticism	2	step:Trash		
 Ball	1	step:GainUpToFour		
 Ball	2	step:GainUpToFour		
+Capital City	1	step:Choose,step:Discard		
+Capital City	2	step:Pay	step:Pay	
+Change	1	step:TrashOne	turn:MayAct	
+Change	2	step:GainDearer		
 Coin of the Realm	1	window:ActionResolved		
 Craftsman	1	step:GainUpTo		
+Credit	1	step:GainOne		
 Dungeon	1	step:Discard		
 Dungeon	2	step:Discard		
 Inventor	1	step:GainUpToFour		
@@ -31,9 +38,11 @@ Guide	1	window:StartOfTurn
 Guide	2	step:DiscardHand		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Inheritance	1	step:Choose		
 Miser	1	step:Choose		
+Practice	1	step:PlayTwice		
 Ratcatcher	1	window:StartOfTurn		
 Ratcatcher	2	step:TrashOne		
 Royal Carriage	1	window:ActionResolved		
+Snake Witch	1	step:Reveal		
 Trade	1	step:TrashUpToTwo		
 Transmogrify	1	window:StartOfTurn		
 Transmogrify	2	step:TrashOne		
@@ -42,6 +51,10 @@ Apprentice	1	step:TrashOne
 Transmute	1	step:TrashOne		
 University	1	step:GainAction		
 Barbarian	1	step:Cheaper		
+Cave Dwellers	1	window:StartOfTurn,step:Again		
+Cave Dwellers	2	step:DiscardOne		
+Circle of Witches	1	window:ActionResolved		
+Coastal Haven	1	window:HandCleanup,step:Keep		
 Carpenter	1	step:GainUpTo		
 Carpenter	2	step:TrashOne		
 Carpenter	3	step:GainUpTo		
@@ -59,6 +72,7 @@ Modify	3	step:GainUpTo
 Sentinel	1	step:TrashLooked		
 Sentinel	2	step:Place		
 Town	1	step:Choose		
+Trappers' Lodge	1	window:Gain		
 Carnival	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Hamlet	1	step:ForAction		
 Hamlet	2	step:ForBuy		
@@ -82,6 +96,20 @@ Count	1	step:First
 Count	2	step:Discard		
 Count	3	step:Topdeck		
 Count	4	step:Second		
+Cultist	1	step:Another		
+Dame Anna	1	step:Trash		
+Dame Anna	2	step:TrashOne		
+Dame Anna	3	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Dame Anna	trash	-		cannot matter: she has no effect of her own at a trash; what the two cards do is ordered in their own windows
+Dame Josephine	1	step:TrashOne		
+Dame Josephine	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Dame Molly	1	step:TrashOne		
+Dame Molly	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Dame Natalie	1	step:GainOne		
+Dame Natalie	2	step:TrashOne		
+Dame Natalie	3	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Dame Sylvia	1	step:TrashOne		
+Dame Sylvia	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Forager	1	step:TrashOne		
 Hunting Grounds	1	step:Choose		
 Ironmonger	1	step:Keep		
@@ -92,10 +120,23 @@ Rats	1	step:TrashOne
 Sage	1	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Scavenger	1	step:Deck		
 Scavenger	2	step:FromDiscard		
+Sir Bailey	1	step:TrashOne		
+Sir Bailey	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Sir Destry	1	step:TrashOne		
+Sir Destry	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Sir Martin	1	step:TrashOne		
+Sir Martin	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Sir Michael	1	step:Discard		
+Sir Michael	2	step:TrashOne		
+Sir Michael	3	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
+Sir Vander	1	step:TrashOne		
+Sir Vander	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Squire	1	step:Choose		
 Squire	2	step:GainAttack		
 Storeroom	1	step:ForCards		
 Storeroom	2	step:ForCoins		
+Survivors	1	step:Choose		
+Survivors	2	step:Choose		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Wandering Minstrel	1	step:Place		
 Wandering Minstrel	2	-		recorded: Q-0004 cards discarded together go at once, and which one shows on top is drawn by chance; it is news for the other player only
 Artisan	1	step:GainToHand		
@@ -352,7 +393,7 @@ Discard	1	-		recorded: Q-0004 cards discarded together go at once, and which one
 Discard	2	window:Discard		
 Discard	3	window:Discard		
 Reveal	1	-		not built: no accepted card does something when it is revealed
-Looking at cards	1	Cartographer:Place,Rabble:Place,Sentry:Order		
+Looking at cards	1	Cartographer:Place,Rabble:Place,Sentry:Order,Survivors:Choose		
 Shuffle	1	window:Shuffle		
 Shuffle	2	window:Shuffle		
 Attack played	1	window:AttackPlayed		
@@ -374,6 +415,14 @@ Naming a card	1	Wishing Well:Name
 Choosing at one time	1	-		not built: Masquerade
 Haven	forced	step:Return		cannot matter: one Haven holds one card
 Small Castle	forced	step:GainTop		cannot matter: one Castle lies on top of the pile
+Butcher	1	step:MayTrash		
+Butcher	2	step:Return		
+Butcher	3	step:Gain		
+Plaza	1	step:MayDiscard		
+Priest	1	step:TrashOne		
+Recruiter	1	step:TrashOne		
+Sculptor	1	step:GainToHand		
+Villain	1	step:Discard		
 Night Watchman	1	step:DiscardLooked		
 Night Watchman	2	step:Place		
 Tracker	1	step:Put		

@@ -308,8 +308,10 @@ impl OwnedRecord {
             self.fresh = false;
         }
         let asker = s.decision()?.kind.asker;
-        // Lost in the Woods asks for its discard while the other starts may still wait.
-        if !self.fresh || matches!(asker, Asker::Turn(Phase::Start) | Asker::Card(id::LOST_IN_THE_WOODS)) {
+        // Lost in the Woods and Cave Dwellers ask for a discard while the other starts may still wait.
+        if !self.fresh
+            || matches!(asker, Asker::Turn(Phase::Start) | Asker::Card(id::LOST_IN_THE_WOODS | id::CAVE_DWELLERS))
+        {
             return None;
         }
         self.fresh = false;
