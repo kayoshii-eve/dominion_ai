@@ -6,9 +6,10 @@
 //! `OwedRecord`'s.
 
 use super::events::{self, EventRecord};
+use super::types_in_game;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
-use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
+use crate::ids::{id, CardId, Cost, Player, Slot, Types};
 use crate::state::{Heir, State};
 use crate::turn::{Counter, EngineFrame, Phase, Step, TurnKind, When};
 use crate::view::{Entry, Play, Verb};
@@ -142,7 +143,7 @@ impl MenagerieRecord {
             (Asker::Card(id::GROOM), 0, Choice::Card(card)) => {
                 self.groomed();
                 let possessed = turn == TurnKind::Possessed;
-                let t = info(card).types;
+                let t = types_in_game(s, card);
                 let heir = card == id::ESTATE && s.inherited(d.subject) != Heir::NotBought;
                 self.gives.get_or_insert_default().silvers += u8::from(card == id::SILVER);
                 if !possessed {

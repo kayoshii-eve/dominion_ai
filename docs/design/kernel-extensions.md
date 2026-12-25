@@ -69,7 +69,7 @@ Growth のある王国も超えうる。Sewers も Tomb もない王国で、局
 |---|---|---:|---|
 | L 聞き手の表 | `Listener` の `Policy`。`Moved` に人と購入の印 | +48（実測） | 窓1つに `Marks` 1段。相手の窓で獲得1回に +1 段。項目は 24、そのうち `EachTime` は1人の窓に 11 まで |
 | T 動いた札の行き先 | `Moved` に「まだそこにある」の印。獲得先を変える手順 | 0 | 動いた札の使用で、獲得の窓の上に使用1回分の段 |
-| C 値段と種別 | `Turn` に種別ごとの値引き、種別を変える印 | +4 | なし |
+| C 値段と種別（作った） | `Turn` に Action の値引き、`KindTable` に種別が増える種類とその種別 | +4（実測、`State` は 19,184） | なし |
 | P フェイズの境目 | `When` に 2 つ、`Turn` に「Action に戻る」の印 | +1 | Clean-up の窓 1 段。戻る時は Buy のフレームを積み残さない |
 | K トークンと支払い | `Tokens` に Coffers、Villagers、Favors、印の 1 バイト | +12（Favors は人ごとの `u16` で、`Tokens` の並びの余りを入れて 8） | 過払いの決定 1 段 |
 | Z 脇の札と追放 | 追放のマット（人ごとの `Counts`）。脇は今の `Waiting` の束と、束ごとの効果の表 `GroupEffect` | +126、脇は +1,246（実測） | 使用ごとに束の効果が1項目（5 バイト）、最も悪い王国で 120 |
@@ -113,11 +113,14 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### C 値段と種別の計算
 
-- 今の読み手は `State::cost_of` と `types_of` の1つずつで、これを保つ。足すのは、値段の式の項だけである。順は、印刷された値段、札自身の式（Peddler、Destrier、Fisherman、Wayfarer の `Behavior::COST`）、ターンの値引き（Quarry は Action だけ、Canal）、場の札の値引き（Bridge Troll）、山のトークン（Ferry、単位 B）である。
-- 種別は、対局で決まるもの（Charlatan）を準備で `KindTable` に入れ、ターンで変わるもの（Capitalism、Enlightenment）を `types_of` が読む。`info(..).types` を直接読む所は、印刷された種別を意図する所だけに残す。
-- 買えるかの判定（Grand Market、Flourishing Trade）は `Buys` の `among` に、札の `MAY_BUY` を足す。
-- 観測は計算の元だけを持つ。行には、種類ごとの今の値段を足す（今は `check_setup` が Highway を拒む理由がこの欄の不足である）。
-- 検査: 値段は手の前の状態で読む。自己検査は、値引きの数を使用から独立に数える。
+単位 C で作った形である。
+
+- 読み手は `State::cost_of` と `types_of` の1つずつである。値段の順は、印刷された値段か札自身の式（`Behavior::COST`、Peddler）、次に値引き（Trait の Cheap、ターンの `Turn::cheaper`、その時に Action である札だけの `Turn::cheaper_actions`）で、0 未満にはならず、Debt と Potion は変わらない。式は `KindTable::own_costs` が立つ対局だけで引く。
+- 値引きの動詞は `Plan::lower_costs` と `Plan::lower_action_costs`（Quarry）である。場に残る値引き（Bridge Troll）、持ち主のターンの値引き（Canal）、山のトークン（Ferry、単位 B）は、`cost_of` に1項ずつ足す。
+- 対局で決まる種別は `Behavior::MAKES`（Charlatan）が言い、準備が `KindTable::made` に入れ、`KindTable::types` が読む。終了時の得点もこれを読む。ターンで変わる種別（Capitalism、Enlightenment）は `types_of` の項にする。Inheritance の Estate と同じく、先にターンのプレイヤーを1度比べるので、それらのない対局の費用は比較1つである。`info(..).types` は、印刷された種別か山の種別を意図する所だけが読む。
+- 買えるかの判定は `Behavior::MAY_BUY`（Grand Market）で、`BuyAnswer::each` が、払える札だけに聞く。獲得は妨げない。
+- 観測は計算の元だけを持つ。行に種類ごとの今の値段と種別の欄がないので、`check_setup` は Quarry、Peddler、Charlatan を Highway と同じ理由で拒む。Grand Market は合法手が条件を表すので受け付ける。
+- 自己検査は、Quarry の使用と場の Action を値段の計算と別に数え（`TurnCounts`）、対局で決まる種別を `types_in_game` で別に求める。
 
 ### P フェイズの境目
 

@@ -5,13 +5,13 @@
 //! (`docs/rules/cards/prosperity.md`).
 
 use crate::decision::{Asker, Choice, Decision};
-use crate::ids::{id, info, CardId, Cost, Player, Types};
+use crate::ids::{id, CardId, Cost, Player, Types};
 use crate::state::State;
 use crate::turn::{Phase, When};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::{cards_due, coins_due, mate_left, ran_on, reckless_pile};
+use super::{cards_due, coins_due, mate_left, ran_on, reckless_pile, types_in_game};
 
 /// What the play in progress allows its gain to cost.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -61,12 +61,13 @@ impl Revealed {
     /// Once every card revealed has gone somewhere: the Actions and Treasures were discarded, and
     /// no other card. `heir`: the turn's player bought Inheritance, so an Estate is an Action
     /// (Dominion-Adventures-Rules p.14).
-    fn done(&mut self, heir: bool) -> Option<String> {
+    fn done(&mut self, s: &State, heir: bool) -> Option<String> {
         if self.cards.is_empty() || self.discarded.len() + self.back < self.cards.len() {
             return None;
         }
         let Revealed { cards, mut discarded, .. } = std::mem::take(self);
-        let due = |c: &CardId| info(*c).types.has(Types::ACTION.with(Types::TREASURE)) || heir && *c == id::ESTATE;
+        let due =
+            |c: &CardId| types_in_game(s, *c).has(Types::ACTION.with(Types::TREASURE)) || heir && *c == id::ESTATE;
         let mut want: Vec<_> = cards.iter().copied().filter(due).collect();
         want.sort_unstable_by_key(|c| c.name());
         discarded.sort_unstable_by_key(|c| c.name());
@@ -74,9 +75,9 @@ impl Revealed {
     }
 }
 
-/// The cards in `at` whose printed types have `t`.
-fn printed(s: &State, at: Loc, t: Types) -> u16 {
-    s.kinds.slots().filter(|&k| info(s.id(k)).types.has(t)).map(|k| u16::from(s.count(at, k))).sum()
+/// The cards in `at` whose types in this game have `t`.
+fn of_type(s: &State, at: Loc, t: Types) -> u16 {
+    s.kinds.slots().filter(|&k| types_in_game(s, s.id(k)).has(t)).map(|k| u16::from(s.count(at, k))).sum()
 }
 
 /// The cost of `c` in `s`. The record asks for the state before a step: after it the next turn may
@@ -195,7 +196,7 @@ impl ProsperityRecord {
         count: u16,
         cards: &[CardId],
     ) -> Option<String> {
-        if let Some(wrong) = self.rabbled(before.turn.player, player, verb, count, cards) {
+        if let Some(wrong) = self.rabbled(before, before.turn.player, player, verb, count, cards) {
             return Some(wrong);
         }
         match (self.gain, verb) {
@@ -241,7 +242,15 @@ impl ProsperityRecord {
         None
     }
 
-    fn rabbled(&mut self, turn: Player, player: Player, verb: Verb, count: u16, cards: &[CardId]) -> Option<String> {
+    fn rabbled(
+        &mut self,
+        s: &State,
+        turn: Player,
+        player: Player,
+        verb: Verb,
+        count: u16,
+        cards: &[CardId],
+    ) -> Option<String> {
         let heir = self.heirs[turn.index()];
         let shown = &mut self.revealed[player.index()];
         match verb {
@@ -251,7 +260,7 @@ impl ProsperityRecord {
             Verb::Topdeck | Verb::RevealTopdeck if !shown.cards.is_empty() => shown.back += usize::from(count),
             _ => return None,
         }
-        shown.done(heir)
+        shown.done(s, heir)
     }
 
     /// A gain is required while a pile has a card that fits.
@@ -278,7 +287,7 @@ fn bank(before: &State, s: &State, d: Decision, c: Choice) -> Option<String> {
         return None;
     }
     let follows = 1 + u16::from(reckless_pile(before) == Some(id::BANK));
-    let want = coins_due(before, follows * (1 + printed(before, Loc::InPlay(d.subject), Types::TREASURE)));
+    let want = coins_due(before, follows * (1 + of_type(before, Loc::InPlay(d.subject), Types::TREASURE)));
     let got = s.turn.coins - before.turn.coins;
     (got != want).then(|| format!("Bank gave {got} coins, the Treasures in play say {want}"))
 }
@@ -310,7 +319,7 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
         x if x == id::MONUMENT => [0, 0, 2 * n, 0],
         x if x == id::WORKERS_VILLAGE => [2 * n, n, 0, n],
         x if x == id::CITY => [2 * n, n * third, n * third, n * (1 + second)],
-        _ => [0, 0, 0, i64::from(printed(before, Loc::Hand(p), Types::TREASURE))],
+        _ => [0, 0, 0, i64::from(of_type(before, Loc::Hand(p), Types::TREASURE))],
     };
     let used = i64::from(direct);
     let drawn = i64::from(cards_due(before, p, &[], drawn as u16));
@@ -410,6 +419,7 @@ mod tests {
     /// An Action or Treasure Rabble's victim keeps is reported, as is another card discarded.
     #[test]
     fn the_rabble_record_reports_a_wrong_discard() {
+        let s = Game::new(&["Rabble"]).s;
         let shown = [id::VILLAGE, id::ESTATE, id::SILVER];
         let two = vec![id::SILVER, id::VILLAGE];
         let cases = [(two.clone(), false, true), (vec![id::SILVER], false, false), (shown.to_vec(), false, false)];
@@ -417,11 +427,11 @@ mod tests {
         for (gone, heir, ok) in cases.into_iter().chain([(shown.to_vec(), true, true), (two, true, false)]) {
             let heirs = [heir, false];
             let mut r = ProsperityRecord { rabble: true, heirs, ..ProsperityRecord::default() };
-            assert_eq!(r.rabbled(P0, P1, Verb::DiscardAside, 1, &[id::VILLAGE]), None, "Famine's");
-            assert_eq!(r.rabbled(P0, P1, Verb::RevealTop, 3, &shown), None);
-            let wrong = r.rabbled(P0, P1, Verb::DiscardAside, gone.len() as u16, &gone);
+            assert_eq!(r.rabbled(&s, P0, P1, Verb::DiscardAside, 1, &[id::VILLAGE]), None, "Famine's");
+            assert_eq!(r.rabbled(&s, P0, P1, Verb::RevealTop, 3, &shown), None);
+            let wrong = r.rabbled(&s, P0, P1, Verb::DiscardAside, gone.len() as u16, &gone);
             let back = (shown.len() - gone.len()) as u16;
-            let wrong = wrong.or_else(|| r.rabbled(P0, P1, Verb::Topdeck, back, &[]));
+            let wrong = wrong.or_else(|| r.rabbled(&s, P0, P1, Verb::Topdeck, back, &[]));
             assert_eq!(wrong.is_none(), ok, "{gone:?}: {wrong:?}");
         }
     }

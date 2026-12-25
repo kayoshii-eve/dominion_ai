@@ -421,7 +421,11 @@ pub const NOCTURNE_POOL: [&str; 88] = joined(&INTRIGUE_POOL, &NOCTURNE_B);
 /// card added and its games compare with no other version's; the pools that keep a number keep
 /// their games. Cards of two of the lists joined here meet only in this pool, except where a
 /// numbered pool says otherwise.
-pub const EVERY_CARD: [&str; 296] = joined(&joined::<291>(&EVERY_CARD_BUT_FAVORS, &FAVORS), &OMENS);
+pub const EVERY_CARD: [&str; 300] =
+    joined(&joined::<296>(&joined::<291>(&EVERY_CARD_BUT_FAVORS, &FAVORS), &OMENS), &CHANGING);
+
+/// The cards that change a cost or a type, or bar their own purchase.
+const CHANGING: [&str; 4] = ["Quarry", "Peddler", "Charlatan", "Grand Market"];
 
 const EVERY_CARD_BUT_FAVORS: [&str; 286] = joined(
     &joined::<279>(
@@ -1478,7 +1482,7 @@ impl HexRecord {
                 let called = card == id::COIN_OF_THE_REALM && std::mem::take(&mut self.called);
                 // A card can play a Treasure at Night: a Courier, played by the Mouse's Shop.
                 let by_a_card = before.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Card(_)));
-                if night && info(card).types.has(Types::TREASURE) && !called && !by_a_card {
+                if night && types_in_game(before, card).has(Types::TREASURE) && !called && !by_a_card {
                     return Err(format!("{} played at Night", card.name()));
                 }
             }
@@ -1897,7 +1901,7 @@ fn forager_differs(before: &State, s: &State, d: Decision, c: Choice) -> Option<
     let aside = before.turn.kind == TurnKind::Possessed && d.subject == before.turn.player;
     let counts = |k: &crate::ids::Slot| {
         let c_id = before.id(*k);
-        info(c_id).types.has(Types::TREASURE)
+        types_in_game(before, c_id).has(Types::TREASURE)
             && (before.count(Loc::Trash, *k) > 0 || (!aside && c == Choice::Card(c_id)))
     };
     let want = coins_due(before, before.kinds.slots().filter(counts).count() as u16);
@@ -1906,9 +1910,9 @@ fn forager_differs(before: &State, s: &State, d: Decision, c: Choice) -> Option<
 }
 
 /// Storeroom's and Poor House's coins counted a second way, from the public log: a coin for each
-/// card of Storeroom's second discard; four, less one for each printed Treasure of the hand Poor
+/// card of Storeroom's second discard; four, less one for each Treasure of the hand Poor
 /// House showed. While the turn's player has Debt, the loss waits for that player's word (Q-0021):
-/// the play's step then gives the four alone, and the step that goes on takes one for each printed
+/// the play's step then gives the four alone, and the step that goes on takes one for each
 /// Treasure in hand. Only with `auto_single` off, where a step holds one play's coins, for a step
 /// with one Poor House followed once, and with nothing under the play that could give coins after
 /// it: a Reckless Vassal's second time.
@@ -1941,7 +1945,7 @@ fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: 
         });
         (discarded.sum(), 0)
     } else if pays_before_loss(d) {
-        let hand = before.kinds.slots().filter(|&k| info(before.id(k)).types.has(Types::TREASURE));
+        let hand = before.kinds.slots().filter(|&k| types_in_game(before, before.id(k)).has(Types::TREASURE));
         (0, hand.map(|k| u16::from(before.count(Loc::Hand(d.subject), k))).sum())
     } else {
         let plays = |e: &Entry| if let Entry::Played { card, .. } = *e { Some(card) } else { None };
@@ -1950,7 +1954,7 @@ fn counted_coins_differ(before: &State, s: &State, d: Decision, c: Choice, log: 
         let (mut played, mut shown) = (log.iter().filter_map(plays), log.iter().filter_map(hands));
         let (Some(id::POOR_HOUSE), None) = (played.next(), played.next()) else { return None };
         let (Some(hand), None) = (shown.next(), shown.next()) else { return None };
-        let treasures = hand.iter().filter(|&&c| info(c).types.has(Types::TREASURE)).count();
+        let treasures = hand.iter().filter(|&&c| types_in_game(before, c).has(Types::TREASURE)).count();
         let owes = s.tokens[s.turn.player.index()].debt > 0 && treasures > 0;
         let waits = s.decision().is_some_and(pays_before_loss);
         if waits != owes {
@@ -2100,6 +2104,8 @@ impl TrashRecord {
 struct TurnCounts {
     /// Plays of Highway, Bridge and Inventor.
     cuts: u8,
+    /// Plays of Quarry. No Way replaces them.
+    quarries: u8,
     crossroads: u8,
     /// The latest play of the log, if it was one of those three, which a Way may replace.
     cut_last: Option<CardId>,
@@ -2123,6 +2129,9 @@ impl TurnCounts {
             self.cut_last = [id::HIGHWAY, id::BRIDGE, id::INVENTOR].contains(&card).then_some(card);
             if let Some(card) = self.cut_last {
                 self.cuts += times(card);
+            }
+            if card == id::QUARRY {
+                self.quarries += times(card);
             }
             if card == id::CROSSROADS {
                 self.crossroads += 1;
@@ -2163,10 +2172,17 @@ impl TurnCounts {
             return Some(format!("costs lowered by {has}, {want} plays of Highway, Bridge and Inventor"));
         }
         let cheap = s.landscapes.traits.as_slice().iter().find(|&&(_, i)| s.landscape_id(i) == id::CHEAP);
+        let action = |k: Slot| tallies::types(s, s.turn.player, s.id(k)).has(Types::ACTION);
+        let in_play = |k: &Slot| s.count(Loc::InPlay(s.turn.player), *k);
+        let actions: u16 = s.kinds.slots().filter(|&k| action(k)).map(|k| u16::from(in_play(&k))).sum();
         s.kinds.slots().find_map(|k| {
-            let printed = info(s.id(k)).cost.unwrap_or_default().coins;
+            let printed = u16::from(info(s.id(k)).cost.unwrap_or_default().coins);
+            // A purchase is in the Buy phase, where a Peddler costs two less for each Action in play.
+            let own = if s.id(k) == id::PEDDLER { 2 * actions } else { 0 };
             let on_pile = cheap.is_some_and(|&(pile, _)| pile == columns::heading_slot(s, k));
-            let want = printed.saturating_sub(want + u8::from(on_pile));
+            let quarried = if action(k) { 2 * u16::from(self.quarries) } else { 0 };
+            let want =
+                printed.saturating_sub(own).saturating_sub(u16::from(want) + u16::from(on_pile) + quarried) as u8;
             let has = s.cost_of(k).coins;
             (has != want).then(|| format!("{} costs {has} in a purchase, {want} by the plays", s.id(k).name()))
         })
@@ -2947,9 +2963,9 @@ impl CountRecord {
         if let (Some((by, step)), Some((name, k))) = (asked, card) {
             let in_play = |q| before.count(Loc::InPlay(q), k) > 0;
             let ok = match (by, step) {
-                (id::SILVER_MINE, 0) => before
-                    .slot_of(by)
-                    .is_some_and(|m| info(name).types.has(Types::TREASURE) && before.cost_of(k).lt(before.cost_of(m))),
+                (id::SILVER_MINE, 0) => before.slot_of(by).is_some_and(|m| {
+                    types_in_game(before, name).has(Types::TREASURE) && before.cost_of(k).lt(before.cost_of(m))
+                }),
                 (id::TOOLS, 0) => in_play(Player::P0) || in_play(Player::P1),
                 (id::ENLARGE, 1) => before.cost_of(k).coins <= self.gaining + 2,
                 _ => true,
@@ -3031,7 +3047,8 @@ impl CountRecord {
         let twice = |c| 1 + i64::from(reckless_pile(s) == Some(c));
         match only {
             Some(id::PENDANT) => {
-                let treasure = |&k: &Slot| s.count(Loc::InPlay(p), k) > 0 && info(s.id(k)).types.has(Types::TREASURE);
+                let treasure =
+                    |&k: &Slot| s.count(Loc::InPlay(p), k) > 0 && types_in_game(s, s.id(k)).has(Types::TREASURE);
                 let names = s.kinds.slots().filter(treasure).count() as i64;
                 wrong("Pendant's coins", coins, paid(plays * twice(id::PENDANT) * names))
             }
@@ -5667,7 +5684,19 @@ pub fn describe(s: &State) -> String {
 /// Whether "play all" plays `p`'s cards of kind `k`: a Treasure marked safe.
 fn autoplays(s: &State, k: crate::ids::Slot) -> bool {
     let safe = s.behavior(k).autoplay() == crate::card::Autoplay::Safe;
-    safe && info(s.id(k)).types.has(Types::TREASURE)
+    safe && types_in_game(s, s.id(k)).has(Types::TREASURE)
+}
+
+/// The types of a card of kind `c` in the game of `s`, for every turn and at its end, counted apart
+/// from the engine's own (`KindTable::types`): the printed ones, and a Curse is a Treasure too in a
+/// game with a Charlatan (Prosperity-2022 p.4).
+fn types_in_game(s: &State, c: CardId) -> Types {
+    let printed = info(c).types;
+    if c == id::CURSE && s.kinds.slots().any(|k| s.id(k) == id::CHARLATAN) {
+        printed.with(Types::TREASURE)
+    } else {
+        printed
+    }
 }
 
 /// The cards a choice plays: an Action or a Treasure by name, every Treasure in hand that

@@ -503,9 +503,10 @@ pub(crate) struct KindTable {
     /// Some kind has a rule for its own cost (`Behavior::COST`). Without one, `State::cost_of` asks
     /// no kind.
     pub(in crate::kernel) own_costs: bool,
-    /// The kind that has more types in this game than its card shows, and those types
-    /// (`Behavior::MAKES`). One at most: Charlatan alone makes any.
-    made: Option<(Slot, Types)>,
+    /// The kind that has a type in this game that its card does not show, and that type
+    /// (`Behavior::MAKES`). One at most: Charlatan alone makes any. The type goes by its bit: a
+    /// `Types` would align the whole state to eight bytes.
+    made: Option<(Slot, u8)>,
 }
 
 impl KindTable {
@@ -532,8 +533,9 @@ impl KindTable {
             t.night |= info(id).types.has(Types::NIGHT);
             t.own_costs |= t.impls[i].cost().is_some();
             if let Some((kind, types)) = t.impls[i].makes() {
-                assert!(t.made.is_none(), "one kind of the game makes types");
-                t.made = ids.iter().position(|&c| c == kind).and_then(Slot::new).map(|k| (k, types));
+                assert!(t.made.is_none() && types.0.is_power_of_two(), "one kind of the game makes one type");
+                let bit = types.0.trailing_zeros() as u8;
+                t.made = ids.iter().position(|&c| c == kind).and_then(Slot::new).map(|k| (k, bit));
             }
         }
         Some(t)
@@ -544,7 +546,7 @@ impl KindTable {
     pub(in crate::kernel) fn types(&self, k: Slot) -> Types {
         let printed = info(self.id_of(k)).types;
         match self.made {
-            Some((made, types)) if made == k => printed.with(types),
+            Some((made, bit)) if made == k => printed.with(Types(1 << bit)),
             _ => printed,
         }
     }

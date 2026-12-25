@@ -5,9 +5,10 @@
 
 use std::collections::BTreeMap;
 
+use super::types_in_game;
 use crate::decision::Asker;
 use crate::frame::Started;
-use crate::ids::{id, info, CardId, Player, Types};
+use crate::ids::{id, CardId, Player, Types};
 use crate::state::State;
 use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
@@ -129,7 +130,7 @@ impl GroupRecord {
                 if groups[i].placed > most {
                     return Some(format!("a play of {name} set aside {} cards", groups[i].placed));
                 }
-                let types = |c: &CardId| info(*c).types;
+                let types = |c: &CardId| types_in_game(s, *c);
                 let wrong = |c: &&CardId| !types(c).has(Types::TREASURE) || types(c).has(Types::DURATION);
                 if play.card == id::CRYPT {
                     self.reckless_gone += cards.iter().filter(|&&c| Some(c) == self.reckless).count() as u64;
