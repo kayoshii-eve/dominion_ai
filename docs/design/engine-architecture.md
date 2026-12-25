@@ -1737,7 +1737,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Sun: `Landscapes::sun` の数で、公開である。5 で始まり、`Plan::take_sun`（`Step::TakeSun`）が1つ取る。Omen の `PLAY` の最初の手順なので、使用の指示に従うたびに1つ取る。Reckless の山の Omen は2つ取り、Way を使えば取らない。
 - 最後の Sun: `turn::come_true` が聞き手のビットを立て、取った人のために `Behavior::LAST_SUN` を動かす。その時に開いている窓には Prophecy は並ばない（Q-0229、Q-0620）。その後は、ふつうの `Live::Table` のトリガーとして働く。
 - `When::ActionResolved` の窓は、Ally と同じ問い（`landscape_hears`）で開くので、Great Leader は、置いたまま使った札と使い直しの後にも働く。
-- 積みの上限: Growth は、獲得した Treasure より安い札を獲得させる。`Kingdom::links_from` がその列の長さを値段から数え、`Kingdom::growth_bound` が、列の途中で高い札がまた手に入る所を1つずつ足す。Skulk の Gold、Farmland の獲得、Cursed Village の Hex、廃棄で働く Market Square、Squire、Catacombs がそれに当たる。獲得の窓はどれも別の札のものなので、窓の数は Supply の山の枚数でも抑える。Hex は、入れ子の途中になりうるもの（`LEADING_HEXES` と、Tunnel を捨てさせる Poverty）だけを数え、テスト `the_hexes_that_lead_to_a_gain` が12枚を1枚ずつ確かめる。獲得した時に働く札が増えると、テスト `every_card_that_acts_as_it_is_gained_is_judged_for_growth` が落ちる。
+- 積みの上限: Growth は、獲得した Treasure より安い札を獲得させる。`Kingdom::links_from` がその列の長さを値段から数え（Quarry のある王国では、Action だけが安くなった値段でも数える）、`Kingdom::growth_bound` が、列の途中で高い札がまた手に入る所を1つずつ足す。Skulk の Gold、Farmland の獲得、Cursed Village の Hex、廃棄で働く Market Square、Squire、Catacombs がそれに当たる。獲得の窓はどれも別の札のものなので、窓の数は Supply の山の枚数でも抑える。Hex は、入れ子の途中になりうるもの（`LEADING_HEXES` と、Tunnel を捨てさせる Poverty）だけを数え、テスト `the_hexes_that_lead_to_a_gain` が12枚を1枚ずつ確かめる。獲得した時に働く札が増えると、テスト `every_card_that_acts_as_it_is_gained_is_judged_for_growth` が落ちる。
 - 符号化: 版 8 には残りの Sun の欄がないので、`encode::check_setup` は Omen のある対局を拒む。
 - 自己検査の独立の記録は `selfcheck/prophecy.rs` で、選択と公開のログから、取った Sun、Growth の獲得、Great Leader の Action、Kind Emperor の獲得を数える。Sun が残る間に働くこと、働かないこと、2度働くことを報告する。
 - 自己検査のプール 79（`OMEN_POOL`）: プール 72（`FAVOR_POOL`）の札と、この5枚。
@@ -1879,4 +1879,4 @@ Inventor、Expedition、Mountain Village、Experiment、Quest、Raze、Scouting 
 - Inventor は Bridge と同じ `Turn::cheaper` を上げる。行にこの欄がないので、Python の準備は Inventor を Bridge と同じく拒む。
 - Clean-up で引く枚数は増減で持つ（`Step::CleanupDraw` は符号付き）。Outpost はターンに1回 2 減らし、Expedition は買うたびに 2 増やすので、どちらが先でも同じになる。
 - Mountain Village は `Plan::take_discard`（`Move::DiscardToHand` の見せない形）で捨て札から手札に移す。山札は通らない。相手がその札を知るのは、取った札が捨て札の一番上だった時だけである。Settlers と Bustling Village は見せる形（`discard_to_hand`）を使う。
-- 自己検査: `LooksRecord`（`selfcheck/looks.rs`）が、Quest の捨てる枚数と Gold、Scouting Party の Buy と捨てる枚数、Raze が見る枚数（廃棄した時のコスト）を、選択と公開のログから数える。Expedition の次の手札は次の手札の大きさの記録が、Inventor の値下げは `TurnCounts` が持つ。
+- 自己検査: `LooksRecord`（`selfcheck/looks.rs`）が、Quest の捨てる枚数と Gold、Scouting Party の Buy と捨てる枚数、Raze が見る枚数（廃棄した時のコスト）を、選択と公開のログから数える。Expedition の次の手札は次の手札の大きさの記録が、Inventor の値下げは `PriceRecord` が持つ。
