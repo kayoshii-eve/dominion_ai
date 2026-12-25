@@ -14038,6 +14038,10 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+#[path = "selfcheck/again_scenes.rs"]
+mod again_scenes;
+
 /// Test support for the rule tests of the cards: a game built by setup, with a player's hand,
 /// deck and discard pile arranged by moves that tell the other player nothing a test does not
 /// ask for, and the decision helpers the tests share.
