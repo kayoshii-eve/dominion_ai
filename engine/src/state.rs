@@ -827,7 +827,7 @@ pub(crate) struct Share {
     /// again when none did. A lost share names neither.
     host: u8,
     by: u8,
-    /// The card these copies' play set aside in the group its card's plays share (Haven), as its `Slot`, or
+    /// The card this copy's play set aside in the group its card's plays share (Haven), as its `Slot`, or
     /// `NO_CARD`; `HIDDEN` in the observation of a player who may not know it; `LOST`.
     aside: u8,
 }
@@ -1052,8 +1052,11 @@ impl Pending {
         }
     }
 
+    /// A copy that set a card aside is a share of its own: a loss leaves one card for each, and a share
+    /// of two copies would tell the other player that their cards are the same.
     fn hold(&mut self, one: Share) {
-        let same = |e: &Share| Share { copies: one.copies, ..*e } == one && e.entry() == one.entry();
+        let alone = one.aside().is_some();
+        let same = |e: &Share| !alone && Share { copies: one.copies, ..*e } == one && e.entry() == one.entry();
         let room = |e: &Share| e.copies.checked_add(Share::ONE).is_some();
         if let Some(e) = self.shares.as_mut_slice().iter_mut().find(|e| same(e) && room(e)) {
             e.copies += Share::ONE;
@@ -1103,6 +1106,11 @@ impl Pending {
         }
         let at = self.shares.as_slice().iter().position(|e| e.is_lost())?;
         let share = self.shares.as_slice()[at];
+        debug_assert_eq!(
+            self.shares.as_slice().iter().filter(|e| e.entry() == share.entry()).map(|e| e.count()).sum::<u16>(),
+            self.entries()[share.entry()].count,
+            "the shares of an entry are not its copies"
+        );
         self.shares.remove(at);
         let e = &mut self.listeners.as_mut_slice()[share.entry()];
         let player = e.player;
