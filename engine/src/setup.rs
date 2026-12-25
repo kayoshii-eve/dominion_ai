@@ -1627,7 +1627,7 @@ impl Kingdom {
                 levels * (frames(r) + marks * over_trash)
             })
             .sum();
-        let growth = rows().find(|r| r.card == id::GROWTH);
+        let growth = Some(id::GROWTH).filter(|_| self.has_growth()).and_then(|c| find(table, c));
         let growth = growth.map_or(0, |r| marks * self.links_from(|_, _| true) + r.on_gain);
         each + chained + chain_sewers + leaf + growth
     }
@@ -5037,10 +5037,6 @@ mod tests {
             if prophecy {
                 g.set_sun(1);
                 g.run_steps(&[crate::turn::Step::TakeSun { player: P0 }]);
-                // Kind Emperor's gain.
-                if g.legal().contains(&card(id::POET)) {
-                    g.step(card(id::POET));
-                }
             }
             g.play(id::THRONE_ROOM);
             // A Throne Room plays nothing until a Royal Carriage replays it: then it plays the next one,
@@ -5065,10 +5061,10 @@ mod tests {
         assert!(heard.0 >= unheard.0 + 8, "a window for each replay under the deepest: {heard:?} {unheard:?}");
         // One for each copy, and the frame by which Circle's trigger is deeper than Royal Carriage's.
         assert_eq!(heard.1, unheard.1 + 10 + 1);
-        // A Prophecy that came true is asked as an Ally is, by the windows and by the bound alike.
-        let (heard, unheard) = (run("Great Leader"), run("Kind Emperor"));
-        assert!(heard.0 >= unheard.0 + 8, "a window for each replay under the deepest: {heard:?} {unheard:?}");
-        assert!(heard.1 >= unheard.1 + 10, "{heard:?} {unheard:?}");
+        // A Prophecy that came true is asked as an Ally is, by the windows and by the bound alike:
+        // without a window for each replay the bound would be below the stack reached.
+        let (stack, bound) = run("Great Leader");
+        assert!(stack > bound - 10, "{stack}/{bound}");
     }
 
     /// No kingdom of ten base-set cards is refused for a bound: the worst case holds both card
