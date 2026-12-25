@@ -75,8 +75,8 @@ pub(super) struct ListenerRecord {
     /// The cards that went back to their pile after the purchase's gain (a Reckless card at
     /// Clean-up): not there to be gained when it was made.
     returned: Vec<CardId>,
-    /// A card was trashed since the last settling: its trigger may gain more.
-    trashed: bool,
+    /// What the cards trashed since the last settling gained (`Beside`).
+    of_trash: Vec<CardId>,
     /// The first pick that was no cheaper card, or a Victory card.
     wrong: Option<String>,
 }
@@ -87,10 +87,12 @@ pub(super) fn listens(s: &State) -> bool {
 }
 
 impl ListenerRecord {
-    /// The record at the start of a game with one of the cards; `None` in a game without.
+    /// The record at the start of a game with one of the cards, or with Farmland, whose purchase can
+    /// gain by a card it trashes; `None` in any other.
     pub(super) fn of(s: &State) -> Option<ListenerRecord> {
-        listens(s)
-            .then(|| ListenerRecord { counts: Listeners { games: 1, ..Default::default() }, ..Default::default() })
+        let games = u64::from(listens(s));
+        (games > 0 || s.slot_of(id::FARMLAND).is_some())
+            .then(|| ListenerRecord { counts: Listeners { games, ..Default::default() }, ..Default::default() })
     }
 
     /// A choice, the run loop's own too, with the types and the cost of the card it names as they
@@ -141,7 +143,13 @@ impl ListenerRecord {
     /// The first difference after the step from `before` to `s`, whose acts are `log`, and `plain`
     /// without what `Beside` reads: the effects hear those gains too, but the purchase does not owe
     /// them.
-    pub(super) fn differs(&mut self, before: &State, s: &State, log: &[Entry], plain: &[Entry]) -> Option<String> {
+    pub(super) fn differs(
+        &mut self,
+        before: &State,
+        s: &State,
+        (log, plain): (&[Entry], &[Entry]),
+        beside: &super::Beside,
+    ) -> Option<String> {
         let player = before.turn.player;
         for e in log {
             match e {
@@ -171,6 +179,7 @@ impl ListenerRecord {
                 _ => {}
             }
         }
+        self.of_trash.extend(beside.gained_by_trashed.iter().filter(|g| g.0 == player).map(|g| g.1));
         for e in plain {
             match e {
                 Entry::Moved { player: p, verb: Verb::Gain, cards, top, .. } if *p == player => {
@@ -182,17 +191,6 @@ impl ListenerRecord {
                         || cards.iter().any(|c| super::GAINED_TO_HAND.contains(c))
                         || plain.iter().any(|e| matches!(e, Entry::Moved { verb: Verb::DiscardToDeckShown, .. }));
                     self.gains.extend(cards.iter().map(|&card| (card, onto)));
-                }
-                Entry::Moved { player: p, verb, cards, .. }
-                    if matches!(verb, Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck) =>
-                {
-                    let gains = [id::SQUIRE, id::HUNTING_GROUNDS, id::CATACOMBS];
-                    self.trashed |= *verb != Verb::TrashFromDeck && cards.iter().any(|c| gains.contains(c));
-                    // A Crumbling Castle trashed in the turn brings its Silver too.
-                    if *p == player {
-                        let castles = cards.iter().filter(|&&c| c == id::CRUMBLING_CASTLE);
-                        self.castle.extend(castles.map(|_| id::SILVER));
-                    }
                 }
                 _ => {}
             }
@@ -208,7 +206,7 @@ impl ListenerRecord {
         let (owed, acted) = (std::mem::take(&mut self.owed), std::mem::take(&mut self.acted));
         let (picked, bought) = (std::mem::take(&mut self.picked), self.bought.take());
         let (gains, returned) = (std::mem::take(&mut self.gains), std::mem::take(&mut self.returned));
-        let (of_gains, trashed) = (std::mem::take(&mut self.brought), std::mem::take(&mut self.trashed));
+        let (of_gains, of_trash) = (std::mem::take(&mut self.brought), std::mem::take(&mut self.of_trash));
         // A Castle picked by one of those brings its own card too.
         let castles = of_gains.iter().filter_map(|&c| match c {
             id::CRUMBLING_CASTLE => Some(id::SILVER),
@@ -236,7 +234,7 @@ impl ListenerRecord {
         if !over && picks != n && bought.is_some_and(cheaper) {
             return Some(format!("{n} effects of Haggler for {bought:?} gave {picks} cards"));
         }
-        bought.and_then(|b| gains_differ(s, b, &brought, acted[HOARD], &gains, &returned, trashed))
+        bought.and_then(|b| gains_differ(s, b, &brought, acted[HOARD], &gains, &returned, &of_trash))
     }
 
     /// The turn's player gained `card`: each effect made so far that hears it owes one act.
@@ -268,10 +266,9 @@ impl ListenerRecord {
 /// What is wrong with the gains of the purchase of `bought`: that card, the card of each pick of
 /// Haggler's, of Border Village and Farmland and those a Castle brings (`picks`), a Gold for each
 /// effect of Hoard's (`golds`), and a second Port or Experiment with each, each as far as its pile has them,
-/// all onto the discard pile. Where a card that gains when trashed was trashed (by Farmland, Souk),
-/// what its trigger gained may come on top (`TriggerRecord`). No other card run here moves a gain
-/// elsewhere or makes another on a purchase (Tomb acts on a trash, Lost City draws): a unit that
-/// adds one adds it here.
+/// all onto the discard pile; and what the cards trashed gained (`of_trash`). No other card run here
+/// moves a gain elsewhere or makes another on a purchase (Tomb acts on a trash, Lost City draws): a
+/// unit that adds one adds it here.
 fn gains_differ(
     s: &State,
     bought: CardId,
@@ -279,7 +276,7 @@ fn gains_differ(
     golds: u64,
     gains: &[(CardId, bool)],
     returned: &[CardId],
-    trashed: bool,
+    of_trash: &[CardId],
 ) -> Option<String> {
     let mut due: Vec<CardId> = brought.to_vec();
     due.push(bought);
@@ -288,6 +285,7 @@ fn gains_differ(
         let brought = due.iter().filter(|&&c| c == second).count();
         due.extend(std::iter::repeat_n(second, brought));
     }
+    due.extend(of_trash);
     if let Some((c, _)) = gains.iter().find(|g| !g.1) {
         return Some(format!("{} gained and not onto the discard pile", c.name()));
     }
@@ -296,7 +294,7 @@ fn gains_differ(
         let got = gains.iter().filter(|g| g.0 == c).count();
         let back = returned.iter().filter(|&&r| r == c).count();
         let left = s.slot_of(c).is_some_and(|k| usize::from(s.count(Loc::Supply, k)) > back);
-        (got > want && !trashed || got < want && left)
+        (got > want || got < want && left)
             .then(|| format!("{} gained {got} times after buying {}, {want} due", c.name(), bought.name()))
     })
 }

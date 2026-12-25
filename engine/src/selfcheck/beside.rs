@@ -171,8 +171,10 @@ pub(super) struct Beside {
     /// What the cards trashed added to each player's hand, and the cards they gained: left in the
     /// log.
     pub(super) by_trashed: [i64; Player::COUNT],
-    pub(super) gained_by_trashed: Vec<CardId>,
+    pub(super) gained_by_trashed: Vec<(Player, CardId)>,
     open: Vec<Open>,
+    /// The first gain of the step by another player than its effect's.
+    wrong: Option<String>,
     /// The answers of the step that name a card, the run loop's own too, less those whose move has
     /// come.
     picks: Vec<Pick>,
@@ -219,6 +221,15 @@ impl Beside {
             let taken = !moves_on(by);
             let under = self.windows.last().map_or(0, |w| w.1);
             self.open.push(Open { by, player: d.subject, to_come, place: None, taken, of_trash: false, under });
+        }
+        // The Duchy or the Estates, as far as the pile has them.
+        if let (Asker::Card(by @ (id::HUNTING_GROUNDS | id::SPRAWLING_CASTLE)), Choice::Mode(m)) = (d.kind.asker, c) {
+            let lands = if m == 0 { gain(id::DUCHY) } else { Moves { most: 3, ..gain(id::ESTATE) } };
+            let asks =
+                |o: &&mut Open| o.by == by && o.player == d.subject && o.to_come.iter().any(|x| x.card.is_none());
+            if let Some(o) = self.open.iter_mut().rev().find(asks) {
+                o.to_come = vec![lands];
+            }
         }
         if let (Asker::Card(by), Choice::Stop) = (d.kind.asker, c) {
             self.open.retain(|o| o.by != by);
@@ -291,8 +302,24 @@ impl Beside {
                 Entry::Moved { player, verb, count, cards, .. } => {
                     let token = |p| 1 - super::cards_due(before, p, &log[..i], 1);
                     let turn = if i < begins { before.turn.number } else { s.turn.number };
+                    let last = log[..i].last().and_then(|e| match e {
+                        Entry::Moved { player: p, verb, cards, .. } if p == player => Some((*verb, &cards[..])),
+                        _ => None,
+                    });
+                    // War trashes the card it has just turned up, or none.
+                    let turns_up = matches!(verb, Verb::RevealTop | Verb::Shuffle);
+                    if !turns_up && last != Some((Verb::RevealTop, &cards[..])) {
+                        self.open.iter_mut().filter(|o| o.by == id::WAR).for_each(|o| o.to_come.clear());
+                    }
                     let (cause, takes, under) = self.takes(before, (*player, turn), *verb, *count, cards, token);
                     (self.causes[i], self.under[i]) = (cause, under);
+                    let own_turn = [before.turn.player, before.turn.controller] == [*player; 2];
+                    let castle = last == Some((Verb::Gain, &[id::HAUNTED_CASTLE])) && i < begins && !own_turn;
+                    if castle && cause.is_none() && (*verb, &cards[..]) == (Verb::Gain, &[id::GOLD]) {
+                        return Err(format!(
+                            "{player:?} gained a Gold for a Haunted Castle on the other player's turn"
+                        ));
+                    }
                     if takes {
                         taken.push(i);
                     }
@@ -302,6 +329,9 @@ impl Beside {
         }
         if ended && begins == log.len() {
             self.begin_turn();
+        }
+        if let Some(wrong) = self.wrong.take() {
+            return Err(wrong);
         }
         let asks = s.decision().map(|d| (d.kind.asker, d.kind.step));
         if ended || matches!(asks, None | Some((Asker::Turn(_), 0))) {
@@ -435,6 +465,10 @@ impl Beside {
             let at = o.to_come.iter().position(its).filter(|_| owner(o) == player)?;
             pick.is_none_or(|by| by == o.by).then_some((i, at))
         });
+        let waits = |o: &Open| pick == Some(o.by) && o.to_come.iter().any(fits);
+        if verb == Verb::Gain && found.is_none() && self.open.iter().any(waits) && self.wrong.is_none() {
+            self.wrong = Some(format!("{player:?} gained {cards:?}, the pick of the other player's {pick:?}"));
+        }
         let shown = verb == Verb::Reveal && cards == [id::WATCHTOWER];
         let by = found.map(|(i, _)| self.open[i].by).or(pick).or(shown.then_some(id::WATCHTOWER));
         let (taken, mut of_trash) = found.map_or((false, false), |(i, _)| (self.open[i].taken, self.open[i].of_trash));
@@ -493,7 +527,7 @@ impl Beside {
         if verb == Verb::Gain {
             self.gains.extend(cards.iter().map(|&c| (c, by)));
             if of_trash && !taken {
-                self.gained_by_trashed.extend_from_slice(cards);
+                self.gained_by_trashed.extend(cards.iter().map(|&c| (player, c)));
                 self.by_trashed[player.index()] += to_hand;
             }
         }

@@ -1614,6 +1614,11 @@ impl HexRecord {
         if s.fate.hexes != self.left && !(s.fate.hexes == 0 && self.left == 0) {
             return Some(format!("the Hex deck is {:b}, by the log {:b}", s.fate.hexes, self.left));
         }
+        // A Hex goes to the discard pile once it has been followed.
+        let asking = HEXES.iter().position(|&h| asks.is_some_and(|a| a.0 == Asker::Card(h)));
+        if let Some(i) = asking.filter(|i| s.fate.hexes_discard >> i & 1 != 0) {
+            return Some(format!("{} asks and lies in the discard pile", HEXES[i].name()));
+        }
         for p in [Player::P0, Player::P1] {
             let held = self.held[p.index()];
             let want = held.buying.into_iter().chain(held.misery).fold(0, |m, st| m | st.bit());
@@ -2431,6 +2436,7 @@ impl OwedRecord {
             id::SKULK => 1 + in_pile(id::GOLD).min(1),
             _ => 1,
         };
+        let castle_silver = Act::ToDiscard(in_pile(id::SILVER).min(1));
         let act = match (d.kind.asker, d.kind.step, c) {
             // An inherited card is called as the Estate.
             (Asker::Turn(Phase::Start), _, Choice::Card(id::ESTATE)) => match s.inherited(d.subject) {
@@ -2459,12 +2465,9 @@ impl OwedRecord {
             | (Asker::Card(id::ENLARGE), 3, Choice::Card(_)) => Act::Trash,
             (Asker::Card(id::SOUK | id::FARMLAND), 0, Choice::Card(_)) if mine => Act::Trash,
             (Asker::Card(id::BORDER_VILLAGE), 0, Choice::Card(card))
-            | (Asker::Card(id::FARMLAND), 1, Choice::Card(card))
-                if mine =>
+            | (Asker::Card(id::ENLARGE | id::CATACOMBS | id::SQUIRE | id::FARMLAND), 1, Choice::Card(card))
+                if own =>
             {
-                Act::ToDiscard(gained(card))
-            }
-            (Asker::Card(id::ENLARGE | id::CATACOMBS | id::SQUIRE), 1, Choice::Card(card)) if own => {
                 if GAINED_TO_HAND.contains(&card) {
                     Act::ToHand
                 } else {
@@ -2483,12 +2486,17 @@ impl OwedRecord {
             (Asker::Card(id::LOST_IN_THE_WOODS), _, Choice::Card(_)) => Act::Lost,
             // Amulet's, Ratcatcher's and Transmogrify's trash is counted with the choice before it.
             (Asker::Card(by), step, Choice::Card(id::RATS)) if TRASHING.contains(&(by, step)) => Act::Drew,
+            (Asker::Card(by), step, Choice::Card(id::CRUMBLING_CASTLE)) if own && TRASHING.contains(&(by, step)) => {
+                castle_silver
+            }
             _ => return,
         };
         self.acts.push((number, act));
         match (act, c) {
             (Act::Sent { .. }, _) if sent == Some(id::RATS) => self.acts.push((number, Act::Drew)),
             (Act::Trash, Choice::Card(id::RATS)) => self.acts.push((number, Act::Drew)),
+            // Counted at the trash: no draw comes before its player takes the Silver.
+            (Act::Trash, Choice::Card(id::CRUMBLING_CASTLE)) if own => self.acts.push((number, castle_silver)),
             (Act::Took(id::MARKET_SQUARE | id::TUNNEL), _) if own => {
                 self.acts.push((number, Act::ToDiscard(in_pile(id::GOLD).min(1))));
             }
@@ -3843,7 +3851,7 @@ impl WayRecord {
                 // It drew all there was to draw, or all it draws.
                 let mut due = due;
                 if let Some(n) = due.short {
-                    due.has[2] = n.min(has[2] + left);
+                    due.has[2] = due.has[2].max(n.min(has[2] + left));
                 }
                 if s.turn.phase == Phase::Cleanup {
                     (has[2], drawn_up[2]) = (due.has[2], due.has[2]);
@@ -3858,9 +3866,8 @@ impl WayRecord {
         if c.is_token_move(d.kind) {
             if let Some(due) = &mut self.due {
                 match c {
-                    Choice::PAY_DEBT => due.has[1] = due.has[1].saturating_sub(1),
-                    Choice::SPEND_COFFERS => due.has[1] += coins_due(s, 1),
-                    _ => due.has[0] += 1,
+                    Choice::SPEND_VILLAGER => due.has[0] += 1,
+                    _ => due.has[1] = after_token(s, c, due.has[1]),
                 }
             }
             return;
@@ -3962,7 +3969,8 @@ impl WayRecord {
         let Some(due) = &mut self.due else { return };
         let Added { actions, coins, hand, buys, .. } = beside.added[due.player.index()];
         let copied = |c: &&CardId| self.copy.is_some_and(|k| s.id(k) == **c);
-        let pile = -(beside.gained.iter().chain(&beside.gained_by_trashed).filter(copied).count() as i64);
+        let of_trash = beside.gained_by_trashed.iter().map(|(_, c)| c);
+        let pile = -(beside.gained.iter().chain(of_trash).filter(copied).count() as i64);
         let hand = hand + beside.by_trashed[due.player.index()];
         for (n, more) in due.has.iter_mut().zip([actions, coins, hand, pile, buys]) {
             *n = n.saturating_add_signed(more as i16);
@@ -4041,6 +4049,16 @@ pub(crate) fn plays_picked(by: CardId, step: u8) -> Option<u8> {
         (id::KINGS_CACHE | id::KINGS_COURT, 0) => Some(3),
         (id::TIARA, 2) => Some(2),
         _ => None,
+    }
+}
+
+/// `coins` after the token move `c` made in `s`: a Coffers gives one, less a -1 coin token, and a Debt
+/// takes one (Q-0021).
+pub(crate) fn after_token(s: &State, c: Choice, coins: u16) -> u16 {
+    match c {
+        Choice::SPEND_COFFERS => coins + coins_due(s, 1),
+        Choice::PAY_DEBT => coins.saturating_sub(1),
+        _ => coins,
     }
 }
 
@@ -6463,7 +6481,7 @@ impl Game {
             || Tallies::reads_moves(s)
             || events::reads_moves(s)
             || looks::reads_moves(s)
-            || s.slot_of(id::FORUM).is_some()
+            || [id::FORUM, id::POSSESSION].iter().any(|&c| s.slot_of(c).is_some())
             || dark;
         let journal = if moves { Journal::default() } else { Journal::of_plays() };
         let mut watched = Watched { inner: *chance, journal };
@@ -6715,7 +6733,7 @@ impl Game {
         });
         self.failure = self.failure.take().or(lasting.map(|e| (Failure::Invariant, e)));
         if let (None, Some(r)) = (&self.failure, &mut self.listeners) {
-            self.failure = r.differs(&before, s, &log, plain).map(|e| (Failure::Invariant, e));
+            self.failure = r.differs(&before, s, (&log, plain), &self.beside).map(|e| (Failure::Invariant, e));
         }
         if let (None, Some(r)) = (&self.failure, &mut self.moved) {
             let logs = [log.clone(), watched.journal.in_order_seen_by(Player::P1)];
@@ -7827,7 +7845,7 @@ mod tests {
             for &c in picks {
                 r.see(&s, asked(Asker::Card(id::HAGGLER), 1), card(c), s.named(card(c)));
             }
-            r.differs(&s, &s, log, log).unwrap_or_default()
+            r.differs(&s, &s, (log, log), &Beside::default()).unwrap_or_default()
         };
         let buys = [played(id::HAGGLER), played(id::COLLECTION), gain(P0, id::VILLAGE)];
         let both = [&buys[..], &[gain(P0, id::COPPER)]].concat();
@@ -7863,7 +7881,7 @@ mod tests {
             r.see(&s, buy, duchy, s.named(duchy));
             r.see(&s, window, hoard, s.named(hoard));
             let log = [&[played(id::HOARD), gain(P0, id::DUCHY)][..], more].concat();
-            r.differs(&s, &s, &log, &log).unwrap_or_default()
+            r.differs(&s, &s, (&log, &log), &Beside::default()).unwrap_or_default()
         };
         let gold = gain(P0, id::GOLD);
         assert_eq!(golds(std::slice::from_ref(&gold)), "");
@@ -7890,7 +7908,7 @@ mod tests {
             log.extend(vec![gain(P0, id::GOLD); golds]);
             let rest = beside.read(&s, &s, &log, log.len())?;
             let rest = rest.map_or_else(|| log.clone(), |(rest, _)| rest);
-            r.differs(&s, &s, &log, &rest).map_or(Ok(()), Err)
+            r.differs(&s, &s, (&log, &rest), &beside).map_or(Ok(()), Err)
         };
         assert_eq!(answered(&[P0], 1), Ok(()));
         for (squares, golds) in [(&[][..], 1), (&[P1], 1), (&[P0, P0], 1), (&[P0], 2)] {
@@ -11761,6 +11779,71 @@ mod tests {
         }
     }
 
+    /// The only card at two more than the Estate a Farmland trashes is a Reckless Smithy in play, which
+    /// the Clean-up puts back on its empty pile before the next turn starts at a Rope's question.
+    #[test]
+    fn a_farmland_is_judged_before_the_clean_up_fills_an_empty_pile() {
+        use kit::*;
+        let mut g = Game::traits(&["Rope", "Smithy", "Farmland"], &["Reckless"], &[("Reckless", "Smithy")]);
+        let bought = [id::SMITHY, id::GOLD, id::GOLD, id::ESTATE, id::CURSE];
+        g.arrange(P0, &[id::CURSE; 5], &bought, &[], &[]);
+        g.arrange(P1, &[id::ROPE, id::COPPER], &[id::COPPER; 12], &[], &[]);
+        for c in [id::ROPE, id::SMITHY] {
+            g.drain(c, g.count(Loc::Supply, c));
+        }
+        let script = [id::ROPE, id::SMITHY, id::GOLD, id::GOLD, id::FARMLAND, id::ESTATE, id::COPPER];
+        let s = scene_until(g, &script.map(card), 5);
+        assert_eq!(held(&s, Loc::Supply, id::SMITHY), 1);
+    }
+
+    /// A Cheap Raze that trashes itself looks at one card and takes it. With nothing to discard between,
+    /// the draws of the First Mate that played it, up to six cards, follow at once.
+    #[test]
+    fn a_first_mate_s_draws_are_not_cards_a_raze_took() {
+        use kit::*;
+        let mut g = Game::traits(&["First Mate", "Raze"], &["Cheap"], &[("Cheap", "Raze")]);
+        g.arrange(P0, &[id::FIRST_MATE, id::RAZE, id::ESTATE], &[id::COPPER; 12], &[], &[]);
+        let g = stepped(g, &[card(id::FIRST_MATE), card(id::RAZE), Choice::Mode(0)]);
+        assert_eq!(g.size(Loc::Hand(P0)), 6);
+    }
+
+    /// The window of a gained Nomads asks because of a Coffers. Once that is spent the two coins of the
+    /// Nomads come in the same step, and the next window, at the end of the play, asks at the same height.
+    #[test]
+    fn the_coins_after_a_coffers_in_the_window_of_a_nomads_are_the_nomads() {
+        use kit::*;
+        let mut g = Game::new(&["Workshop", "Nomads", "Royal Carriage", "Baker"]);
+        g.arrange(P0, &[id::WORKSHOP, id::COPPER], &[id::COPPER; 8], &[], &[]);
+        g.to_mat(P0, id::ROYAL_CARRIAGE);
+        g.set_tokens(P0, 1, 0, 0);
+        let g = stepped(g, &[card(id::WORKSHOP), card(id::NOMADS), Choice::SPEND_COFFERS]);
+        assert_eq!(g.coins(), 3);
+    }
+
+    /// Hideout trashes a Copper, Sewers answers with a Catacombs, and the Curse that gains is not the
+    /// Hideout's.
+    #[test]
+    fn a_curse_a_catacombs_gains_under_a_hideout_is_not_the_hideout_s() {
+        use kit::*;
+        let mut g = Game::traits(&["Hideout", "Catacombs"], &["Sewers"], &[]);
+        g.own(P0, id::SEWERS);
+        g.arrange(P0, &[id::HIDEOUT, id::CATACOMBS, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+        let s = scene(g, &[id::HIDEOUT, id::COPPER, id::SEWERS, id::CATACOMBS, id::CURSE].map(card));
+        assert_eq!(held(&s, Loc::Trash, id::CATACOMBS), 1);
+    }
+
+    /// Under six Highways nothing is cheaper than a Border Village. The turn ends in the step that buys
+    /// it, and at the costs after that a Copper would be.
+    #[test]
+    fn a_border_village_that_costs_nothing_brings_no_card() {
+        use kit::*;
+        let mut g = Game::new(&["Highway", "Border Village"]);
+        g.arrange(P0, &[id::HIGHWAY; 6], &[id::COPPER; 12], &[], &[]);
+        let script = [&[card(id::HIGHWAY); 6][..], &[card(id::BORDER_VILLAGE)]].concat();
+        let s = scene_until(g, &script, 2);
+        assert_eq!(held(&s, Loc::Supply, id::BORDER_VILLAGE), 9);
+    }
+
     /// The second Experiment comes a step after the one Amass gains, in a game whose log no other record
     /// reads.
     #[test]
@@ -12451,6 +12534,240 @@ mod tests {
             g.set_tokens(P1, 1, 0, 0);
             assert_eq!(choices_under_the_records(g, &script).0, None, "{marks} {script:?}");
         }
+    }
+
+    /// The same with the Coffers spent while a Watchtower asks about the Curse, before the two coins
+    /// come: a -1 coin token takes one coin of the three.
+    #[test]
+    fn a_coffers_spent_in_the_window_of_desperations_curse_is_counted() {
+        use kit::*;
+        let tower = card(id::WATCHTOWER);
+        for marks in [0, crate::state::Tokens::MINUS_COIN] {
+            let mut g = Game::traits(&["Watchtower", "Baker"], &["Desperation"], &[]);
+            g.arrange(P0, &[id::WATCHTOWER], &[id::COPPER; 6], &[], &[]);
+            g.set_tokens(P0, 1, 0, marks);
+            g.set_tokens(P1, 1, 0, 0);
+            let script = [card(id::DESPERATION), card(id::CURSE), Choice::SPEND_COFFERS, tower, Choice::Mode(0)];
+            assert_eq!(choices_under_the_records(g, &script).0, None, "{marks}");
+        }
+    }
+
+    /// Vault's coins with a Coffers spent in the window of its Tunnel, under the -1 coin token.
+    #[test]
+    fn a_coffers_spent_before_the_coins_of_a_vault_takes_the_coin_token() {
+        use kit::*;
+        let mut g = Game::new(&["Vault", "Tunnel", "Baker"]);
+        g.arrange(P0, &[id::VAULT, id::TUNNEL], &[id::COPPER; 8], &[], &[]);
+        g.set_tokens(P0, 1, 0, crate::state::Tokens::MINUS_COIN);
+        scene(g, &[card(id::VAULT), card(id::TUNNEL), Choice::SPEND_COFFERS]);
+    }
+
+    /// The last discard of a Storeroom asks for its Tunnel; in the step after the answer a Reckless Shop
+    /// that played the Storeroom follows its instructions again, and gives its coin before it asks.
+    #[test]
+    fn a_shop_s_second_coin_is_not_one_of_the_storeroom_s_it_played() {
+        use kit::*;
+        let piles = ["Shop", "Storeroom", "Tunnel", "Village"];
+        let mut g = Game::traits(&piles, &["Reckless"], &[("Reckless", "Shop")]);
+        let hand = [id::SHOP, id::STOREROOM, id::ESTATE, id::TUNNEL, id::VILLAGE];
+        g.arrange(P0, &hand, &[id::COPPER; 12], &[], &[]);
+        let script = [card(id::SHOP), card(id::STOREROOM), Choice::Stop, card(id::TUNNEL), Choice::Stop, Choice::Stop];
+        let g = stepped(g, &script);
+        assert_eq!((g.asks().map(|a| a.1), g.coins()), (Some(Asker::Card(id::SHOP)), 3));
+    }
+
+    /// A Border Village called for at the start of a turn brings a Den of Sin or a Ghost Town, which go
+    /// to the hand, or a Village, which goes to the discard pile.
+    #[test]
+    fn a_card_a_border_village_brings_as_a_turn_starts_goes_where_its_text_puts_it() {
+        use kit::*;
+        for gained in [id::DEN_OF_SIN, id::GHOST_TOWN, id::VILLAGE] {
+            let mut g = Game::new(&["Transmogrify", "Border Village", "Den of Sin", "Ghost Town", "Village", "Market"]);
+            g.arrange(P1, &[id::MARKET, id::COPPER], &[id::COPPER; 6], &[], &[]);
+            g.to_mat(P1, id::TRANSMOGRIFY);
+            let script = [id::TRANSMOGRIFY, id::MARKET, id::BORDER_VILLAGE, gained].map(card);
+            let left = held(&g.s, Loc::Supply, gained);
+            assert_eq!(left - held(&scene_until(g, &script, 3), Loc::Supply, gained), 1, "{gained:?}");
+        }
+    }
+
+    /// A Crumbling Castle that a Rope or an Amulet trashes as a turn starts brings a Silver to the
+    /// discard pile, which the next Rope draws from an empty deck, whether or not a Tomb answers the
+    /// trash too.
+    #[test]
+    fn a_castle_trashed_as_a_turn_starts_leaves_a_silver_to_draw() {
+        use kit::*;
+        let castle = card(id::CRUMBLING_CASTLE);
+        let rope = vec![card(id::ROPE), card(id::ROPE), castle];
+        let [coin, trash] = [0, 1].map(Choice::Mode);
+        let amulet = vec![card(id::AMULET), coin, card(id::ROPE), card(id::AMULET), trash, castle];
+        for (first, script) in [(id::ROPE, rope), (id::AMULET, amulet)] {
+            for more in [&[][..], &["Tomb"]] {
+                let k = Kingdom::from_names(&["Rope", "Amulet", "Humble Castle"], more).expect("a kingdom");
+                let mut g = Game::of(k, Rules { auto_single: false }, 17);
+                g.drain(id::HUMBLE_CASTLE, 1);
+                g.arrange(P0, &[first, id::ROPE, id::CRUMBLING_CASTLE], &[], &[], &[]);
+                let silvers = g.count(Loc::Supply, id::SILVER);
+                let s = scene_until(g, &script, 4);
+                assert_eq!(silvers - held(&s, Loc::Supply, id::SILVER), 1, "{first:?} {more:?}");
+            }
+        }
+    }
+
+    /// Rope draws and trashes a Curse as the turn starts, and Sewers the last card of the hand, which
+    /// the run loop picks; with nothing to play or buy the turn ends in the same step.
+    #[test]
+    fn a_turn_that_ends_as_its_start_window_closes_counts_the_last_trash() {
+        use kit::*;
+        let k = Kingdom::from_names(&["Rope"], &["Sewers"]).expect("cards the loop runs");
+        let mut g = Game::of(k, Rules { auto_single: true }, 17);
+        g.own(P0, id::SEWERS);
+        g.arrange(P0, &[id::ROPE], &[id::CURSE, id::ESTATE], &[], &[]);
+        g.arrange(P1, &[id::COPPER], &[id::COPPER; 8], &[], &[]);
+        let left = [id::COPPER, id::CURSE].map(|c| g.count(Loc::Supply, c));
+        [id::COPPER, id::CURSE].into_iter().zip(left).for_each(|(c, n)| g.drain(c, n));
+        let trash = held(&g.s, Loc::Trash, id::ESTATE);
+        let script = [id::ROPE, id::CURSE, id::SEWERS].map(card);
+        let s = scene_until(g, &script, 4);
+        assert_eq!((held(&s, Loc::Trash, id::ESTATE) - trash, s.turn.number), (1, 4));
+    }
+
+    /// A possessed player's trashed Curse comes back to the discard pile as the turn ends, and the
+    /// Caravan of that turn draws in the same step, after a shuffle that takes the Curse along.
+    #[test]
+    fn a_possessed_player_s_card_may_be_shuffled_in_the_step_that_returns_it() {
+        use kit::*;
+        let mut g = Game::new(&["Possession", "Caravan", "Chapel"]);
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 8], &[], &[]);
+        g.arrange(P1, &[id::CHAPEL, id::CARAVAN, id::CURSE], &[id::COPPER, id::ESTATE], &[], &[]);
+        g.set_actions(1);
+        let script = [id::POSSESSION, id::CARAVAN, id::CHAPEL, id::CURSE].map(card);
+        let s = scene_until(g, &script, 3);
+        assert_eq!(s.turn.number, 3);
+    }
+
+    /// A Farmland trashes a card that gains another when trashed, for its owner and as many as its text
+    /// says; then Farmland gains one card, at two more. The records judge each of them.
+    #[test]
+    fn what_a_card_trashed_by_a_farmland_gains_is_judged() {
+        use kit::*;
+        let piles = ["Farmland", "Squire", "Catacombs", "Hunting Grounds", "Militia", "Witch", "Forge"];
+        for (trashed, answer) in [
+            (id::SQUIRE, card(id::MILITIA)),
+            (id::CATACOMBS, card(id::SILVER)),
+            (id::HUNTING_GROUNDS, Choice::Mode(0)),
+            (id::HUNTING_GROUNDS, Choice::Mode(1)),
+        ] {
+            let mut g = Game::new(&piles);
+            g.arrange(P0, &[id::GOLD, id::GOLD, trashed, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+            let gold = card(id::GOLD);
+            scene(g, &[Choice::Stop, gold, gold, card(id::FARMLAND), card(trashed), answer]);
+        }
+    }
+
+    /// A Haunted Castle a possessor gains brings no Gold: the turn is the other player's.
+    #[test]
+    fn a_haunted_castle_of_a_possessor_brings_no_gold() {
+        use kit::*;
+        let mut g = Game::new(&["Possession", "Humble Castle"]);
+        [id::HUMBLE_CASTLE, id::CRUMBLING_CASTLE, id::SMALL_CASTLE].into_iter().for_each(|c| g.drain(c, 1));
+        g.arrange(P0, &[id::POSSESSION], &[id::COPPER; 8], &[], &[]);
+        g.arrange(P1, &[id::GOLD, id::GOLD], &[id::COPPER; 8], &[], &[]);
+        scene_until(g, &[id::POSSESSION, id::GOLD, id::GOLD, id::HAUNTED_CASTLE].map(card), 3);
+    }
+
+    /// Scrap trashes a Crumbling Castle, which brings one Silver, and picks others of its benefits.
+    #[test]
+    fn a_castle_scrap_trashes_brings_one_silver() {
+        use kit::*;
+        for more in [&[][..], &["Tomb"]] {
+            let mut g = Game::traits(&["Scrap", "Humble Castle"], more, &[]);
+            g.drain(id::HUMBLE_CASTLE, 1);
+            g.arrange(P0, &[id::SCRAP, id::CRUMBLING_CASTLE, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+            let picks = [0, 1, 2, 3].map(Choice::Mode);
+            scene(g, &[&[card(id::SCRAP), card(id::CRUMBLING_CASTLE)][..], &picks].concat());
+        }
+    }
+
+    /// The War of a Cursed Village a Remake gains turns up no card to trash, or one; the Duchy the
+    /// Remake trashes next, unasked, is its own in both.
+    #[test]
+    fn a_card_trashed_after_a_war_that_found_none_is_not_the_war_s() {
+        use kit::*;
+        for (deck, trashed) in [(id::COPPER, 2), (id::SILVER, 3)] {
+            let mut g = Game::with(&["Remake", "Militia", "Cursed Village"], Rules { auto_single: true }, 17);
+            g.set_hexes(&[id::WAR]);
+            g.arrange(P0, &[id::REMAKE, id::MILITIA, id::DUCHY], &[deck; 4], &[], &[]);
+            let had = g.size(Loc::Trash);
+            let s = scene(g, &[id::REMAKE, id::MILITIA, id::CURSED_VILLAGE].map(card));
+            assert_eq!(s.size(Loc::Trash) - had, trashed, "{deck:?}");
+        }
+    }
+
+    /// The Locusts of a Cursed Village ask for a card while they are followed: the Hex is in neither pile.
+    #[test]
+    fn a_hex_that_asks_is_not_put_back_yet() {
+        use kit::*;
+        let mut g = Game::new(&["Cursed Village"]);
+        g.set_hexes(&[id::LOCUSTS]);
+        g.arrange(P0, &[id::GOLD, id::GOLD], &[id::GOLD; 8], &[], &[]);
+        scene(g, &[id::GOLD, id::GOLD, id::CURSED_VILLAGE, id::COPPER].map(card));
+    }
+
+    /// Way of the Mole found fewer cards than it draws. What its discard brought can come on top; a hand
+    /// smaller than what there was is wrong, also with nothing left to draw.
+    #[test]
+    fn a_hand_smaller_than_the_cards_there_were_is_no_way_of_the_mole() {
+        use kit::*;
+        let says = |n: u16, held: usize| {
+            let mut g = Game::new(&[]);
+            g.arrange(P0, &vec![id::COPPER; held], &[], &[], &[]);
+            let d = g.s.decision().expect("a decision");
+            let mut has = super::WayRecord::now(&g.s, P0, None);
+            has[2] = n;
+            let (way, turn) = (id::WAY_OF_THE_MOLE, g.s.turn.number);
+            let due = super::WayDue { way, player: P0, turn, has, mate: false, short: Some(3), outer: [0; 2] };
+            let mut r = super::WayRecord { due: Some(due), ..Default::default() };
+            r.see(&g.s, d, Choice::Stop);
+            r.wrong.is_some()
+        };
+        assert_eq!(
+            [(1, 1), (1, 2), (1, 3), (2, 1), (2, 0)].map(|(n, held)| says(n, held)),
+            [false, false, false, true, true]
+        );
+    }
+
+    /// A gained Inn that a Watchtower puts on the deck is shuffled into it: the deck has one card more.
+    #[test]
+    fn an_inn_that_never_reached_the_deck_is_not_taken_for_a_shuffled_one() {
+        use kit::*;
+        let mut g = Game::new(&["Watchtower", "Inn", "Craftsman"]);
+        // The Copper keeps the turn open.
+        g.arrange(P0, &[id::CRAFTSMAN, id::WATCHTOWER, id::COPPER], &[], &[id::COPPER; 6], &[]);
+        g.action_phase();
+        [id::CRAFTSMAN, id::INN, id::WATCHTOWER].into_iter().for_each(|c| g.step(card(c)));
+        let (asks, d) = (g.s, g.s.decision().expect("Watchtower asks where"));
+        g.step(Choice::Mode(1));
+        let put = Entry::Moved { player: P0, verb: Verb::TakeMoved, count: 1, cards: vec![id::INN], top: None };
+        let says = |after: &State| {
+            let mut r = MovedRecord::of(&asks).expect("a game with the cards");
+            r.gained[0].push((id::INN, true));
+            r.see(&asks, d, Choice::Mode(1));
+            r.differs(&asks, after, d, &[vec![put.clone()], Vec::new()])
+        };
+        assert_eq!(says(&g.s), None);
+        assert!(says(&asks).expect("the Inn stayed").contains("not put on the deck"));
+    }
+
+    /// Under two Highways a Farmland gained by an Inventor trashes a Duchy: no card costs exactly 5. The
+    /// Inventor's own cut, after that, brings the Province there.
+    #[test]
+    fn a_farmland_is_judged_before_the_cut_of_the_inventor_that_gained_it() {
+        use kit::*;
+        let mut g = Game::new(&["Highway", "Inventor", "Farmland"]);
+        g.arrange(P0, &[id::HIGHWAY, id::HIGHWAY, id::INVENTOR, id::DUCHY], &[id::COPPER; 8], &[], &[]);
+        let s = scene(g, &[id::HIGHWAY, id::HIGHWAY, id::INVENTOR, id::FARMLAND, id::DUCHY].map(card));
+        assert_eq!(held(&s, Loc::Supply, id::PROVINCE), 8);
     }
 
     /// Cards of two units in one step, each game played by hand first: the records find nothing, and

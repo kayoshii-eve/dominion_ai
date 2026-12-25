@@ -1102,16 +1102,16 @@ fn left_the_hand(e: Option<Shown>, before: &State, after: &State) -> Option<Show
     each_shown.then_some(Shown { verb: LEFT_HAND, player: e.player, cards, moved: 0, at: None })
 }
 
-/// The last card of an open group, put back onto the deck when each card before it was shown
-/// leaving: the group lies face up, so everybody knows which card is on top now. Of several put
-/// back, the order is the owner's to know, and `unshown` tells of the first. Read from the cards
-/// that lay there, not from what the step says it shows.
-fn last_put_back(st: Step, before: &State, after: &State, unshown: &[bool; 2]) -> Option<Shown> {
+/// A card of an open group put back onto the deck when the group holds one kind and each card
+/// before it was shown leaving: the group lies face up, so everybody knows which card is on top now.
+/// Of several kinds put back, the order is the owner's to know, and `unshown` tells of the first.
+/// Read from the cards that lay there, not from what the step says it shows.
+fn put_back_openly(st: Step, before: &State, after: &State, unshown: &[bool; 2]) -> Option<Shown> {
     let Step::AsideToDeck { player, .. } = st else { return None };
     let (group, at) = (Loc::Aside(player), before.zones.size(Loc::Deck(player)));
-    let last = before.zones.size(group) == 1 && !unshown[player.index()];
+    let open = all(before, group).iter().count() == 1 && !unshown[player.index()];
     let cards = arrived(after, before, group);
-    (last && cards.total() == 1).then_some(Shown { verb: PUT_BACK, player, cards, moved: 0, at: Some(at) })
+    (open && cards.total() == 1).then_some(Shown { verb: PUT_BACK, player, cards, moved: 0, at: Some(at) })
 }
 
 /// The groups of waiting cards that a step took cards from.
@@ -1507,7 +1507,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
                     let e = shown_by(st, &before, s).filter(|_| may_show(st, by, &before));
-                    let e = e.or_else(|| last_put_back(st, &before, s, &unshown));
+                    let e = e.or_else(|| put_back_openly(st, &before, s, &unshown));
                     face_up = e.filter(|e| e.verb == "discard face up");
                     open =
                         e.filter(|e| matches!(e.verb, REVEALED | "discard face up" | "trash" | "reveal into the hand"));
@@ -1705,15 +1705,16 @@ const TAKEN_OPENLY: &str = "taken from the deck face up";
 /// lowest position it touched.
 const PUT_ON_DECK: &str = "put onto the deck";
 
-/// The last card of the open group, put back onto the deck alone (`last_put_back`), with its
-/// position.
+/// A card of the open group put back onto the deck when no order is to hide (`put_back_openly`),
+/// with its position.
 const PUT_BACK: &str = "put back from the open group";
 
 /// The marker `step_seen` puts where a player's open group ends, each of its cards shown again by
 /// the act that took it out.
 const GROUP_SHOWN_OUT: &str = "the open group shown out";
 
-/// Where it ends otherwise: Famine shuffles cards of it back, or several go back onto the deck.
+/// Where it ends otherwise: Famine shuffles cards of it back, or several kinds go back onto the
+/// deck.
 const GROUP_GONE: &str = "the open group gone";
 
 /// The marker `step_seen` puts where a card left a discard pile, but for a shuffle.
@@ -5058,20 +5059,20 @@ mod tests {
         assert!(read_apart(&s, &s, P0, &a, &b).is_err(), "a mark that lost a passing top");
     }
 
-    /// Two worlds in which P0, the viewer, plays Rabble, by Throne Room when `twice`, and P1's deck
-    /// starts with `tops`; the states and what the step showed P0.
-    fn rabble_pair(tops: [&[CardId]; 2], twice: bool) -> ([State; 2], [Read; 2]) {
+    /// Two worlds in which P0, the viewer, plays Rabble, by the card `by` when there is one, and P1's
+    /// deck starts with `tops`; the states and what the step showed P0.
+    fn rabble_pair(tops: [&[CardId]; 2], by: Option<CardId>) -> ([State; 2], [Read; 2]) {
         use crate::selfcheck::kit::{card, Game, P0, P1};
         let worlds = tops.map(|top| {
-            let mut g = Game::new(&["Throne Room", "Rabble"]);
+            let mut g = Game::new(&["Throne Room", "King's Court", "Rabble"]);
             g.arrange(P1, &[], top, &[], &[]);
-            g.arrange(P0, &[id::THRONE_ROOM, id::RABBLE], &[id::COPPER; 6], &[], &[]);
+            g.arrange(P0, &[id::THRONE_ROOM, id::KINGS_COURT, id::RABBLE], &[id::COPPER; 9], &[], &[]);
             g.action_phase();
             g.s
         });
         assert_eq!(worlds[0].observe(P0), worlds[1].observe(P0), "the viewer cannot tell the worlds apart before");
-        let plays = [card(id::THRONE_ROOM), card(id::RABBLE)];
-        stepped(worlds, P0, &plays[usize::from(!twice)..], 1)
+        let plays: Vec<Choice> = by.into_iter().chain([id::RABBLE]).map(card).collect();
+        stepped(worlds, P0, &plays, 1)
     }
 
     /// Pair 10840 of `throne_worlds` (`obscheck 3000 5 12000 20261223 1000 0`), reduced. Rabble's
@@ -5083,7 +5084,7 @@ mod tests {
     fn a_card_put_back_alone_and_turned_up_again_is_forgotten() {
         use crate::selfcheck::kit::P0;
         let (c, e, s, u) = (id::COPPER, id::ESTATE, id::SILVER, id::CURSE);
-        let ([a, b], [ra, rb]) = rabble_pair([&[s, c, u, c, e], &[s, c, e, c, u]], true);
+        let ([a, b], [ra, rb]) = rabble_pair([&[s, c, u, c, e], &[s, c, e, c, u]], Some(id::THRONE_ROOM));
         assert_eq!(a, b, "the worlds end in one state");
         assert_ne!(ra, rb);
         assert_eq!(read_apart(&a, &b, P0, &ra, &rb), Ok(Apart::Forgotten { famine: false }));
@@ -5094,13 +5095,41 @@ mod tests {
         discard.cards = discard.cards.with(silver, 0).with(gold, 1);
         assert!(read_apart(&a, &b, P0, &ra, &other).is_err(), "another card discarded");
 
-        let (_, [two, _]) = rabble_pair([&[s, u, u, c, e]; 2], true);
-        assert!(two.shown.iter().all(|e| e.verb != PUT_BACK), "two went back");
+        let (_, [two, _]) = rabble_pair([&[s, u, u, c, e]; 2], Some(id::THRONE_ROOM));
+        assert_eq!(two.shown.iter().filter(|e| e.verb == PUT_BACK).count(), 4, "two of a kind, twice");
         let mut more = rb.clone();
         let end = more.shown.iter().position(|e| e.verb == PUT_BACK).expect("a card put back");
         more.shown.remove(end);
         more.shown[end].verb = GROUP_GONE;
         assert!(read_apart(&a, &b, P0, &ra, &more).is_err(), "a group that several cards left for the deck");
+    }
+
+    /// Pair 10650 of `throne_worlds` (`obscheck 3000 5 60000 171904 1000 0`, a Reckless Rabble),
+    /// reduced. Cards of one kind go back in the open like one alone: the plays turn up the same five
+    /// cards split otherwise, and the viewer knows the same after them. Another card discarded and a
+    /// mark lost on a card put back still fail the pair.
+    #[test]
+    fn cards_of_one_kind_put_back_in_the_open_read_the_same() {
+        use crate::selfcheck::kit::{P0, P1};
+        let (c, e, g) = (id::COPPER, id::ESTATE, id::GOLD);
+        let ([a, b], reads) = rabble_pair([&[e, e, c, c, e], &[e, c, c, e, e]], Some(id::KINGS_COURT));
+        assert_eq!(a, b, "the worlds end in one state");
+        let turned_up = |r: &Read| r.shown.iter().filter(|e| e.verb == REVEALED).map(|e| e.cards).collect::<Vec<_>>();
+        assert_ne!(turned_up(&reads[0]), turned_up(&reads[1]));
+        assert_eq!(verdict(&a, &b, P0, &reads), Ok(None));
+
+        let [copper, gold] = [c, g].map(|k| b.slot_of(k).expect("a card of the game"));
+        let mut other = reads.clone();
+        let discard = other[1].shown.iter_mut().find(|e| e.verb == "discard face up").expect("a discard");
+        discard.cards = discard.cards.with(copper, 1).with(gold, 1);
+        assert!(verdict(&a, &b, P0, &other).is_err(), "another card discarded");
+
+        let mut lost = b;
+        let deck = &mut lost.zones.own[P1.index()].deck;
+        let cell = &mut deck.cells[deck.len as usize - 2];
+        let (k, _) = cell.card().expect("the second card put back");
+        *cell = Cell::known(k, Seen::only(P1));
+        assert!(verdict(&a, &lost, P0, &reads).is_err(), "a card put back in the open lost its mark");
     }
 
     /// A card put back in the open that stays on the deck is known there: the observations tell
@@ -5109,7 +5138,7 @@ mod tests {
     fn a_card_put_back_alone_that_stays_on_the_deck_is_compared() {
         use crate::selfcheck::kit::{P0, P1};
         let (c, e, s, u) = (id::COPPER, id::ESTATE, id::SILVER, id::CURSE);
-        let (worlds, reads) = rabble_pair([&[s, c, u, c, e], &[s, c, e, c, u]], false);
+        let (worlds, reads) = rabble_pair([&[s, c, u, c, e], &[s, c, e, c, u]], None);
         assert_eq!(verdict(&worlds[0], &worlds[1], P0, &reads), Ok(Some(Apart::Observed)));
         let [a, b] = worlds.map(|mut w| {
             let deck = &mut w.zones.own[P1.index()].deck;
@@ -5128,7 +5157,7 @@ mod tests {
     fn the_order_of_two_cards_put_back_is_not_read() {
         use crate::selfcheck::kit::{card, P0, P1};
         let (e, s, u) = (id::ESTATE, id::SILVER, id::CURSE);
-        let (worlds, _) = rabble_pair([&[s, u, e]; 2], false);
+        let (worlds, _) = rabble_pair([&[s, u, e]; 2], None);
         let (chance, _) = WorldChance::pair(P0, &mut Rng::new(1));
         let [(a, ra), (b, rb)] = [(worlds[0], e), (worlds[1], u)].map(|(w, top)| {
             let (x, _, shown, _) = world_step(&w, &chance, card(top)).expect("P1 picks the top");

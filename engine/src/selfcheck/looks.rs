@@ -219,7 +219,9 @@ impl LooksRecord {
             }
             let discarded =
                 after.next().filter(|a| matches!(a.0, Verb::Discard | Verb::DiscardTogether)).map_or(0, |a| a.1);
-            if (taken, discarded) != (1, n - 1) {
+            // With no other card to discard, a First Mate's draws up to six follow the take at once.
+            let mate = n == 1 && taken > 1 && super::mate_left(before, s) && s.size(Loc::Hand(player)) <= 6;
+            if (taken, discarded) != (1, n - 1) && !(mate && discarded == 0) {
                 wrong = Some(format!("Raze took {taken} and discarded {discarded} of the {n} cards it looked at"));
             }
         }
