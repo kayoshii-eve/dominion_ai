@@ -130,10 +130,11 @@ fn setup_error(e: SetupError) -> PyErr {
 /// The `traits` or the `added` argument (`what`), a dict from each card's name to its pile's, as pairs
 /// in the dict's own order, so that the same call builds the same kingdom in every process.
 fn pile_pairs(what: &str, pairs: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, String)>> {
+    let whose = if what == "traits" { "Trait's" } else { "card's" };
     let pair = |(t, pile): (Bound<'_, PyAny>, Bound<'_, PyAny>)| match (t.extract(), pile.extract()) {
         (Ok(t), Ok(pile)) => Ok((t, pile)),
         _ => Err(PyTypeError::new_err(format!(
-            "{what} maps each card's name to its pile's name, two strings, not {t}: {pile}"
+            "{what} maps each {whose} name to its pile's name, two strings, not {t}: {pile}"
         ))),
     };
     pairs.into_iter().flat_map(|d| d.iter()).map(pair).collect()
