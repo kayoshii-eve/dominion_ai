@@ -1323,7 +1323,7 @@ const START: usize = 3;
 /// marks for them below whatever it fires, one frame more than `START`.
 const MARKS_THE_START: [CardId; 1] = [id::ENDLESS_CHALICE];
 
-/// Whether the card registers a listener that acts each time (`Plan::each_time`).
+/// Whether the card registers a listener that acts each time (`Plan::each_time`, `Plan::each_turn`).
 fn acts_each_time(c: CardId) -> bool {
     Impl::of(c).is_some_and(|i| i.each_frames() > 0)
 }
@@ -4922,9 +4922,8 @@ mod tests {
     }
 
     /// The fifteen kinds of Loot beside every card setup accepts, in 20,000 kingdoms of pool 0 with a
-    /// Jewelled Egg in place of a pile: `MAX_KINDS` holds them. The bounds of the effects that wait
-    /// grow by the Loots that register one, so setup refuses some; the count is printed. A kingdom
-    /// picked for its kinds is refused, not run.
+    /// Jewelled Egg in place of a pile: `MAX_KINDS` holds them, and setup refuses none for a
+    /// capacity. A kingdom picked for its kinds is refused, not run.
     #[test]
     fn loot_bounds_and_the_kingdoms_setup_refuses() {
         let mut rng = Rng::new(82);
@@ -4946,7 +4945,7 @@ mod tests {
             }
         }
         println!("20,000 kingdoms with the Loots: most kinds {kinds} of {MAX_KINDS}; refused {refused:?}; worst stack, pending, waiting, pinned {worst:?}");
-        assert!(kinds <= MAX_KINDS);
+        assert!(kinds <= MAX_KINDS && refused.is_empty());
 
         let piles = [
             "Jewelled Egg",
@@ -4967,7 +4966,8 @@ mod tests {
         assert_eq!(k.start(Rules::default(), &mut Rng::new(1)), Err(SetupError::TooManyKinds { need, max: MAX_KINDS }));
     }
 
-    /// Random games whose decks are full of Loots, beside any card setup accepts: the stack, the
+    /// Random games whose decks start with Loots and Jewelled Eggs, beside any card setup accepts and with
+    /// Looting where it fits: the stack, the
     /// effects that wait and the pinned records stay within the bounds, and the zones hold together.
     /// What the cards do is the business of their own tests and of the self-check.
     #[test]
@@ -4983,6 +4983,7 @@ mod tests {
             };
             let Some(i) = (0..k.piles.len()).find(|&i| !on(&k, k.piles.as_slice()[i])) else { continue };
             k.set_pile(i, id::JEWELLED_EGG);
+            let k = k.clone().with_landscape("Looting").unwrap_or(k);
             if k.liaison().is_none() && k.allies().next().is_some()
                 || k.start(Rules::default(), &mut Rng::new(1)).is_err()
             {
@@ -4996,7 +4997,7 @@ mod tests {
                     let j = i + rng.below((loots.len() - i) as u32) as usize;
                     loots.swap(i, j);
                 }
-                g.arrange(p, &loots[..5], &loots[5..10], &[&loots[10..], &[id::COPPER, id::ESTATE]].concat(), &[]);
+                g.arrange(p, &loots[..4], &loots[4..6], &[&loots[6..9], &[id::COPPER, id::ESTATE]].concat(), &[]);
             }
             let left = |g: &Game| g.s.zones.left_in_pile(slot(&g.s, id::AMPHORA)) as u32;
             let before = left(&g);
