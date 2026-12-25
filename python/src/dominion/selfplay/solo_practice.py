@@ -111,6 +111,8 @@ class Settings:
     value: float = 0.5
     rate: float = 3e-4
     warmup: int = 300
+    slower: tuple[float, float] = (20e6, 1 / 3)
+    """From so many decisions learnt on, the rate times this: at the full rate a run of 26M fell apart."""
     decay: float = 0.01
     norm: float = 1.0
     drift: float = 0.03
@@ -231,7 +233,7 @@ class Collector:
 
 class Learner:
     def __init__(self, net: Net, settings: Settings):
-        self.net, self.s, self.steps = net, settings, 0
+        self.net, self.s, self.steps, self.seen = net, settings, 0, 0.0
         self.device = next(net.parameters()).device
         self.optimizer = torch.optim.AdamW(net.parameters(), settings.rate, weight_decay=settings.decay)
         self.mean = {k: v.detach().clone() for k, v in net.state_dict().items()}
@@ -267,7 +269,7 @@ class Learner:
                 norm = nn.utils.clip_grad_norm_(self.net.parameters(), s.norm)
                 self.steps += 1
                 for group in self.optimizer.param_groups:
-                    group["lr"] = s.rate * min(1.0, self.steps / s.warmup)
+                    group["lr"] = s.rate * min(1.0, self.steps / s.warmup) * (s.slower[1] if self.seen >= s.slower[0] else 1)
                 self.optimizer.step()
                 with torch.no_grad():
                     keep = min(s.average, self.steps / (self.steps + 10))

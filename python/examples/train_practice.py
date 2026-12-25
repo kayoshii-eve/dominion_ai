@@ -86,13 +86,14 @@ def main() -> None:
         said, use = evaluation(averaged, wait), exam(averaged, wait=wait)
         append(out / "evals.jsonl", {**state, "hours": round((time.time() - state["begun"]) / 3600, 3), "exam": use, **said})
         state["at"] = state["decisions"]
+        save(out / f"at-{round(state['decisions'] / 1e6)}M.pt", {"net": learner.mean})
         save(out / "last.pt", {"net": learner.mean, "net_now": net.state_dict(), "optimizer": learner.optimizer.state_dict(),
                                "steps": learner.steps, "state": json.dumps(state)})  # fmt: skip
 
     why = ""
     while not why:
         t0 = time.time()
-        collector.seen = state["decisions"]
+        collector.seen = learner.seen = state["decisions"]
         data, ended = collector.collect(wait)
         t1 = time.time()
         said = learner.learn(data)
