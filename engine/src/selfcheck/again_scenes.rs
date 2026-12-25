@@ -925,14 +925,14 @@ mod what_a_card_that_left_had_repeated {
         }
     }
 
-    /// A Crypt takes a King's Cache or a Crown out of play at Night: the second and third plays of an
+    /// A Crypt takes a King's Cache, a Crown or a Tiara out of play at Night: the second and third plays of an
     /// Astrolabe go with it.
     #[test]
     fn a_crypt_takes_the_repeats_of_the_treasure_it_takes() {
-        for by in [id::KINGS_CACHE, id::CROWN] {
+        for by in [id::KINGS_CACHE, id::CROWN, id::TIARA] {
             for taken in [true, false] {
                 let mut g = ready(
-                    &["Crypt", "Astrolabe", "King's Cache", "Crown"],
+                    &["Crypt", "Astrolabe", "King's Cache", "Crown", "Tiara"],
                     &[],
                     &[id::CRYPT, by, id::ASTROLABE],
                     &[id::COPPER; 30],
@@ -948,19 +948,81 @@ mod what_a_card_that_left_had_repeated {
                         g.next_turn();
                     }
                 }
-                while g.turn().0 == P0 && g.asks().is_some_and(|a| a.1 == Asker::Card(id::CRYPT)) {
+                while g.s.turn.phase == Phase::Start {
                     g.step(g.legal()[0]);
                 }
                 g.until(P0, Phase::Treasure);
                 let times = if taken {
                     1
-                } else if by == id::CROWN {
+                } else if by != id::KINGS_CACHE {
                     2
                 } else {
                     3
                 };
                 assert_eq!((g.coins(), g.buys()), (times, 1 + times as u8), "{} {taken}", by.name());
             }
+        }
+    }
+
+    /// Cards of P0 in play go to the trash in one move, as an effect of a gain may have it.
+    fn trash_from_play(g: &mut Game, cards: &[CardId]) {
+        for &c in cards {
+            let k = g.slot(c);
+            g.s.zones.select(Loc::InPlay(P0), k);
+        }
+        g.run_steps(&[crate::turn::Step::TrashSelected { from: Loc::InPlay(P0) }]);
+        assert!(cards.iter().all(|&c| g.count(Loc::InPlay(P0), c) == 0), "{cards:?}");
+    }
+
+    /// A King's Cache trashed out of play together with other Treasures, in its player's turn or in the
+    /// other player's: one play of its Astrolabe is left. Trashed without it, the others take nothing.
+    #[test]
+    fn a_king_s_cache_trashed_among_others_leaves_one_play_of_its_treasure() {
+        for theirs in [false, true] {
+            for (gone, times) in [(&[id::KINGS_CACHE, id::GOLD, id::COPPER][..], 1), (&[id::GOLD, id::COPPER], 3)] {
+                if theirs && times == 3 {
+                    continue; // The Gold and the Copper have left play in Clean-up.
+                }
+                let hand = [id::KINGS_CACHE, id::ASTROLABE, id::GOLD, id::COPPER];
+                let mut g = ready(&["King's Cache", "Astrolabe"], &[], &hand, &[id::COPPER; 30]);
+                g.until(P0, Phase::Treasure);
+                g.play(id::KINGS_CACHE);
+                g.step(card(id::ASTROLABE));
+                g.play(id::GOLD);
+                g.play(id::COPPER);
+                g.until(P0, Phase::Buy);
+                if theirs {
+                    g.next_turn();
+                    g.until(P1, Phase::Buy);
+                    trash_from_play(&mut g, &gone[..1]);
+                } else {
+                    trash_from_play(&mut g, gone);
+                    g.next_turn();
+                }
+                g.next_turn();
+                assert_eq!((g.turn().0, g.coins(), g.buys()), (P0, times, 1 + times as u8), "{theirs} {gone:?}");
+                assert_eq!(g.count(Loc::InPlay(P0), id::ASTROLABE), 1);
+            }
+        }
+    }
+
+    /// In the other player's turn a Crown goes that had repeated a Haven: its second card stays aside.
+    #[test]
+    fn a_crown_trashed_in_the_other_player_s_turn_leaves_the_haven_its_first_card() {
+        for (first, second) in [(id::GOLD, id::DUCHY), (id::DUCHY, id::GOLD)] {
+            let hand = [id::CROWN, id::HAVEN, id::GOLD, id::DUCHY];
+            let mut g = ready(&["Crown", "Haven"], &[], &hand, &[id::COPPER; 30]);
+            g.play(id::CROWN);
+            for c in [id::HAVEN, first, second] {
+                g.step(card(c));
+            }
+            g.next_turn();
+            g.until(P1, Phase::Buy);
+            trash_from_play(&mut g, &[id::CROWN]);
+            g.next_turn();
+            assert_eq!(g.turn().0, P0);
+            assert_eq!([first, second].map(|c| g.count(Loc::Hand(P0), c)), [1, 0]);
+            assert_eq!(g.count(Loc::Stranded(P0), second), 1);
         }
     }
 }

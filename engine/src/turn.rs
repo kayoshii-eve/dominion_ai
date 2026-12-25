@@ -1760,7 +1760,8 @@ pub(crate) fn own_trigger(s: &State, card: Slot, when: When) -> Option<(usize, T
 pub(crate) struct ChooseWay {
     pub(crate) me: Me,
     /// The card whose standing effect replaces the instructions (`instead`): of two kinds that
-    /// would, the one that registered first.
+    /// would, the one that registered first. The rules leave the choice to the player, which a
+    /// second such card has to add.
     pub(crate) instead: Option<Slot>,
     /// As `EngineFrame::Playing`, for the card's own instructions when no Way is used.
     pub(crate) follow: u8,

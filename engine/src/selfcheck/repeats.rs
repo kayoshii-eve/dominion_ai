@@ -50,6 +50,7 @@ impl Repeats {
         let (card, times, entered) = match (by, d.kind.step, c) {
             (id::THRONE_ROOM | id::CROWN | id::PROCESSION, 0, Choice::Card(card)) => (card, 2, false),
             (id::KINGS_COURT | id::KINGS_CACHE, 0, Choice::Card(card)) => (card, 3, false),
+            (id::TIARA, 2, Choice::Card(card)) => (card, 2, false),
             (id::SPECIALIST, 0, Choice::Card(card)) => return self.once.push(card),
             (id::SPECIALIST, 2, Choice::Mode(m)) => match self.once.pop().filter(|_| m == 0) {
                 Some(card) => (card, 1, true),
@@ -83,7 +84,12 @@ impl Repeats {
                     None => Told::Nothing,
                 }
             }
-            Entry::Moved { player, verb: Verb::TrashThis | Verb::LeavePlay | Verb::SetAsidePlayed, cards, .. } => {
+            Entry::Moved {
+                player,
+                verb: Verb::TrashThis | Verb::TrashTogether | Verb::LeavePlay | Verb::SetAsidePlayed,
+                cards,
+                ..
+            } => {
                 let left = |&(p, c, r): &(Player, CardId, PlayRef)| {
                     p == *player && cards.contains(&c) && s.zones.find(r).is_none()
                 };
@@ -99,17 +105,19 @@ impl Repeats {
         }
     }
 
-    /// A turn starts: the plays of the one before are over, and what is in play as it ended keeps what it
-    /// repeated.
-    pub(super) fn turn_started(&mut self) {
-        *self = Repeats::default();
+    /// A turn of `p` starts: the plays of the one before are over, and what `p`'s cards repeated has
+    /// lasted. The other player's cards may still leave play, in this turn as in their own.
+    pub(super) fn turn_started(&mut self, p: Player) {
+        self.picks.clear();
+        self.once.clear();
+        self.hosts.retain(|h| h.0 != p);
     }
 
     /// Whether a game of `s` has a card that repeats one and a way for it to leave play, so that the log
     /// must hold the moves.
     pub(super) fn reads_moves(s: &State) -> bool {
         let has = |cards: &[CardId]| cards.iter().any(|&c| s.slot_of(c).is_some());
-        let repeats = [id::THRONE_ROOM, id::CROWN, id::KINGS_COURT, id::KINGS_CACHE, id::SPECIALIST];
+        let repeats = [id::THRONE_ROOM, id::CROWN, id::KINGS_COURT, id::KINGS_CACHE, id::SPECIALIST, id::TIARA];
         let ways = [id::WAY_OF_THE_HORSE, id::WAY_OF_THE_BUTTERFLY];
         let sent = ways.iter().any(|w| s.landscapes.ids.as_slice().contains(w));
         has(&repeats) && (sent || has(&[id::PROCESSION, id::CRYPT]))

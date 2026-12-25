@@ -44,7 +44,8 @@ Seaside 第2版の王国カード 27 種の裁定を、カードごとに短く�
 - 使い直しが重なる時は、その Duration を直接使い直した札だけを見る。
   - 内側の札が場を離れると、内側の札が使い直した分を、内側の札の何回目の使用でしたものでも、全部失う。Procession が使った Throne Room が Caravan を2枚、2回ずつ使って廃棄されると、2枚は1回分ずつ残り、次の手札は 7 枚になる。
   - 外側の札が場を離れても、何も失わない。外側の札が使い直したのは内側の札で、Duration ではない。上の「Duration と場に残る期間」で外側の Throne Room をふつうに捨てる時に、2枚の Caravan が4枚を引くことと同じである。規則の文はこの場合を名指ししないので、この決まりは上の2つからの導きである。
-- 場を離れる道は問わない。Procession の廃棄、Way of the Horse と Way of the Butterfly、Night に Crypt の下に置かれる King's Cache と Crown（どちらも Duration でない Treasure）が、今の札にある。
+- 場を離れる道は問わない。Procession の廃棄、Way of the Horse と Way of the Butterfly、Night に Crypt の下に置かれる King's Cache、Tiara、Crown（どれも Duration でない Treasure）が、今の札にある。
+- 「ターンの終わり」は、だれのターンの終わりでもよいと読む（仮定、[Q-0581](../open-questions.md)）。相手のターンに King's Cache が場から廃棄されると、前の自分のターンに使い直した分は、その相手のターンの終わりに失われる。
 - 失った効果しか残らない Duration は、そのターンの Clean-up で捨てると読む（仮定、[Q-0580](../open-questions.md)）。
 - Haven の失った使用で脇に置いた札は、脇に置かれたままになる。戻るのは、残った使用が脇に置いたその札である。Gear と Archive は、失った使用の束が脇に残る。
 - エンジンでは、保留効果の登録が、登録した Duration の記録と、それを使い直した札の記録を、組ごとの数と一緒に持つ（`engine/src/state.rs` の `Share` と `GroupEffect`）。どちらかが場を離れた時に印を付け、Clean-up の始めに、印のある分を保留効果から引く（`Pending::next_lost`、`engine/src/turn.rs` の `lose_lasting`）。それまでは働く。

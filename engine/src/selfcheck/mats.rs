@@ -286,8 +286,12 @@ impl MatRecord {
             }
         }
         if before.turn.number != s.turn.number {
-            self.held_by[at].clear();
-            self.repeats[at].turn_started();
+            let next = s.turn.player;
+            let passed = [next.other(), next].into_iter().skip(usize::from(s.turn.number - before.turn.number < 2));
+            passed.clone().for_each(|q| self.repeats[at].turn_started(q));
+            if passed.clone().any(|q| q == p) {
+                self.held_by[at].clear();
+            }
             if let Some(c) = self.to_strand[at].pop() {
                 return Some(format!("{p:?}'s Haven lost its effect and its {} does not lie with none", c.name()));
             }

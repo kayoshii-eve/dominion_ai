@@ -347,7 +347,9 @@ impl State {
         let mut unknown = hide_unseen(&mut o.deck, viewer);
         let hidden_village = hide_mat(&mut o.village, &o.village_seen, &mut unknown);
         let hidden_stranded = hide_mat(&mut o.stranded, &o.stranded_seen, &mut unknown);
-        if !sees_hand {
+        // A controller of this turn saw which play set which card aside in it, and not in turns before,
+        // whose effects are over once the turn's start is.
+        if !sees_hand || self.turn.phase == Phase::Start {
             masked.pending.hide_aside(other);
         }
         if !masked.zones.waiting.as_slice().is_empty() {

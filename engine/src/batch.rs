@@ -1926,9 +1926,13 @@ mod tests {
             "Skulk",
             "Specialist",
             "Swamp Hag",
+            "Tiara",
             "Tomb",
+            "Tracker",
+            "Travelling Fair",
             "Tunnel",
             "Watchtower",
+            "Way of the Seal",
             "Wedding",
             "Werewolf",
         ];

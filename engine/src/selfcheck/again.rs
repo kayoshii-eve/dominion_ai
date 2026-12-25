@@ -18,12 +18,13 @@ use super::reckless_pile;
 const CARDS: [CardId; 4] = [id::CROWN, id::PROCESSION, id::CRYSTAL_BALL, id::SPECIALIST];
 
 /// The cards that ask for a card of the hand and play it again, and how often it is played.
-const REPEATS: [(CardId, u8); 6] = [
+const REPEATS: [(CardId, u8); 7] = [
     (id::THRONE_ROOM, 2),
     (id::CROWN, 2),
     (id::PROCESSION, 2),
     (id::KINGS_COURT, 3),
     (id::KINGS_CACHE, 3),
+    (id::TIARA, 2),
     (id::SPECIALIST, 1),
 ];
 
@@ -220,7 +221,8 @@ impl AgainRecord {
         let Asker::Card(by) = d.kind.asker else { return None };
         let name = by.name();
         let asks = REPEATS.iter().any(|r| r.0 == by) || by == id::CRYSTAL_BALL;
-        if asks && d.kind.step == 0 {
+        // A Tiara asks first about the cards gained.
+        if asks && d.kind.step == if by == id::TIARA { 2 } else { 0 } {
             let at = self.latest(|u| matches!(u, Under::Play { card, asks, .. } if *card == by && *asks > 0));
             let Some(i) = at else { return Some(format!("{name} asked, and no play of it was due to")) };
             let wrong = self.close(i + 1, before, s);

@@ -7,7 +7,9 @@ use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
 use crate::ids::{id, info, Artifact, CardId, Cost, Held, Player, Slot, StateCard, Types};
 use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When, Window};
-use crate::zones::{Group, Loc, PlayRef, Zones, IN_PLAY_CAP};
+#[cfg(test)]
+use crate::zones::PlayRef;
+use crate::zones::{Group, Loc, Zones, IN_PLAY_CAP};
 
 /// Most card kinds one game can hold in its zones. Setup refuses a kingdom that needs more
 /// (`SetupError::TooManyKinds`). Landscapes, Boons, Hexes and States do not count. 63, not 64:
@@ -566,6 +568,7 @@ impl FromIterator<usize> for HostSet {
 impl HostSet {
     pub(in crate::kernel) const EMPTY: HostSet = HostSet([[0; 8]; HOST_WORDS]);
 
+    #[cfg(test)]
     pub(crate) fn of(r: Option<PlayRef>) -> HostSet {
         r.map(PlayRef::ix).into_iter().collect()
     }
@@ -1004,10 +1007,6 @@ impl Pending {
         for e in self.groups.as_mut_slice() {
             e.marks &= !GroupEffect::DONE;
         }
-        // Whatever play set a card aside, its effect now comes back with the others.
-        for e in self.shares.as_mut_slice() {
-            e.aside = Share::NO_CARD;
-        }
     }
 
     /// A turn of `p` starts, before its first window: what lasted until then is over, and the
@@ -1067,7 +1066,8 @@ impl Pending {
         self.shares.push(one);
     }
 
-    /// Cards left play: what hangs on one that is not `live` any more is lost at the end of the turn.
+    /// Cards left play: what hangs on one that is not `live` any more is lost at the end of the turn,
+    /// whoever's turn it is.
     /// Called before a record can be used again, so that an index names one card.
     pub(in crate::kernel) fn left_play(&mut self, live: impl Fn(usize) -> bool) {
         let gone = |host: u8, by: u8| !live(host.into()) || !live(by.into());
@@ -1085,13 +1085,14 @@ impl Pending {
     }
 
     /// Test only: what a card that left play takes with it is not lost after all, as an engine without the
-    /// rule would leave it. How many it was.
+    /// rule would leave it, and hangs on the record `host`. How many it was.
     #[cfg(test)]
-    pub(crate) fn keep_the_lost(&mut self) -> usize {
+    pub(crate) fn keep_the_lost(&mut self, host: usize) -> usize {
         let shares = self.shares.as_mut_slice().iter_mut().filter(|e| e.is_lost());
-        let shares = shares.map(|e| e.aside &= !Share::LOST).count();
+        let shares = shares.map(|e| (e.host, e.by, e.aside) = (host as u8, host as u8, e.aside & !Share::LOST)).count();
         let groups = self.groups.as_mut_slice().iter_mut().filter(|e| e.is_lost());
-        shares + groups.map(|e| e.marks &= !GroupEffect::LOST).count()
+        shares
+            + groups.map(|e| (e.host, e.by, e.marks) = (host as u8, host as u8, e.marks & !GroupEffect::LOST)).count()
     }
 
     /// The turn ends: takes out one group or one share that is lost, and says what is left to do.
@@ -1170,11 +1171,12 @@ impl Pending {
         }
     }
 
-    /// A sampled state: each card hidden in `observed` becomes the next one `aside` gives for its player.
+    /// A sampled state: each card `hide_aside` hid becomes the next one `aside` gives for its player. With
+    /// none left, its effect has already given another card back, and no card is as good as any.
     pub(in crate::kernel) fn reveal(&mut self, mut aside: impl FnMut(Player) -> Option<Slot>) {
         for e in self.shares.as_mut_slice().iter_mut().filter(|e| e.aside & Share::HIDDEN != 0) {
             let card = aside(self.listeners.as_slice()[e.entry()].player);
-            e.aside = e.aside & Share::LOST | card.map_or(Share::NO_CARD, |k| k.index() as u8);
+            e.aside = e.aside & Share::LOST | card.unwrap_or(Slot::FIRST).index() as u8;
         }
     }
 
