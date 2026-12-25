@@ -323,8 +323,8 @@ impl TokenRecord {
         let same_turn = s.turn.number == before.turn.number;
         if c.is_token_move(d.kind) && c != Choice::PAY_DEBT {
             // A token move can leave one other choice, or none: the step then goes on (A1).
-            // Where the step went on, a later question can be the same decision again.
-            let stayed = s.decision() == Some(d) && s.stack.len() == before.stack.len();
+            // Where the step went on, a later question can be the same decision again, of another window.
+            let stayed = s.decision() == Some(d) && s.stack.as_slice() == before.stack.as_slice();
             self.spent(before, s, c, log.is_empty() && stayed && same_turn);
         }
         if let (Asker::Turn(_), 2, Choice::Card(way)) = (d.kind.asker, d.kind.step, c) {

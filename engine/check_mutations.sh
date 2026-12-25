@@ -2622,7 +2622,7 @@ expect relic_gives_the_token_to_its_player "test result: FAILED" \
   "edit src/cards/adventures/relic.rs 's/give_minus_card\(victim\)/give_minus_card(victim.other())/'" \
   "cards::adventures::relic::"
 expect token_record_compares_a_coffers_over_a_step_that_went_on "test result: FAILED" \
-  "edit src/selfcheck/tokens.rs 's/ && s\.stack\.len\(\) == before\.stack\.len\(\)//'" \
+  "edit src/selfcheck/tokens.rs 's/ && s\.stack\.as_slice\(\) == before\.stack\.as_slice\(\)//'" \
   "a_coffers_spent_where_the_step_goes_on"
 expect token_record_misses_an_empty_draw_before_clean_up "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/if to_draw\(before, p\) == 0 \{/if false {/'" \
@@ -3270,6 +3270,15 @@ expect quest_counts_what_possession_returns "test result: FAILED" \
 expect raze_leaves_the_rest_on_the_deck "test result: FAILED" \
   "edit src/cards/adventures/raze.rs 's/p\.discard_top\(self\.owner, self\.rest\);/let _ = self.rest;/'" \
   "selfcheck_runs_clean_with_the_looks"
+expect a_token_move_compared_with_the_step_after_it "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/s\.stack\.as_slice\(\) == before\.stack\.as_slice\(\)/s.stack.len() == before.stack.len()/'" \
+  "the_coins_after_a_coffers_in_the_window_of_a_nomads_are_the_nomads"
+expect any_curse_under_a_hideout_is_the_hideout_s "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/ \&\& causes\[i\]\.is_none\(\) => f\.cursed/ => f.cursed/'" \
+  "a_curse_a_catacombs_gains_under_a_hideout_is_not_the_hideout_s"
+expect a_hideout_gives_a_curse_for_any_card "test result: FAILED" \
+  "edit src/cards/renaissance/hideout.rs 's/s\.types_of\(card\)\.has\(Types::VICTORY\)\.then/(card == card).then/'" \
+  "a_curse_a_catacombs_gains_under_a_hideout_is_not_the_hideout_s"
 expect raze_record_without_a_first_mate "test result: FAILED" \
   "edit src/selfcheck/looks.rs 's/let mate = n == 1/let mate = n == 99/'" \
   "a_first_mate_s_draws_are_not_cards_a_raze_took"
