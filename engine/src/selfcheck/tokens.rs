@@ -22,7 +22,7 @@ use crate::zones::Loc;
 use super::{has_landscape, reckless_pile, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
-const DRAWS_ONE: [CardId; 49] = [
+const DRAWS_ONE: [CardId; 52] = [
     id::UNDERLING,
     id::SETTLERS,
     id::BUSTLING_VILLAGE,
@@ -72,6 +72,9 @@ const DRAWS_ONE: [CardId; 49] = [
     id::WILL_O_WISP,
     id::WISHING_WELL,
     id::WORKERS_VILLAGE,
+    id::CAPITAL_CITY,
+    id::SNAKE_WITCH,
+    id::GROUNDSKEEPER,
 ];
 
 /// The cards a play of which may draw one card for its player, by what is chosen or counted.
@@ -100,7 +103,7 @@ const MAY_DRAW_ONE: [CardId; 18] = [
 const OTHER_DRAWS_ONE: [CardId; 5] = [id::COUNCIL_ROOM, id::LEGIONARY, id::MARGRAVE, id::SOOTHSAYER, id::VAULT];
 
 /// The cards a play of which may give coins, apart from the basic Treasures, which always do.
-const GIVES_COINS: [CardId; 81] = [
+const GIVES_COINS: [CardId; 84] = [
     id::POUCH,
     id::TRACKER,
     id::EMPORIUM,
@@ -182,6 +185,9 @@ const GIVES_COINS: [CardId; 81] = [
     id::TREASURE_TROVE,
     id::VASSAL,
     id::VAULT,
+    id::CHANGE,
+    id::GALLERIA,
+    id::CAPITAL_CITY,
 ];
 
 /// The Durations whose later effect draws one card, and those whose later effect gives coins.

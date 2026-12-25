@@ -549,7 +549,8 @@ impl Kinds {
 }
 
 /// The cards and landscapes that give victory tokens.
-pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
+pub(crate) const TOKEN_GIVERS: [CardId; 11] = [
+    id::GROUNDSKEEPER,
     id::TOMB,
     id::CHARIOT_RACE,
     id::SACRIFICE,
@@ -567,7 +568,8 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 17] = [
+const NO_FIELD: [(CardId, &str); 18] = [
+    (id::GALLERIA, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::ISLAND, "encoding version 8 has no field for the Island mats"),
     (id::HAVEN, "encoding version 8 has no field for cards that wait set aside"),
     (id::ARCHIVE, "encoding version 8 has no field for cards that wait set aside"),
@@ -599,10 +601,11 @@ const NO_FIELD: [(CardId, &str); 17] = [
 /// cards on the players' mats, nor those that wait set aside. Highway, Bridge and Inventor are refused: no field holds how
 /// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. A pile of
 /// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler,
-/// Hoard, Tracker, Tiara, Way of the Seal and Travelling Fair are refused, and Collection by its
+/// Hoard, Galleria, Tracker, Tiara, Way of the Seal and Travelling Fair are refused, and Collection by its
 /// tokens: no field holds how many effects of theirs act on a gain of the turn. Desperation is refused: no field says
 /// it was bought this turn. Trappers' Lodge is refused for Watchtower's reason: its window asks about
 /// a card gained that the row does not name. The other Allies are accepted: `favors` holds what pays them.
+/// Asceticism is refused: no field holds the number agreed to so far.
 /// Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.
 /// Called when a game is set up for the batch environment or the Python binding.
@@ -643,6 +646,12 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         return Err(SetupError::NotEncoded {
             card,
             why: "encoding version 8 has no field for the effects that act on each gain of the turn",
+        });
+    }
+    if obs.landscapes().contains(&id::ASCETICISM) {
+        return Err(SetupError::NotEncoded {
+            card: id::ASCETICISM,
+            why: "encoding version 8 has no field for the coins agreed so far",
         });
     }
     if obs.has_hexes() {

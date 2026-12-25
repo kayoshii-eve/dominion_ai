@@ -213,7 +213,7 @@ impl Runs {
 
 /// The kinds the run loop runs: each has a row here. A kingdom that needs any other card is
 /// refused at setup with `NotRunYet`; a unit that runs another card adds its row here.
-const RUNS: [Runs; 350] = [
+const RUNS: [Runs; 359] = [
     row(id::COPPER, 1, 0, 0),
     row(id::SILVER, 1, 0, 0),
     row(id::GOLD, 1, 0, 0),
@@ -894,6 +894,24 @@ const RUNS: [Runs; 350] = [
     row(id::TRAVELLING_FAIR, 1, 0, 0).on_gain(2),
     // The Buy and the ask; the answer is the play.
     row(id::TIARA, 2, 1, 0).pins(1).on_gain(2),
+    // Debt and the rest of the turn. A draw, a counter and the Debt.
+    row(id::LITTER, 3, 0, 0),
+    // The ask; the answer's gain over its Debt.
+    row(id::CREDIT, 1, 2, 0),
+    // The asks, one coin each; then the payment and the pick, whose trash is a set from the hand.
+    row(id::ASCETICISM, 1, 2, 0).trashes(HAND),
+    // The place to pay Debt and `Resolve`; the trash and the gain ask; its window over the Debt.
+    row(id::CHANGE, 2, 2, 0).trashes(1),
+    // The draw, the Action, `Look`; then the reveal, the move and the Curse's gain.
+    row(id::SNAKE_WITCH, 3, 3, 0),
+    // The ask; the answer is the play, the nested play's own level.
+    row(id::PRACTICE, 1, 1, 0),
+    // The draw, the Actions, the ask; the pick's discard over the coins and the second ask.
+    row(id::CAPITAL_CITY, 3, 3, 0),
+    // The coins; over a gain window: its marks and the Buy.
+    row(id::GALLERIA, 1, 0, 0).on_gain(2),
+    // The draw, the Action; over a gain window: its marks and the token.
+    row(id::GROUNDSKEEPER, 2, 0, 0).on_gain(2),
 ];
 
 fn runs(c: CardId) -> Option<&'static Runs> {
@@ -1080,9 +1098,9 @@ fn acts_each_time(c: CardId) -> bool {
     Impl::of(c).is_some_and(|i| i.each_frames() > 0)
 }
 
-/// The cards that play a card again while it is in play. Every other card of `Impl::plays_cards`
+/// The cards and the Event that play a card again while it is in play. Every other card of `Impl::plays_cards`
 /// plays each card it plays once, or a Treasure (King's Cache).
-const REPEATS: [CardId; 3] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE];
+const REPEATS: [CardId; 4] = [id::THRONE_ROOM, id::KINGS_COURT, id::ROYAL_CARRIAGE, id::PRACTICE];
 
 /// The Hexes that trash a card: War and Locusts.
 const TRASHING_HEXES: usize = 2;
@@ -1821,7 +1839,7 @@ impl Kingdom {
         // that played one again loses what it added (Menagerie rulebook 2025 p.2). The pending
         // table merges plays into one entry: it would need its registrations per Duration card
         // and per card that repeated it. So only a card that plays one again is refused.
-        let has = |c: &CardId| self.has(*c);
+        let has = |c: &CardId| self.has(*c) || self.landscapes.as_slice().contains(c);
         let lasting = self.kingdom_kinds().any(|c| {
             let t = info(c).types;
             t.has(Types::ACTION) && t.has(Types::DURATION)
@@ -2476,7 +2494,7 @@ mod tests {
         let mut pool = crate::selfcheck::EVERY_CARD;
         pool.sort();
         assert_eq!(accepted, pool, "setup accepts exactly the self-check's pool 0");
-        assert_eq!(accepted.len(), 297, "the cards of `selfcheck::EVERY_CARD`");
+        assert_eq!(accepted.len(), 306, "the cards of `selfcheck::EVERY_CARD`");
     }
 
     #[test]
@@ -3174,6 +3192,18 @@ mod tests {
             "Way of the Seal plan",
             "Travelling Fair plan",
             "Tiara cont",
+            "Credit plan",
+            "Credit cont",
+            "Asceticism trashes",
+            "Change trashes",
+            "Change plan",
+            "Change cont",
+            "Snake Witch cont",
+            "Practice plan",
+            "Practice cont",
+            "Capital City cont",
+            "Galleria plan",
+            "Groundskeeper plan",
         ];
         assert_eq!(slack, expected, "the slack values");
     }
@@ -4121,8 +4151,8 @@ mod tests {
     /// its first copies opened, and has to be counted there before it is added here.
     #[test]
     fn nothing_that_hears_a_gold_draws_or_discards() {
-        // Watchtower and Trappers' Lodge move the card. Tomb gives a token. Haggler hears a card bought, Hoard a Victory
-        // card, Collection an Action. Sewers draws nothing itself, but the Rats it trashes from the
+        // Watchtower and Trappers' Lodge move the card. Tomb gives a token. Haggler hears a card bought, Hoard and
+        // Groundskeeper a Victory card, Collection an Action, Galleria a card of 3 or 4. Sewers draws nothing itself, but the Rats it trashes from the
         // hand does, which `moved_bound` counts a level each.
         let known = [
             id::MARKET_SQUARE,
@@ -4133,6 +4163,8 @@ mod tests {
             id::COLLECTION,
             id::SEWERS,
             id::TRAPPERS_LODGE,
+            id::GALLERIA,
+            id::GROUNDSKEEPER,
         ];
         // These four only put the gained card on the deck.
         let onto = [id::TRACKER, id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR, id::TIARA];

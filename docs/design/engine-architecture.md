@@ -1860,6 +1860,16 @@ Root Cellar、Imperial Envoy、Forum、Craftsman、Gold Mine、Engineer を動�
 - 自己検査の Forum: Buy は `Beside` が、公開のログの獲得から、能力がまだ窓で待っている分を引いて数える。能力が届いた手で数えるので、獲得より後の手でも、手番の開始でも合う。ほかの記録はその Buy を手の前の Buy に足して読み、手番の開始の記録は手番の分を足す。`forum_buys` は、購入、Craftsman の獲得、相手の Forum の能力が届いて札を使わない手で、Buy を確かめる。
 - 自己検査の Engineer: `EngineerRecord` が、5以上か Debt か Potion を含むコストの札が獲得の選択肢に出ないことと、自分を廃棄したら2枚目の獲得があることを確かめる。
 
+## Debt と、ターンの残りに働く札の単位
+
+Litter、Change、Snake Witch、Capital City、Galleria、Groundskeeper と、Event の Credit、Asceticism、Practice を動かす。自己検査のプール 74（`REST_OF_TURN_POOL`）は、プール 52 にこの9枚と Gold Mine、Engineer、Highway、Haggler、Supplies を足す。
+
+- 札が払うと選んだコイン（Capital City、Asceticism）は `Plan::pay_coins` で引く。選ぶ決定で Debt を返せるので、選んだ後に返す場所は置かない。
+- Change は、Debt を持つかを読む前に `may_act(PayDebtFromCoffers)` を置く。
+- Snake Witch は、公開して戻すかを、戻せる時（`can_return`）だけ聞く。札が場を離れると記録が消えるので、相手が Moat で影響を受けないかは、戻す前に読む。
+- Asceticism は払う枚数を1コインずつ聞く。行にその数の欄がないので、`encode::check_setup` は Asceticism を拒む。Galleria（獲得のたびに働く効果の列がない）と Groundskeeper（勝利点トークン）も拒む。
+- 自己検査（`selfcheck/rest_of_turn.rs`）: Change と Credit の Debt を `DebtRecord` に足し、Groundskeeper のトークンをゲームの終わりの数え直しに足し、Galleria の Buy を購入で比べる。同じ手で届いた Galleria の Buy は、Forum の Buy と同じく、ほかの記録が手の前の Buy に足して読む。
+
 ## 見て、取り、値を下げる札の単位
 
 Inventor、Expedition、Mountain Village、Experiment、Quest、Raze、Scouting Party を動かす（Expedition、Quest、Scouting Party は Event）。自己検査のプール 68（`LOOKS_B_POOL`）は、プール 67 にこの7つを足す。
