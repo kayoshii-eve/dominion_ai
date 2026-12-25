@@ -2559,7 +2559,12 @@ impl OwedRecord {
             id::SKULK => 1 + in_pile(id::GOLD).min(1),
             _ => 1,
         };
-        let castle_silver = Act::ToDiscard(in_pile(id::SILVER).min(1));
+        // What a card gives to the discard pile when it is trashed, where the next draw can reach it.
+        let left_by_trash = |card: CardId| match card {
+            id::CRUMBLING_CASTLE => Some(Act::ToDiscard(in_pile(id::SILVER).min(1))),
+            id::SIR_VANDER => Some(Act::ToDiscard(in_pile(id::GOLD).min(1))),
+            _ => None,
+        };
         let act = match (d.kind.asker, d.kind.step, c) {
             // An inherited card is called as the Estate.
             (Asker::Turn(Phase::Start), _, Choice::Card(id::ESTATE)) => match s.inherited(d.subject) {
@@ -2624,8 +2629,11 @@ impl OwedRecord {
             {
                 Act::Drew(draws_when_trashed(card))
             }
-            (Asker::Card(by), step, Choice::Card(id::CRUMBLING_CASTLE)) if own && TRASHING.contains(&(by, step)) => {
-                castle_silver
+            (Asker::Card(by), step, Choice::Card(card))
+                if own && TRASHING.contains(&(by, step)) && left_by_trash(card).is_some() =>
+            {
+                let Some(act) = left_by_trash(card) else { return };
+                act
             }
             _ => return,
         };
@@ -2637,8 +2645,10 @@ impl OwedRecord {
             (Act::Sent { .. }, _) if sent.is_some_and(|c| draws_when_trashed(c) > 0) => {
                 self.acts.push((number, Act::Drew(sent.map_or(0, draws_when_trashed))));
             }
-            // Counted at the trash: no draw comes before its player takes the Silver.
-            (Act::Trash, Choice::Card(id::CRUMBLING_CASTLE)) if own => self.acts.push((number, castle_silver)),
+            // Counted at the trash: no draw comes before its player takes the card.
+            (Act::Trash, Choice::Card(card)) if own && left_by_trash(card).is_some() => {
+                self.acts.extend(left_by_trash(card).map(|act| (number, act)));
+            }
             (Act::Took(id::MARKET_SQUARE | id::TUNNEL), _) if own => {
                 self.acts.push((number, Act::ToDiscard(in_pile(id::GOLD).min(1))));
             }
@@ -12789,6 +12799,102 @@ mod tests {
         g.arrange(P0, &[id::HIDEOUT, id::CATACOMBS, id::ESTATE], &[id::COPPER; 8], &[], &[]);
         let s = scene(g, &[id::HIDEOUT, id::COPPER, id::SEWERS, id::CATACOMBS, id::CURSE].map(card));
         assert_eq!(held(&s, Loc::Trash, id::CATACOMBS), 1);
+    }
+
+    /// A Soothsayer that Gamble plays in the Buy phase still owes its draw when a later question of
+    /// that phase, a window of the Curse's trash, comes between.
+    #[test]
+    fn a_question_of_the_buy_phase_that_buys_nothing_keeps_the_soothsayer() {
+        use kit::*;
+        let mut g = Game::traits(&["Soothsayer", "Watchtower", "Market Square"], &["Gamble"], &[]);
+        g.arrange(P0, &[id::GOLD], &[id::SOOTHSAYER, id::COPPER, id::COPPER], &[], &[]);
+        g.arrange(P1, &[id::WATCHTOWER, id::MARKET_SQUARE], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        let wanted = [id::GOLD, id::GAMBLE, id::SOOTHSAYER, id::WATCHTOWER, id::MARKET_SQUARE];
+        assert_eq!(said(g, &wanted, 1), None);
+    }
+
+    /// The Gold of a Tunnel that a Hunting Lodge discards is there to be shuffled and drawn.
+    #[test]
+    fn a_hunting_lodge_s_new_hand_draws_the_gold_of_its_tunnel() {
+        use kit::*;
+        let mut g = Game::new(&["Hunting Lodge", "Tunnel"]);
+        g.arrange(P0, &[id::HUNTING_LODGE, id::TUNNEL], &[id::COPPER], &[], &[]);
+        g.action_phase();
+        assert_eq!(said(g, &[id::HUNTING_LODGE, id::TUNNEL], 1), None);
+    }
+
+    /// A Raze that looked at one card takes it: a discard before the draw is told, whatever is drawn
+    /// after it.
+    #[test]
+    fn a_raze_discards_nothing_before_its_take() {
+        use kit::*;
+        let mut g = Game::new(&["Raze"]);
+        g.action_phase();
+        let kind = crate::decision::DecisionKind { asker: Asker::Card(id::RAZE), step: 3 };
+        let d = Decision { actor: P0, subject: P0, kind };
+        let moved = |verb| Entry::Moved { player: P0, verb, count: 1, cards: vec![], top: None };
+        for (log, told) in [
+            (vec![moved(Verb::Look), moved(Verb::Draw)], false),
+            (vec![moved(Verb::Look), moved(Verb::Discard), moved(Verb::Draw)], true),
+        ] {
+            let mut record = looks::LooksRecord::taking(1);
+            let wrong = record.stepped(&g.s, &g.s, d, card(id::COPPER), &[], &log);
+            assert_eq!(wrong.is_some(), told, "{wrong:?}");
+        }
+    }
+
+    /// Under a Highway a Farmland's trash of an Estate asks for a card of 3, which is there.
+    #[test]
+    fn a_farmland_under_a_highway_still_owes_its_gain() {
+        use kit::*;
+        let mut g = Game::new(&["Highway", "Farmland", "Smithy"]);
+        g.arrange(P0, &[id::HIGHWAY, id::GOLD, id::GOLD, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        let [highway, gold, farmland, estate] = [id::HIGHWAY, id::GOLD, id::FARMLAND, id::ESTATE].map(card);
+        scene(g, &[highway, gold, gold, farmland, estate]);
+    }
+
+    /// A Catacombs that a Hideout trashes is no Victory card: no Curse comes with its gain.
+    #[test]
+    fn a_hideout_that_trashes_a_catacombs_gains_no_curse() {
+        use kit::*;
+        let mut g = Game::new(&["Hideout", "Catacombs"]);
+        g.arrange(P0, &[id::HIDEOUT, id::CATACOMBS], &[id::COPPER; 8], &[], &[]);
+        g.action_phase();
+        let s = scene(g, &[id::HIDEOUT, id::CATACOMBS, id::SILVER].map(card));
+        assert_eq!((held(&s, Loc::Trash, id::CATACOMBS), held(&s, Loc::Discard(P0), id::CURSE)), (1, 0));
+    }
+
+    /// Rice Broker trashes after a Priest was played: the Priest's coins come with its step.
+    #[test]
+    fn priest_pays_for_the_trash_of_a_rice_broker() {
+        use kit::*;
+        let mut g = Game::new(&["Priest", "Village", "Rice Broker"]);
+        let hand = [id::VILLAGE, id::PRIEST, id::ESTATE, id::RICE_BROKER, id::COPPER, id::SILVER];
+        g.arrange(P0, &hand, &[id::COPPER; 12], &[], &[]);
+        scene(g, &[id::VILLAGE, id::PRIEST, id::ESTATE, id::RICE_BROKER, id::COPPER].map(card));
+    }
+
+    /// A Sir Vander trashed as a turn starts brings its Gold to the discard pile, which the next Rope
+    /// draws from an empty deck (dark_ages.md, Sir Vander).
+    #[test]
+    fn a_sir_vander_trashed_as_a_turn_starts_leaves_a_gold_to_draw() {
+        use kit::*;
+        let vander = card(id::SIR_VANDER);
+        let rope = vec![card(id::ROPE), card(id::ROPE), vander];
+        let [coin, trash] = [0, 1].map(Choice::Mode);
+        let amulet = vec![card(id::AMULET), coin, card(id::ROPE), card(id::AMULET), trash, vander];
+        for (first, script) in [(id::ROPE, rope), (id::AMULET, amulet)] {
+            for more in [&[][..], &["Tomb"]] {
+                let k = Kingdom::from_names(&["Rope", "Amulet", "Dame Anna"], more).expect("a kingdom");
+                let mut g = Game::of(k, Rules { auto_single: false }, 17);
+                g.arrange(P0, &[first, id::ROPE, id::SIR_VANDER], &[], &[], &[]);
+                let golds = g.count(Loc::Supply, id::GOLD);
+                let s = scene_until(g, &script, 4);
+                assert_eq!(golds - held(&s, Loc::Supply, id::GOLD), 1, "{first:?} {more:?}");
+            }
+        }
     }
 
     /// Under six Highways nothing is cheaper than a Border Village. The turn ends in the step that buys

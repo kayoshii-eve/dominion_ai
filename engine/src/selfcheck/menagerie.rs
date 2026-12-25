@@ -53,8 +53,8 @@ pub(super) struct MenagerieRecord {
     /// What a Groom owes for the types of the card it gained, once that gain (Port's window) has
     /// run its course: the turn's part and whether a Horse is among it.
     groom: Option<(Gives, bool)>,
-    /// The cards in hand after the new hand of a Hunting Lodge: five, or all its player has left.
-    new_hand: Option<u16>,
+    /// A Hunting Lodge's new hand is still to be judged.
+    new_hand: bool,
     gives: Option<Gives>,
     events: EventRecord,
     /// The Actions of the Coins of the Realm called in this step.
@@ -145,10 +145,7 @@ impl MenagerieRecord {
                 }
             }
             (Asker::Card(id::HUNTING_LODGE), 0, choice) => {
-                let size = |loc| s.size(loc);
-                let p = d.subject;
-                let left = size(Loc::Hand(p)) + size(Loc::Deck(p)) + size(Loc::Discard(p));
-                self.new_hand = matches!(choice, Choice::Mode(_)).then_some(left.min(5));
+                self.new_hand = matches!(choice, Choice::Mode(_));
             }
             // A possessed player gains nothing, so nothing follows the gain.
             (Asker::Card(id::GROOM), 0, Choice::Card(card)) => {
@@ -245,7 +242,7 @@ impl MenagerieRecord {
         let next = s.decision().map(|d| (d.kind.asker, d.kind.step));
         // Read as soon as the Lodge asks nothing more: what runs after it moves the hand again.
         if !matches!(next, Some((Asker::Card(id::HUNTING_LODGE), _))) && !open(When::Discard) {
-            if let Some(due) = self.new_hand.take() {
+            if std::mem::take(&mut self.new_hand) {
                 let p = before.turn.player;
                 let has = s.size(Loc::Hand(p));
                 // The hand is discarded before its five cards are drawn.
@@ -254,7 +251,9 @@ impl MenagerieRecord {
                         .position(|e| matches!(e, Entry::Moved { player, verb, .. } if (*player, *verb) == (p, v)))
                 };
                 let earlier = of(Verb::DiscardTogether).or(of(Verb::Draw)).unwrap_or(log.len());
-                let due = due.min(super::cards_due(before, p, &log[..earlier], 5));
+                // Five, or all there is: a card gained before the draw (a Tunnel's Gold) is there too.
+                let left = has + s.size(Loc::Deck(p)) + s.size(Loc::Discard(p));
+                let due = left.min(super::cards_due(before, p, &log[..earlier], 5));
                 if super::turn_goes_on(before, s)
                     && !more_from_outside(before)
                     && !mate_waits(before)
