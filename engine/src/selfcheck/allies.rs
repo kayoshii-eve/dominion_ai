@@ -59,9 +59,9 @@ fn reckless(s: &State, card: CardId) -> bool {
 }
 
 /// The kinds on top of a Supply pile that `fits`, in slot order.
-fn piles(s: &State, fits: impl Fn(Slot) -> bool) -> Vec<CardId> {
-    let pile =
-        |k: Slot| matches!(info(s.id(k)).class, Class::Kingdom | Class::BasicSupply) && s.landscapes.mouse != Some(k);
+pub(super) fn piles(s: &State, fits: impl Fn(Slot) -> bool) -> Vec<CardId> {
+    let supply = |k: Slot| matches!(info(s.id(k)).class, Class::Kingdom | Class::BasicSupply | Class::SpecialSupply);
+    let pile = |k: Slot| supply(k) && s.landscapes.mouse != Some(k);
     let had = |k: Slot| s.count(Loc::Supply, k) > 0 && s.zones.column(k).is_none_or(|c| c.last() == Some(&k));
     s.kinds.slots().filter(|&k| pile(k) && had(k) && fits(k)).map(|k| s.id(k)).collect()
 }
@@ -243,7 +243,8 @@ impl AlliesRecord {
         read.or(missed).or_else(|| {
             // With nothing left to ask of it, a Barbarian that started in this step has attacked: a
             // card under three coins, or none (Q-0212), gave a Curse.
-            let settled = own == Some(id::BARBARIAN) && turn(s.decision()) && same_turn;
+            let kept_off = super::shielded(before, before.turn.player.other());
+            let settled = own == Some(id::BARBARIAN) && turn(s.decision()) && same_turn && !kept_off;
             let curse = before.slot_of(id::CURSE).filter(|&k| before.count(Loc::Supply, k) > 0);
             if !settled || curse.is_none() {
                 return None;

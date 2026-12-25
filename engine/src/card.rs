@@ -34,7 +34,6 @@
 
 use core::marker::PhantomData;
 
-use crate::cards::CardFrame;
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
 use crate::ids::{Artifact, Boon, CardId, Cost, Held, Player, Slot, StateCard, Types};
@@ -282,8 +281,12 @@ impl Live {
 /// in a frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Fired {
-    /// Whose trigger: the reacting player, the trasher for Tomb, the player of a pending effect.
+    /// Whose trigger: the reacting player, the trasher for Tomb, the player who registered a
+    /// pending effect.
     pub(crate) player: Player,
+    /// Whose event it is: who gained, trashed, discarded or played the card, or whose turn starts.
+    /// Another player than `player` only for a listener that hears the others (Swamp Hag).
+    pub(crate) subject: Player,
     pub(crate) source: Source,
     /// `AttackPlayed`: the Attack the reaction answers. Only `Plan::unaffected` takes it, so a
     /// reaction cannot pin, move or replay the attacker's card.
@@ -418,7 +421,7 @@ pub(crate) struct EachOther<V> {
 
 impl<C, V: Victim<C>> Then<C> for EachOther<V>
 where
-    EachOther<V>: Into<CardFrame>,
+    EachOther<V>: Into<Frame>,
 {
     /// The next victim in turn order from the attacker's left, skipping a player a reaction made
     /// unaffected by this play; that victim's part runs, then the rest of the loop. With two
@@ -446,7 +449,7 @@ where
         steps.attack_reaches(s, self.attacker.card, victim);
         self.victim.hit(Hook::new(s, steps), self.attacker, victim);
         if left != 0 {
-            steps.push(Frame::Card(EachOther { left, ..self }.into()));
+            steps.push(EachOther { left, ..self }.into());
         }
     }
 }
@@ -501,9 +504,31 @@ impl<'a, C> Hook<'a, C> {
         assert!(ran, "{} is offered as a Way and has a `WAY` hook", way.name());
     }
 
+    /// Runs the later effect `f`, which replaces the instructions of a play (`turn::ChooseWay`).
+    pub(in crate::kernel) fn instead(self, f: Frame, fired: Fired) {
+        crate::frame::Paused::deliver(f, self.s, self.steps, crate::frame::Delivery::Fired(fired));
+    }
+
     /// Ends reading and starts writing steps.
     pub(crate) fn plan(self) -> Plan<'a, C> {
         Plan { steps: self.steps, card: PhantomData, looks: None }
+    }
+}
+
+/// Reads of the turn that card code needs and that `State`'s fields hide from it.
+impl State {
+    /// The coins the turn's player has to spend.
+    pub(crate) fn turn_coins(&self) -> u16 {
+        self.turn.coins
+    }
+
+    pub(crate) fn debt(&self, p: Player) -> u32 {
+        self.tokens[p.index()].debt
+    }
+
+    /// Whether a reaction made `p` unaffected by the play `me`, which is still in play.
+    pub(crate) fn unaffected(&self, me: Me, p: Player) -> bool {
+        self.zones.find(me.host).is_some_and(|r| r.unaffected(p))
     }
 }
 
@@ -537,8 +562,8 @@ impl<C> Did<'_, '_, C> {
     /// Runs `a` with what this step did: the cards moved and the last card (B10). The outcome
     /// reaches `a` directly from the step, so a step that a window runs in between cannot
     /// overwrite it.
-    pub(crate) fn after<A: After<C> + Into<CardFrame>>(self, a: A) {
-        self.plan.card(a.into());
+    pub(crate) fn after<A: After<C> + Into<Frame>>(self, a: A) {
+        self.plan.card(a);
     }
 }
 
@@ -548,8 +573,8 @@ impl<'a, C> Plan<'a, C> {
         Did { plan: self }
     }
 
-    fn card(&mut self, f: CardFrame) {
-        self.steps.push(Frame::Card(f));
+    fn card(&mut self, f: impl Into<Frame>) {
+        self.steps.push(f.into());
     }
 
     /// A step that shows `p` cards of `p`'s deck where they lie. They lie apart from the deck until
@@ -589,8 +614,8 @@ impl<'a, C> Plan<'a, C> {
     }
 
     /// Coins taken away, never under 0 (Poor House). Debt may be paid first, with the coins that
-    /// are there: this verb is the only way to take coins, so no card leaves the place out. Both
-    /// players can count `n`.
+    /// are there: this verb makes the place for it, and `pay_coins` follows a choice that was one.
+    /// Both players can count `n`.
     pub(crate) fn lose_coins(&mut self, n: u8) -> Did<'_, 'a, C>
     where
         C: Behavior,
@@ -598,6 +623,12 @@ impl<'a, C> Plan<'a, C> {
         if n > 0 {
             self.may_act(Act::PayDebt);
         }
+        self.step(Step::Counter(Counter::LoseCoins(n)))
+    }
+
+    /// Coins the player has just chosen to pay (Capital City, Asceticism): the choice was a
+    /// decision, where Debt may be paid, and nothing may come between it and the payment.
+    pub(crate) fn pay_coins(&mut self, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::LoseCoins(n)))
     }
 
@@ -662,7 +693,6 @@ impl<'a, C> Plan<'a, C> {
 
     /// `p` returns `n` Coffers for no coin (Butcher). The card asks how many, at most
     /// `State::coffers`.
-    #[allow(dead_code, reason = "a verb for the card units that wait for the tokens")]
     pub(crate) fn remove_coffers(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::RemoveCoffers(p, n)))
     }
@@ -1174,27 +1204,27 @@ impl<'a, C> Plan<'a, C> {
     // and implemented for this card. ----------------------------------------------------------
 
     /// Pauses on a decision.
-    pub(crate) fn ask<D: Decide<C> + Into<CardFrame>>(&mut self, d: D) {
-        self.card(d.into());
+    pub(crate) fn ask<D: Decide<C> + Into<Frame>>(&mut self, d: D) {
+        self.card(d);
     }
 
     /// Asks `p.subject()` for a set of cards (G3).
     pub(crate) fn pick<P: Selects<C>>(&mut self, p: P) {
-        self.card(p.into());
+        self.card(p);
     }
 
     /// Runs `t` after the steps written before it have resolved.
-    pub(crate) fn then<T: Then<C> + Into<CardFrame>>(&mut self, t: T) {
-        self.card(t.into());
+    pub(crate) fn then<T: Then<C> + Into<Frame>>(&mut self, t: T) {
+        self.card(t);
     }
 
     /// Runs `victim.hit` for each other player not made unaffected by a reaction to this play.
     pub(crate) fn attack_others<V: Victim<C>>(&mut self, attacker: Me, victim: V)
     where
-        EachOther<V>: Into<CardFrame>,
+        EachOther<V>: Into<Frame>,
     {
         let left = 1 << attacker.owner.other().0;
-        self.card(EachOther { attacker, left, victim }.into());
+        self.card(EachOther { attacker, left, victim });
     }
 
     // --- Later effects. Registering is not a step: no card can react to it, and nothing can
@@ -1203,15 +1233,21 @@ impl<'a, C> Plan<'a, C> {
     //
     // Which verb: what happens once at the start of the next turn, `at_next_turn`; "the next
     // time", or once at a named moment of this turn, `this_turn`; "this turn, each time you gain
-    // (or trash, or discard) a card", `each_time`. The condition on the event is the frame's
-    // `Later::wants`. Not built (unit L2 adds each as a value of `state::Policy` and a verb here):
-    // a listener for another player's events (`Hears`), one that stands in another player's window
-    // (`Acts`), one that lasts until its owner's next turn or while its card is in play (`Life`),
-    // and a standing fact that no window offers (`Uses`). ------------------------------------
+    // (or trash, or discard) a card", `each_time`. "Until your next turn, when another player ..":
+    // `each_time_for_others` when it happens to them (they gain, they discard) and
+    // `watch_others` when it happens to the card's owner. "Until your next turn, Attacks other
+    // players play don't affect you", `unaffected_until_next_turn`. "Until your next turn, their
+    // first .. does this instead of what it says", `instead_for_others`. "The next time you ..",
+    // in this turn or a later one, `next_time`; "at the start of each of your turns for the rest
+    // of the game", `each_turn`. The condition on the event is the frame's `Later::wants`.
+    //
+    // An Attack registers from its `Victim::hit`, so that a player it does not affect is not
+    // heard; the hook runs after `PLAY`, where `Hook::lasts` says whether what lasts past the turn
+    // stands: a play for which it does not makes no such attack (Swamp Hag). ------------------
 
     /// A Duration's later half: run `t` at the start of `me`'s owner's next turn. `me.host`
     /// stays in play until it has run.
-    pub(crate) fn at_next_turn<L: Later<C> + Into<CardFrame>>(&mut self, me: Me, t: L) {
+    pub(crate) fn at_next_turn<L: Later<C> + Into<Frame>>(&mut self, me: Me, t: L) {
         self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::NEXT_START, Some(t.into()));
     }
 
@@ -1219,13 +1255,78 @@ impl<'a, C> Plan<'a, C> {
     /// else: the entry is never offered in a window, and it is used up when that turn starts
     /// (Outpost, Seaside2nd p.5).
     pub(crate) fn hold_until_next_turn(&mut self, me: Me) {
-        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::NEXT_START, None);
+        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::HOLD, None);
+    }
+
+    /// Until `me`'s owner's next turn starts, run `t` after every `when` of another player that
+    /// `t.wants`, once a registration (Swamp Hag, Haunted Woods, Blockade). It stands in the window
+    /// of the player it happens to, `Fired::subject`, who picks its order among their own;
+    /// `Fired::player` is `me`'s owner. `me.host` stays in play until then. List `t` as `each`. For
+    /// `Gain` and `Trash` the row in `RUNS` needs `on_gain` or `on_trash`, as for `each_time`. A
+    /// window of a play (`Played`, `ActionResolved`: Corsair, Frigate) would keep marks below it,
+    /// which `Kingdom::stack_bound` does not count: the first card that needs one adds them.
+    pub(crate) fn each_time_for_others<L>(&mut self, me: Me, when: When, t: L)
+    where
+        L: Later<C> + EachTime + Into<Frame>,
+    {
+        debug_assert!(marks_counted(when), "the stack bound counts no marks at {when:?}");
+        self.steps.defer(me.owner, Some(me.host), when, Policy::OTHERS_EACH_TIME, Some(t.into()));
+    }
+
+    /// Until `me`'s owner's next turn starts, run `t` for `me`'s owner after every gain of another
+    /// player that `t.wants`, once a registration (Monkey). It stands in a window of its own, after
+    /// the gainer's when the turn is the gainer's (W2), and `me`'s owner is asked what it asks.
+    /// The frames that wait below that window are the turn player's: one of them that names a card
+    /// `me`'s owner may not know must settle before the gain. `me.host` stays in play until then.
+    /// List `t` as `each`.
+    #[expect(dead_code, reason = "Monkey's unit; `gain_bound` then counts the second window and its marks")]
+    pub(crate) fn watch_others<L>(&mut self, me: Me, t: L)
+    where
+        L: Later<C> + EachTime + Into<Frame>,
+    {
+        self.steps.defer(me.owner, Some(me.host), When::Gain, Policy::WATCH_OTHERS, Some(t.into()));
+    }
+
+    /// Until `me`'s owner's next turn starts, no Attack another player plays affects them, as if
+    /// they had shown a Moat to each (Lighthouse, Guardian). An Attack played before is not
+    /// touched. `me.host` stays in play until then. The card's `RUNS` row says `holds`.
+    pub(crate) fn unaffected_until_next_turn(&mut self, me: Me) {
+        self.steps.defer(me.owner, Some(me.host), When::AttackPlayed, Policy::OTHERS_STANDING, None);
+    }
+
+    /// Until `me`'s owner's next turn starts, a play of another player that `t.wants` runs `t`
+    /// instead of the card's instructions, once however many copies wait (Enchantress,
+    /// Highwayman). `t.wants` is asked as the card is played, before the play counts
+    /// (`State::first_action`), with the play in `Fired::play` and its player in `Fired::subject`.
+    /// A game with a Way lets that player use the Way in its place. `me.host` stays in play until
+    /// then. List `t` as `later`. The self-check's records tell the play by `asks_way` and `replaced`
+    /// (`selfcheck.rs`), which know the first Action of a turn: another condition goes there.
+    pub(crate) fn instead_for_others<L: Later<C> + Into<Frame>>(&mut self, me: Me, t: L) {
+        self.steps.defer(me.owner, Some(me.host), When::Instructions, Policy::OTHERS_STANDING, Some(t.into()));
+    }
+
+    /// Run `t` for `me`'s owner at the next `when` of theirs that `t.wants`, in this turn or any
+    /// later one; `me.host` stays in play until then (Secluded Shrine, Abundance). Two copies
+    /// both answer the one event.
+    #[expect(dead_code, reason = "for the card units that wait for it (Secluded Shrine, Abundance)")]
+    pub(crate) fn next_time<L: Later<C> + Into<Frame>>(&mut self, me: Me, when: When, t: L) {
+        self.steps.defer(me.owner, Some(me.host), when, Policy::NEXT_TIME, Some(t.into()));
+    }
+
+    /// Run `t` at the start of each later turn of `me`'s owner, for the rest of the game; `me.host`
+    /// stays in play (Hireling, Samurai). List `t` as `each`.
+    #[expect(dead_code, reason = "Hireling's and Samurai's units; `setup::START` then counts the window's marks")]
+    pub(crate) fn each_turn<L>(&mut self, me: Me, t: L)
+    where
+        L: Later<C> + EachTime + Into<Frame>,
+    {
+        self.steps.defer(me.owner, Some(me.host), When::StartOfTurn, Policy::EACH_TURN, Some(t.into()));
     }
 
     /// A delayed effect for the rest of this turn, with no card kept in play: run `t` for
     /// `owner` each time `when` happens and `t.wants` it (Merchant, The River's Gift). It
     /// expires once this turn is over, after the `TurnEnd` window.
-    pub(crate) fn this_turn<L: Later<C> + Into<CardFrame>>(&mut self, owner: Player, when: When, t: L) {
+    pub(crate) fn this_turn<L: Later<C> + Into<Frame>>(&mut self, owner: Player, when: When, t: L) {
         self.steps.defer(owner, None, when, Policy::THIS_TURN, Some(t.into()));
     }
 
@@ -1241,9 +1342,9 @@ impl<'a, C> Plan<'a, C> {
     /// `frames!`. `Fired::moved` is the card, and `Fired::bought` whether `owner` bought it.
     pub(crate) fn each_time<L>(&mut self, owner: Player, when: When, t: L)
     where
-        L: Later<C> + EachTime + Into<CardFrame>,
+        L: Later<C> + EachTime + Into<Frame>,
     {
-        debug_assert!(matches!(when, When::Gain | When::Trash | When::Discard), "{when:?} has no marks (`turn::open`)");
+        debug_assert!(marks_counted(when), "the stack bound counts no marks at {when:?}");
         self.steps.defer(owner, None, when, Policy::EACH_TIME, Some(t.into()));
     }
 }
@@ -1341,13 +1442,18 @@ pub(crate) fn pick_answer<C, P: Selects<C>>(
     Ok(Answered::Done)
 }
 
+/// Whether `Kingdom::stack_bound` counts the marks a window at `when` keeps below it.
+fn marks_counted(when: When) -> bool {
+    matches!(when, When::Gain | When::Trash | When::Discard)
+}
+
 /// A pause struct listed as `each`: setup counts it against `state::EACH_TIME_CAP`.
 pub(crate) trait EachTime {}
 
 /// Declares a card's pause structs. Generates:
 /// - a reference to `Impl::<Card>`, so a card left out of the registry does not compile;
 /// - `enum Frame` with one variant per struct;
-/// - `impl From<Struct> for CardFrame` for each, so `Plan::ask`, `pick`, `then`, `after` and the
+/// - `impl From<Struct> for frame::Frame` for each, so `Plan::ask`, `pick`, `then`, `after` and the
 ///   deferrals accept only listed structs;
 /// - `impl Paused for Frame`, dispatching each entry by its tag (`ask`, `pick`, `then`,
 ///   `after`, `later`, and `each` for a `later` that `Plan::each_time` registers) through the pause trait
@@ -1361,9 +1467,9 @@ macro_rules! frames {
         const _: $crate::cards::Impl = $crate::cards::Impl::$card;
 
         $(
-            impl ::core::convert::From<$T> for $crate::cards::CardFrame {
+            impl ::core::convert::From<$T> for $crate::frame::Frame {
                 fn from(x: $T) -> Self {
-                    $crate::cards::CardFrame::$card($F::$V(x))
+                    $F::$V(x).into()
                 }
             }
             $crate::card::frames!(@size $how $T);
@@ -1542,8 +1648,8 @@ macro_rules! frames {
 }
 pub(crate) use frames;
 
-/// The registry. `build.rs` writes the one call from the files under `cards/`. Generates `Impl`,
-/// `CardFrame`, and the dispatch from a kind to its hooks. Each dispatch takes a `Steps`, so only
+/// The registry. `build.rs` writes the one call from the files under `cards/`. Generates `Impl`
+/// and the dispatch from a kind to its hooks. Each dispatch takes a `Steps`, so only
 /// the engine can run a hook through it.
 macro_rules! registry {
     ($( $Name:ident => $($seg:ident)::+ ),* $(,)?) => {
@@ -1552,18 +1658,6 @@ macro_rules! registry {
         pub(crate) enum Impl { $( $Name ),* }
 
         $( pub(crate) use $($seg)::+ :: $Name; )*
-
-        /// One variant per implemented card, holding that card's pause enum.
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-        #[expect(dead_code, reason = "a variant is built only for a card whose pause is planned; most cards have none yet")]
-        pub(crate) enum CardFrame { $( $Name($($seg)::+ :: Frame) ),* }
-
-        impl CardFrame {
-            /// The card whose pause this is: names a pending effect in a window (B2).
-            pub(crate) fn card_id(&self) -> $crate::ids::CardId {
-                match self { $( CardFrame::$Name(_) => <$Name as $crate::card::Behavior>::ID ),* }
-            }
-        }
 
         impl Impl {
             pub(crate) fn of(id: $crate::ids::CardId) -> Option<Impl> {
@@ -1734,13 +1828,38 @@ macro_rules! registry {
                 match self { $( Impl::$Name => $($seg)::+ :: Frame::EACH_FRAMES ),* }
             }
         }
+    };
+}
+pub(crate) use registry;
 
-        impl $crate::frame::Paused for CardFrame {
+/// One group of `Frame`'s cards. `build.rs` writes the calls, and says why there are groups.
+macro_rules! frame_group {
+    ($Group:ident; $( $Name:ident => $($seg:ident)::+ ),* $(,)?) => {
+        /// One variant per implemented card of the group, holding that card's pause enum.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub(crate) enum $Group { $( $Name($($seg)::+ :: Frame) ),* }
+
+        impl $Group {
+            /// The card whose pause this is: names a pending effect in a window (B2).
+            pub(crate) fn card_id(&self) -> $crate::ids::CardId {
+                match self { $( $Group::$Name(_) => <$Name as $crate::card::Behavior>::ID ),* }
+            }
+        }
+
+        $(
+            impl ::core::convert::From<$($seg)::+ :: Frame> for Frame {
+                fn from(f: $($seg)::+ :: Frame) -> Frame {
+                    Frame::$Group($Group::$Name(f))
+                }
+            }
+        )*
+
+        impl $crate::frame::Paused for $Group {
             fn asking(&self, s: &$crate::state::State) -> Option<$crate::frame::Asking> {
-                match self { $( CardFrame::$Name(f) => f.asking(s) ),* }
+                match self { $( $Group::$Name(f) => f.asking(s) ),* }
             }
             fn legal(&self, s: &$crate::state::State, out: &mut $crate::decision::Legal) {
-                match self { $( CardFrame::$Name(f) => f.legal(s, out) ),* }
+                match self { $( $Group::$Name(f) => f.legal(s, out) ),* }
             }
             fn answer(
                 self,
@@ -1748,7 +1867,7 @@ macro_rules! registry {
                 steps: &mut $crate::frame::Steps,
                 c: $crate::decision::Choice,
             ) -> Result<$crate::frame::Answered, $crate::decision::Illegal> {
-                match self { $( CardFrame::$Name(f) => f.answer(s, steps, c) ),* }
+                match self { $( $Group::$Name(f) => f.answer(s, steps, c) ),* }
             }
             fn proceed(
                 self,
@@ -1756,30 +1875,30 @@ macro_rules! registry {
                 steps: &mut $crate::frame::Steps,
                 chance: &mut dyn $crate::chance::Chance,
             ) {
-                match self { $( CardFrame::$Name(f) => f.proceed(s, steps, chance) ),* }
+                match self { $( $Group::$Name(f) => f.proceed(s, steps, chance) ),* }
             }
             fn deliver(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, d: $crate::frame::Delivery) {
-                match self { $( CardFrame::$Name(f) => f.deliver(s, steps, d) ),* }
+                match self { $( $Group::$Name(f) => f.deliver(s, steps, d) ),* }
             }
             fn wants(&self, s: &$crate::state::State, fired: &$crate::card::Fired) -> bool {
-                match self { $( CardFrame::$Name(f) => f.wants(s, fired) ),* }
+                match self { $( $Group::$Name(f) => f.wants(s, fired) ),* }
             }
             fn is_after(&self) -> bool {
-                match self { $( CardFrame::$Name(f) => f.is_after() ),* }
+                match self { $( $Group::$Name(f) => f.is_after() ),* }
             }
             fn is_pick(&self) -> bool {
-                match self { $( CardFrame::$Name(f) => f.is_pick() ),* }
+                match self { $( $Group::$Name(f) => f.is_pick() ),* }
             }
         }
 
-        impl $crate::frame::Holds for CardFrame {
+        impl $crate::frame::Holds for $Group {
             fn hidden(&mut self, v: &mut dyn $crate::frame::Hidden) {
-                match self { $( CardFrame::$Name(f) => $crate::frame::Holds::hidden(f, v) ),* }
+                match self { $( $Group::$Name(f) => $crate::frame::Holds::hidden(f, v) ),* }
             }
         }
     };
 }
-pub(crate) use registry;
+pub(crate) use frame_group;
 
 /// Declares what a pause struct holds (`frame::Holds`). Every field is named once: in the first
 /// list when its type tells every player the same thing (`frame::Public`); in `cards` when it
@@ -1803,12 +1922,77 @@ macro_rules! holds {
 }
 pub(crate) use holds;
 
+/// The attack that the ten Knights share (Dominion-Rules-DarkAges p.7), for the file of one of them:
+/// `Hit`, for `Plan::attack_others`, and `TrashOne`, which the card lists second in its `frames!`.
+/// `first`: a set the victim picks before the cards are shown (Sir Michael).
+macro_rules! knight {
+    ($card:ident $(, first $First:ident)?) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub(crate) struct Hit;
+
+        impl Victim<$card> for Hit {
+            /// The discard is written after the ask, so it runs whether or not the ask had a choice.
+            fn hit(self, h: Hook<'_, $card>, attacker: Me, victim: Player) {
+                $( let first = $First::of(h.hand_size(victim), victim); )?
+                let mut p = h.plan();
+                $( if let Some(first) = first {
+                    let first: $First = first;
+                    p.pick(first);
+                } )?
+                p.reveal_top(victim, 2);
+                p.ask(TrashOne { victim, attacker });
+                p.discard_aside(victim);
+            }
+        }
+
+        /// The victim trashes one of the cards shown that costs three to six. Is it a Knight, the
+        /// one played goes too, once the other card is discarded.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub(crate) struct TrashOne {
+            victim: Player,
+            attacker: Me,
+        }
+
+        impl Decide<$card> for TrashOne {
+            type Answer = Slot;
+
+            fn subject(&self) -> Player {
+                self.victim
+            }
+
+            fn among(&self, _s: &State) -> Among {
+                Among::zone(Loc::Aside(self.victim))
+            }
+
+            /// A cost with a Potion or Debt is none of these.
+            fn allows(&self, s: &State, card: Slot) -> bool {
+                let cost = s.cost_of(card);
+                Cost::coins(3).le(cost) && cost.le(Cost::coins(6))
+            }
+
+            fn resume(self, h: Hook<'_, $card>, card: Slot) {
+                let knight = h.state().types_of(card).has(Types::KNIGHT);
+                let mut p = h.plan();
+                p.trash(self.victim, card, Loc::Aside(self.victim));
+                if knight {
+                    p.discard_aside(self.victim);
+                    p.trash_this(self.attacker);
+                }
+            }
+        }
+
+        $crate::card::holds!(Hit {});
+        $crate::card::holds!(TrashOne { victim, attacker });
+    };
+}
+pub(crate) use knight;
+
 /// What a card module imports.
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
-        frames, holds, Autoplay, Behavior, BuyFn, Companion, CostFn, EachOther, Fired, GroupFn, Hook, Live, MayBuyFn,
-        Me, PlayFn, PlayId, PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, SunFn, TraitRule, Trigger, Victim,
-        WantsFn,
+        frames, holds, knight, Autoplay, Behavior, BuyFn, Companion, CostFn, EachOther, Fired, GroupFn, Hook, Live,
+        MayBuyFn, Me, PlayFn, PlayId, PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, SunFn, TraitRule, Trigger,
+        Victim, WantsFn,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then, Turned};
     pub(crate) use crate::ids::{id, Artifact, Boon, CardId, Cost, Held, Player, Slot, StateCard, Types};

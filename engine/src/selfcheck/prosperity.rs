@@ -300,7 +300,7 @@ fn plain_plays(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry])
     let repeated = matches!(d.kind.asker, Asker::Card(by) if by == id::THRONE_ROOM || by == id::KINGS_COURT);
     let counted = [id::MONUMENT, id::WORKERS_VILLAGE, id::CITY, id::MAGNATE].contains(&card);
     let judged = (direct || repeated) && counted && !ran_on(before, s, card);
-    if !judged || reckless_pile(before) == Some(card) || before.has_way() {
+    if !judged || reckless_pile(before) == Some(card) || super::asks_way(before, before.turn.player) {
         return None;
     }
     let plays = log.iter().filter(|e| matches!(e, Entry::Played { .. }));

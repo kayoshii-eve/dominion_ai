@@ -11,7 +11,7 @@
 
 use crate::decision::{Asker, Choice, Decision, DecisionKind};
 use crate::frame::Frame;
-use crate::ids::{id, info, CardId, Cost, Types};
+use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
 use crate::state::State;
 use crate::turn::{About, EngineFrame, Phase, Step, When};
 use crate::view::{Entry, Verb};
@@ -31,15 +31,18 @@ pub(super) struct VillageRecord {
     /// Souks gained and cards their player picked to trash, since then too.
     souks: u32,
     trashed: u32,
-    /// The cost Farmland's pick must have, from the trash until the pick.
-    two_more: Option<Cost>,
+    /// The cost Farmland's pick must have, from the trash until the pick, and how much less cards cost
+    /// then: the Inventor that gained the Farmland cuts the costs after it.
+    two_more: Option<(Cost, u8)>,
     wrong: Option<String>,
 }
 
 impl VillageRecord {
     pub(super) fn reads_moves(s: &State) -> bool {
+        // The Ruins and the Knights give what `play_gives` counts; a Cultist stands for the Ruins.
+        let shuffled = [id::CULTIST, super::knights::KNIGHTS[0]];
         let cards = [id::BORDER_VILLAGE, id::BRIDGE, id::FARMLAND, id::INN, id::MINING_VILLAGE, id::NOMADS, id::SOUK];
-        cards.iter().any(|&c| s.slot_of(c).is_some())
+        cards.iter().chain(&shuffled).any(|&c| s.slot_of(c).is_some())
     }
 
     /// A choice, the run loop's own too. `s`: the state before the step; `named`: the types and
@@ -52,10 +55,10 @@ impl VillageRecord {
                 s.slot_of(by).is_some_and(|b| cost.lt(s.cost_of(b)))
             }
             (id::FARMLAND, 0) => {
-                self.two_more = Some(cost.plus(2));
+                self.two_more = Some((cost.plus(2), s.turn.cheaper));
                 true
             }
-            (id::FARMLAND, 1) => self.two_more.take() == Some(cost) && card != id::FARMLAND,
+            (id::FARMLAND, 1) => self.two_more.take().is_some_and(|t| t.0 == cost) && card != id::FARMLAND,
             (id::INN, 1) => types.has(Types::ACTION),
             (id::SOUK, 0) => {
                 self.trashed += 1;
@@ -100,14 +103,14 @@ impl VillageRecord {
         inn_discards(before, d, log).or_else(|| inn_shuffles(s, d, c, log)).or_else(|| self.required(before, s))
     }
 
-    /// Both picks are required while a card fits. Read once the turn's own decision is back. A step
-    /// that ended the turn took its cost cuts along, and can have put cards back on their piles:
-    /// the costs, and the piles that were empty, are then those before it.
+    /// Both picks are required while a card fits. Read once the turn's own decision is back, or the turn
+    /// has ended: none of its windows is open then, whatever the next one asks first. That step took its
+    /// cost cuts along, and can have put cards back on their piles: the costs, and the piles that were
+    /// empty, are then those before it.
     fn required(&mut self, before: &State, s: &State) -> Option<String> {
-        // A turn that has ended left none of its windows open, and the next can start with one.
         let ended = !super::turn_goes_on(before, s);
-        let turn_asks = |k: DecisionKind| matches!(k.asker, Asker::Turn(_)) && (k.step == 0 || ended);
-        if !s.decision().is_some_and(|d| turn_asks(d.kind)) && s.status().over().is_none() {
+        let turn_asks = |k: DecisionKind| matches!(k.asker, Asker::Turn(_)) && k.step == 0;
+        if !ended && !s.decision().is_some_and(|d| turn_asks(d.kind)) && s.status().over().is_none() {
             return None;
         }
         let (gained, picked) = (std::mem::take(&mut self.gained), std::mem::take(&mut self.picked));
@@ -117,19 +120,22 @@ impl VillageRecord {
         }
         let two_more = self.two_more.take();
         let at = if ended { before } else { s };
-        let pile = |fits: &dyn Fn(Cost, CardId) -> bool| {
+        let pile = |fits: &dyn Fn(Slot) -> bool| {
             let left = |k| s.count(Loc::Supply, k) > 0 && before.count(Loc::Supply, k) > 0;
             let mut kinds = s.kinds.slots().filter(|&k| s.in_supply(k) && left(k));
-            kinds.any(|k| fits(at.cost_of(k), s.id(k)))
+            kinds.any(fits)
         };
         if gained > picked {
             let limit = s.slot_of(id::BORDER_VILLAGE).map(|k| at.cost_of(k))?;
-            if pile(&|cost, _| cost.lt(limit)) {
+            if pile(&|k| at.cost_of(k).lt(limit)) {
                 return Some(format!("{gained} Border Villages gained gave {picked} cards"));
             }
         }
-        let cost = two_more?;
-        pile(&|c, card| c == cost && card != id::FARMLAND).then(|| format!("Farmland gained nothing for {cost:?}"))
+        let (cost, cheaper) = two_more?;
+        let mut then = *at;
+        then.turn.cheaper = cheaper;
+        let fits = |k: Slot| then.cost_of(k) == cost && s.id(k) != id::FARMLAND;
+        pile(&fits).then(|| format!("Farmland gained nothing for {cost:?}"))
     }
 }
 
@@ -164,8 +170,11 @@ fn inn_shuffles(s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<Stri
     let did = match (c, first) {
         (Choice::Card(card), Some((Verb::DiscardToDeckShown, cards))) => cards == [card],
         // The log has no entry for the shuffle: nobody knows a card of the deck, unless the step
-        // went on to move or show some.
-        (Choice::Stop, None) => (0..5).all(|i| s.known_top(d.subject, i).is_none()),
+        // went on to move or show some. The cards its player looks at lie apart, on top.
+        (Choice::Stop, None) => {
+            let looked = super::favors::apart(s, d.subject);
+            (looked..looked + 5).all(|i| s.known_top(d.subject, i).is_none())
+        }
         (Choice::Stop, Some(_)) => true,
         _ => false,
     };
@@ -204,12 +213,65 @@ fn held_back(s: &State) -> u16 {
             _ => false,
         },
         // Below another frame it is the one that waits for the trash.
-        Frame::Card(c) => {
-            c.card_id() == id::MINING_VILLAGE && !(i + 1 == stack.len() && asking == Some(Asker::Card(c.card_id())))
+        f => {
+            f.card() == Some(id::MINING_VILLAGE)
+                && !(i + 1 == stack.len() && asking == Some(Asker::Card(id::MINING_VILLAGE)))
         }
-        _ => false,
     };
     2 * stack.iter().enumerate().filter(|&f| waits(f)).count() as u16
+}
+
+/// The most coins Priest's effects for the trashes of the turn can pay the turn's player in the
+/// step: two from each one waiting for each of the player's cards that the step trashed, or whose
+/// trash window was still to be answered before it. A bound and not a full count: which of those
+/// windows paid in the step is not read.
+fn priest_owes_at_most(before: &State, log: &[Entry]) -> i64 {
+    let open = trash_windows(before);
+    2 * i64::from(priests_waiting(before)) * (i64::from(trashed_by(before.turn.player, log)) + open as i64)
+}
+
+/// The coins Priest's effects can have paid in the step: all of them, or up to all where a trash
+/// window that was or is open can hold some back.
+pub(super) fn priests_paid(before: &State, s: &State, log: &[Entry]) -> std::ops::RangeInclusive<u16> {
+    let most = priest_owes_at_most(before, log) as u16;
+    let held = trash_windows(before) + trash_windows(s) > 0;
+    (if held { 0 } else { most })..=most
+}
+
+/// The trash windows of the turn's player still to be answered.
+fn trash_windows(s: &State) -> usize {
+    let p = s.turn.player;
+    s.stack
+        .as_slice()
+        .iter()
+        .map(|f| match f {
+            Frame::Engine(EngineFrame::Window(w)) if w.when == When::Trash && w.player == p => 1,
+            Frame::Engine(EngineFrame::WindowEach { when: When::Trash, player, n, .. }) if *player == p => {
+                usize::from(*n)
+            }
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The Priests whose effect for the trashes of the turn waits: plays of one kind are one entry.
+pub(super) fn priests_waiting(s: &State) -> u16 {
+    s.pending.entries().iter().filter(|e| e.frame.is_some_and(|f| f.card() == Some(id::PRIEST))).map(|e| e.count).sum()
+}
+
+/// The cards `p` trashed by `log`.
+pub(super) fn trashed_by(p: Player, log: &[Entry]) -> u16 {
+    log.iter()
+        .map(|e| match e {
+            Entry::Moved {
+                player,
+                verb: Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck | Verb::TrashThis,
+                count,
+                ..
+            } if *player == p => *count,
+            _ => 0,
+        })
+        .sum()
 }
 
 /// The Debt of both players.
@@ -221,6 +283,16 @@ fn debt(s: &State) -> i64 {
 /// cards drawn, by its text; Souk then loses a coin a card in hand. `None` for a card not written out here.
 fn play_gives(card: CardId) -> Option<[u16; 4]> {
     Some(match card {
+        id::ABANDONED_MINE => [0, 0, 1, 0],
+        id::RUINED_LIBRARY => [0, 0, 0, 1],
+        id::RUINED_MARKET => [0, 1, 0, 0],
+        id::RUINED_VILLAGE => [1, 0, 0, 0],
+        id::CULTIST | id::SIR_DESTRY => [0, 0, 0, 2],
+        id::DAME_MOLLY => [2, 0, 0, 0],
+        id::DAME_SYLVIA => [0, 0, 2, 0],
+        id::SIR_BAILEY => [1, 0, 0, 1],
+        id::SIR_MARTIN => [0, 2, 0, 0],
+        id::DAME_ANNA | id::DAME_JOSEPHINE | id::DAME_NATALIE | id::SIR_MICHAEL | id::SIR_VANDER => [0; 4],
         id::BRIDGE => [0, 1, 1, 0],
         id::NOMADS => [0, 1, 2, 0],
         id::SOUK => [0, 1, 7, 0],
@@ -235,18 +307,17 @@ fn play_gives(card: CardId) -> Option<[u16; 4]> {
 /// Whether no card around the decision of `s` gives coins once it goes on, and a window that asks
 /// is one of a gain, a trash or a call.
 fn no_coins_around(s: &State, c: Choice) -> bool {
+    let calls = c == Choice::Card(id::ROYAL_CARRIAGE)
+        && s.decision().is_some_and(|d| matches!((d.kind.asker, d.kind.step), (Asker::Turn(_), 1)));
     let coinless = |card: CardId| COINLESS.contains(&card) || card == id::MINING_VILLAGE;
     s.stack.as_slice().iter().all(|f| match f {
-        Frame::Card(f) => coinless(f.card_id()),
         Frame::Engine(EngineFrame::Playing { me, follow, .. }) => *follow == 0 || coinless(s.id(me.card())),
         Frame::Engine(EngineFrame::Resolved { me, plays_left, .. } | EngineFrame::NextPlay { me, plays_left, .. }) => {
             *plays_left == 0 || coinless(s.id(me.card()))
         }
-        Frame::Engine(EngineFrame::Window(w)) => {
-            matches!(w.when, When::Gain | When::Trash) || c == Choice::Card(id::ROYAL_CARRIAGE)
-        }
+        Frame::Engine(EngineFrame::Window(w)) => matches!(w.when, When::Gain | When::Trash) || calls,
         Frame::Engine(EngineFrame::Step(Step::Counter(_))) => false,
-        _ => true,
+        f => f.card().is_none_or(coinless),
     })
 }
 
@@ -264,7 +335,7 @@ fn run_in(before: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<Vec<(
         if (d.kind.step, c, *card) == (1, Choice::Card(id::ROYAL_CARRIAGE), id::ROYAL_CARRIAGE) {
             continue;
         }
-        if !before.has_way() {
+        if !super::asks_way(before, before.turn.player) {
             run.push((*card, *how == crate::view::Play::Entered));
         } else if !info(*card).types.has(Types::ACTION) {
             return None;
@@ -282,7 +353,6 @@ fn pays_before_loss(d: Decision) -> bool {
 /// lies under it that would run in the same step.
 fn loses_alone(before: &State) -> bool {
     let quiet = |f: &Frame| match f {
-        Frame::Card(c) => c.card_id() == id::SOUK,
         Frame::Engine(f) => matches!(
             f,
             EngineFrame::ActionPhase(_)
@@ -290,6 +360,7 @@ fn loses_alone(before: &State) -> bool {
                 | EngineFrame::MayAct(_)
                 | EngineFrame::Step(Step::Counter(_))
         ),
+        f => f.card() == Some(id::SOUK),
     };
     reckless_pile(before) != Some(id::SOUK) && before.stack.as_slice().iter().all(quiet)
 }
@@ -326,9 +397,15 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     if host.is_some_and(|by| ran_on(before, s, by)) || declines && run.first().is_some_and(|r| ran_on(before, s, r.0)) {
         return None;
     }
-    if plays && run.is_empty() && !before.has_way() {
+    if plays && run.is_empty() && !super::asks_way(before, p) {
         return None;
     }
+    // An Attack's instructions wait while a player hit may still react to the play.
+    let reacting = |f: &Frame| matches!(f, Frame::Engine(EngineFrame::Window(w)) if w.when == When::AttackPlayed);
+    if s.stack.as_slice().iter().any(reacting) {
+        return None;
+    }
+    let pile = |c: CardId| before.slot_of(c).map(|k| before.pile_of(k));
     let mut held = i64::from(before.size(Loc::Hand(p)));
     let mut coins = i64::from(before.turn.coins) - i64::from(paid.coins);
     let ([mut actions, mut buys], mut draws) = ([0i64; 2], 0);
@@ -340,11 +417,14 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     let mut earn = |n: u16| i64::from(n) - i64::from(n > 0 && std::mem::take(&mut token));
     for &(card, entered) in &run {
         held -= i64::from(entered);
-        let again = reckless_pile(before) == Some(card);
+        // The Trait is on a pile, and a Knight's pile holds ten names.
+        let again = reckless_pile(before).is_some_and(|c| pile(c) == pile(card));
         // A Reckless Mining Village stops its first pass at its question. Where no question is
-        // left open, and for an Inn, one pass or two may have run.
+        // left open, for an Inn, and for an Attack whose victim may be asked, one pass or two may
+        // have run.
         let asking = card == id::MINING_VILLAGE && s.decision().is_some_and(|d| d.kind.asker == Asker::Card(card));
-        let unsaid = card == id::INN || card == id::MINING_VILLAGE && !asking;
+        let attacks = card == id::CULTIST || super::knights::KNIGHTS.contains(&card);
+        let unsaid = card == id::INN || attacks || card == id::MINING_VILLAGE && !asking;
         // A Souk's loss waits while its player has Debt to pay with the coins it gave.
         let waits = card == id::SOUK && s.decision().is_some_and(pays_before_loss);
         if again && unsaid || draws > 0 && card == id::SOUK {
@@ -369,7 +449,10 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     let paid_off = debt(before) + i64::from(paid.debt) - debt(s);
     coins += earn(gave(before, s, log)) - paid_off;
     let got = i64::from(s.turn.coins);
-    if got != coins {
+    // Priest pays in twos; the -1 coin token can take one of them.
+    let more = got - coins;
+    let priests = (0..=priest_owes_at_most(before, log)).contains(&more);
+    if !priests || more % 2 != 0 && !before.has_minus_coin(p) {
         return Some(format!("{got} coins after {c:?} of {:?}, {coins} due", d.kind.asker));
     }
     // A First Mate around the play draws once it is done.
@@ -394,7 +477,7 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::selfcheck::kit::{card, Game, P0};
+    use crate::selfcheck::kit::{card, Game, P0, P1};
 
     /// With Debt the loss waits: the record counts the seven alone at the play, the payments, and
     /// the loss at the step that goes on.
@@ -412,6 +495,101 @@ mod tests {
             let mut wrong = g.s;
             wrong.turn.coins += 1;
             assert_eq!(counters(&before, &wrong, d, c, &log).is_some(), c != Choice::PAY_DEBT, "{c:?}");
+        }
+        assert_eq!(g.coins(), 4);
+    }
+
+    /// P0's Action phase with a Poet that takes the last Sun and `hand`.
+    fn omen(prophecy: &str, piles: &[&str], hand: &[CardId], top: &[CardId]) -> Game {
+        let k = crate::setup::Kingdom::from_names(&[&["Poet"], piles].concat(), &[prophecy]).expect("runs");
+        let mut g = Game::of(k, crate::state::Rules::default(), 17);
+        g.arrange(P0, &[&[id::POET], hand].concat(), &[&[id::COPPER, id::GOLD], top].concat(), &[], &[]);
+        g.action_phase();
+        g.set_sun(1);
+        g.play(id::POET);
+        g
+    }
+
+    /// A Royal Carriage that a Border Village gains at the start of a turn is no call: Fishing Village's
+    /// coin comes in the step that answers it.
+    #[test]
+    fn a_royal_carriage_gained_as_the_turn_starts_is_not_called() {
+        let mut g = omen(
+            "Kind Emperor",
+            &["Fishing Village", "Border Village", "Royal Carriage"],
+            &[id::FISHING_VILLAGE],
+            &[id::COPPER; 12],
+        );
+        g.step(card(id::POET));
+        g.play(id::FISHING_VILLAGE);
+        while !matches!(g.asks(), Some((P0, Asker::Turn(Phase::Start), _))) {
+            let legal = g.legal();
+            g.step(if legal.contains(&Choice::Stop) { Choice::Stop } else { legal[0] });
+        }
+        for c in [id::KIND_EMPEROR, id::BORDER_VILLAGE, id::ROYAL_CARRIAGE].map(card) {
+            let (before, d) = (g.s, g.s.decision().expect("a decision"));
+            let log = g.logged(c);
+            assert_eq!(counters(&before, &g.s, d, c, &log), None, "{c:?}");
+        }
+        assert_eq!((g.turn().0, g.coins()), (P0, 1));
+    }
+
+    /// An Inn that Growth brings while a Lookout holds two cards apart shuffles the cards under them: its
+    /// player still knows the two, and no card below.
+    #[test]
+    fn an_inn_gained_under_a_lookout_leaves_the_cards_looked_at() {
+        let top = [&[id::COPPER; 2][..], &[id::ESTATE; 4]].concat();
+        let mut g = omen("Growth", &["Lookout", "Inn", "Market Square"], &[id::LOOKOUT, id::MARKET_SQUARE], &top);
+        g.play(id::LOOKOUT);
+        while !matches!(g.asks(), Some((P0, Asker::Card(id::INN), 1))) {
+            let legal = g.legal();
+            let next = [id::INN, id::GROWTH, id::MARKET_SQUARE, id::COPPER].map(card);
+            g.step(next.into_iter().find(|c| legal.contains(c)).expect("one of them"));
+        }
+        let d = g.s.decision().expect("a decision");
+        let log = g.logged(Choice::Stop);
+        assert_eq!(inn_shuffles(&g.s, d, Choice::Stop, &log), None);
+        g.show_top(P0, 3);
+        assert!(inn_shuffles(&g.s, d, Choice::Stop, &log).is_some(), "a card under the two is known");
+    }
+
+    /// A kingdom whose only counted cards are Knights is read too: a Buy too few is reported.
+    #[test]
+    fn a_knight_s_play_is_counted_without_a_village() {
+        let mut g = Game::new(&["Dame Anna"]);
+        g.arrange(P0, &[id::SIR_MARTIN], &[], &[], &[]);
+        g.arrange(P1, &[], &[id::COPPER; 5], &[], &[]);
+        g.action_phase();
+        let (before, d) = (g.s, g.s.decision().expect("a decision"));
+        let log = g.logged(card(id::SIR_MARTIN));
+        let mut wrong = g.s;
+        wrong.turn.buys -= 1;
+        assert!(VillageRecord::default().differs(&before, &wrong, d, card(id::SIR_MARTIN), &log).is_some());
+        assert_eq!(VillageRecord::default().differs(&before, &g.s, d, card(id::SIR_MARTIN), &log), None);
+    }
+
+    /// A waiting Priest does not switch the comparison off: two coins for the one trash are due at
+    /// most, so a third, or an odd one, is reported.
+    #[test]
+    fn a_wrong_count_is_reported_while_a_priest_waits() {
+        let mut g = Game::new(&["Priest", "Chapel"]);
+        g.ask_everything();
+        g.arrange(P0, &[id::PRIEST, id::CHAPEL, id::ESTATE, id::COPPER], &[], &[], &[]);
+        g.action_phase();
+        g.set_actions(2);
+        g.play(id::PRIEST);
+        g.step(card(id::ESTATE));
+        g.play(id::CHAPEL);
+        // The trash of Chapel's pick, and then its window, where Priest pays.
+        for c in [card(id::COPPER), card(id::PRIEST)] {
+            let (before, d) = (g.s, g.s.decision().expect("a decision"));
+            let log = g.logged(c);
+            assert_eq!(counters(&before, &g.s, d, c, &log), None, "{c:?}");
+            for more in [1, 3] {
+                let mut wrong = g.s;
+                wrong.turn.coins += more;
+                assert!(counters(&before, &wrong, d, c, &log).is_some(), "{c:?} and {more} more");
+            }
         }
         assert_eq!(g.coins(), 4);
     }

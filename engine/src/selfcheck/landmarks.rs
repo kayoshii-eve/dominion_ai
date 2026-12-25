@@ -15,9 +15,10 @@ fn landmarks() -> impl Iterator<Item = CardId> {
 }
 
 /// Whether kind `k` has a pile of the Supply: a Kingdom or basic card, Way of the Mouse's card
-/// apart. No split pile and no Ruins run yet.
+/// apart, and the Ruins.
 fn has_supply_pile(s: &State, k: Slot) -> bool {
-    matches!(info(s.id(k)).class, Class::Kingdom | Class::BasicSupply) && s.landscapes.mouse != Some(k)
+    matches!(info(s.id(k)).class, Class::Kingdom | Class::BasicSupply | Class::SpecialSupply)
+        && s.landscapes.mouse != Some(k)
 }
 
 /// The points the game's Landmarks give `p` (Dominion-Empires-Rules pp.12-14).

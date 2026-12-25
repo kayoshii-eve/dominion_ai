@@ -2,7 +2,8 @@
 //! from the choices and the public log, never from the engine's windows, steps or listener bits. Of
 //! the state it reads what both players see: the Suns left, the Supply, the Actions left.
 //!
-//! - A play of an Omen takes one Sun, of the Reckless pile two, one that used a Way none; past the
+//! - A play of an Omen takes one Sun, of the Reckless pile two, one that used a Way or that Enchantress
+//!   replaced none; past the
 //!   last one nothing. The Suns left are compared at each decision of a phase, and between two of
 //!   them no more are gone than the plays took.
 //! - While a Sun is left the Prophecy is neither offered nor answered.
@@ -153,14 +154,15 @@ impl ProphecyRecord {
 
     /// The first difference after the step in which `c` answered `d` and led from `before` to `s`,
     /// with P0's `log` of it, of which `own` entries came before the turn that began in it. The Actions
-    /// of Great Leader and Conclave that came in the step are counted as there in `before`.
+    /// of Great Leader and Conclave that came in the step are counted as there in `before`. `other` is the
+    /// play in `log` whose instructions another effect replaced (`super::replaced`).
     pub(super) fn differs(
         &mut self,
         (before, s): (&State, &State),
         d: Decision,
         c: Choice,
         log: &[Entry],
-        own: usize,
+        (own, other): (usize, Option<usize>),
     ) -> Option<String> {
         let answers = std::mem::take(&mut self.answers);
         if phase_decision(before) {
@@ -171,7 +173,7 @@ impl ProphecyRecord {
             };
         }
         let sun = [before, s].map(|s| i64::from(s.observe(Player::P1).sun()));
-        let last = self.takes(before, s, d, c, log);
+        let last = self.takes(before, s, (d, c), log, other);
         let wrong = self.suns_differ(s, sun);
         // Where in the log the last Sun went: before all of it, when it was gone or a Way was asked.
         let from = last.map_or(0, |i| i + 1);
@@ -200,7 +202,14 @@ impl ProphecyRecord {
     }
 
     /// Counts the Suns the plays of the step take, and tells which entry took the last.
-    fn takes(&mut self, before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<usize> {
+    fn takes(
+        &mut self,
+        before: &State,
+        s: &State,
+        (d, c): (Decision, Choice),
+        log: &[Entry],
+        other: Option<usize>,
+    ) -> Option<usize> {
         if let (Asker::Turn(_), 2, Choice::Card(_)) = (d.kind.asker, d.kind.step, c) {
             self.left += std::mem::take(&mut self.latest);
         }
@@ -221,7 +230,7 @@ impl ProphecyRecord {
                 crate::state::Heir::Bought(Some(k)) if card == id::ESTATE => s.id(k),
                 _ => card,
             };
-            if !info(heir).types.has(Types::OMEN) {
+            if !info(heir).types.has(Types::OMEN) || other == Some(i) {
                 continue;
             }
             self.counts.late += u64::from(self.left <= 0);
@@ -498,7 +507,7 @@ mod tests {
             }
             let mut raised = before;
             raised.turn.actions += r.answers.iter().filter(|a| led(a)).count() as u8;
-            if let Some(wrong) = r.differs((&raised, &g.s), d, c, &log, own.min(log.len())) {
+            if let Some(wrong) = r.differs((&raised, &g.s), d, c, &log, (own.min(log.len()), None)) {
                 return wrong;
             }
         }

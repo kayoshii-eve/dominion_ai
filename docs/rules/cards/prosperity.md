@@ -1,6 +1,6 @@
 # Prosperity のカード（第2版、王国25種と Platinum、Colony）
 
-Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、Colony の裁定を書く。`data/cards/prosperity/` の 27 件はこの 27 種である。エンジンが動かすのは Worker's Village、Monument、Bank、Expand、Bishop、Rabble、City、Magnate、Vault、Anvil、Forge、King's Court、Watchtower、Collection、Hoard、Quarry、Peddler、Charlatan、Grand Market の 19 枚で、ほかはここが実装の拠り所になる。
+Prosperity 第2版の王国カード 25 種と、基本カードの Platinum、Colony の裁定を書く。`data/cards/prosperity/` の 27 件はこの 27 種である。エンジンが動かすのは Worker's Village、Monument、Bank、Expand、Bishop、Rabble、City、Magnate、Vault、Anvil、Forge、King's Court、Watchtower、Collection、Hoard、Tiara、Quarry、Peddler、Charlatan、Grand Market の 20 枚で、ほかはここが実装の拠り所になる。
 
 出典は `sources/rulebooks/text/Prosperity~Rulebook~English~2022.txt` と同じ PDF（以下 Prosperity-2022）で、p は PDF のページ番号である。カードの記号の中の数は 4 ページ目から 7 ページ目の画像で読んだ。一般の決まりの後の変更は、ユーザーが提供したか統括が取得した日本語のドミニオン wiki の次のページに従う。どのページもリポジトリには入れない。
 
