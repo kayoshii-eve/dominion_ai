@@ -6,7 +6,7 @@
 //! `docs/rules/cards/`: `empires.md`, `dark_ages.md`, `prosperity.md`, `allies.md`.
 
 use crate::decision::{Asker, Choice, Decision, Legal};
-use crate::ids::{id, CardId, Cost, Player, Slot, Types};
+use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
 use crate::state::State;
 use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
@@ -17,8 +17,8 @@ use super::reckless_pile;
 /// The cards this record is for.
 const CARDS: [CardId; 4] = [id::CROWN, id::PROCESSION, id::CRYSTAL_BALL, id::SPECIALIST];
 
-/// The cards that ask for a card of the hand and play it again, and how often it is played.
-const REPEATS: [(CardId, u8); 7] = [
+/// The cards, and the Event, that ask for a card of the hand and play it again, and how often it is played.
+const REPEATS: [(CardId, u8); 8] = [
     (id::THRONE_ROOM, 2),
     (id::CROWN, 2),
     (id::PROCESSION, 2),
@@ -26,6 +26,7 @@ const REPEATS: [(CardId, u8); 7] = [
     (id::KINGS_CACHE, 3),
     (id::TIARA, 2),
     (id::SPECIALIST, 1),
+    (id::PRACTICE, 2),
 ];
 
 /// The cards whose own instructions trash them from play, some without a question (Small Castle with no
@@ -108,6 +109,9 @@ pub(super) struct AgainRecord {
     about: Option<CardId>,
     /// The step in progress ended its turn: the hand after it is the next one.
     ended: bool,
+    /// The latest play, of a Knight, has trashed a Knight of the other player and takes its own card with
+    /// it (`KnightRecord` judges that).
+    fell: Option<(Player, bool)>,
     /// The cards Procession trashed in the latest step, with their players.
     pub(super) trashed: Vec<(Player, CardId)>,
 }
@@ -223,11 +227,17 @@ impl AgainRecord {
         let Asker::Card(by) = d.kind.asker else { return None };
         let name = by.name();
         let asks = REPEATS.iter().any(|r| r.0 == by) || by == id::CRYSTAL_BALL;
+        let mut wrong = None;
+        if by == id::PRACTICE {
+            // Bought, not played: it asks once, with every play before it over.
+            wrong = self.close(0, before, s);
+            self.under.push(Under::Play { card: by, asks: 1, owes: false });
+        }
         // A Tiara asks first about the cards gained.
         if asks && d.kind.step == if by == id::TIARA { 2 } else { 0 } {
             let at = self.latest(|u| matches!(u, Under::Play { card, asks, .. } if *card == by && *asks > 0));
             let Some(i) = at else { return Some(format!("{name} asked, and no play of it was due to")) };
-            let wrong = self.close(i + 1, before, s);
+            wrong = wrong.or_else(|| self.close(i + 1, before, s));
             if let Under::Play { asks, owes, .. } = &mut self.under[i] {
                 (*asks, *owes) = (*asks - 1, false);
             }
@@ -281,6 +291,7 @@ impl AgainRecord {
         replaced: bool,
     ) -> Option<String> {
         let mut wrong = None;
+        self.fell = super::knights::KNIGHTS.contains(&card).then_some((p, false));
         if how == Play::Again && call {
             let last = self.latest(|u| matches!(u, Under::Play { card: x, .. } if *x == card));
             wrong = last.and_then(|i| {
@@ -318,7 +329,7 @@ impl AgainRecord {
         wrong
     }
 
-    /// A card left play for the trash. `offer`: it answered its own offer.
+    /// A card left play for the trash. `offer`: it answered its own offer, or went with a Knight.
     fn trash(&mut self, (before, s): (&State, &State), p: Player, card: CardId, offer: bool) -> Option<String> {
         let own = self.latest(|u| matches!(u, Under::Play { card: x, .. } if *x == card));
         let ready = |u: &Under| matches!(u, Under::Pick(x) if x.by == id::PROCESSION && x.card == card && x.left == 0 && !x.trashed && !x.gone);
@@ -403,10 +414,18 @@ impl AgainRecord {
                 Entry::Moved { player, verb: Verb::TrashThis, cards, .. } => cards
                     .iter()
                     .filter_map(|card| {
-                        let own = offered == Some(*card) && std::mem::take(&mut offer);
+                        let fell = self.fell.take_if(|f| *f == (*player, true)).is_some();
+                        let own = offered == Some(*card) && std::mem::take(&mut offer) || fell;
                         self.trash((state, after), *player, *card, own)
                     })
                     .next(),
+                Entry::Moved { player, verb: Verb::Trash, cards, .. } => {
+                    let knight = cards.iter().any(|&c| info(c).types.has(Types::KNIGHT));
+                    if let Some((_, fell)) = self.fell.as_mut().filter(|f| f.0 != *player) {
+                        *fell |= knight;
+                    }
+                    None
+                }
                 Entry::Moved { verb: Verb::Gain, cards, .. }
                     if gains.front().is_some_and(|g| cards.contains(&g.2)) && self.gains_next() =>
                 {

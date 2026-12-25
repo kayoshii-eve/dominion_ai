@@ -43,6 +43,10 @@ pub enum Event {
         player: Player,
         card: Option<CardId>,
     },
+    /// The next card of a shuffled Supply pile (`DrawKind::Pile`).
+    TurnedUp {
+        card: CardId,
+    },
     Fate {
         deck: FateDeck,
         index: u8,
@@ -80,10 +84,11 @@ impl Chance for Recorder<'_> {
         let pick = self.inner.card(ev);
         // The kind the engine takes: a pick the set lacks takes its lowest kind (`DrawPick`).
         let taken = if ev.pool.get(pick.0) > 0 { pick.0 } else { ev.pool.iter().next().map_or(pick.0, |(k, _)| k) };
-        let (player, card) = (ev.player, Some(ev.kinds.id_of(taken)));
+        let (player, card) = (ev.player, ev.kinds.id_of(taken));
         self.events.push(match ev.kind {
-            DrawKind::Deck => Event::Drew { player, card },
-            DrawKind::Top => Event::Top { player, card },
+            DrawKind::Deck => Event::Drew { player, card: Some(card) },
+            DrawKind::Top => Event::Top { player, card: Some(card) },
+            DrawKind::Pile => Event::TurnedUp { card },
         });
         pick
     }
@@ -152,6 +157,7 @@ impl Chance for Script<'_> {
             {
                 card
             }
+            (Some(&Event::TurnedUp { card }), DrawKind::Pile) => Some(card),
             (Some(_), _) => {
                 self.fail(Mismatch::Event { at });
                 return fallback;

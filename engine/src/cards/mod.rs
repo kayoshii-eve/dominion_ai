@@ -3,8 +3,36 @@
 //! names its `data/cards` entry with `-` written as `_`, and it defines a struct named after
 //! the card's id in CamelCase.
 
-use crate::card::{registry, Behavior};
+use crate::card::{frame_group, registry, Behavior};
+use crate::turn::EngineFrame;
 
 include!(concat!(env!("OUT_DIR"), "/cards.rs"));
 
-pub(crate) use allies::specialist::asked_about;
+/// `Frame` for more cards than there are, each with the largest pause a card may have, written by
+/// the function that writes the real one.
+#[cfg(test)]
+mod room {
+    #![allow(dead_code, unused_imports, unused_macros, reason = "only the sizes are read")]
+    use crate::frame::FRAME_MAX;
+    use crate::turn::EngineFrame;
+
+    macro_rules! frame_group {
+        ($Group:ident; $( $Name:ident => $module:path ),* $(,)?) => {
+            #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+            pub(crate) enum $Group { $( $Name([u8; super::FRAME_MAX - 2]) ),* }
+        };
+    }
+
+    include!(concat!(env!("OUT_DIR"), "/room.rs"));
+
+    #[test]
+    fn a_frame_keeps_its_size_for_more_cards_than_there_are() {
+        let sizes = [
+            size_of::<cards_257::Frame>(),
+            size_of::<cards_513::Frame>(),
+            size_of::<cards_784::Frame>(),
+            size_of::<cards_1025::Frame>(),
+        ];
+        assert_eq!(sizes, [FRAME_MAX; 4]);
+    }
+}

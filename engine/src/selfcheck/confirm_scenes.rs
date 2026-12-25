@@ -568,6 +568,159 @@ fn the_haven_record_follows_a_specialist_that_is_not_in_play() {
     assert_eq!((found, then.count(Loc::Stranded(P0), id::GOLD)), (None, 1));
 }
 
+/// To P0's Buy phase and a purchase of Practice, which plays `card` from the hand twice.
+fn practiced(piles: &[&str], hand: &[CardId], c: CardId) -> Game {
+    let mut g = ready(piles, &["Practice"], hand);
+    g.until(P0, Phase::Buy);
+    g.s.turn.coins = 3;
+    g.set_buys(2); // So that the turn does not end with the plays.
+    g.step(card(id::PRACTICE));
+    g.step(card(c));
+    g
+}
+
+/// An Event is no card that could leave play: both plays of a Duration that Practice plays keep what they
+/// set up, and the Duration stays alone (`docs/rules/cards/rising_sun.md`, Practice).
+#[test]
+fn practice_keeps_both_plays_of_a_duration() {
+    let mut g = practiced(&["Caravan"], &[id::CARAVAN], id::CARAVAN);
+    assert_eq!(g.played(id::CARAVAN), 2);
+    to_mine(&mut g);
+    assert_eq!((hand(&g), g.size(Loc::InPlay(P0))), (7, 1));
+
+    let mut g = practiced(&["Haven"], &[id::HAVEN, id::DUCHY, id::DUCHY], id::HAVEN);
+    all(&mut g, &[id::DUCHY, id::DUCHY]);
+    to_mine(&mut g);
+    assert_eq!((g.count(Loc::Hand(P0), id::DUCHY), g.size(Loc::Stranded(P0))), (2, 0));
+
+    let mut g = practiced(&["Gear"], &[id::GEAR, id::ESTATE, id::ESTATE, id::DUCHY, id::DUCHY], id::GEAR);
+    all(&mut g, &[id::ESTATE, id::ESTATE, id::DUCHY, id::DUCHY]);
+    to_mine(&mut g);
+    assert_eq!((hand(&g), g.size(Loc::Stranded(P0))), (9, 0));
+
+    let mut g = practiced(&["Archive"], &[id::ARCHIVE], id::ARCHIVE);
+    settle(&mut g);
+    for left in [1, 1, 0] {
+        to_mine(&mut g);
+        assert_eq!((mine(&g, id::ARCHIVE), g.size(Loc::Stranded(P0))), (left, 0));
+    }
+}
+
+/// Practice plays a Throne Room twice. The Throne Room stays with the two Caravans it repeated, and out of
+/// play it takes one play of each.
+#[test]
+fn a_throne_room_practice_plays_is_a_card_in_play() {
+    for gone in [false, true] {
+        let mut g =
+            practiced(&["Throne Room", "Caravan"], &[id::THRONE_ROOM, id::CARAVAN, id::CARAVAN], id::THRONE_ROOM);
+        all(&mut g, &[id::CARAVAN, id::CARAVAN]);
+        if gone {
+            trash(&mut g, P0, id::THRONE_ROOM);
+        }
+        to_mine(&mut g);
+        assert_eq!((hand(&g), mine(&g, id::CARAVAN)), (if gone { 7 } else { 9 }, 2), "{gone}");
+    }
+}
+
+/// Coastal Haven keeps cards of the hand in the Clean-up in which a trashed Throne Room's repeat is lost:
+/// what Haven's lost play set aside is no card of the hand, and stays aside.
+#[test]
+fn coastal_haven_keeps_cards_beside_a_loss() {
+    let mut g = ready(
+        &["Procession", "Throne Room", "Haven", "Underling"],
+        &["Coastal Haven"],
+        &[id::PROCESSION, id::THRONE_ROOM, id::HAVEN, id::GOLD, id::DUCHY, id::SILVER],
+    );
+    g.play(id::PROCESSION);
+    all(&mut g, &[id::THRONE_ROOM, id::HAVEN, id::GOLD, id::DUCHY]);
+    while g.asks().is_some_and(|a| matches!(a.1, Asker::Card(_))) {
+        g.step(*g.legal().last().expect("a choice"));
+    }
+    assert_eq!(g.count(Loc::Trash, id::THRONE_ROOM), 1);
+    while g.turn().0 == P0 {
+        let l = g.legal();
+        let keeps = [card(id::COASTAL_HAVEN), card(id::SILVER)].into_iter().find(|c| l.contains(c));
+        let keeps = keeps.filter(|_| g.asks().is_some_and(|a| !matches!(a.1, Asker::Turn(_)) || a.2 != 0));
+        g.step(keeps.unwrap_or(if l.contains(&Choice::Stop) { Choice::Stop } else { l[0] }));
+    }
+    assert_eq!((g.count(Loc::Hand(P0), id::SILVER), hand(&g)), (1, 6));
+    assert_eq!((g.count(Loc::Stranded(P0), id::DUCHY), g.size(Loc::Stranded(P0))), (1, 1));
+    to_mine(&mut g);
+    assert_eq!((g.count(Loc::Hand(P0), id::GOLD), g.count(Loc::Hand(P0), id::DUCHY)), (1, 0));
+}
+
+/// The Ally that hears each play of a Liaison hears both of a Procession, a Crown and a Specialist.
+#[test]
+fn circle_of_witches_hears_each_play_of_a_card_played_again() {
+    for by in [id::PROCESSION, id::CROWN, id::SPECIALIST] {
+        let mut g = ready(&[by.name(), "Underling"], &["Circle of Witches"], &[by, id::UNDERLING]);
+        g.s.tokens[0].favors = 6;
+        g.play(by);
+        let (mut asked, turn) = (0, g.turn().2);
+        while g.turn().2 == turn && g.s.turn.phase == Phase::Action {
+            let l = g.legal();
+            let circle = card(id::CIRCLE_OF_WITCHES);
+            asked += usize::from(l.contains(&circle));
+            let wanted = [circle, card(id::UNDERLING), Choice::Mode(0)];
+            g.step(wanted.into_iter().find(|c| l.contains(c)).unwrap_or(l[0]));
+        }
+        assert_eq!((asked, curses_of(&g)), (2, 2), "{}", by.name());
+    }
+}
+
+fn curses_of(g: &Game) -> u8 {
+    g.count(Loc::Discard(P1), id::CURSE)
+}
+
+/// A Snake Witch goes back to its pile in a play of a Procession or a Crown, and a Moat shown to that play
+/// keeps its Curse off, whatever the other play was shown.
+#[test]
+fn a_moat_shown_to_one_play_of_a_snake_witch_answers_that_play() {
+    for by in [id::PROCESSION, id::CROWN] {
+        for shown in 0..4u8 {
+            let mut g = Game::new(&[by.name(), "Snake Witch", "Moat"]);
+            g.arrange(P0, &[by, id::SNAKE_WITCH, id::GOLD], &[id::COPPER; 10], &[], &[]);
+            g.arrange(P1, &[id::MOAT, id::ESTATE], &[id::COPPER; 8], &[], &[]);
+            g.action_phase();
+            g.play(by);
+            g.step(card(id::SNAKE_WITCH));
+            let (mut attack, mut back) = (0, None);
+            while let Some(a) = g.asks().filter(|a| !matches!(a.1, Asker::Turn(Phase::Action | Phase::Buy)) || a.2 != 0)
+            {
+                let l = g.legal();
+                if a.0 == P1 {
+                    let shows = shown >> attack & 1 != 0;
+                    attack += 1;
+                    g.step(if shows { card(id::MOAT) } else { Choice::Stop });
+                } else if a.1 == Asker::Card(id::SNAKE_WITCH) && l.contains(&Choice::Mode(0)) {
+                    back.get_or_insert(attack - 1);
+                    g.step(Choice::Mode(0));
+                } else {
+                    g.step(*l.last().expect("a choice"));
+                }
+            }
+            let play = back.expect("the hand has no two cards alike");
+            assert_eq!(curses_of(&g), u8::from(shown >> play & 1 == 0), "{} {shown:02b}", by.name());
+        }
+    }
+}
+
+/// A Knight a Procession plays is trashed once: by the Knight it trashed, in either play, or else by the
+/// Procession. The records tell the two apart and count one card.
+#[test]
+fn a_knight_under_a_procession_is_trashed_once_and_the_records_agree() {
+    let (martin, copper) = (id::SIR_MARTIN, id::COPPER);
+    for top in [[copper; 4], [martin, copper, copper, copper], [copper, copper, martin, copper]] {
+        let mut g = Game::new(&["Procession", "Dame Anna"]);
+        g.arrange(P0, &[id::PROCESSION, id::DAME_MOLLY], &[copper; 10], &[], &[]);
+        g.arrange(P1, &[id::ESTATE], &[&top[..], &[copper; 8]].concat(), &[], &[]);
+        let script = [card(id::PROCESSION), card(id::DAME_MOLLY)];
+        let (found, then) = crate::selfcheck::tests::choices_under_the_records(g, &script);
+        let trashed = [id::DAME_MOLLY, martin].map(|c| then.count(Loc::Trash, c));
+        assert_eq!((found, trashed), (None, [1, u8::from(top.contains(&martin))]), "{top:?}");
+    }
+}
+
 /// 18. Games of a few piles dense in cards that repeat and Durations: the self-check agrees. In the first
 /// pool a King's Court on a Haven is trashed; in the second a Crypt takes, two turns later, the
 /// Crown that repeated an Archive (seed 5173, game 416), where the engine is right and the record is not.
@@ -592,12 +745,33 @@ fn the_records_agree_where_repeaters_often_leave() {
         "King's Cache",
         "Royal Carriage",
     ];
+    // The cards and landscapes of other expansions that a play again meets.
+    const MET: [&str; 18] = [
+        "Procession",
+        "Throne Room",
+        "Crown",
+        "Specialist",
+        "Caravan",
+        "Haven",
+        "Gear",
+        "Archive",
+        "Cultist",
+        "Dame Anna",
+        "Snake Witch",
+        "Capital City",
+        "Underling",
+        "Priest",
+        "Practice",
+        "Coastal Haven",
+        "Circle of Witches",
+        "Trappers' Lodge",
+    ];
     let mut failed = Vec::new();
-    for (name, pool) in [("Haven", &HAVEN[..]), ("dense", &DENSE[..])] {
+    for (name, pool) in [("Haven", &HAVEN[..]), ("dense", &DENSE[..]), ("met", &MET[..])] {
         for agent in [Agent::Uniform, Agent::Greedy] {
             let r = run(&Config { games: 450, seed: 5173, agent, turn_cap: 1000, pool });
             if r.failures() > 0 {
-                failed.push(format!("{name} {agent:?}: {}", r.failures()));
+                failed.push(format!("{name} {agent:?}: {} {:?}", r.failures(), r.first_failure));
             }
         }
     }

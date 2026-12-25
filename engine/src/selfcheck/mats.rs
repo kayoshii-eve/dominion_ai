@@ -317,7 +317,7 @@ impl MatRecord {
             }
         }
         let waits = |e: &&crate::state::Listener| {
-            e.player == p && e.policy.life == Life::NextStart && matches!(e.frame, Some(f) if f.card_id() == id::HAVEN)
+            e.player == p && e.policy.life == Life::NextStart && e.frame.is_some_and(|f| f.card() == Some(id::HAVEN))
         };
         let to_come: i32 = s.pending.entries().iter().filter(waits).map(|e| i32::from(e.count)).sum();
         let asked = s.decision().is_some_and(|d| (d.kind.asker, d.kind.step, d.subject) == (HOLD, RETURN, p));
