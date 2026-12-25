@@ -120,7 +120,7 @@ mod tests {
     fn the_victim_hides_one_and_the_attacker_picks_of_the_rest() {
         let mut g = shot(&["Battle Plan"], &HAND, false);
         assert_eq!((g.coins(), g.asks()), (2, Some((P1, Asker::Card(A), 1))));
-        g.accepted(&[id::COPPER, id::ESTATE, id::GOLD, id::SILVER].map(card));
+        g.offers(&[id::COPPER, id::ESTATE, id::GOLD, id::SILVER].map(card));
         let log = g.log_of_choice(card(id::GOLD), P0);
         let rest = vec![id::COPPER, id::COPPER, id::SILVER, id::ESTATE];
         let shown = |e: &Entry| {
@@ -130,7 +130,7 @@ mod tests {
         assert!(log.len() == 1 && shown(&log[0]), "{log:?}");
         g.step(card(id::GOLD));
         assert_eq!(g.asks(), Some((P0, Asker::Card(A), 2)));
-        g.accepted(&[id::COPPER, id::ESTATE, id::SILVER].map(card));
+        g.offers(&[id::COPPER, id::ESTATE, id::SILVER].map(card));
         g.refused(card(id::GOLD));
         g.step(card(id::SILVER));
         let hand = Loc::Hand(P1);
@@ -169,12 +169,12 @@ mod tests {
     fn a_hidden_card_known_before_cannot_be_picked() {
         let mut g = shot(&["Battle Plan"], &HAND, true);
         g.step(card(id::GOLD));
-        g.accepted(&[id::COPPER, id::ESTATE, id::SILVER].map(card));
+        g.offers(&[id::COPPER, id::ESTATE, id::SILVER].map(card));
         g.step(card(id::ESTATE));
         assert_eq!((g.seen(P0, Loc::Hand(P1), id::GOLD), g.known(P0, Loc::Hand(P1))), (1, 4));
         let mut two = shot(&["Battle Plan"], &HAND, true);
         two.step(card(id::COPPER));
-        two.accepted(&[id::COPPER, id::ESTATE, id::GOLD, id::SILVER].map(card));
+        two.offers(&[id::COPPER, id::ESTATE, id::GOLD, id::SILVER].map(card));
     }
 
     /// Four cards are left alone, so a second Archer does nothing; a Moat keeps the hand hidden.

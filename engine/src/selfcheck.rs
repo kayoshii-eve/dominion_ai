@@ -15621,6 +15621,12 @@ pub(crate) mod kit {
             }
         }
 
+        /// `accepted`, and nothing else is offered.
+        pub(crate) fn offers(&self, legal: &[Choice]) {
+            self.accepted(legal);
+            assert_eq!(self.legal().len(), legal.len(), "{:?} offered, {legal:?} due", self.legal());
+        }
+
         /// Every state the decisions of `asker` lead to from here: each legal choice is taken in
         /// turn, and the search goes on while `asker` still asks.
         pub(crate) fn every_end(&self, asker: Asker) -> Vec<Game> {

@@ -76,7 +76,7 @@ mod tests {
             let mut g = barred(&["Battle Plan", "Village", "Smithy", "Throne Room"], mine, &hand);
             g.play(id::VILLAGE);
             g.play(id::VILLAGE);
-            g.accepted(&[Choice::Stop, card(id::SMITHY)]);
+            g.offers(&[Choice::Stop, card(id::SMITHY)]);
             g.refused(card(id::VILLAGE));
             g.next_turn();
             let drawn = 5 + 2 * if mine.len() > 1 { 2 } else { 1 };

@@ -115,7 +115,7 @@ mod tests {
         let mut g = ready(&["Battle Plan", "Militia", "Village"], &[BP, id::COPPER], &[id::MILITIA, id::VILLAGE]);
         g.play(BP);
         assert_eq!((g.asks(), g.actions()), (Some((P0, Asker::Card(BP), 0)), 1));
-        g.accepted(&[Choice::Stop, card(id::MILITIA)]);
+        g.offers(&[Choice::Stop, card(id::MILITIA)]);
         let log = g.log_of_choice(card(id::MILITIA), P1);
         assert!(log
             .iter()
@@ -125,7 +125,7 @@ mod tests {
         assert_eq!((g.size(hand), g.count(hand, id::MILITIA), g.count(hand, id::VILLAGE)), (3, 1, 1));
         assert_eq!((g.seen(P1, hand, id::MILITIA), g.known(P1, hand)), (1, 1));
         assert_eq!(g.asks(), Some((P0, Asker::Card(BP), 1)));
-        g.accepted(&[Choice::Stop, card(BP)]);
+        g.offers(&[Choice::Stop, card(BP)]);
     }
 
     /// Without an Attack, or with none shown, there is no second card; the pile can be turned still.
@@ -186,7 +186,7 @@ mod tests {
         g.drain(id::PATRICIAN, 5);
         g.drain(id::HUMBLE_CASTLE, 1);
         g.play(BP);
-        g.accepted(&[Choice::Stop, card(BP), card(id::SETTLERS), card(id::CRUMBLING_CASTLE)]);
+        g.offers(&[Choice::Stop, card(BP), card(id::SETTLERS), card(id::CRUMBLING_CASTLE)]);
         let mut castles = g.clone();
         castles.step(card(id::CRUMBLING_CASTLE));
         let order = pile(&castles, id::HUMBLE_CASTLE);
@@ -259,7 +259,7 @@ mod tests {
         g.step(card(BP));
         g.step(card(id::ROYAL_CARRIAGE));
         assert_eq!((g.asks(), g.actions()), (Some((P0, Asker::Card(BP), 1)), 2));
-        g.accepted(&[Choice::Stop, card(id::ARCHER)]);
+        g.offers(&[Choice::Stop, card(id::ARCHER)]);
     }
 
     /// The engine forgets no card both players saw: beside the Ruins or the Knights the card is refused.
