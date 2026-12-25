@@ -170,9 +170,10 @@ mod tests {
     }
 
     /// A King's Cache that plays an Astrolabe stays with it, and is no Duration itself: a Crypt
-    /// may take it, and the Astrolabe's half comes three times all the same.
+    /// may take it. It is not in play then as the turn ends, so the two plays it repeated are lost
+    /// (`docs/rules/cards/seaside.md`) and the Astrolabe's half comes once.
     #[test]
-    fn it_takes_a_king_s_cache_that_stays_with_a_duration() {
+    fn a_king_s_cache_it_takes_loses_the_repeats_of_its_duration() {
         let mut g = Game::new(&["Crypt", "Astrolabe", "King's Cache"]);
         g.arrange(P0, &[id::CRYPT, id::KINGS_CACHE, id::ASTROLABE], &[id::COPPER; 16], &[], &[]);
         g.until(P0, Phase::Treasure);
@@ -184,7 +185,7 @@ mod tests {
         assert_eq!(g.groups(P0), vec![vec![id::KINGS_CACHE]]);
         to_p0(&mut g);
         g.play(id::CRYPT);
-        assert_eq!((g.coins(), g.count(Loc::Hand(P0), id::KINGS_CACHE), g.pending()), (3, 1, 0));
+        assert_eq!((g.coins(), g.count(Loc::Hand(P0), id::KINGS_CACHE), g.pending()), (1, 1, 0));
         assert_eq!([id::CRYPT, id::ASTROLABE].map(|c| g.count(Loc::InPlay(P0), c)), [1, 1]);
         g.next_turn();
         assert_eq!([id::CRYPT, id::ASTROLABE].map(|c| g.count(Loc::InPlay(P0), c)), [0, 0]);

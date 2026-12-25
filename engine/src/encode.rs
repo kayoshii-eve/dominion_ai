@@ -568,7 +568,7 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 22] = [
+const NO_FIELD: [(CardId, &str); 26] = [
     (id::ENCHANTRESS, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::LIGHTHOUSE, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::SWAMP_HAG, "encoding version 8 has no field for the effects that last until a player's next turn"),
@@ -591,6 +591,10 @@ const NO_FIELD: [(CardId, &str); 22] = [
     (id::DEN_OF_SIN, WINDOW_CARD),
     (id::TRACKER, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::TIARA, "encoding version 8 has no field for the effects that act on each gain of the turn"),
+    (id::PROCESSION, "encoding version 8 has no field for the trash and the gain that wait for a play to end"),
+    (id::SPECIALIST, "encoding version 8 has no field for the card a question is about"),
+    (id::CROWN, "encoding version 8 is not checked with an Action played in the Buy phase"),
+    (id::CRYSTAL_BALL, "encoding version 8 is not checked with an Action played in the Buy phase"),
 ];
 
 /// The cards that bring the pile of Ruins.
@@ -610,7 +614,9 @@ const LOOTERS: [CardId; 1] = [id::CULTIST];
 /// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler,
 /// Hoard, Galleria, Tracker, Tiara, Way of the Seal and Travelling Fair are refused, and Collection by its
 /// tokens: no field holds how many effects of theirs act on a gain of the turn. Desperation is refused: no field says
-/// it was bought this turn. Trappers' Lodge is refused for Watchtower's reason: its window asks about
+/// it was bought this turn. Procession and Specialist are refused: no field
+/// says what waits below a play of theirs, or which card a Specialist asks about. Crown and Crystal
+/// Ball are refused until rows of a Buy phase with Actions in it are checked.
 /// a card gained that the row does not name. The other Allies are accepted: `favors` holds what pays them.
 /// Asceticism is refused: no field holds the number agreed to so far.
 /// Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
