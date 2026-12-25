@@ -28,6 +28,14 @@ impl Frame {
     pub(crate) fn card(&self) -> Option<CardId> {
         of_frame!(self, _ => None, f => Some(f.card_id()))
     }
+
+    /// The event of a window; `None` for every other frame.
+    fn window(&self) -> Option<When> {
+        match self {
+            Frame::Engine(EngineFrame::Window(w)) => Some(w.when),
+            _ => None,
+        }
+    }
 }
 
 /// Search copies the stack with every clone. A pause struct that grows `Frame` past this fails
@@ -128,8 +136,12 @@ pub(crate) struct Auto {
     pub decision: Decision,
     pub choice: Choice,
     pub turn: TurnKind,
-    /// The number of the turn it was asked in: one step can end a turn and start the next.
+    /// The number and the player of the turn it was asked in: one step can end a turn and start the
+    /// next.
     pub number: u16,
+    pub player: Player,
+    /// The event of the window that asked it (`State::asking_window`).
+    pub window: Option<When>,
     /// The play whose card asked it (`State::deciding_play`).
     pub play: Option<Me>,
     /// The types and the cost the card the choice names had when it was asked (`State::named`): the
@@ -353,8 +365,8 @@ impl Steps {
     /// repeated by a card that is not in play loses them at the end of the turn (the supplied
     /// page on the February 2025 errata). Entries for this turn stay; they expire with it. One that
     /// already holds (`Life::UntilMyTurn`) goes at once too: until the turn ends nobody can tell,
-    /// for the other player takes no turn, buys nothing and plays no Attack in it. A lasting effect
-    /// that hears the other player's gains in one's own turn breaks that and must stay to its end.
+    /// for the other player takes no turn, buys nothing and plays no Attack in it. An effect that can
+    /// act in this very turn is registered for the turn alone instead (`Plan::heard_from_now`).
     pub(crate) fn drop_lasting(&mut self) {
         self.deferred.retain(|d| d.policy.life == Life::ThisTurn);
         debug_assert!(self.groups.is_empty(), "a play whose effects are lost strands its group (`Plan::strand_group`)");
@@ -966,7 +978,10 @@ impl State {
                                 let (turn, number, play) = (self.turn.kind, self.turn.number, self.deciding_play());
                                 let card = self.named(only);
                                 let plays = self.turn.played.total();
-                                steps.auto.push(Auto { decision: d, choice: only, turn, number, play, card, plays });
+                                let (player, window) = (self.turn.player, top.window());
+                                let choice = only;
+                                let a = Auto { decision: d, choice, turn, number, player, window, play, card, plays };
+                                steps.auto.push(a);
                             }
                         }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");
@@ -984,6 +999,11 @@ impl State {
             }
             steps.flush(self);
         }
+    }
+
+    /// The event of the window whose question waits, when it is a window's.
+    pub(crate) fn asking_window(&self) -> Option<When> {
+        self.stack.last().and_then(Frame::window)
     }
 
     /// The play whose card asks the decision on top of the stack: the nearest `Resolved` below it, or

@@ -4,7 +4,6 @@
 //! what it did from the gains, the answers and the players the engine's Attacks reached. Compared
 //! at every decision of a phase, when all that a play or a purchase started is done.
 
-use crate::card::Me;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Started;
 use crate::ids::{id, CardId, Player, Types};
@@ -13,7 +12,7 @@ use crate::turn::{Phase, When};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::{is_landscape, reckless_pile};
+use super::{is_landscape, reckless_pile, Asked};
 
 /// Attacks whose every play that follows its instructions reaches the other player, unless a Moat
 /// or a Lighthouse keeps it off.
@@ -30,6 +29,25 @@ const REACHES: [CardId; 10] = [
     id::FRIGATE,
 ];
 
+/// The cards whose plays each leave an effect that waits for an event, and Road Network, whose
+/// purchase does.
+pub(super) const WAITING: [CardId; 7] = [
+    id::MONKEY,
+    id::HAUNTED_WOODS,
+    id::CORSAIR,
+    id::FRIGATE,
+    id::ABUNDANCE,
+    id::SECLUDED_SHRINE,
+    id::ROAD_NETWORK,
+];
+const MONKEY: usize = 0;
+const WOODS: usize = 1;
+const CORSAIR: usize = 2;
+const FRIGATE: usize = 3;
+const ABUNDANCE: usize = 4;
+const SHRINE: usize = 5;
+const NETWORK: usize = 6;
+
 /// The cards after whose play its player is one no Attack of the other affects.
 const SHIELDS: [CardId; 2] = [id::LIGHTHOUSE, id::GUARDIAN];
 
@@ -45,17 +63,20 @@ pub struct Lasting {
     /// First Actions replaced, and those of them for which a Way was used.
     pub replaced: u64,
     pub ways: u64,
+    /// How often each effect of `WAITING` acted at an event.
+    pub acted: [u64; WAITING.len()],
 }
 
 impl Lasting {
     pub(super) fn absorb(&mut self, later: &Lasting) {
-        let Lasting { games, curses, most, kept_off, replaced, ways } = *later;
+        let Lasting { games, curses, most, kept_off, replaced, ways, acted } = *later;
         self.games += games;
         self.curses += curses;
         self.most = self.most.max(most);
         self.kept_off += kept_off;
         self.replaced += replaced;
         self.ways += ways;
+        self.acted.iter_mut().zip(acted).for_each(|(n, m)| *n += m);
     }
 }
 
@@ -65,6 +86,21 @@ struct Upheld {
     hags: [u64; Player::COUNT],
     shields: [bool; Player::COUNT],
     charms: [bool; Player::COUNT],
+    /// The effects of `WAITING`, and those of plays whose lasting part is lost, which go as the turn
+    /// ends (`docs/rules/cards/seaside.md`, the errata of February 2025).
+    waits: [[u64; WAITING.len()]; Player::COUNT],
+    passing: [[u64; WAITING.len()]; Player::COUNT],
+}
+
+impl Upheld {
+    fn waiting(&self, p: Player, i: usize) -> u64 {
+        self.waits[p.index()][i] + self.passing[p.index()][i]
+    }
+
+    /// The effects `i` of `p` that the next event of theirs uses up.
+    fn use_up(&mut self, p: Player, i: usize) -> u64 {
+        std::mem::take(&mut self.waits[p.index()][i]) + std::mem::take(&mut self.passing[p.index()][i])
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -95,8 +131,18 @@ pub(super) struct LastingRecord {
     /// The Attacks of `REACHES` that must reach the other player, and those that did.
     due: Vec<CardId>,
     reached: Vec<CardId>,
-    /// Plays to come, repeated by a Throne Room that is not in play: the lasting part of one of the
-    /// three cards is lost, another Attack is made as ever.
+    /// The effects of `WAITING` that the events of the game were due to start so far, and those the
+    /// answers took. Of Haunted Woods and Frigate, which act only on a hand they find, nothing is due.
+    called_for: [u64; WAITING.len()],
+    taken: [u64; WAITING.len()],
+    /// The turn's player has played a Silver or a Gold in the turn.
+    metal: bool,
+    /// The latest purchase is due to clear its buyer's hand by a Haunted Woods.
+    haunted: bool,
+    /// An Action of the turn's player has been played since the last decision of a phase.
+    resolved: bool,
+    /// Plays to come, repeated by a Throne Room that is not in play: the lasting part of one of these
+    /// cards is lost, another Attack is made as ever.
     lost: Option<(CardId, u8)>,
     wrong: Option<String>,
 }
@@ -106,7 +152,8 @@ impl LastingRecord {
     pub(super) fn of(s: &State) -> Option<LastingRecord> {
         [id::SWAMP_HAG, id::LIGHTHOUSE, id::ENCHANTRESS, id::GUARDIAN]
             .iter()
-            .any(|&c| s.slot_of(c).is_some())
+            .chain(&WAITING)
+            .any(|&c| s.slot_of(c).is_some() || super::has_landscape(s, c))
             .then(|| LastingRecord { counts: Lasting { games: 1, ..Default::default() }, ..Default::default() })
     }
 
@@ -115,14 +162,24 @@ impl LastingRecord {
         self.owed.max(self.brought)
     }
 
-    /// A choice, the run loop's own too, `play` the play whose card asked it.
-    pub(super) fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
+    /// A choice, the run loop's own too, asked in `at`.
+    pub(super) fn see(&mut self, at: &Asked, d: Decision, c: Choice) {
         let Choice::Card(card) = c else {
             if matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 2 {
                 self.first_answer.get_or_insert(c);
             }
             return;
         };
+        if let (Asker::Turn(_), 1, Some(i)) = (d.kind.asker, d.kind.step, WAITING.iter().position(|&w| w == card)) {
+            let event = match i {
+                CORSAIR => When::Played,
+                FRIGATE => When::ActionResolved,
+                _ => When::Gain,
+            };
+            self.taken[i] += u64::from(at.window == Some(event));
+            self.counts.acted[i] = self.taken[i];
+            self.haunted &= i != WOODS || at.window != Some(event);
+        }
         match (d.kind.asker, d.kind.step) {
             (Asker::Turn(Phase::Buy), 0) if !is_landscape(card) => {
                 (self.paid, self.buying, self.brought) = (Some(card), true, 0);
@@ -133,7 +190,7 @@ impl LastingRecord {
                 self.answers += u64::from(card == id::ENCHANTRESS);
                 self.undo(d.subject);
             }
-            (Asker::Card(id::THRONE_ROOM | id::KINGS_COURT), 0) if play.is_some_and(|me| me.in_play().is_none()) => {
+            (Asker::Card(id::THRONE_ROOM | id::KINGS_COURT), 0) if at.play.is_some_and(|me| me.in_play().is_none()) => {
                 self.lost = Some((card, if d.kind.asker == Asker::Card(id::THRONE_ROOM) { 1 } else { 2 }));
             }
             (Asker::Card(_), _) if card == id::CURSE => self.picked += u64::from(self.buying),
@@ -153,12 +210,17 @@ impl LastingRecord {
         let types = s.slot_of(card).map_or(Types::default(), |k| s.types_of(k));
         let other = p.other();
         self.latest = None;
+        if p == s.turn.player && [id::SILVER, id::GOLD].contains(&card) && !std::mem::replace(&mut self.metal, true) {
+            self.called_for[CORSAIR] += u64::from(self.holds.waiting(other, CORSAIR) > 0);
+        }
+        self.resolved |= p == s.turn.player && types.has(Types::ACTION);
         if p == s.turn.player && types.has(Types::ACTION) && !std::mem::replace(&mut self.acted, true) {
             self.charmed = self.holds.charms[other.index()];
             if self.charmed {
                 return;
             }
         }
+        let times = 1 + u64::from(reckless_pile(s) == Some(card));
         if let Some((_, n)) = self.lost.as_mut().filter(|l| l.0 == card && how == Play::Again && l.1 > 0) {
             *n -= 1;
             let lasting = [
@@ -173,9 +235,17 @@ impl LastingRecord {
             if lasting.contains(&card) {
                 return;
             }
+            if let Some(i) = [MONKEY, ABUNDANCE, SHRINE].into_iter().find(|&i| WAITING[i] == card) {
+                self.latest = Some((p, self.holds, self.due.len()));
+                self.holds.passing[p.index()][i] += times;
+                return;
+            }
         }
         self.latest = Some((p, self.holds, self.due.len()));
-        let times = 1 + u8::from(reckless_pile(s) == Some(card));
+        let waits = WAITING.iter().position(|&w| w == card);
+        if let Some(i) = waits.filter(|_| !REACHES.contains(&card)) {
+            self.holds.waits[p.index()][i] += times;
+        }
         if SHIELDS.contains(&card) {
             self.holds.shields[p.index()] = true;
         }
@@ -186,9 +256,12 @@ impl LastingRecord {
             self.counts.kept_off += 1;
             return;
         }
-        self.due.extend(std::iter::repeat_n(card, times.into()));
+        self.due.extend(std::iter::repeat_n(card, times as usize));
+        if let Some(i) = waits {
+            self.holds.waits[p.index()][i] += times;
+        }
         match card {
-            id::SWAMP_HAG => self.holds.hags[p.index()] += u64::from(times),
+            id::SWAMP_HAG => self.holds.hags[p.index()] += times,
             id::ENCHANTRESS => self.holds.charms[p.index()] = true,
             _ => {}
         }
@@ -200,9 +273,17 @@ impl LastingRecord {
                 // A card called from the Tavern mat shows as played and is not.
                 Entry::Played { card, .. } if called == Some(*card) => called = None,
                 Entry::Played { player, card, how } => self.played(s, *player, *card, *how),
+                Entry::Bought { player, event: id::ROAD_NETWORK } => {
+                    self.holds.waits[player.index()][NETWORK] += 1;
+                }
+                // Cards drawn after the Haunted Woods are there again.
+                Entry::Moved { player, verb: Verb::Draw, .. } if *player == s.turn.player => self.haunted = false,
                 Entry::Moved { player, verb: Verb::Gain, cards, .. } => {
                     let mine = *player == s.turn.player;
                     for card in cards {
+                        self.gained_by(s, *player, *card);
+                        self.haunted |=
+                            mine && self.paid == Some(*card) && self.holds.waiting(player.other(), WOODS) > 0;
                         // What the possessor gains in the turn is not bought by its gainer (Q-0102).
                         if self.paid == Some(*card) {
                             self.paid = None;
@@ -215,6 +296,42 @@ impl LastingRecord {
                 _ => {}
             }
         }
+    }
+
+    /// What waits for a gain of `p`'s.
+    fn gained_by(&mut self, s: &State, p: Player, card: CardId) {
+        let types = s.slot_of(card).map_or(Types::default(), |k| s.types_of(k));
+        self.called_for[MONKEY] += self.holds.waiting(p.other(), MONKEY);
+        if types.has(Types::VICTORY) {
+            self.called_for[NETWORK] += self.holds.waiting(p.other(), NETWORK);
+        }
+        if types.has(Types::ACTION) {
+            self.called_for[ABUNDANCE] += self.holds.use_up(p, ABUNDANCE);
+        }
+        if types.has(Types::TREASURE) {
+            self.called_for[SHRINE] += self.holds.use_up(p, SHRINE);
+        }
+    }
+
+    /// Nothing is under way: what the events were due to start has been taken, no more and no less.
+    fn waiting_differs(&mut self, before: &State, s: &State) -> Option<String> {
+        for i in [MONKEY, CORSAIR, ABUNDANCE, SHRINE, NETWORK] {
+            let (taken, due) = (self.taken[i], self.called_for[i]);
+            if taken != due {
+                return Some(format!("{} acted {taken} times in the game so far, {due} due", WAITING[i].name()));
+            }
+        }
+        let p = s.turn.player;
+        let same_turn = s.turn.number == before.turn.number;
+        let hand = s.size(Loc::Hand(p));
+        if std::mem::take(&mut self.haunted) && same_turn && hand > 0 {
+            return Some(format!("{hand} cards in hand after a purchase under Haunted Woods"));
+        }
+        let resolved = std::mem::take(&mut self.resolved) && same_turn && s.turn.phase == Phase::Action;
+        if resolved && self.holds.waiting(p.other(), FRIGATE) > 0 && hand > 4 {
+            return Some(format!("{hand} cards in hand after an Action under Frigate"));
+        }
+        None
     }
 
     /// The first difference after the step from `before` to `s`, whose acts are `log`, `own` of them
@@ -254,11 +371,16 @@ impl LastingRecord {
         for t in started {
             let p = t.player.index();
             (self.holds.hags[p], self.holds.shields[p], self.holds.charms[p]) = (0, false, false);
+            for i in [MONKEY, WOODS, CORSAIR, FRIGATE] {
+                self.holds.waits[p][i] = 0;
+            }
+            self.holds.passing = Default::default();
         }
         if !started.is_empty() {
             (self.acted, self.charmed, self.counted) = (false, false, false);
             (self.first_answer, self.answers) = (None, 0);
             (self.latest, self.lost) = (None, None);
+            (self.metal, self.haunted, self.resolved) = (false, false, false);
             self.read(s, &log[own..], None);
         }
         let same_turn = started.is_empty() && settled(s) && s.turn.phase == before.turn.phase;
@@ -267,7 +389,10 @@ impl LastingRecord {
         // Practice plays the card again in the same step, and that play follows its instructions.
         let again = log.iter().any(|e| matches!(e, Entry::Played { .. }));
         let replaced = same_turn && answered && !again && c == Choice::Card(id::ENCHANTRESS);
-        wrong.or_else(|| if settled(s) { self.table_differs(s) } else { None }).or_else(|| {
+        if settled(s) {
+            wrong = wrong.or_else(|| self.table_differs(s)).or_else(|| self.waiting_differs(before, s));
+        }
+        wrong.or_else(|| {
             if replaced {
                 gave_differs(before, s)
             } else {
@@ -320,7 +445,20 @@ impl LastingRecord {
             (hags, s.pending.unaffected_by(p.other(), p), charm)
         });
         let want = [0, 1].map(|i| (self.holds.hags[i], self.holds.shields[i], self.holds.charms[i]));
-        (has != want).then(|| format!("{has:?} last for the players (Curses, unaffected, first Action), {want:?} due"))
+        if has != want {
+            return Some(format!("{has:?} last for the players (Curses, unaffected, first Action), {want:?} due"));
+        }
+        [Player::P0, Player::P1].into_iter().find_map(|p| {
+            let held = WAITING.map(|c| {
+                let its = |e: &&crate::state::Listener| {
+                    e.player == p && e.when != When::StartOfTurn && e.frame.is_some_and(|f| f.card() == Some(c))
+                };
+                entries.iter().filter(its).map(|e| u64::from(e.count)).sum::<u64>()
+            });
+            let want = std::array::from_fn(|i| self.holds.waiting(p, i));
+            let names = WAITING.map(CardId::name);
+            (held != want).then(|| format!("{held:?} of {names:?} wait for {p:?}, {want:?} by the plays"))
+        })
     }
 }
 
@@ -347,12 +485,12 @@ mod tests {
         let (before, d) = (g.s, g.s.decision().expect("a decision"));
         let mut steps = Steps::measuring();
         let mut watched = Watched { inner: g.rng, journal: Journal::default() };
-        r.see(before.deciding_play(), d, c);
+        r.see(&Asked::of(&before), d, c);
         g.s.step_with(c, &mut watched, &mut steps).expect("a legal choice");
         g.rng = watched.inner;
         after(&mut g.s);
         for a in steps.take_auto() {
-            r.see(a.play, a.decision, a.choice);
+            r.see(&Asked::by_itself(&a), a.decision, a.choice);
         }
         let log = watched.journal.in_order_seen_by(P0);
         let started = steps.take_started();

@@ -2470,6 +2470,8 @@ enum Act {
     Trash,
     /// The cards a trashed Rats or Cultist draws, or a Lost City the possessor gains.
     Drew(i64),
+    /// An Abundance that a gain of the turn's player ended the wait of: three coins and a Buy.
+    Paid,
     /// Cards gained to the discard pile, as Amulet's Silver.
     ToDiscard(i64),
     /// A card just gained, to the hand or elsewhere, that a Watchtower trashed (0) or put on the
@@ -2484,6 +2486,39 @@ enum Act {
     Lost,
     /// A Favor paid to Cave Dwellers: a card discarded, if there is one, then one drawn.
     Cave,
+}
+
+/// Where a choice was asked: the turn, the window whose question it answers, and the play whose card
+/// asks it. For an answer the run loop gave itself the state after the step may be in another turn,
+/// and shows none of these.
+#[derive(Clone, Copy)]
+struct Asked {
+    kind: TurnKind,
+    number: u16,
+    player: Player,
+    window: Option<When>,
+    play: Option<Me>,
+}
+
+impl Asked {
+    /// Of the decision that waits in `s`.
+    fn of(s: &State) -> Asked {
+        let (kind, number, player) = (s.turn.kind, s.turn.number, s.turn.player);
+        Asked { kind, number, player, window: s.asking_window(), play: s.deciding_play() }
+    }
+
+    fn by_itself(a: &crate::frame::Auto) -> Asked {
+        Asked { kind: a.turn, number: a.number, player: a.player, window: a.window, play: a.play }
+    }
+}
+
+/// The card whose effect the answer `c` takes in a window of a gain: it comes with the gain, not
+/// with the turn that starts (Monkey has one of each).
+fn taken_at_a_gain(at: &Asked, d: Decision, c: Choice) -> Option<CardId> {
+    match (d.kind.asker, d.kind.step, c) {
+        (Asker::Turn(_), 1, Choice::Card(card)) if at.window == Some(When::Gain) => Some(card),
+        _ => None,
+    }
 }
 
 impl OwedRecord {
@@ -2510,11 +2545,11 @@ impl OwedRecord {
         for_good || some(&self.by[p.index()]) || self.due.values().any(|(owed, _)| some(owed))
     }
 
-    /// A choice of turn `number`, `play` the play whose card asks it: Throne Room's, King's
-    /// Court's and King's Cache's picks, Barge put off, and what a start-of-turn window does. A card gained in a
+    /// A choice asked in `at`: Throne Room's, King's Court's and King's Cache's picks, Barge put off, and what a start-of-turn window does. A card gained in a
     /// possessed turn goes to the possessor, so it changes neither hand nor discard pile of the
     /// player of the turn.
-    fn see(&mut self, s: &State, (kind, number): (TurnKind, u16), play: Option<Me>, d: Decision, c: Choice) {
+    fn see(&mut self, s: &State, at: Asked, d: Decision, c: Choice) {
+        let Asked { kind, number, play, .. } = at;
         if let (Asker::Card(by @ (id::THRONE_ROOM | id::KINGS_COURT | id::KINGS_CACHE)), 0, Choice::Card(card))
         | (Asker::Card(by @ id::TIARA), 2, Choice::Card(card)) = (d.kind.asker, d.kind.step, c)
         {
@@ -2580,18 +2615,21 @@ impl OwedRecord {
             _ => 1,
         };
         let castle_silver = Act::ToDiscard(in_pile(id::SILVER).min(1));
-        // A gain's window can open while the turn starts: what is taken there is no effect of the
-        // start of the turn.
-        let in_gain =
-            matches!(s.stack.as_slice().last(), Some(Frame::Engine(EngineFrame::Window(w))) if w.when == When::Gain);
         let act = match (d.kind.asker, d.kind.step, c) {
-            // Monkey's window is the other player's than the one whose turn starts.
-            (Asker::Turn(Phase::Start), 1, Choice::Card(id::MONKEY | id::SECLUDED_SHRINE))
-                if in_gain || d.subject != s.turn.player =>
+            // A gain's window can open while the turn starts, and an effect of a card in play that acts
+            // there was not owed by the start of the turn.
+            (Asker::Turn(Phase::Start), 1, Choice::Card(card @ (id::MONKEY | id::ROAD_NETWORK | id::ABUNDANCE | id::SECLUDED_SHRINE)))
+                if taken_at_a_gain(&at, d, c).is_some() =>
             {
-                return
+                match card {
+                    _ if d.subject != at.player => return,
+                    id::ABUNDANCE => Act::Paid,
+                    // The card is drawn also where a possessor gained in the window.
+                    id::MONKEY | id::ROAD_NETWORK => Act::Drew(1),
+                    _ => return,
+                }
             }
-            (Asker::Card(id::SECLUDED_SHRINE), _, Choice::Card(_)) if d.subject == s.turn.player => Act::Trash,
+            (Asker::Card(id::SECLUDED_SHRINE), _, Choice::Card(_)) if d.subject == at.player => Act::Trash,
             // An inherited card is called as the Estate.
             (Asker::Turn(Phase::Start), _, Choice::Card(id::ESTATE)) => match s.inherited(d.subject) {
                 Heir::Bought(Some(k)) => Act::Took(s.id(k)),
@@ -2615,7 +2653,7 @@ impl OwedRecord {
             (Asker::Turn(Phase::Start), _, Choice::Card(id::CAVE_DWELLERS))
             | (Asker::Card(id::CAVE_DWELLERS), 1, Choice::Mode(0)) => Act::Cave,
             // What the other player gains, or a possessor, was in no hand of the turn's player.
-            (Asker::Turn(Phase::Start), _, Choice::Card(id::TRAPPERS_LODGE)) if d.subject == s.turn.player => {
+            (Asker::Turn(Phase::Start), _, Choice::Card(id::TRAPPERS_LODGE)) if d.subject == at.player => {
                 Act::Sent { hand: gained_to_hand(s), to: 1 }
             }
             (Asker::Turn(Phase::Start), _, Choice::Card(card)) => Act::Took(card),
@@ -2775,9 +2813,13 @@ impl OwedRecord {
         let mut held = BTreeMap::new();
         for e in t.pending.entries() {
             let card = e.frame.and_then(|f| f.card());
-            if let (true, true, Some(card)) = (e.player == next, e.policy.life == Life::NextStart, card) {
+            let starts = e.when == When::StartOfTurn && [Life::NextStart, Life::Game].contains(&e.policy.life);
+            if let (true, true, Some(card)) = (e.player == next, starts, card) {
                 *held.entry(card).or_insert(0) += i64::from(e.count);
             }
+        }
+        for &c in self.projects[next.index()].iter().filter(|c| FOR_GOOD.contains(c)) {
+            *owed.entry(c).or_default() += 1;
         }
         // `GroupRecord` compares these, which owe by the cards their groups hold.
         held.retain(|c, _| !groups::CARDS.contains(c));
@@ -2808,9 +2850,7 @@ impl OwedRecord {
         }
         self.kept.retain(|k| k.player != next);
         self.latest_kept = None;
-        for &c in &self.projects[next.index()] {
-            *owed.entry(c).or_default() += 1;
-        }
+        owed.extend(self.projects[next.index()].iter().filter(|c| !FOR_GOOD.contains(c)).map(|&c| (c, 1)));
         if s.holder(crate::ids::Artifact::Key) == Some(next) {
             self.acts.push((t.number, Act::Coin));
         }
@@ -2849,7 +2889,9 @@ impl OwedRecord {
         let [actions, buys, coins, ..] = sum;
         let acts: Vec<Act> = self.acts.iter().filter(|&&(n, _)| n == number).map(|&(_, act)| act).collect();
         self.acts.retain(|&(n, _)| n > number);
-        let coins = coins + acts.iter().filter(|&&act| act == Act::Coin).count() as i64;
+        let times = |of: Act| acts.iter().filter(|&&act| act == of).count() as i64;
+        let paid = times(Act::Paid);
+        let coins = coins + times(Act::Coin) + 3 * paid;
         let brought = acts.iter().filter(|a| matches!(a, Act::Took(id::CURSED_VILLAGE) | Act::Lost)).count();
         if brought != fates.len() {
             return Some(format!("turn {number}: {} Boons and Hexes received, {brought} by {acts:?}", fates.len()));
@@ -2860,7 +2902,7 @@ impl OwedRecord {
         let coins = coins + given(|f| f.coins + f.nomads);
         let coins = coins - i64::from(at.minus_coin && coins + coffers > 0);
         let has = [now.actions - villagers, now.buys, now.coins + at.debt - now.debt - coffers];
-        let buys = buys + given(|f| f.buys) + i64::from(forums);
+        let buys = buys + given(|f| f.buys) + i64::from(forums) + paid;
         let due = [1 + actions + given(|f| f.actions), 1 + buys, coins];
         if has != due {
             return Some(format!("turn {number} opened with {has:?} Actions, Buys and coins, {due:?} by {owed:?}"));
@@ -2938,7 +2980,7 @@ impl OwedRecord {
                     left += i64::from(from) - i64::from(to == 0);
                 }
                 Act::ToDiscard(n) => left += n,
-                Act::Coin => {}
+                Act::Coin | Act::Paid => {}
             }
         }
         (now.hand != hand).then(|| format!("turn {number} opened with {} cards in hand, {hand} by {acts:?}", now.hand))
@@ -4161,7 +4203,7 @@ impl WayRecord {
         }
     }
 
-    /// Abundance's coins and Buys, `n` times, when a gain of the step ended its wait.
+    /// The coins and the Buys of `n` Abundances that a gain of the step ended the wait of.
     fn paid(&mut self, n: u16) {
         if let Some(due) = &mut self.due {
             due.has[1] += 3 * n;
@@ -5474,6 +5516,9 @@ impl fmt::Display for Report {
                 "lasting games={} curses={} most={} attacks_kept_off={} first_actions_replaced={} by_a_way={}",
                 t.games, t.curses, t.most, t.kept_off, t.replaced, t.ways
             )?;
+            for (card, n) in lasting::WAITING.iter().zip(t.acted).filter(|&(_, n)| n > 0) {
+                writeln!(f, "waited {}: acted {n} times", card.name())?;
+            }
         }
         let on = &self.moved;
         if on.games > 0 {
@@ -6158,30 +6203,6 @@ fn plays_match(s: &State, before: &State, plays: &BTreeMap<CardId, u64>) -> Opti
     })
 }
 
-/// The cards Monkey and Road Network of `p` draw as the other player gains `cards`, by the engine's
-/// table: what listens is the table's to say, what it does is written out here.
-fn listener_draws(before: &State, p: Player, cards: &[CardId]) -> [(CardId, usize); 2] {
-    let waits = |card: CardId| -> usize {
-        let of = |e: &&crate::state::Listener| {
-            e.player == p && e.when == When::Gain && e.frame.is_some_and(|f| f.card() == Some(card))
-        };
-        before.pending.entries().iter().filter(of).map(|e| usize::from(e.count)).sum()
-    };
-    let victories = cards.iter().filter(|&&c| info(c).types.has(Types::VICTORY)).count();
-    [(id::MONKEY, waits(id::MONKEY) * cards.len()), (id::ROAD_NETWORK, waits(id::ROAD_NETWORK) * victories)]
-}
-
-/// How many Abundances of the turn's player paid in the step from `before` to `s`: each brings one
-/// Buy and three coins at a gain. Read from the engine's table.
-fn abundances_paid(before: &State, s: &State, p: Player) -> u16 {
-    let waiting = |s: &State| -> u16 {
-        let of =
-            |e: &&crate::state::Listener| e.player == p && e.frame.is_some_and(|f| f.card() == Some(id::ABUNDANCE));
-        s.pending.entries().iter().filter(of).map(|e| e.count).sum()
-    };
-    waiting(before).saturating_sub(waiting(s))
-}
-
 /// Forum's Buy is its gainer's alone, in their own turn, and `before` already holds those that
 /// came in the step (`Beside::landed_buys`). Beside them and a Boon's, a purchase uses one Buy, a
 /// Craftsman's pick none, and a step in which a Forum reaches the other player changes no Buys when
@@ -6446,8 +6467,6 @@ struct Game {
     owned: Option<OwnedRecord>,
     favors: Option<FavorRecord>,
     villages: villages::VillageRecord,
-    /// The turn's number and how many Abundances of its player have paid in it.
-    abundance: (u16, u16),
     allies: Option<AlliesRecord>,
     rest: Option<rest_of_turn::RestRecord>,
     tallies: Tallies,
@@ -6651,7 +6670,6 @@ impl Game {
             moved_b: MovedBRecord::of(s),
             owned: OwnedRecord::of(s),
             favors: FavorRecord::of(s),
-            abundance: (0, 0),
             villages: Default::default(),
             allies: AlliesRecord::of(s),
             rest: rest_of_turn::RestRecord::of(s),
@@ -6708,7 +6726,7 @@ impl Game {
             see_trash_to_gain(d, c, &mut self.trashed_potion);
             self.names.see(d, named);
             self.prosperity.see(d, c, named);
-            self.owed.see(s, (s.turn.kind, s.turn.number), s.deciding_play(), d, c);
+            self.owed.see(s, Asked::of(s), d, c);
             self.counts.see(s, c);
             self.menagerie.see(s, s.turn.kind, d, c, named);
             if let Some((owner, card)) = self.moving.see(s, d, c, named) {
@@ -6748,7 +6766,7 @@ impl Game {
                 r.see(s, d, c, named);
             }
             if let Some(r) = &mut self.lasting {
-                r.see(s.deciding_play(), d, c);
+                r.see(&Asked::of(s), d, c);
             }
             if let Some(r) = &mut self.moved {
                 r.see(s, d, c);
@@ -6832,6 +6850,14 @@ impl Game {
         let own = log.len() - if began { latest.len() } else { 0 };
         let other = replaced(&before, s, (d, c), (&log, own));
         let autos = steps.take_auto();
+        // The Abundances of the turn's player that paid in the step, if the turn went on.
+        let pays = |at: &Asked, d: Decision, c: Choice| {
+            let paid = taken_at_a_gain(at, d, c) == Some(id::ABUNDANCE) && d.subject == at.player;
+            u16::from(paid && at.number == s.turn.number)
+        };
+        let paid = pays(&Asked::of(&before), d, c)
+            + autos.iter().map(|a| pays(&Asked::by_itself(a), a.decision, a.choice)).sum::<u16>();
+        let paid = if s.turn.number == before.turn.number { paid } else { 0 };
         let looked_taken = std::iter::once((d, c))
             .chain(autos.iter().map(|a| (a.decision, a.choice)))
             .filter(|&(d, c)| matches!(c, Choice::Card(_)) && (d.kind.asker, d.kind.step) == (Asker::Card(id::RAZE), 3))
@@ -6842,7 +6868,7 @@ impl Game {
         if let Some(r) = &mut self.druid {
             r.token = self.tokens.at_cleanup;
         }
-        autos.iter().for_each(|a| self.beside.picked(a.decision, a.choice, a.number));
+        autos.iter().for_each(|a| self.beside.answered(&Asked::by_itself(a), a.decision, a.choice));
         let (rest, beside) = match self.beside.read(&before, s, &log, latest.len()) {
             Ok(rest) => (rest, None),
             Err(e) => (None, Some(e)),
@@ -6852,9 +6878,7 @@ impl Game {
         let (plain, plain_own) = rest.as_ref().map_or((&log[..], own), |(rest, own)| (&rest[..], *own));
         let plain_other = replaced(&before, s, (d, c), (plain, plain_own));
         self.way_gifts.beside(s, &self.beside);
-        if s.turn.number == before.turn.number {
-            self.way_gifts.paid(abundances_paid(&before, s, before.turn.player));
-        }
+        self.way_gifts.paid(paid);
         let mut galleria = 0;
         let mut rest = None;
         if let Some(r) = &mut self.rest {
@@ -6868,11 +6892,8 @@ impl Game {
             let mut raised = before;
             raised.turn.actions += self.beside.landed;
             raised.turn.buys += self.beside.landed_buys + galleria;
-            if s.turn.number == raised.turn.number {
-                let paid = abundances_paid(&raised, s, raised.turn.player);
-                raised.turn.buys += paid as u8;
-                raised.turn.coins += coins_due(&raised, 3 * paid);
-            }
+            raised.turn.buys += paid as u8;
+            raised.turn.coins += coins_due(&raised, 3 * paid);
             // The next hand by the Outpost and the Expeditions of the turn, not by the engine's count.
             if has_landscape(&raised, id::EXPEDITION) {
                 let usual = if raised.turn.has(Flag::OutpostPlayed) { 3 } else { 5 };
@@ -6925,7 +6946,7 @@ impl Game {
                 r.see(a.decision, a.choice);
             }
             if let Some(r) = &mut self.lasting {
-                r.see(a.play, a.decision, a.choice);
+                r.see(&Asked::by_itself(&a), a.decision, a.choice);
             }
             if let Some(r) = &mut self.owned {
                 r.see(a.decision, a.choice);
@@ -6945,7 +6966,7 @@ impl Game {
             if names::shop_asks(a.decision) && a.number == before.turn.number {
                 asks.push(a.plays);
             }
-            self.owed.see(s, (a.turn, a.number), a.play, a.decision, a.choice);
+            self.owed.see(s, Asked::by_itself(&a), a.decision, a.choice);
             self.menagerie.see(s, a.turn, a.decision, a.choice, a.card);
             self.moving.answered(a.decision, a.choice, a.card);
             wrong = wrong.or_else(|| self.adventures.see(a.decision, a.choice, a.card));
@@ -6967,10 +6988,6 @@ impl Game {
         let counted = self.counts.differs(s, before.turn.number, actions);
         let tallied = self.tallies.differs(judged, &before, s, d, c, (&log, other), &self.beside.causes);
         let turns = steps.take_started();
-        if self.abundance.0 != s.turn.number {
-            self.abundance = (s.turn.number, 0);
-        }
-        self.abundance.1 += abundances_paid(&before, s, s.turn.player);
         let owed = turns.iter().find_map(|t| self.owed.started(s, t));
         let owed = owed.or_else(|| self.groups.as_mut().and_then(|r| r.differs(s, &log, &turns)));
         let owed = owed.or_else(|| self.columns.as_mut().and_then(|r| r.differs(&before, s, &log)));
@@ -6994,12 +7011,7 @@ impl Game {
                 };
                 let of = |&(p, added): &(Player, Added)| if p == player { added } else { Added::default() };
                 let fates = fates.iter().map(of).collect::<Vec<_>>();
-                let mut has = *has;
-                if self.abundance.0 == *n {
-                    has.buys -= i64::from(self.abundance.1);
-                    has.coins -= 3 * i64::from(self.abundance.1);
-                }
-                self.owed.opened(*n, &has, &fates, forums)
+                self.owed.opened(*n, has, &fates, forums)
             })
         });
         if s.decision().is_some_and(names::shop_asks) && s.turn.number == before.turn.number {
@@ -7048,7 +7060,7 @@ impl Game {
                 self.trashes.possessed += if possessed { n } else { 0 };
             }
         }
-        if let Some(e) = self.nocturne.as_mut().and_then(|r| r.differs(&before, s, d, (&log, other))) {
+        if let Some(e) = self.nocturne.as_mut().and_then(|r| r.differs(&before, s, d, (&log, other), self.beside.cut)) {
             self.failure.get_or_insert((Failure::Invariant, e));
         }
         if let Some(r) = &mut self.hexes {
@@ -10105,7 +10117,7 @@ mod tests {
             let said = |n: usize| {
                 let mut r = nocturne::NocturneRecord::of(&before).expect("a record");
                 r.see(Some(&before), d, kit::card(village));
-                r.differs(&before, &g.s, d, (&[vec![played.clone()], vec![drew.clone(); n]].concat(), None))
+                r.differs(&before, &g.s, d, (&[vec![played.clone()], vec![drew.clone(); n]].concat(), None), [0; 2])
             };
             assert_eq!(said(draws), None, "{draws}");
             assert!(said(draws - 1).is_some() && said(draws + 1).is_some(), "{draws}");

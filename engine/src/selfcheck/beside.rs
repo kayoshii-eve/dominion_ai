@@ -11,6 +11,7 @@
 //! Forum's Buy, which its own gain brings beside whatever gained it, is counted here too.
 
 use super::moved_b::PUTTERS;
+use super::Asked;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
 use crate::ids::{id, info, CardId, Player, Types, HEXES};
@@ -153,8 +154,15 @@ pub(super) struct Beside {
     /// What came in the step in progress, by player; the cards gained; and the cards Locusts and
     /// War trashed.
     pub(super) added: [Added; Player::COUNT],
-    /// The step's choice is a Frigate's pick: what it discards leaves the hand.
-    frigate: bool,
+    /// The cards each player has picked for a Frigate that the log has not shown discarded, and
+    /// whether the pick that ends the cut can be the step's own choice, before all else in it.
+    cutting: [u16; Player::COUNT],
+    cut_first: bool,
+    /// How many cards Frigates took out of each hand in the step.
+    pub(super) cut: [u16; Player::COUNT],
+    /// The draws of Monkey and Road Network taken by the run loop's own answers of the step: the turn,
+    /// the player who draws and the card.
+    drawing: Vec<(u16, Player, CardId)>,
     pub(super) gained: Vec<CardId>,
     pub(super) trashed: [u64; Player::COUNT],
     /// The River's Gifts received in the turn the step began in.
@@ -209,8 +217,9 @@ impl Beside {
             return;
         }
         self.picks.clear();
-        self.frigate = false;
-        self.picked(d, c, s.turn.number);
+        let at = Asked::of(s);
+        self.picked(d, c, at.number);
+        self.cut_first = d.kind.asker == Asker::Card(id::FRIGATE);
         // The answer moves the card the window is about, from where it was gained to.
         let about = |by, verb| {
             let card = super::moved::about(s);
@@ -219,6 +228,12 @@ impl Beside {
         };
         let started = match (d.kind.asker, d.kind.step, c) {
             (Asker::Turn(_), 1, Choice::Card(id::MARKET_SQUARE)) => Some((id::MARKET_SQUARE, MARKET_SQUARE.to_vec())),
+            (Asker::Turn(_), 1, Choice::Card(by @ (id::MONKEY | id::ROAD_NETWORK))) if at.window == Some(When::Gain) => {
+                // The -1 Card token takes the one card.
+                let there = s.size(Loc::Deck(d.subject)) + s.size(Loc::Discard(d.subject)) > 0;
+                let one = Moves { required: there, ..draw(1) };
+                Some((by, if s.has_minus_card(d.subject) { Vec::new() } else { vec![one] }))
+            }
             (Asker::Turn(_), 1, Choice::Card(id::TUNNEL)) => Some((id::TUNNEL, TUNNEL.to_vec())),
             (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(0)) => about(id::WATCHTOWER, Verb::Trash),
             (Asker::Card(id::WATCHTOWER), 0, Choice::Mode(_)) => about(id::WATCHTOWER, Verb::TakeMoved),
@@ -254,9 +269,42 @@ impl Beside {
         }
     }
 
+    /// An answer of the step that the run loop gave itself.
+    pub(super) fn answered(&mut self, at: &Asked, d: Decision, c: Choice) {
+        self.picked(d, c, at.number);
+        let by = super::taken_at_a_gain(at, d, c).filter(|by| [id::MONKEY, id::ROAD_NETWORK].contains(by));
+        self.drawing.extend(by.map(|by| (at.number, d.subject, by)));
+    }
+
+    /// The places in the log of the discards that Frigates made: the last of their player's, as the cut
+    /// comes once the play has resolved, or the first when the step's own choice ended the picks.
+    fn cuts(&mut self, log: &[Entry]) -> Vec<usize> {
+        self.cut = [0; Player::COUNT];
+        let mut cuts = Vec::new();
+        for p in [Player::P0, Player::P1] {
+            let left = &mut self.cutting[p.index()];
+            let its = |n: u16, e: &Entry| {
+                matches!(*e, Entry::Moved { player, verb: Verb::DiscardTogether, count, .. } if player == p && count <= n)
+            };
+            let first = self.cut_first.then(|| log.iter().position(|e| its(*left, e))).flatten();
+            for i in first.into_iter().chain((0..log.len()).rev().filter(|&i| Some(i) != first)) {
+                if let Entry::Moved { count, .. } = log[i] {
+                    if *left > 0 && its(*left, &log[i]) {
+                        *left -= count;
+                        self.cut[p.index()] += count;
+                        cuts.push(i);
+                    }
+                }
+            }
+        }
+        cuts
+    }
+
     /// A choice of the step, the run loop's own too, made in turn `turn`.
-    pub(super) fn picked(&mut self, d: Decision, c: Choice, turn: u16) {
-        self.frigate |= d.kind.asker == Asker::Card(id::FRIGATE);
+    fn picked(&mut self, d: Decision, c: Choice, turn: u16) {
+        if let (Asker::Card(id::FRIGATE), Choice::Card(_)) = (d.kind.asker, c) {
+            self.cutting[d.subject.index()] += 1;
+        }
         if let (Asker::Card(by), Choice::Card(card)) = (d.kind.asker, c) {
             let trash = super::TRASHING.contains(&(by, d.kind.step));
             self.picks.push(Pick { by, card, trash, turn });
@@ -295,6 +343,7 @@ impl Beside {
         }
         let ended = s.turn.number != before.turn.number;
         let begins = if ended { log.len() - of_latest } else { log.len() };
+        let cuts = self.cuts(log);
         let mut taken = Vec::new();
         for (i, e) in log.iter().enumerate() {
             if i == begins {
@@ -318,11 +367,13 @@ impl Beside {
                     }
                     self.close(s, false)?;
                 }
+                Entry::Moved { player, count, .. } if cuts.contains(&i) => {
+                    self.causes[i] = Some(id::FRIGATE);
+                    let n = i64::from(*count);
+                    self.add(*player, None, Added { hand: -n, left: n, ..Added::default() });
+                    taken.push(i);
+                }
                 Entry::Moved { player, verb, count, cards, .. } => {
-                    if self.frigate && *verb == Verb::DiscardTogether {
-                        self.added[player.index()].hand -= i64::from(*count);
-                        self.added[player.index()].left += i64::from(*count);
-                    }
                     let token = |p| 1 - super::cards_due(before, p, &log[..i], 1);
                     let turn = if i < begins { before.turn.number } else { s.turn.number };
                     let last = log[..i].last().and_then(|e| match e {
@@ -353,6 +404,7 @@ impl Beside {
         if ended && begins == log.len() {
             self.begin_turn();
         }
+        self.drawing.clear();
         if let Some(wrong) = self.wrong.take() {
             return Err(wrong);
         }
@@ -590,10 +642,11 @@ impl Beside {
             }
         }
         if verb == Verb::Gain {
-            // Monkey and Road Network draw for their owner at the other player's gain.
-            let p = player.other();
-            for (by, n) in super::listener_draws(before, p, cards) {
-                (0..n).for_each(|_| opens(by, p, draw(1), None, true));
+            // Their question comes after the gain, and an answer the run loop gives itself tells no more
+            // than that it came: `LastingRecord` counts the draws due.
+            let its = |&(t, p, _): &(u16, Player, CardId)| t == turn && p != player;
+            for (_, p, by) in self.drawing.extract_if(.., |x| its(x)) {
+                opens(by, p, Moves { required: false, ..draw(1) }, None, true);
             }
         }
         (by, taken, under)

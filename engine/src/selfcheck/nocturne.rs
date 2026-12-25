@@ -218,13 +218,15 @@ impl NocturneRecord {
     }
 
     /// The first difference after the step from `before` to `s`, whose public log is `log`. `other`:
-    /// the place in it of a play whose instructions do not run (`replaced`).
+    /// the place in it of a play whose instructions do not run (`replaced`). `cut`: the cards Frigates took
+    /// out of each hand in it.
     pub(super) fn differs(
         &mut self,
         before: &State,
         s: &State,
         d: Decision,
         (log, other): (&[Entry], Option<usize>),
+        cut: [u16; Player::COUNT],
     ) -> Option<String> {
         if s.turn.number != before.turn.number {
             self.idols = 0;
@@ -316,18 +318,7 @@ impl NocturneRecord {
         let same_turn = s.turn.number == before.turn.number && s.result.is_none();
         if let Some(p) = self.village.take().filter(|_| same_turn) {
             // A Frigate cuts the hand once the Village has resolved.
-            let cut: u16 = log
-                .iter()
-                .map(|e| match e {
-                    Entry::Moved { player, verb: Verb::DiscardTogether, count, .. }
-                        if *player == p && d.kind.asker == Asker::Card(id::FRIGATE) =>
-                    {
-                        *count
-                    }
-                    _ => 0,
-                })
-                .sum();
-            if s.size(Loc::Hand(p)) + cut < 6 && s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) > 0 {
+            if s.size(Loc::Hand(p)) + cut[p.index()] < 6 && s.size(Loc::Deck(p)) + s.size(Loc::Discard(p)) > 0 {
                 return Some(format!("{} cards in hand after Cursed Village", s.size(Loc::Hand(p))));
             }
         }

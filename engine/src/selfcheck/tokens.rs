@@ -20,7 +20,7 @@ use crate::turn::{EngineFrame, Flag, Phase, TurnKind};
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-use super::{coffers, has_landscape, reckless_pile, OwedRecord, TrashRecord};
+use super::{coffers, has_landscape, reckless_pile, Asked, OwedRecord, TrashRecord};
 
 /// The cards a play of which draws one card for its player whatever happens.
 const DRAWS_ONE: [CardId; 55] = [
@@ -355,6 +355,14 @@ impl TokenRecord {
             self.coffers[a.decision.subject.index()] += coffers;
             self.villagers[a.decision.subject.index()] += villagers;
         }
+        self.drawn_at_a_gain(&Asked::by_itself(a), a.decision, a.choice);
+    }
+
+    /// The draw of Monkey or Road Network takes the -1 Card token, and shows nothing under it.
+    fn drawn_at_a_gain(&mut self, at: &Asked, d: Decision, c: Choice) {
+        if let Some(id::MONKEY | id::ROAD_NETWORK) = super::taken_at_a_gain(at, d, c) {
+            self.card[d.subject.index()] = Lies::No;
+        }
     }
 
     /// Follows the tokens through the step in which the choice `c` of `d` led from `before` to
@@ -402,6 +410,7 @@ impl TokenRecord {
                 self.card[d.subject.index()] = Lies::No;
             }
         }
+        self.drawn_at_a_gain(&Asked::of(before), d, c);
         // A Reaction can still save the victim while it is asked.
         let asked = |p: Player| same_turn && s.decision().is_some_and(|d| d.subject == p);
         if let Some(victim) = self.attacked {
@@ -476,15 +485,7 @@ impl TokenRecord {
                             self.begin_cleanup(before, player);
                             cleaned = true;
                         }
-                        // Monkey's and Road Network's draws take the token, and show nothing under it.
-                        Verb::Gain
-                            if cards.contains(&id::LOST_CITY)
-                                || super::listener_draws(before, player.other(), cards).iter().any(|d| d.1 > 0) =>
-                        {
-                            if to_draw(before, player.other()) > 0 {
-                                self.card[player.other().index()] = Lies::No;
-                            }
-                        }
+                        Verb::Gain if cards.contains(&id::LOST_CITY) => self.card[player.other().index()] = Lies::No,
                         Verb::Trash | Verb::TrashFromDeck | Verb::TrashTogether if cards.contains(&id::RATS) => {
                             self.card[player.index()] = Lies::No;
                         }

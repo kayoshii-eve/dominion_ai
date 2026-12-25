@@ -21,9 +21,11 @@ pub(crate) const MAX_KINDS: usize = 63;
 /// card unit's row puts a legal kingdom over it.
 pub(crate) const STACK_CAP: usize = 800;
 /// Distinct pending effects alive at once. Identical ones merge into one entry with a count,
-/// so the bound is the number of distinct (player, timing, frame) values. The setup bound
-/// (`Kingdom::pending_bound`) is the kernel unit's work.
-pub(crate) const PENDING_CAP: usize = 24;
+/// so the bound is the number of distinct (player, timing, policy, frame) values
+/// (`Kingdom::pending_bound`). 32 holds every kingdom of the search in `setup.rs`
+/// (`pending_bounds_and_the_worst_kingdom`) but those made of the cards that need the most: setup
+/// refuses them.
+pub(crate) const PENDING_CAP: usize = 32;
 
 /// Most plays whose set-aside groups wait at once, both players' together
 /// (`Kingdom::groups_bound`): the most any kingdom needs, so setup refuses none for it.

@@ -1192,6 +1192,10 @@ const START: usize = 3;
 /// The cards that hear the other player's gains in a window of their own (`Plan::watch_others`).
 const WATCHERS: [CardId; 2] = [id::MONKEY, id::ROAD_NETWORK];
 
+/// The cards whose effect can act in the turn of the play (`Plan::watch_others`, `Plan::next_time`):
+/// a play whose lasting part is lost has an entry of its own, which goes as the turn ends.
+const LOST_APART: [CardId; 3] = [id::MONKEY, id::ABUNDANCE, id::SECLUDED_SHRINE];
+
 /// Whether the card registers a listener that acts each time (`Plan::each_time`).
 fn acts_each_time(c: CardId) -> bool {
     Impl::of(c).is_some_and(|i| i.each_frames() > 0)
@@ -2290,13 +2294,18 @@ impl Kingdom {
         1 + self.trash_bound_over(table, &sea_trade, self.trash_windows(false))
     }
 
-    /// Distinct pending entries are (player, timing, lifetime, later variant), since a later
-    /// frame is zero-sized and identical ones merge: each player can hold one entry per
-    /// `later` struct of each kind and Boon (`Impl::later_frames`: Merchant 1, Caravan 1, The
-    /// River's Gift 1), whoever's events it hears and in whoever's window it stands. The entries
-    /// without a frame are one value per player for each of their two kinds (`Runs::holds`), so a
-    /// kind that registers one (Outpost, Lighthouse) adds at most one per player. A play that follows its
-    /// instructions twice (Reckless) registers the same entries again, which merge.
+    /// Distinct pending entries are (player, timing, policy, later variant), since a later
+    /// frame is zero-sized and identical ones merge. So the number of copies in play, their replays
+    /// (Throne Room, King's Court, Royal Carriage, Reckless) and the turns they stay add to an
+    /// entry's count and never an entry. What each verb of `Plan` adds, for each player:
+    /// - `at_next_turn`, `this_turn`, `each_time`, `each_time_for_others`, `instead_for_others`,
+    ///   `each_turn`, `watch_others_for_good`: one entry for its struct, of one policy
+    ///   (`Impl::later_frames`: Merchant 1, Caravan 1, Swamp Hag 2, The River's Gift 1);
+    /// - `hold_until_next_turn`, `unaffected_until_next_turn`: one without a frame, one value for each
+    ///   of the two whatever the card, counted for each kind that registers one (`Runs::holds`);
+    /// - `next_time`, `watch_others`: one for its struct, and one more for the plays whose lasting
+    ///   part is lost (`LOST_APART`), which last until the turn ends. Such a play is one a card in the
+    ///   turn's player's turn repeats, so only one of the two players has it.
     ///
     /// The effects of set-aside groups are apart (`groups_bound`).
     pub(crate) fn pending_bound(&self) -> usize {
@@ -2307,16 +2316,19 @@ impl Kingdom {
         let kinds = self.registering();
         let later: usize = kinds.iter().filter_map(|&c| Impl::of(c)).map(Impl::later_frames).sum();
         let holds = kinds.iter().filter_map(|&c| find(table, c)).filter(|r| r.holds).count();
-        (later + holds) * Player::COUNT
+        let lost = kinds.iter().filter(|c| LOST_APART.contains(c)).count();
+        (later + holds) * Player::COUNT + lost
     }
 
     /// Distinct `EachTime` entries that stand in one player's windows (`state::Marks` has a byte for
     /// each): as `pending_bound`, of the `each` structs only. A struct is registered with one policy, and
     /// each player's entry of it stands in the windows of one player, two players' in those of two
     /// (`Listener::acts_for`): in the windows of who registered it (`Acts::Owner`), or in those of the
-    /// other (`Acts::Subject` of `Hears::Others`). So one player's windows hold one of the two.
+    /// other (`Acts::Subject` of `Hears::Others`). So one player's windows hold one of the two, and one
+    /// more of a kind whose lost plays are apart (Monkey).
     pub(crate) fn each_time_bound(&self) -> usize {
-        self.registering().iter().filter_map(|&c| Impl::of(c)).map(Impl::each_frames).sum()
+        let each = |c: CardId| Impl::of(c).map_or(0, Impl::each_frames);
+        self.registering().iter().map(|&c| each(c) * (1 + usize::from(LOST_APART.contains(&c)))).sum()
     }
 
     /// Kinds with a trigger that stays where it is when it is chosen (`Window::used` has a bit for
@@ -5240,6 +5252,39 @@ mod tests {
         refused(3, &[(id::VILLAGE, 6)]);
         refused(3, &[(id::WITCH, 1)]);
         refused(0, &mine);
+    }
+
+    /// The bound verb by verb, and the kingdom that needs the most: the piles with the most effects, Way
+    /// of the Mouse with a Merchant, a second Way, Travelling Fair and Road Network. Setup refuses it.
+    /// The kingdoms drawn from the pool with the most such cards need fewer.
+    #[test]
+    fn pending_bounds_and_the_worst_kingdom() {
+        let bound = |piles: &[&str]| Kingdom::from_names(piles, &[]).expect("a kingdom").pending_bound();
+        let two = ["Swamp Hag", "Haunted Woods", "Corsair", "Lighthouse", "Guardian", "Enchantress"];
+        assert_eq!(two.map(|c| bound(&[c])), [4; 6]);
+        assert_eq!(["Hireling", "Samurai", "Frigate"].map(|c| bound(&[c])), [2; 3]);
+        assert_eq!(["Abundance", "Secluded Shrine", "Monkey"].map(|c| bound(&[c])), [3, 3, 5]);
+        // Neither the copies nor what plays them again adds an entry.
+        assert_eq!(bound(&["Hireling", "King's Court", "Royal Carriage", "Throne Room"]), 2);
+
+        let piles = RUNS.iter().map(|r| r.card).filter(|&c| info(c).class == Class::Kingdom && heading(c) == c);
+        let mut piles: Vec<(usize, &str)> = piles.map(|c| (bound(&[c.name()]), c.name())).collect();
+        piles.sort_unstable_by(|a, b| b.cmp(a));
+        let ten: Vec<&str> = piles.iter().take(10).map(|p| p.1).collect();
+        let k = Kingdom::from_names(&ten, &["Way of the Seal", "Travelling Fair", "Road Network"]).expect("a kingdom");
+        println!("the most effects that wait: {} by {ten:?} and three landscapes", k.pending_bound());
+        assert!(matches!(k.capacity(), Err(SetupError::Capacity { .. })));
+
+        for (n, games) in [(81, 200_000), (0, 100_000)] {
+            let (mut rng, mut most) = (Rng::new(n), [0; 3]);
+            for _ in 0..games {
+                let k = crate::selfcheck::random_kingdom_of(&mut rng, crate::selfcheck::pool(n as usize).expect("a pool"));
+                assert_eq!(k.capacity(), Ok(()), "{k:?}");
+                let bounds = [k.pending_bound(), k.each_time_bound(), k.stack_bound()];
+                most = [0, 1, 2].map(|i| most[i].max(bounds[i]));
+            }
+            println!("{games} kingdoms of pool {n}: none refused; worst (pending, each time, stack) {most:?}");
+        }
     }
 
     /// Merchant registers one later effect, so each player can hold one entry: 2. It registers

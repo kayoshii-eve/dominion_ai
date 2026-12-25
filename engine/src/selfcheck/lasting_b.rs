@@ -2,6 +2,7 @@
 //! Shrine, Monkey, Guardian, Haunted Woods, Corsair, Frigate and Road Network.
 
 use super::kit::*;
+use super::tests::{scene, scene_until};
 use super::{run, Agent, Config, LASTING_B_POOL};
 use crate::setup::Kingdom;
 
@@ -235,8 +236,9 @@ fn road_network_draws_at_the_other_player_s_victory_cards() {
         shop(&mut g, &[id::GOLD, id::GOLD]);
         let before = hand(&g, P0);
         g.step(card(id::ESTATE));
-        g.step(card(id::SILVER));
         assert_eq!(hand(&g, P0), before + 1);
+        g.step(card(id::SILVER));
+        assert_eq!(hand(&g, P0), before + 1, "a Silver is no Victory card");
         g.next_turn();
         g.next_turn();
     }
@@ -511,6 +513,215 @@ fn a_ruins_gained_in_the_other_turn_uses_abundance_up() {
     assert_eq!((g.turn().0, g.coins(), g.buys(), g.pending()), (P1, 0, 1, 0));
     g.next_turn();
     assert_eq!((g.turn().0, g.coins(), g.buys()), (P0, 0, 1));
+}
+
+/// Q-0020 and the errata of February 2025: what a Throne Room in the Supply made the second play set up
+/// is lost as the turn ends, and works until then. Two Shrines hear a Treasure gained in the turn of the
+/// play, one a later one.
+#[test]
+fn a_lost_play_of_a_shrine_works_until_the_turn_ends() {
+    for now in [true, false] {
+        let piles = ["Secluded Shrine", "Band of Misfits", "Throne Room", "Village"];
+        let mut g = start(&piles, &[id::BAND_OF_MISFITS, id::SECLUDED_SHRINE], &[]);
+        for c in [id::BAND_OF_MISFITS, id::THRONE_ROOM, id::SECLUDED_SHRINE] {
+            g.step(card(c));
+        }
+        assert_eq!(g.pending(), 2, "an entry of its own for the lost play");
+        if !now {
+            g.next_turn();
+            g.next_turn();
+        }
+        g.buy_phase(P0, &[id::GOLD]);
+        g.set_buys(1);
+        g.arrange(P0, &[id::ESTATE; 5], &COPPERS, &[], &[]);
+        g.step(card(id::SILVER));
+        let mut trashed = 0;
+        while g.turn().0 == P0 {
+            match g.asks() {
+                Some((_, Asker::Card(id::SECLUDED_SHRINE), _)) => {
+                    g.step(card(id::ESTATE));
+                    trashed += 1;
+                }
+                Some((_, _, 1)) => g.step(card(id::SECLUDED_SHRINE)),
+                _ => g.step(Choice::Stop),
+            }
+        }
+        assert_eq!(trashed, if now { 4 } else { 2 }, "in the turn of the play: {now}");
+    }
+}
+
+/// What the other player may not tell: the hand a Shrine trashes from, and the cards discarded to a
+/// Samurai or a Frigate under the last one.
+#[test]
+fn a_hand_that_a_shrine_or_an_attack_asks_about_stays_hidden() {
+    // The two cards change places between the hand and the middle of the deck.
+    let pairs = [(id::DUCHY, id::GOLD), (id::GOLD, id::DUCHY)];
+    let deck = |other| [&COPPERS[..5], &[other], &COPPERS[..5]].concat();
+    let worlds = pairs.map(|(hidden, other)| {
+        let mut g = start(&["Secluded Shrine"], &[id::SECLUDED_SHRINE], &[]);
+        g.play(id::SECLUDED_SHRINE);
+        g.buy_phase(P0, &[id::GOLD]);
+        g.set_buys(2);
+        g.arrange(P0, &[hidden, id::ESTATE, id::COPPER], &deck(other), &[], &[]);
+        g
+    });
+    unseen(P1, worlds, &[card(id::SILVER), card(id::ESTATE), Choice::Stop]);
+
+    for by in [id::SAMURAI, id::FRIGATE] {
+        let mut worlds = pairs.map(|(hidden, other)| {
+            let theirs = [id::VILLAGE, hidden, id::ESTATE, id::COPPER, id::COPPER, id::COPPER];
+            let mut g = start(&["Samurai", "Frigate", "Village"], &[by], &[]);
+            if by == id::FRIGATE {
+                g.play(by);
+                g.next_turn();
+                g.arrange(P1, &theirs, &deck(other), &[], &[]);
+                g.action_phase();
+                g.play(id::VILLAGE);
+            } else {
+                g.arrange(P1, &theirs[1..], &deck(other), &[], &[]);
+                g.play(by);
+            }
+            (g, hidden)
+        });
+        for (g, hidden) in &mut worlds {
+            for c in [*hidden, id::ESTATE] {
+                assert_eq!(g.actor(), Some(P1), "{by:?}");
+                g.step(card(c));
+            }
+        }
+        let [(a, _), (b, _)] = &worlds;
+        assert!(a.s.observe(P0) == b.s.observe(P0), "{by:?}");
+        assert!(a.s.observe(P1) != b.s.observe(P1), "{by:?}");
+    }
+}
+
+/// A Duration that is not in play as the turn ends leaves nothing for later
+/// (`docs/rules/cards/seaside.md`): no card of these pools takes one out of play yet.
+#[test]
+#[ignore = "waits for PR 173, which gives a later effect to the card in play that set it up"]
+fn a_card_out_of_play_loses_its_later_half() {
+    for (c, ..) in ACTIONS {
+        let mut g = start(&[c.name()], &[c], &[]);
+        g.play(c);
+        let slot = g.s.slot_of(c).expect("a pile");
+        g.run_steps(&[crate::turn::Step::Trash { player: P0, card: slot, from: Loc::InPlay(P0), unheard: None }]);
+        assert_eq!(next_start(&mut g), (0, 5), "{c:?}");
+        assert_eq!(g.pending(), 0, "{c:?}");
+    }
+}
+
+/// The records of the self-check on games made by hand. A gain's window can open while a turn starts,
+/// and the step that answers it can end that turn: what acts there is no effect the start owed.
+mod records {
+    use super::*;
+
+    fn of(piles: &[&str], mine: &[CardId], theirs: &[CardId]) -> Game {
+        let mut g = Game::new(piles);
+        g.arrange(P0, mine, &DEEP, &[], &[]);
+        g.arrange(P1, theirs, &DEEP, &[], &[]);
+        g
+    }
+
+    /// The Silver of an Amulet as the turn starts: the Shrine trashes of the hand the turn opens with.
+    #[test]
+    fn a_shrine_that_hears_a_gain_as_the_turn_starts() {
+        let hand = [id::VILLAGE, id::SECLUDED_SHRINE, id::AMULET];
+        let g = of(&["Secluded Shrine", "Amulet", "Village"], &hand, &[]);
+        let [village, shrine, amulet, copper] = [id::VILLAGE, id::SECLUDED_SHRINE, id::AMULET, id::COPPER].map(card);
+        let script = [village, shrine, amulet, Choice::Mode(0), Choice::Mode(2), copper, copper];
+        scene_until(g, &script, 4);
+    }
+
+    /// An Action gained as the turn starts pays the Abundance that waits: the turn opens with a Buy and
+    /// three coins more.
+    #[test]
+    fn an_abundance_paid_as_the_turn_starts() {
+        let g = of(&["Abundance", "Cobbler", "Village"], &[id::ABUNDANCE, id::COBBLER], &[]);
+        scene_until(g, &[id::ABUNDANCE, id::COBBLER, id::VILLAGE].map(card), 4);
+    }
+
+    /// The other player's Monkey hears that gain, and both players' draws of the turn are their own.
+    #[test]
+    fn a_monkey_that_hears_a_gain_as_the_other_turn_starts() {
+        let g = of(&["Monkey", "Cobbler", "Village"], &[id::COBBLER], &[id::MONKEY]);
+        scene_until(g, &[id::COBBLER, id::MONKEY, id::VILLAGE].map(card), 5);
+    }
+
+    /// The Monkey's owner has a Debt and nothing to pay it: the purchase that ends the other player's turn
+    /// runs through the whole of theirs, whose start owes the Monkey's card.
+    #[test]
+    fn a_monkey_whose_owner_s_turn_passes_in_one_step() {
+        for bought in [id::COPPER, id::ESTATE] {
+            let mut g = Game::new(&["Monkey", "City Quarter"]);
+            g.arrange(P0, &[id::MONKEY], &[id::CURSE; 10], &[], &[]);
+            g.arrange(P1, &[id::SILVER], &DEEP, &[], &[]);
+            g.set_debt(P0, 3);
+            scene_until(g, &[id::MONKEY, id::SILVER, bought].map(card), 4);
+        }
+    }
+
+    /// The other player's last step makes the Abundance's owner gain an Action and ends the turn: nothing
+    /// is paid, and the owner's turn starts with one Buy and no coins.
+    #[test]
+    fn an_abundance_used_up_as_the_other_turn_ends() {
+        let mut g = Game::new(&["Abundance", "Cultist", "City Quarter"]);
+        g.arrange(P0, &[id::ABUNDANCE], &DEEP, &[], &[]);
+        g.arrange(P1, &[id::CULTIST], &[id::CURSE; 10], &[], &[]);
+        g.set_debt(P1, 3);
+        scene_until(g, &[id::ABUNDANCE, id::CULTIST].map(card), 4);
+    }
+
+    /// The owner of a Road Network has nothing to draw when it acts, and gains a Curse after it in the
+    /// same step.
+    #[test]
+    fn a_road_network_that_draws_nothing_before_a_curse_comes() {
+        let k = Kingdom::from_names(&["Replace", "Village"], &["Road Network"]).expect("a kingdom");
+        let mut g = Game::of(k, Rules::default(), 5);
+        g.arrange(P0, &[], &[id::REPLACE; 5], &[], &[]);
+        g.arrange(P1, &[id::GOLD, id::GOLD], &[], &[], &[]);
+        let replace = card(id::REPLACE);
+        let script = [Choice::Mode(0), card(id::ROAD_NETWORK), replace, card(id::ESTATE)];
+        scene_until(g, &script, 4);
+    }
+
+    /// The Victory card bought as the turn ends, with nothing left to draw, with the -1 Card token
+    /// and with neither.
+    #[test]
+    fn a_road_network_that_hears_the_last_gain_of_a_turn() {
+        for (deck, token) in [(&DEEP[..], false), (&DEEP, true), (&[], false)] {
+            let k = Kingdom::from_names(&["Relic", "Village"], &["Road Network"]).expect("a kingdom");
+            let mut g = Game::of(k, Rules::default(), 5);
+            g.arrange(P0, &[id::GOLD, id::GOLD], deck, &[], &[]);
+            g.arrange(P1, &[id::RELIC, id::GOLD], &DEEP, &[], &[]);
+            let relic = token.then_some(card(id::RELIC));
+            let mut script = vec![card(id::GOLD), card(id::GOLD), card(id::ROAD_NETWORK)];
+            script.extend(relic);
+            script.extend([id::GOLD, id::ESTATE].map(card));
+            scene_until(g, &script, 4);
+        }
+    }
+
+    /// The cut comes once a Cursed Village has drawn to six, in the same step when the hand leaves no
+    /// choice.
+    #[test]
+    fn a_frigate_that_cuts_what_a_cursed_village_drew() {
+        for hand in [&[id::CURSED_VILLAGE][..], &[id::CURSED_VILLAGE, id::ESTATE]] {
+            let g = of(&["Frigate", "Cursed Village"], &[id::FRIGATE], hand);
+            scene_until(g, &[id::FRIGATE, id::CURSED_VILLAGE].map(card), 4);
+        }
+    }
+
+    /// What one step holds of the plays that attack and of the purchase under a Haunted Woods.
+    #[test]
+    fn a_purchase_under_haunted_woods_and_a_silver_under_corsair() {
+        let hand = [id::SILVER, id::GOLD, id::ESTATE, id::COPPER];
+        for by in [id::HAUNTED_WOODS, id::CORSAIR] {
+            let g = of(&["Haunted Woods", "Corsair", "Throne Room"], &[id::THRONE_ROOM, by], &hand);
+            scene_until(g, &[id::THRONE_ROOM, by, id::SILVER, id::GOLD, id::SILVER].map(card), 4);
+        }
+        let g = of(&["Haunted Woods"], &[id::HAUNTED_WOODS], &hand);
+        scene(g, &[card(id::HAUNTED_WOODS)]);
+    }
 }
 
 /// Games of the pool of these cards.

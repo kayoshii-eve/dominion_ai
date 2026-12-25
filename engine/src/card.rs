@@ -1236,14 +1236,13 @@ impl<'a, C> Plan<'a, C> {
     /// the gainer's when the turn is the gainer's (W2), and `me`'s owner is asked what it asks.
     /// The frames that wait below that window are the turn player's: one of them that names a card
     /// `me`'s owner may not know must settle before the gain. `me.host` stays in play until then.
-    /// A play whose lasting part is lost (`Hook::lasts`) is heard until the end of the turn, in
-    /// which the other player can still gain. List `t` as `each`.
+    /// The other player can gain in this turn too, so a play whose lasting part is lost is heard
+    /// until the turn ends (`heard_from_now`). List `t` as `each`.
     pub(crate) fn watch_others<L>(&mut self, me: Me, t: L)
     where
         L: Later<C> + EachTime + Into<Frame>,
     {
-        let life = if self.steps.lasts() { Policy::WATCH_OTHERS.life } else { Life::ThisTurn };
-        let policy = Policy { life, ..Policy::WATCH_OTHERS };
+        let policy = self.heard_from_now(Policy::WATCH_OTHERS);
         self.steps.defer(me.owner, Some(me.host), When::Gain, policy, Some(t.into()));
     }
 
@@ -1276,9 +1275,19 @@ impl<'a, C> Plan<'a, C> {
 
     /// Run `t` for `me`'s owner at the next `when` of theirs that `t.wants`, in this turn or any
     /// later one; `me.host` stays in play until then (Secluded Shrine, Abundance). Two copies
-    /// both answer the one event.
+    /// both answer the one event. A play whose lasting part is lost waits until the turn ends
+    /// (`heard_from_now`).
     pub(crate) fn next_time<L: Later<C> + Into<Frame>>(&mut self, me: Me, when: When, t: L) {
-        self.steps.defer(me.owner, Some(me.host), when, Policy::NEXT_TIME, Some(t.into()));
+        let policy = self.heard_from_now(Policy::NEXT_TIME);
+        self.steps.defer(me.owner, Some(me.host), when, policy, Some(t.into()));
+    }
+
+    /// `policy` for an effect that can act in this very turn: it works until the turn ends also when
+    /// what the play leaves for later is lost (`Hook::lasts`; docs/rules/cards/seaside.md, the errata
+    /// of February 2025). Such a play is an entry of its own beside the others
+    /// (`Kingdom::pending_bound`).
+    fn heard_from_now(&self, policy: Policy) -> Policy {
+        Policy { life: if self.steps.lasts() { policy.life } else { Life::ThisTurn }, ..policy }
     }
 
     /// Run `t` at the start of each later turn of `me`'s owner, for the rest of the game; `me.host`
