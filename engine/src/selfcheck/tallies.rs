@@ -73,8 +73,6 @@ struct Followed {
     /// Hideout: whether its card was trashed, and whether that card was a Victory card.
     trashed: bool,
     victory: bool,
-    /// It has a trigger of its own, under which its player may pick a Curse to gain (Catacombs).
-    triggers: bool,
     /// The Curse was gained: Hideout's by its player, Old Witch's by the other.
     cursed: bool,
     /// Old Witch: a Moat was revealed; the victim holds a Curse; the victim was asked.
@@ -101,7 +99,7 @@ impl Followed {
             id::HIDEOUT if self.victory && !self.cursed && curses > 0 => {
                 Some("Hideout trashed a Victory card and gained no Curse".to_string())
             }
-            id::HIDEOUT if self.cursed && !self.victory && !self.triggers => {
+            id::HIDEOUT if self.cursed && !self.victory => {
                 Some("Hideout gained a Curse for no Victory card".to_string())
             }
             id::OLD_WITCH if self.cursed == self.moat && (self.cursed || curses > 0) => {
@@ -278,7 +276,6 @@ impl Tallies {
                         held,
                         trashed: false,
                         victory: false,
-                        triggers: false,
                         cursed: false,
                         moat: super::shielded(before, p.other()),
                         holds: their_curses > 0,
@@ -346,10 +343,9 @@ impl Tallies {
                             f.trashed = true;
                             f.drew_all = true;
                             f.victory = cards.iter().any(|&k| types(before, p, k).has(Types::VICTORY));
-                            f.triggers = cards.iter().any(|&k| TRIGGERS.contains(&k.name()));
                         }
-                        // In a possessed turn the possessor gains it.
-                        (id::HIDEOUT, Verb::Gain) if f.trashed && is_curse => f.cursed = true,
+                        // In a possessed turn the possessor gains it. One with a cause is that card's.
+                        (id::HIDEOUT, Verb::Gain) if f.trashed && is_curse && causes[i].is_none() => f.cursed = true,
                         (id::OLD_WITCH, Verb::Reveal) if !own && cards.contains(&id::MOAT) => f.moat = true,
                         (id::OLD_WITCH, Verb::Gain) if !own && is_curse => {
                             f.cursed = true;
