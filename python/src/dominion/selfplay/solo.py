@@ -29,6 +29,7 @@ from dominion import layout
 from dominion._core import FIRST_CARD, KINDS, Game, card_number
 from dominion.batch import VecEnv
 from dominion.policies import PLAY_ALL
+from dominion.selfplay import effects_more
 from dominion.selfplay.kingdoms import BASE, Kingdom, _ten
 from dominion.solitaire import SETS, decline, own_turn_of
 
@@ -38,7 +39,7 @@ MISSING = 3.0
 FOLLOW = 0.7
 FIRST_GAME: Kingdom = tuple(sorted(SETS["First Game"]))
 
-_ACTIONS = np.array([card_number(c) for c in BASE if c != "Gardens"])
+_ACTIONS = np.array([card_number(c) for c in (*(c for c in BASE if c != "Gardens"), *effects_more.PLAYED)])
 _PROVINCE, _CURSE, _CHAPEL = card_number("Province"), card_number("Curse"), card_number("Chapel")
 _MINE = [layout.ZONES.index(f"{z}0") for z in ("hand", "deck", "discard", "in_play", "tavern", "aside")]
 _SUPPLY, _TRASH = layout.ZONES.index("supply"), layout.ZONES.index("trash")

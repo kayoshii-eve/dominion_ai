@@ -21,7 +21,7 @@ import torch
 from torch import nn
 
 from dominion import card_name, layout
-from dominion.selfplay import effects
+from dominion.selfplay import effects, effects_more
 from dominion.selfplay.kingdoms import BASE, Kingdom, _ten
 from dominion.selfplay.net import EntityTransformer, NetConfig, Output
 from dominion.selfplay.solo import _BUY, CAP, FIRST_GAME, Ended, Games, Spec, Start, held_out
@@ -30,12 +30,14 @@ from dominion.selfplay.tokens import CARD_NUMBERS, FIRST_CARD, Tokens, tokenize
 
 _DEEP = [i for i, c in enumerate(effects.COLUMNS) if c in ("trash_hand", "trash_top", "gain_cost")]
 _CHANGES = np.array([bool(row[_DEEP].any()) for row in np.nan_to_num(effects._TABLE)])
+for _name, _row in effects_more.ROWS.items():
+    _CHANGES[effects.card_number(_name)] = _row[_DEEP].any()
 _AT = {n: CARD_NUMBERS.index(f"me_{n}") for n in ("hand", "deck", "discard", "in_play", "aside")}
 
 
 class Net(EntityTransformer):
-    def __init__(self, config: NetConfig):
-        table = effects.table()
+    def __init__(self, config: NetConfig, table: np.ndarray | None = None):
+        table = effects.table() if table is None else table
         super().__init__(config, table)
         w = config.width
         self.sums = nn.Linear(3 * (table.shape[1] + 1), w)
@@ -79,18 +81,33 @@ def middle(rng: np.random.Generator, kingdom: Kingdom, turn: int) -> Start:
     kinds = [str(c) for c in rng.choice(kingdom, int(rng.integers(1, 7)), replace=False)] + ["Silver", "Gold"]
     many = int(rng.integers(max(1, turn - 2), turn + 5))
     for c, n in zip(kinds, rng.multinomial(many, rng.dirichlet(np.ones(len(kinds))))):
-        deck[c] = deck.get(c, 0) + min(int(n), 8 if c == "Gardens" else 10)
+        deck[c] = deck.get(c, 0) + min(int(n), 8 if c == "Gardens" or c in effects_more.VICTORY else 10)
     if turn >= 8 and (p := int(rng.integers(0, 4))):
         deck["Province"] = p
     return Start(turn, tuple((c, n) for c, n in deck.items() if n), tuple(gone.items()))
 
 
-def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6) -> Iterator[Spec]:
+NEVER = ("Courtyard", "Mining Village", "Nobles", "Steward")
+"""Cards of Intrigue that no training game has: drawn at random, seed 26. What a network makes of them is
+what it makes of a new card."""
+LEARNT = tuple(c for c in effects_more.INTRIGUE if c not in NEVER)
+
+
+def mixed(kingdoms: int = 200, new: tuple[str, ...] = LEARNT) -> tuple[Kingdom, ...]:
+    """Kingdoms for evaluation, half of the ten from ``new`` or as many as it has, the others of the base set."""
+    rng, found, many = np.random.default_rng([20261226, len(new)]), {}, min(5, len(new))
+    while len(found) < kingdoms:
+        cards = [*rng.choice(new, many, replace=False), *rng.choice(BASE, 10 - many, replace=False)]
+        found[tuple(sorted(map(str, cards)))] = None
+    return tuple(found)
+
+
+def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6, pool: tuple[str, ...] = BASE) -> Iterator[Spec]:
     """Training games without end; ``progress[0]`` is the decisions learnt. At first all are practice from
     late turns; by ``ramp`` half are whole games and practice begins anywhere from turn 2."""
-    kept = {*held_out(), FIRST_GAME}
+    kept = {*held_out(), *mixed(), FIRST_GAME}
     while True:
-        kingdom = _ten(rng, BASE)
+        kingdom = _ten(rng, pool)
         if kingdom in kept:
             continue
         x = min(1.0, progress[0] / ramp)
@@ -293,10 +310,11 @@ class Learner:
 ACTIONS = tuple(c for c in BASE if c != "Gardens")
 
 
-def exam_decks(each: int = 24) -> dict[str, list[Spec]]:
-    """For every Action of the base set ``each`` random midgame decks that hold two copies of it."""
+def exam_decks(each: int = 24, names: tuple[str, ...] = ACTIONS) -> dict[str, list[Spec]]:
+    """For every card of ``names`` ``each`` random midgame decks that hold two copies of it, else of the base set."""
     out = {}
-    for a, name in enumerate(ACTIONS):
+    for a, name in enumerate(names):
+        a += 100 * (names is not ACTIONS)
         rng, specs = np.random.default_rng([2026, a]), []
         for i in range(each):
             others = [c for c in BASE if c != name]

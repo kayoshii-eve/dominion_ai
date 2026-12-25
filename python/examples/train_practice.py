@@ -20,19 +20,32 @@ from dominion.selfplay import effects
 from dominion.selfplay.net import EntityTransformer, NetConfig
 from dominion.selfplay.solo import Games, evaluate, summary
 from dominion.selfplay.solo_learn import policy_of
-from dominion.selfplay.solo_practice import Collector, Learner, Net, Settings, exam_decks, source, trash_rule, without
+from dominion.selfplay import effects_more
+from dominion.selfplay.kingdoms import BASE
+from dominion.selfplay.solo import Spec
+from dominion.selfplay.solo_practice import ACTIONS, LEARNT, NEVER, Collector, Learner, Net, Settings, exam_decks, source, mixed, trash_rule, without
 
 
-def exam(net, each: int = 32, wait=lambda: None) -> dict:
+def exam(net, each: int = 32, wait=lambda: None, names=ACTIONS) -> dict:
     """Of every Action: the turns that playing it saves in random decks that hold two of it."""
     policy, cards, turns = policy_of(net), {}, []
-    for name, specs in exam_decks(each).items():
+    for name, specs in exam_decks(each, names).items():
         may, may_not = evaluate(policy, specs, wait=wait), evaluate(without(policy, name), specs, wait=wait)
         gap = np.array([b.turns - a.turns for a, b in zip(may, may_not)])
         cards[name] = [round(float(gap.mean()), 2), round(float(gap.std(ddof=1) / each**0.5), 2)]
         turns += [e.turns for e in may]
     helped = [c for c, (m, se) in cards.items() if m > 2 * se and m > 0]
     return {"turns": float(np.mean(turns)), "helped": len(helped), "saved": float(np.mean([m for m, _ in cards.values()])), "cards": cards}
+
+
+def further(net, wait=lambda: None) -> dict:
+    """The kingdoms and cards of Intrigue: those of the training games, and those no training game had."""
+    out = {}
+    for name, new in (("learnt", LEARNT), ("never", NEVER)):
+        ended = evaluate(policy_of(net), [Spec(k, 4_000_000 + i) for i, k in enumerate(mixed(200, new))], wait=wait)
+        played = tuple(c for c in new if c in effects_more.PLAYED)
+        out[name] = {"kingdoms": summary(ended), "exam": exam(net, wait=wait, names=played)}
+    return out
 
 
 def main() -> None:
@@ -47,6 +60,8 @@ def main() -> None:
     p.add_argument("--trash-rule", type=float, nargs=2, help="Settings.ruled, for the beginning of a run")
     p.add_argument("--always-rule", action="store_true", help="the trash rule from beginning to end, and in the exams")
     p.add_argument("--until", type=float, default=math.inf, help="stop at so many decisions")
+    p.add_argument("--intrigue", action="store_true", help="kingdoms of the base set and Intrigue")
+    p.add_argument("--start", type=Path, help="begin from these weights, learnt on the base set")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--pause", default="")
     p.add_argument("--battery", type=Path)
@@ -62,7 +77,10 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed)
     settings = Settings(ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
-    net = Net(NetConfig(a.width, a.layers, facts=True)).to(device)
+    net = Net(NetConfig(a.width, a.layers, facts=True), effects_more.table() if a.intrigue else None).to(device)
+    if a.start:
+        old = torch.load(a.start, weights_only=True, map_location=device)["net"]
+        net.load_state_dict(effects_more.grown(old) if a.intrigue else old)
     if a.always_rule:
         net.always = trash_rule
     learner, state = Learner(net, settings), {"update": 0, "decisions": 0, "games": 0, "begun": time.time(), "resumed": 0, "at": 0}
@@ -79,12 +97,14 @@ def main() -> None:
     more = [a.seed] if a.seed > 1 else []
     wait, progress = Pause(a.pause, a.battery, say), [float(state["decisions"])]
     rng = np.random.default_rng([5, state["resumed"], *more])
-    collector = Collector(Games(source(rng, progress), settings.rows), net, settings, np.random.default_rng([6, state["resumed"], *more]))
+    collector = Collector(Games(source(rng, progress, pool=(*BASE, *LEARNT) if a.intrigue else BASE), settings.rows), net, settings, np.random.default_rng([6, state["resumed"], *more]))
     whole, practice, averaged = collections.deque(maxlen=200), collections.deque(maxlen=200), copy.deepcopy(net)
 
     def judged() -> None:
         averaged.load_state_dict(learner.mean)
         said, use = evaluation(averaged, wait), exam(averaged, wait=wait)
+        if a.intrigue:
+            said["more"] = further(averaged, wait)
         append(out / "evals.jsonl", {**state, "hours": round((time.time() - state["begun"]) / 3600, 3), "exam": use, **said})
         state["at"] = state["decisions"]
         save(out / f"at-{round(state['decisions'] / 1e6)}M.pt", {"net": learner.mean})
