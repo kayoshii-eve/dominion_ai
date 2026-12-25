@@ -122,6 +122,9 @@ mod looks;
 mod menagerie;
 #[path = "selfcheck/rest_of_turn.rs"]
 mod rest_of_turn;
+/// What setup adds: Spoils, Hovel, Overgrown Estate, the Bane, and the start of such a game.
+#[path = "selfcheck/setup_piles.rs"]
+mod setup_piles;
 
 #[cfg(test)]
 #[path = "selfcheck/debt_b_scenes.rs"]
@@ -6367,6 +6370,7 @@ struct Game {
     beside: Beside,
     way_gifts: WayRecord,
     mats: Option<MatRecord>,
+    setup_piles: Option<setup_piles::SetupRecord>,
     groups: Option<GroupRecord>,
     columns: Option<ColumnRecord>,
     knights: Option<knights::KnightRecord>,
@@ -6543,7 +6547,9 @@ impl Game {
             steps: 0,
             decisions: 0,
             capped: false,
-            failure: (checks.step)(s, &totals, bounds).or_else(|| check_start(s)),
+            failure: (checks.step)(s, &totals, bounds)
+                .or_else(|| check_start(s))
+                .or_else(|| setup_piles::start_differs(s).map(|e| (Failure::Census, e))),
             plays: BTreeMap::new(),
             kinds: BTreeMap::new(),
             reserve: Reserve::default(),
@@ -6571,6 +6577,7 @@ impl Game {
             nocturne: nocturne::NocturneRecord::of(s),
             beside: Beside::default(),
             mats: MatRecord::of(s),
+            setup_piles: setup_piles::SetupRecord::of(s),
             groups: GroupRecord::of(s),
             columns: ColumnRecord::of(s),
             knights: knights::KnightRecord::of(s),
@@ -6736,6 +6743,7 @@ impl Game {
             || self.moved_b.is_some()
             || self.owned.is_some()
             || self.favors.is_some()
+            || self.setup_piles.is_some()
             || self.allies.is_some()
             || self.rest.is_some()
             || villages::VillageRecord::reads_moves(s);
@@ -7052,6 +7060,9 @@ impl Game {
         let favors = self.favors.as_mut().and_then(|r| r.differs((&before, s), d, c, &log, own));
         if let (None, Some(e)) = (&self.failure, favors) {
             self.failure = Some((Failure::Invariant, e));
+        }
+        if let (None, Some(r)) = (&self.failure, &mut self.setup_piles) {
+            self.failure = r.differs(&before, s, d, c, &log, &hits).map(|e| (Failure::Invariant, e));
         }
         // A step that paid Debt can still play: the one choice it leaves is made inside it.
         if self.failure.is_none() {
