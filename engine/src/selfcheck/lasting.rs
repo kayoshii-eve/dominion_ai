@@ -161,8 +161,15 @@ impl LastingRecord {
         }
         if let Some((_, n)) = self.lost.as_mut().filter(|l| l.0 == card && how == Play::Again && l.1 > 0) {
             *n -= 1;
-            let lasting =
-                [id::SWAMP_HAG, id::LIGHTHOUSE, id::GUARDIAN, id::ENCHANTRESS, id::HAUNTED_WOODS, id::CORSAIR, id::FRIGATE];
+            let lasting = [
+                id::SWAMP_HAG,
+                id::LIGHTHOUSE,
+                id::GUARDIAN,
+                id::ENCHANTRESS,
+                id::HAUNTED_WOODS,
+                id::CORSAIR,
+                id::FRIGATE,
+            ];
             if lasting.contains(&card) {
                 return;
             }

@@ -189,8 +189,7 @@ const GIVES_COINS: [CardId; 86] = [
 ];
 
 /// The Durations whose later effect draws one card, and those whose later effect gives coins.
-const DRAWS_ONE_LATER: [CardId; 6] =
-    [id::CARAVAN, id::ROPE, id::GHOST_TOWN, id::HIRELING, id::CORSAIR, id::MONKEY];
+const DRAWS_ONE_LATER: [CardId; 6] = [id::CARAVAN, id::ROPE, id::GHOST_TOWN, id::HIRELING, id::CORSAIR, id::MONKEY];
 const GIVES_COINS_LATER: [CardId; 9] = [
     id::RAIDER,
     id::AMULET,

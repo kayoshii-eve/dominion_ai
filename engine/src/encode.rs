@@ -581,11 +581,26 @@ const NO_FIELD: [(CardId, &str); 30] = [
     (id::HAUNTED_WOODS, "encoding version 7 has no field for the effects that last until a player's next turn"),
     (id::CORSAIR, "encoding version 7 has no field for the effects that last until a player's next turn"),
     (id::FRIGATE, "encoding version 7 has no field for the effects that last until a player's next turn"),
-    (id::HIRELING, "encoding version 7 has no field for the effects that last for the rest of the game or until an event"),
-    (id::SAMURAI, "encoding version 7 has no field for the effects that last for the rest of the game or until an event"),
-    (id::ABUNDANCE, "encoding version 7 has no field for the effects that last for the rest of the game or until an event"),
-    (id::SECLUDED_SHRINE, "encoding version 7 has no field for the effects that last for the rest of the game or until an event"),
-    (id::ROAD_NETWORK, "encoding version 7 has no field for the effects that last for the rest of the game or until an event"),
+    (
+        id::HIRELING,
+        "encoding version 7 has no field for the effects that last for the rest of the game or until an event",
+    ),
+    (
+        id::SAMURAI,
+        "encoding version 7 has no field for the effects that last for the rest of the game or until an event",
+    ),
+    (
+        id::ABUNDANCE,
+        "encoding version 7 has no field for the effects that last for the rest of the game or until an event",
+    ),
+    (
+        id::SECLUDED_SHRINE,
+        "encoding version 7 has no field for the effects that last for the rest of the game or until an event",
+    ),
+    (
+        id::ROAD_NETWORK,
+        "encoding version 7 has no field for the effects that last for the rest of the game or until an event",
+    ),
     (id::SWAMP_HAG, "encoding version 7 has no field for the effects that last until a player's next turn"),
     (id::HOARD, "encoding version 7 has no field for the effects that act on each gain of the turn"),
     (id::WATCHTOWER, "encoding version 7 has no field for the card a window is about or whether it still lies there"),

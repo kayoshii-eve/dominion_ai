@@ -248,4 +248,3 @@ fn selfcheck_runs_clean_with_these_cards() {
         assert_eq!(r.failures(), 0, "{r}");
     }
 }
-
