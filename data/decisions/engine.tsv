@@ -383,3 +383,11 @@ Naming a card	1	Wishing Well:Name
 Choosing at one time	1	-		not built: Masquerade
 Haven	forced	step:Return		cannot matter: one Haven holds one card
 Small Castle	forced	step:GainTop		cannot matter: one Castle lies on top of the pile
+Night Watchman	1	step:DiscardLooked		
+Night Watchman	2	step:Place		
+Tracker	1	step:Put		
+Way of the Seal	1	turn:ChooseWay		
+Way of the Seal	2	step:Put		
+Travelling Fair	1	step:Put		
+Tiara	1	step:Put		
+Tiara	2	step:Choose		

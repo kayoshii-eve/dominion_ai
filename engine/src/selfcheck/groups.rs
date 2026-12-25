@@ -5,13 +5,16 @@
 
 use std::collections::BTreeMap;
 
-use crate::decision::Asker;
+use crate::card::Me;
+use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Started;
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::state::State;
 use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
-use crate::zones::Loc;
+use crate::zones::{Loc, PlayRef};
+
+use super::repeats::{Repeats, Told};
 
 pub(super) const CARDS: [CardId; 3] = [id::ARCHIVE, id::GEAR, id::CRYPT];
 
@@ -22,6 +25,10 @@ struct Group {
     /// The cards the rules have given back: an Archive one at once, and at each start of its
     /// owner's turn Gear all of them, the others one.
     taken: u16,
+    /// The card in play that repeated the play, and whether it has left play since: then nothing gives the
+    /// cards back once the turn is over.
+    by: Option<PlayRef>,
+    lost: bool,
 }
 
 impl Group {
@@ -41,6 +48,7 @@ struct Latest {
     /// The play put the card into play. A card played again by a Throne Room that is not in play
     /// loses its later effect, though it stays in play itself.
     entered: bool,
+    by: Option<PlayRef>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -53,6 +61,7 @@ pub(super) struct GroupRecord {
     pub(super) reckless_gone: u64,
     /// Turns that have started and whose start-of-turn window has not closed.
     starting: Vec<Player>,
+    repeats: Repeats,
 }
 
 impl GroupRecord {
@@ -60,6 +69,11 @@ impl GroupRecord {
     pub(super) fn of(s: &State) -> Option<GroupRecord> {
         let record = || GroupRecord { reckless: super::reckless_pile(s), ..GroupRecord::default() };
         CARDS.iter().any(|&c| s.slot_of(c).is_some()).then(record)
+    }
+
+    /// A choice, the run loop's own too, `play` the play whose card asked it.
+    pub(super) fn see(&mut self, play: Option<Me>, d: Decision, c: Choice) {
+        self.repeats.see(play, d, c);
     }
 
     /// The first difference after a step to `s`: `log` its acts in order, `started` the turns
@@ -74,6 +88,10 @@ impl GroupRecord {
             // The turn before has passed, and its start-of-turn window with it, though no step may
             // have ended between the two (a turn in which nothing is asked).
             self.give_back();
+            self.repeats.turn_started(t.player);
+            for g in self.groups.iter_mut().flatten().filter(|g| g.lost) {
+                (g.taken, g.lost) = (g.placed, false);
+            }
             let wrong = self.started(s, t);
             if wrong.is_some() {
                 return wrong;
@@ -103,9 +121,15 @@ impl GroupRecord {
     /// (Archive) or two (Gear), or a card in play that is no Treasure or is a Duration (Crypt); or
     /// that a play which put its card into play lost its group with the card still there.
     fn read(&mut self, s: &State, e: &Entry) -> Option<String> {
+        let told = self.repeats.read(s, e);
+        if let Told::Gone(hosts) = &told {
+            let by = |g: &&mut Group| g.by.is_some_and(|by| hosts.contains(&by));
+            self.groups.iter_mut().flatten().filter(by).for_each(|g| g.lost = true);
+        }
         match *e {
             Entry::Played { player, card, how } => {
-                let latest = Latest { card, group: None, open: false, entered: how == Play::Entered };
+                let by = if let Told::Repeated(by) = told { Some(by) } else { None };
+                let latest = Latest { card, group: None, open: false, entered: how == Play::Entered, by };
                 self.play[player.index()] = CARDS.contains(&card).then_some(latest);
             }
             Entry::Moved { player, verb: Verb::GroupAside | Verb::SetAsidePlayed, count, ref cards, .. }
@@ -117,7 +141,13 @@ impl GroupRecord {
                 let i = match play.group.filter(|_| play.open) {
                     Some(i) => i,
                     None => {
-                        groups.push(Group { card: play.card, placed: 0, taken: u16::from(archive) });
+                        groups.push(Group {
+                            card: play.card,
+                            placed: 0,
+                            taken: u16::from(archive),
+                            by: play.by,
+                            lost: false,
+                        });
                         groups.len() - 1
                     }
                 };
@@ -144,7 +174,16 @@ impl GroupRecord {
                 }
             }
             // The play has lost its later effect: its group stays aside for good.
-            Entry::Moved { player, verb: Verb::Stranded, .. } => {
+            Entry::Moved { player, verb: Verb::Stranded, count, .. } => {
+                let lost = |g: &&mut Group| g.lost && g.left() == count;
+                if let Some(g) = self.groups[player.index()].iter_mut().find(lost) {
+                    (g.taken, g.lost) = (g.placed, false);
+                    return None;
+                }
+                // A Haven's card, which `MatRecord` follows, is no group's.
+                if s.slot_of(id::HAVEN).is_some() && self.play[player.index()].is_none_or(|p| p.entered) {
+                    return None;
+                }
                 if let Some(Latest { card, group: Some(i), entered, .. }) = self.play[player.index()] {
                     if entered && s.slot_of(card).is_some_and(|k| s.count(Loc::InPlay(player), k) > 0) {
                         return Some(format!("{}'s group lost its effect with the card in play", card.name()));
@@ -166,7 +205,7 @@ impl GroupRecord {
             *owed.entry(g.card).or_insert(0) += 1;
         }
         let mut held = BTreeMap::new();
-        for e in t.pending.groups().iter().filter(|e| e.group.owner() == p && !e.done) {
+        for e in t.pending.groups().iter().filter(|e| e.group.owner() == p && !e.done()) {
             *held.entry(s.id(e.card)).or_insert(0) += 1;
         }
         if held != owed {

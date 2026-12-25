@@ -7,7 +7,9 @@ use crate::decision::{Choice, GameResult};
 use crate::frame::Frame;
 use crate::ids::{id, info, Artifact, CardId, Cost, Held, Player, Slot, StateCard, Types};
 use crate::turn::{ExtraTurns, Flag, Phase, Source, Turn, When, Window};
-use crate::zones::{Group, Loc, PlayRef, Zones, IN_PLAY_CAP};
+#[cfg(test)]
+use crate::zones::PlayRef;
+use crate::zones::{Group, Loc, Zones, IN_PLAY_CAP};
 
 /// Most card kinds one game can hold in its zones. Setup refuses a kingdom that needs more
 /// (`SetupError::TooManyKinds`). Landscapes, Boons, Hexes and States do not count. 63, not 64:
@@ -28,6 +30,10 @@ pub(crate) const PENDING_CAP: usize = 24;
 /// Most plays whose set-aside groups wait at once, both players' together
 /// (`Kingdom::groups_bound`): the most any kingdom needs, so setup refuses none for it.
 pub(crate) const GROUPS_CAP: usize = 120;
+
+/// Most `Share`s of the pending effects at once, both players' together
+/// (`Kingdom::shares_bound`): the most any kingdom needs, so setup refuses none for it.
+pub(crate) const SHARES_CAP: usize = 300;
 
 pub(crate) type Stack = Inline<Frame, STACK_CAP>;
 
@@ -507,6 +513,8 @@ pub(crate) struct KindTable {
     /// Some kind has a trigger. Without one, a window lists no card source and skips the scan
     /// of the zones.
     pub(in crate::kernel) triggers: bool,
+    /// The timings some kind has a trigger at, a bit for each `When` (`turn::listens`).
+    pub(in crate::kernel) heard: u32,
     /// Some kind is a Night card, so the turn has a Night phase decision.
     pub(in crate::kernel) night: bool,
 }
@@ -524,12 +532,15 @@ impl KindTable {
             ids: [first; MAX_KINDS],
             impls: [Impl::of(first)?; MAX_KINDS],
             triggers: false,
+            heard: 0,
             night: false,
         };
         for (i, &id) in ids.iter().enumerate() {
             t.ids[i] = id;
             t.impls[i] = Impl::of(id)?;
             t.triggers |= t.impls[i].trigger(0).is_some();
+            let whens = (0..).map_while(|n| t.impls[i].trigger(n)).map(|t| 1 << t.when as u32);
+            t.heard = whens.fold(t.heard, |all, bit| all | bit);
             t.night |= info(id).types.has(Types::NIGHT);
         }
         Some(t)
@@ -580,6 +591,7 @@ impl FromIterator<usize> for HostSet {
 impl HostSet {
     pub(in crate::kernel) const EMPTY: HostSet = HostSet([[0; 8]; HOST_WORDS]);
 
+    #[cfg(test)]
     pub(crate) fn of(r: Option<PlayRef>) -> HostSet {
         r.map(PlayRef::ix).into_iter().collect()
     }
@@ -746,8 +758,8 @@ impl Policy {
 }
 
 /// A later effect: run `frame` for `player` at `when`, as `policy` says, `count` times over. The
-/// cards in `hosts` stay in play while it waits (a Duration, and through `Zones::keep`, whatever
-/// played it).
+/// cards of its `Share`s stay in play while it waits (a Duration, and through `Zones::keep`,
+/// whatever played it).
 ///
 /// `frame: None` is a standing entry that names no card: one that only keeps its hosts in play
 /// (Outpost, `Policy::HOLD`), or whose player no other player's Attack affects (Lighthouse,
@@ -757,10 +769,8 @@ pub(crate) struct Listener {
     pub(crate) player: Player,
     pub(crate) when: When,
     pub(crate) policy: Policy,
-    /// Copies merged into this entry. A `u16` sits in the padding before `hosts`, and plays of
-    /// one kind in one turn stay far below its limit.
+    /// Copies merged into this entry; plays of one kind in one turn stay far below its limit.
     pub(crate) count: u16,
-    pub(crate) hosts: HostSet,
     pub(crate) frame: Option<CardFrame>,
 }
 
@@ -827,14 +837,93 @@ impl Marks {
     }
 }
 
+/// Copies of one entry of `Pending` that share one fate: those one card in play registered by the
+/// plays no card repeated, or by the plays one other card in play repeated. They are lost when, at
+/// the end of the turn, either card is not in play (the supplied page on the February 2025 errata,
+/// `docs/rules/cards/seaside.md`). Until then they work: a share is marked lost as the card leaves
+/// play, and Clean-up takes its copies from the entry (`Pending::next_lost`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) struct Share {
+    /// The entry in the low `ENTRY_BITS`, the copies above.
+    copies: u8,
+    /// The record of the card that registered them, and of the card that repeated its plays: `host`
+    /// again when none did. A lost share names neither.
+    host: u8,
+    by: u8,
+    /// The card these copies' play set aside in the group its card's plays share (Haven), as its `Slot`, or
+    /// `NO_CARD`; `HIDDEN` in the observation of a player who may not know it; `LOST`.
+    aside: u8,
+}
+
+/// The value of an unused entry of `Pending::shares`.
+impl Default for Share {
+    fn default() -> Share {
+        Share { copies: 0, host: 0, by: 0, aside: Share::NO_CARD }
+    }
+}
+
+impl Share {
+    const ENTRY_BITS: u32 = 5;
+    const ONE: u8 = 1 << Share::ENTRY_BITS;
+    const NO_CARD: u8 = Share::HIDDEN - 1;
+    const HIDDEN: u8 = 1 << 6;
+    const LOST: u8 = 1 << 7;
+
+    /// One copy, registered by the play `me`. `in_play`: its card is; when not, the copy is lost already.
+    pub(in crate::kernel) fn of(me: Me, aside: Option<Slot>, in_play: bool) -> Share {
+        let (host, by) = me.hangs_on();
+        let aside = aside.map_or(Share::NO_CARD, |k| k.index() as u8);
+        let share = Share { copies: Share::ONE, host: host.ix() as u8, by, aside };
+        if in_play {
+            share
+        } else {
+            share.lost()
+        }
+    }
+
+    pub(in crate::kernel) fn entry(self) -> usize {
+        (self.copies & (Share::ONE - 1)).into()
+    }
+
+    fn count(self) -> u16 {
+        (self.copies >> Share::ENTRY_BITS).into()
+    }
+
+    fn is_lost(self) -> bool {
+        self.aside & Share::LOST != 0
+    }
+
+    fn lost(self) -> Share {
+        Share { host: 0, by: 0, aside: self.aside | Share::LOST, ..self }
+    }
+
+    fn aside(self) -> Option<Slot> {
+        let k = self.aside & !Share::LOST;
+        Slot::new(k.into()).filter(|_| k < Share::NO_CARD)
+    }
+}
+
+const _: () = assert!(PENDING_CAP <= 1 << Share::ENTRY_BITS, "`Share::copies` names an entry");
+const _: () = assert!(MAX_KINDS <= Share::NO_CARD as usize, "`Share::aside` names a kind");
+
+/// What a loss at the end of a turn leaves to do.
+pub(in crate::kernel) enum Lost {
+    /// Nothing brings the cards of this group back.
+    Group(Group),
+    /// Nor this card of the group the plays of its card share.
+    Aside(Player, Slot),
+    Effect,
+}
+
 /// The pending effects. Two registrations with the same player, timing, policy and frame are
-/// one entry: their hosts are united and the count goes up. They run in the same window and
-/// release their hosts at the same Clean-up, so nothing is lost by merging (B4). In a window an
+/// one entry, and the count goes up: they run in the same window and release their cards at the same
+/// Clean-up (B4). Whose copies they are, `shares` says. In a window an
 /// entry is named by its index (`Source::Pending`), shown as the card that registered it.
 /// The effects that give set-aside groups back are apart (`GroupEffect`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Pending {
     listeners: Inline<Listener, PENDING_CAP>,
+    shares: Inline<Share, SHARES_CAP>,
     groups: Inline<GroupEffect, GROUPS_CAP>,
 }
 
@@ -846,16 +935,49 @@ pub(crate) struct Pending {
 pub(crate) struct GroupEffect {
     pub(crate) group: Group,
     pub(crate) card: Slot,
-    /// Stays in play while the group holds a card.
-    pub(crate) host: PlayRef,
+    /// As in `Share`: the card that stays in play while the group holds a card, and the one that
+    /// repeated its play.
+    host: u8,
+    by: u8,
+    marks: u8,
+}
+
+impl GroupEffect {
     /// Has run, or was set up, in the turn in progress: it waits for a later one.
-    pub(crate) done: bool,
+    const DONE: u8 = 1;
+    /// One of its two cards has left play: it is over at the end of the turn.
+    const LOST: u8 = 2;
+
+    /// The effect the play `me` sets up.
+    pub(crate) fn new(group: Group, me: Me) -> GroupEffect {
+        let (host, by) = me.hangs_on();
+        GroupEffect { group, card: me.card(), host: host.ix() as u8, by, marks: GroupEffect::DONE }
+    }
+
+    pub(crate) fn done(&self) -> bool {
+        self.marks & GroupEffect::DONE != 0
+    }
+
+    /// The index of the record that stays in play for it.
+    #[cfg(test)]
+    pub(in crate::kernel) fn host(&self) -> usize {
+        self.host.into()
+    }
+
+    fn is_lost(&self) -> bool {
+        self.marks & GroupEffect::LOST != 0
+    }
+
+    pub(in crate::kernel) fn lose(&mut self) {
+        (self.host, self.by) = (0, 0);
+        self.marks |= GroupEffect::LOST;
+    }
 }
 
 /// The value of an unused entry of `Pending::groups`.
 impl Default for GroupEffect {
     fn default() -> GroupEffect {
-        GroupEffect { group: Group::haven(Player::P0), card: Slot::FIRST, host: PlayRef::UNUSED, done: false }
+        GroupEffect { group: Group::haven(Player::P0), card: Slot::FIRST, host: 0, by: 0, marks: 0 }
     }
 }
 
@@ -873,19 +995,14 @@ impl Pending {
         self.groups.as_slice()
     }
 
-    /// The effects of the groups, as `entries_mut`.
-    pub(in crate::kernel) fn groups_mut(&mut self) -> &mut [GroupEffect] {
-        self.groups.as_mut_slice()
-    }
-
     pub(crate) fn group(&self, g: Group) -> Option<&GroupEffect> {
         self.groups().iter().find(|e| e.group == g)
     }
 
     /// The effect of group `g` runs now, and not again before a later turn.
     pub(in crate::kernel) fn run_group(&mut self, g: Group) {
-        for e in self.groups_mut().iter_mut().filter(|e| e.group == g) {
-            e.done = true;
+        for e in self.groups.as_mut_slice().iter_mut().filter(|e| e.group == g) {
+            e.marks |= GroupEffect::DONE;
         }
     }
 
@@ -896,7 +1013,7 @@ impl Pending {
 
     /// The effects of groups of `p` that wait in the start-of-turn window.
     pub(in crate::kernel) fn groups_waiting(&self, p: Player) -> impl Iterator<Item = &GroupEffect> {
-        self.groups().iter().filter(move |e| e.group.owner() == p && !e.done)
+        self.groups().iter().filter(move |e| e.group.owner() == p && !e.done())
     }
 
     /// The next group after `g`, in the order they were set aside, whose effect waits and is of
@@ -910,8 +1027,8 @@ impl Pending {
     /// The turn is over: its entries go, and every group's effect waits for a turn's start.
     pub(in crate::kernel) fn end_turn(&mut self) {
         self.retain(|e| e.policy.life != Life::ThisTurn);
-        for e in self.groups_mut() {
-            e.done = false;
+        for e in self.groups.as_mut_slice() {
+            e.marks &= !GroupEffect::DONE;
         }
     }
 
@@ -934,34 +1051,156 @@ impl Pending {
         player: Player,
         when: When,
         policy: Policy,
-        host: Option<PlayRef>,
+        share: Option<Share>,
         frame: Option<CardFrame>,
     ) {
-        let hosts = HostSet::of(host);
         let same = |e: &Listener| e.player == player && e.when == when && e.policy == policy && e.frame == frame;
-        if let Some(e) = self.listeners.as_mut_slice().iter_mut().find(|e| same(e)) {
-            e.hosts = e.hosts.union(hosts);
-            e.count = e.count.saturating_add(1);
+        let entry = match self.listeners.as_slice().iter().position(same) {
+            Some(i) => {
+                let e = &mut self.listeners.as_mut_slice()[i];
+                e.count = e.count.saturating_add(1);
+                i
+            }
+            None => {
+                assert!(
+                    !self.listeners.is_full(),
+                    "pending effects would pass PENDING_CAP: the pending_bound row of the capacity table is wrong"
+                );
+                self.listeners.push(Listener { player, when, policy, count: 1, frame });
+                self.listeners.len() - 1
+            }
+        };
+        if let Some(share) = share {
+            self.hold(Share { copies: share.copies | entry as u8, ..share });
+        }
+    }
+
+    fn hold(&mut self, one: Share) {
+        let same = |e: &Share| Share { copies: one.copies, ..*e } == one && e.entry() == one.entry();
+        let room = |e: &Share| e.copies.checked_add(Share::ONE).is_some();
+        if let Some(e) = self.shares.as_mut_slice().iter_mut().find(|e| same(e) && room(e)) {
+            e.copies += Share::ONE;
             return;
         }
         assert!(
-            !self.listeners.is_full(),
-            "pending effects would pass PENDING_CAP: the pending_bound row of the capacity table is wrong"
+            !self.shares.is_full(),
+            "shares of pending effects would pass SHARES_CAP: the shares_bound row of the capacity table is wrong"
         );
-        self.listeners.push(Listener { player, when, policy, count: 1, hosts, frame });
+        self.shares.push(one);
+    }
+
+    /// Cards left play: what hangs on one that is not `live` any more is lost at the end of the turn,
+    /// whoever's turn it is.
+    /// Called before a record can be used again, so that an index names one card.
+    pub(in crate::kernel) fn left_play(&mut self, live: impl Fn(usize) -> bool) {
+        let gone = |host: u8, by: u8| !live(host.into()) || !live(by.into());
+        for e in self.shares.as_mut_slice().iter_mut().filter(|e| !e.is_lost() && gone(e.host, e.by)) {
+            *e = e.lost();
+        }
+        for e in self.groups.as_mut_slice().iter_mut().filter(|e| !e.is_lost() && gone(e.host, e.by)) {
+            e.lose();
+        }
+    }
+
+    /// Whether every card that something not lost hangs on is `live`.
+    pub(in crate::kernel) fn held_by(&self, live: impl Fn(usize) -> bool) -> bool {
+        self.handles().all(|(_, ix)| live(ix))
+    }
+
+    /// Test only: what a card that left play takes with it is not lost after all, as an engine without the
+    /// rule would leave it, and hangs on the record `host`. How many it was.
+    #[cfg(test)]
+    pub(crate) fn keep_the_lost(&mut self, host: usize) -> usize {
+        let shares = self.shares.as_mut_slice().iter_mut().filter(|e| e.is_lost());
+        let shares = shares.map(|e| (e.host, e.by, e.aside) = (host as u8, host as u8, e.aside & !Share::LOST)).count();
+        let groups = self.groups.as_mut_slice().iter_mut().filter(|e| e.is_lost());
+        shares
+            + groups.map(|e| (e.host, e.by, e.marks) = (host as u8, host as u8, e.marks & !GroupEffect::LOST)).count()
+    }
+
+    /// The turn ends: takes out one group or one share that is lost, and says what is left to do.
+    pub(in crate::kernel) fn next_lost(&mut self) -> Option<Lost> {
+        if let Some(group) = self.groups().iter().find(|e| e.is_lost()).map(|e| e.group) {
+            self.release(group);
+            return Some(Lost::Group(group));
+        }
+        let at = self.shares.as_slice().iter().position(|e| e.is_lost())?;
+        let share = self.shares.as_slice()[at];
+        self.shares.remove(at);
+        let e = &mut self.listeners.as_mut_slice()[share.entry()];
+        let player = e.player;
+        e.count = e.count.saturating_sub(share.count());
+        if e.count == 0 {
+            self.drop_entry(share.entry());
+        }
+        Some(share.aside().map_or(Lost::Effect, |k| Lost::Aside(player, k)))
+    }
+
+    fn drop_entry(&mut self, i: usize) {
+        self.listeners.remove(i);
+        self.shares.retain(|e| e.entry() != i);
+        // The entries after it move down by one, and the entry is in the low bits.
+        for e in self.shares.as_mut_slice().iter_mut().filter(|e| e.entry() > i) {
+            e.copies -= 1;
+        }
     }
 
     /// `*self = *from`, writing of the groups only the items live in one of the two.
     fn copy_live(&mut self, from: &Pending) {
-        let Pending { listeners, groups } = from;
+        let Pending { listeners, shares, groups } = from;
         self.listeners = *listeners;
+        self.shares.copy_live(shares);
         self.groups.copy_live(groups);
     }
 
     /// Every in-play card a pending effect keeps in play.
     pub(crate) fn hosts(&self) -> HostSet {
-        let hosts = self.entries().iter().fold(HostSet::EMPTY, |b, e| b.union(e.hosts));
-        self.groups().iter().fold(hosts, |b, e| b.union(HostSet::of(Some(e.host))))
+        let shares = self.shares.as_slice().iter().filter(|e| !e.is_lost()).map(|e| e.host);
+        let groups = self.groups().iter().filter(|e| !e.is_lost()).map(|e| e.host);
+        shares.chain(groups).map(usize::from).collect()
+    }
+
+    /// The indices of the records that shares and groups name, with what tells one place from another: the
+    /// same for every order of the table, and nothing of a card set aside.
+    pub(in crate::kernel) fn handles(&self) -> impl Iterator<Item = (u64, usize)> + '_ {
+        let place = |what: usize, copies: u8, host: u8, by: u8| {
+            let place = (what as u64) << 16 | u64::from(copies) << 8 | u64::from(host == by) << 1;
+            [(place, host.into()), (place | 1, by.into())]
+        };
+        let shares = self.shares.as_slice().iter().filter(|e| !e.is_lost());
+        let shares = shares.flat_map(move |e| place(0, e.copies, e.host, e.by));
+        let groups = self.groups().iter().filter(|e| !e.is_lost());
+        shares.chain(groups.flat_map(move |e| place(1 + usize::from(e.group.number()), 0, e.host, e.by)))
+    }
+
+    /// In an observation's copy: which play of `p` set which card aside is not to be known.
+    pub(in crate::kernel) fn hide_aside(&mut self, p: Player) {
+        for e in self.shares.as_mut_slice().iter_mut().filter(|e| e.aside().is_some()) {
+            if self.listeners.as_slice()[e.entry()].player == p {
+                e.aside = e.aside & Share::LOST | Share::HIDDEN;
+            }
+        }
+    }
+
+    /// In a copy whose records moved: each index becomes what `moved` says, and the shares go in an
+    /// order that does not say which was registered first.
+    pub(in crate::kernel) fn moved(&mut self, moved: impl Fn(u8) -> u8) {
+        for e in self.shares.as_mut_slice().iter_mut().filter(|e| !e.is_lost()) {
+            (e.host, e.by) = (moved(e.host), moved(e.by));
+        }
+        self.shares.as_mut_slice().sort_unstable();
+        for e in self.groups.as_mut_slice().iter_mut().filter(|e| !e.is_lost()) {
+            (e.host, e.by) = (moved(e.host), moved(e.by));
+        }
+    }
+
+    /// A sampled state: each card `hide_aside` hid becomes the next one `aside` gives for its player. With
+    /// none left, its effect has already given another card back, and no card is as good as any.
+    pub(in crate::kernel) fn reveal(&mut self, mut aside: impl FnMut(Player) -> Option<Slot>) {
+        for e in self.shares.as_mut_slice().iter_mut().filter(|e| e.aside & Share::HIDDEN != 0) {
+            let card = aside(self.listeners.as_slice()[e.entry()].player);
+            e.aside = e.aside & Share::LOST | card.unwrap_or(Slot::FIRST).index() as u8;
+        }
     }
 
     /// The card that registered entry `i`. Only an entry with a frame is named in a window.
@@ -1008,14 +1247,16 @@ impl Pending {
         if e.count > 1 {
             self.listeners.as_mut_slice()[i].count -= 1;
         } else {
-            self.listeners.remove(i);
+            self.drop_entry(i);
         }
         e
     }
 
     /// Drops the entries `keep` refuses, keeping the order of the rest.
     pub(in crate::kernel) fn retain(&mut self, keep: impl Fn(&Listener) -> bool) {
-        self.listeners.retain(keep);
+        while let Some(i) = self.entries().iter().position(|e| !keep(e)) {
+            self.drop_entry(i);
+        }
     }
 }
 

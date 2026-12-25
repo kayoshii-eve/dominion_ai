@@ -1,6 +1,6 @@
 # Menagerie のカード（王国の30種、Horse、Event 20種、Way 20種）
 
-Menagerie の札のうち2人戦に出るもの（王国の30種、山の外から獲得する Horse、Event 20種、Way 20種）の裁定を、私たちの言葉で短く書く。カードの文面は写さない。エンジンが動かすのはこのうち Horse、Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge、Event の Ride、Stampede、Bargain、Alliance、Toil、Demand、Gamble、Desperation、March、Enhance、Populate と、Way of the Butterfly、Goat、Horse、Mole、Monkey、Mouse、Mule、Otter、Owl、Ox、Pig、Rat、Sheep、Squirrel で、ほかの項は実装の拠り所になる。
+Menagerie の札のうち2人戦に出るもの（王国の30種、山の外から獲得する Horse、Event 20種、Way 20種）の裁定を、私たちの言葉で短く書く。カードの文面は写さない。エンジンが動かすのはこのうち Horse、Supplies、Groom、Scrap、Hunting Lodge、Paddock、Barge、Event の Ride、Stampede、Bargain、Alliance、Toil、Demand、Gamble、Desperation、March、Enhance、Populate と、Way of the Butterfly、Goat、Horse、Mole、Monkey、Mouse、Mule、Otter、Owl、Ox、Pig、Rat、Seal、Sheep、Squirrel で、ほかの項は実装の拠り所になる。
 
 手元の Menagerie のルールブック（2020 年の版、以下 ME）は 2025 年 2 月のエラッタの前の版である。エラッタの後の 2025 年の版（`sources/rulebooks/text/Menagerie_(expansion)~Rulebook~English~2025.txt`、以下 ME25）も手元にあり、ページの並びは同じである。規則の違いは、場を離れた Duration が後の効果を失うこと（p.2）、Cavalry で Action フェイズに戻る時に「Buy フェイズの終わり」の能力が働くこと（p.7）、Way of the Mouse の脇の札が Duration でないこと（p.14）で、どれもこの文書の規則と合う。ページは PDF のページ番号で、札の枚数、コイン、獲得の上限は、ページの画像に描かれた札と解説から読んだ。コストは `data/cards/menagerie/` の `[cost]` から取る。後の変更は、日本語のドミニオン wiki の 2025 年 2 月のエラッタのページ（E25表。2026-01-24 の版）と、追加ターンに関する 2023 年のエラッタのページ（2025-03-04 の版）に従う。ほかの wiki のページに書かれた裁定は、ページの名前を添えて引く（`sources/wiki-jp/` か `sources/wiki-jp-crawl/text/`）。どのページもリポジトリには入れない。Way of the Mouse を含め、この版の札ごとの wiki のページは手元にない。
 
@@ -80,7 +80,7 @@ Black Cat、Falconer、Sheepdog、Village Green は、下の段の能力で、�
 - Duration を Throne Room などで2回使い、後の使用の Way が札を場から動かすと、札はターンの終わりに場にないので、前の使用が後に残した効果も失う（E25表。灯台のページは、Throne Room の2回目を Way of the Horse にした例を挙げる）。
 - 対局で Way を選んだことと、どの Way かは両方が知る。
 
-エンジンは1局に Way を2つ以上入れる準備を拒む（2025 年の版のルールブックの p.2 は、1局に1つまでを勧める）。王国に Action の Duration と、それを使い直せる札（Throne Room、King's Court、Royal Carriage、Crown、Specialist）がある時の Way of the Horse と Way of the Butterfly も拒む（[seaside.md](seaside.md) の「場を離れた Duration」）。
+エンジンは1局に Way を2つ以上入れる準備を拒む（2025 年の版のルールブックの p.2 は、1局に1つまでを勧める）。王国に Action の Duration と、それを使い直せる札（Throne Room、King's Court、Royal Carriage、Crown、Specialist）がある時の Way of the Horse と Way of the Butterfly も、まだ拒む（理由は [seaside.md](seaside.md) の「場を離れた Duration」）。
 
 ## Way of the Mouse
 

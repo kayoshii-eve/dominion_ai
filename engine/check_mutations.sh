@@ -1594,9 +1594,60 @@ expect an_attack_whose_card_is_gone_forgets_the_moat "test result: FAILED" \
 expect a_repeated_attack_keeps_the_moat "test result: FAILED" \
   "edit src/turn.rs 's/plan_play\(s, steps, me, played, plays_left - 1, repeats_last, repeats_last\);/let mut me = me;\n                    me.spare_the_other();\n                    plan_play(s, steps, me, played, plays_left - 1, repeats_last, repeats_last);/; s/let me = Me::new\(me\.owner, me\.host, if gone \{ This::Gone \} else \{ me\.this\(\) \}, me\.card\);/let _ = gone;/'" \
   "a_moat_shown_to_one_of_two_plays_answers_that_one"
+expect a_trashed_card_keeps_what_it_repeated "test result: FAILED" \
+  "edit src/turn.rs 's/\n    lose_lasting\(s, chance\);//'" \
+  "a_trashed_throne_room_keeps_no_second_play_of_a_duration"
+expect a_play_again_forgets_who_repeats_it "test result: FAILED" \
+  "edit src/turn.rs 's/(plan_one\(s, steps, me, card, true\))\.repeated_by\(by\)/\$1/'" \
+  "the_middle_one_takes_with_it_what_it_repeated_in_all_its_plays"
+expect a_specialist_s_play_forgets_who_repeats_it "test result: FAILED" \
+  "edit src/turn.rs 's/(Me::new\(owner, r, This::InPlay, card\))\.repeated_by\(by\)/\$1/'" \
+  "a_replayer_that_left_play_keeps_no_second_play_of_a_treasure_duration"
+expect the_first_play_is_lost_with_the_repeats "test result: FAILED" \
+  "edit src/turn.rs 's/plan_one\(s, steps, me, card, true\)\.repeated_by\(by\)/plan_one(s, steps, me.repeated_by(by), card, true)/'" \
+  "a_trashed_throne_room_keeps_no_second_play_of_a_duration"
+expect a_duration_out_of_play_keeps_its_effect "test result: FAILED" \
+  "edit src/state.rs 's/!live\(host\.into\(\)\) \|\| //'" \
+  "a_duration_sent_back_in_its_second_play_loses_its_effect"
+expect a_treasure_under_a_crypt_keeps_its_repeats "test result: FAILED" \
+  "edit src/zones.rs 's/\n                \| Move::SelectedToWaiting\(Loc::InPlay\(_\), \.\.\)//'" \
+  "a_crypt_takes_the_repeats_of_the_treasure_it_takes"
+expect a_treasure_trashed_among_others_keeps_its_repeats "test result: FAILED" \
+  "edit src/zones.rs 's/\n                \| Move::TrashMany\(Loc::InPlay\(_\)\)//'" \
+  "a_king_s_cache_trashed_among_others_leaves_one_play_of_its_treasure"
+expect a_lost_haven_leaves_its_card_to_the_others "test result: FAILED" \
+  "edit src/turn.rs 's/Lost::Aside\(p, card\) => apply\(s, p, Move::StrandOne\(card, Group::haven\(p\)\), chance\),/Lost::Aside(..) => continue,/'" \
+  "a_haven_gives_back_the_card_of_the_play_that_stands"
+expect the_other_player_sees_which_play_set_a_card_aside "test result: FAILED" \
+  "edit src/observe.rs 's/masked\.pending\.hide_aside\(other\);//'" \
+  "the_other_player_does_not_learn_which_play_set_which_card_aside"
+expect a_sampled_haven_names_no_card "test result: FAILED" \
+  "edit src/state.rs 's/card\.unwrap_or\(Slot::FIRST\)\.index\(\) as u8;/Share::NO_CARD;\n            let _ = card;/'" \
+  "the_other_player_does_not_learn_which_play_set_which_card_aside"
+expect the_owed_record_keeps_what_a_card_that_left_repeated "test result: FAILED" \
+  "edit src/selfcheck.rs 's/-= k\.again;/-= 0 * k.again;/'" \
+  "the_records_judge_what_a_card_that_left_play_had_repeated"
+expect the_group_record_keeps_what_a_card_that_left_repeated "test result: FAILED" \
+  "edit src/selfcheck/groups.rs 's/for_each\(\|g\| g\.lost = true\)/for_each(|g| g.lost = false)/'" \
+  "the_records_judge_what_a_card_that_left_play_had_repeated"
+expect the_lasting_record_keeps_what_a_card_that_left_repeated "test result: FAILED" \
+  "edit src/selfcheck/lasting.rs 's/self\.gone\.extend\(hosts\);/drop(hosts);/'" \
+  "the_records_judge_what_a_card_that_left_play_had_repeated"
+expect the_mats_record_keeps_what_a_card_that_left_repeated "test result: FAILED" \
+  "edit src/selfcheck/mats.rs 's/self\.may_strand\[at\] \+= gone\.len\(\) as i32;//'" \
+  "the_records_judge_what_a_card_that_left_play_had_repeated"
+expect the_owed_record_asks_whose_turn_it_is_after_the_step "test result: FAILED" \
+  "edit src/selfcheck.rs 's/if d\.subject == whose => Act::Trash/if d.subject == s.turn.player \&\& whose == whose => Act::Trash/'" \
+  "a_trash_the_run_loop_answers_belongs_to_the_turn_it_was_asked_in"
+expect the_mouse_s_attack_inherits_the_moat "test result: FAILED" \
+  "edit src/card.rs 's/Me \{ by: self\.by, \.\./Me { by: self.by, stand: this as u8 | self.stand \& Me::SPARES, ../'" \
+  "an_attack_played_by_the_mouse_for_an_attack_has_its_own_moat"
+expect a_lighthouse_only_against_a_card_in_play "test result: FAILED" \
+  "edit src/turn.rs 's/if s\.pending\.unaffected_by\(me\.owner, victim\) \{/if !gone \&\& s.pending.unaffected_by(me.owner, victim) {/'" \
+  "a_lighthouse_keeps_off_a_play_whose_card_left_play"
 expect a_duration_refusal_names_procession "test result: FAILED" \
   "edit src/setup.rs 's/id::ROYAL_CARRIAGE, id::CROWN, id::SPECIALIST\];/id::ROYAL_CARRIAGE, id::CROWN, id::PROCESSION];/'" \
-  "a_duration_sent_back_in_its_second_play_would_keep_its_effect"
+  "a_duration_sent_back_in_its_second_play_loses_its_effect"
 expect procession_s_gain_is_one_more_or_less "test result: FAILED" \
   "edit src/cards/dark_ages/procession.rs 's/s\.cost_of\(card\) == s\.cost_of\(self\.card\)\.plus\(1\)/s.cost_of(card).le(s.cost_of(self.card).plus(1))/'" \
   "keeps_the_potion_of_a_cost_and_gains_nothing_without_a_match"
@@ -1769,8 +1820,14 @@ expect any_card_that_left_a_deck_explains_any_mark "test result: FAILED" \
   "edit src/obscheck.rs 's/x\.get\(k\) <= y\.get\(k\) \+ lost_y\.get\(k\) && y\.get\(k\) <= x\.get\(k\) \+ lost_x\.get\(k\)/{ let _ = (x.get(k), y.get(k), lost_x, lost_y); true }/'" \
   "a_discard_from_the_deck_that_was_shuffled_away_explains_the_card_that_stayed"
 expect a_mark_of_a_waiting_card_is_its_own_evidence "test result: FAILED" \
-  "edit src/obscheck.rs 's/if p != viewer && x != y && !acts/if false \&\& p != viewer \&\& x != y \&\& !acts/'" \
+  "edit src/obscheck.rs 's/if p != viewer && unlike && !acts/if false \&\& p != viewer \&\& unlike \&\& !acts/'" \
   "a_waiting_card_only_the_marks_show_fails_the_pair"
+expect a_mark_must_stay_when_its_card_left_unseen "test result: FAILED" \
+  "edit src/obscheck.rs 's/in_x > in_y \+ left_y\.saturating_sub\(left_x\) \|\| in_y > in_x \+ left_x\.saturating_sub\(left_y\)/{ let _ = (left_x, left_y); in_x != in_y }/'" \
+  "a_card_that_leaves_a_group_unseen_takes_a_mark_of_its_kind"
+expect a_mark_of_a_waiting_card_goes_with_any_card "test result: FAILED" \
+  "edit src/obscheck.rs 's/in_x > in_y \+ left_y\.saturating_sub\(left_x\)/false/'" \
+  "a_card_that_leaves_a_group_unseen_takes_a_mark_of_its_kind"
 expect a_mark_of_a_waiting_card_tells_the_worlds_apart "test result: FAILED" \
   "edit src/obscheck.rs 's/&& groups\(waiting\) == groups\(&other\.waiting\)/\&\& groups(waiting) == groups(\&other.waiting) \&\& waiting == \&other.waiting/'" \
   "a_waiting_card_only_the_marks_show_fails_the_pair"
@@ -1850,8 +1907,11 @@ expect the_last_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
   "edit src/obscheck.rs 's/ == 1 && !unshown\[player\.index\(\)\];/ == 1 \&\& (!unshown[player.index()] || true);/'" \
   "the_order_of_two_cards_put_back_is_not_read"
 expect a_card_put_back_alone_forgotten_on_the_deck "test result: FAILED" \
-  "edit src/obscheck.rs 's/LOOK \| IN_PLACE \| PUT_BACK \| TOP_TO_DECK => e\.at\.map_or\(Place::Rest, Place::Deck\),/LOOK | IN_PLACE | TOP_TO_DECK => e.at.map_or(Place::Rest, Place::Deck),\n            PUT_BACK => Place::Nowhere,/'" \
+  "edit src/obscheck.rs 's/LOOK \| IN_PLACE \| PUT_BACK \| TOP_TO_DECK \| SHOWN_TO_DECK =>/PUT_BACK => Place::Nowhere,\n            LOOK | IN_PLACE | TOP_TO_DECK | SHOWN_TO_DECK =>/'" \
   "a_card_put_back_alone_that_stays_on_the_deck_is_compared"
+expect a_card_shown_to_the_deck_not_read_there "test result: FAILED" \
+  "edit src/obscheck.rs 's/ \| TOP_TO_DECK \| SHOWN_TO_DECK =>/ | TOP_TO_DECK =>/'" \
+  "a_card_shown_on_its_way_from_the_discard_pile_is_read_on_the_deck"
 expect a_revealed_card_not_followed_off_the_deck "test result: FAILED" \
   "edit src/obscheck.rs 's/\(TAKEN, Place::Deck\(ix\)\) if e\.at == Some\(ix\) =>/(TAKEN, Place::Deck(ix)) if false \&\& e.at == Some(ix) =>/'" \
   "a_card_revealed_on_the_deck_is_read_where_it_lies"
@@ -2242,7 +2302,7 @@ expect the_known_card_back_from_one_kind_is_forgotten "test result: FAILED" \
   "edit src/zones.rs 's/let told = self\.waiting_in\(group\)\.all\(/let told = false \&\& self.waiting_in(group).all(/'" \
   "of_one_seen_kind_the_card_that_comes_back_stays_known"
 expect a_group_gives_twice_in_a_turn "test result: FAILED" \
-  "edit src/state.rs 's/e\.done = true;/e.done = false;/'" \
+  "edit src/state.rs 's/e\.marks \|= GroupEffect::DONE;/e.marks \&= !GroupEffect::DONE;/'" \
   "one_card_comes_at_once_and_one_at_each_of_the_next_two_turns"
 expect the_order_of_two_groups_unasked "test result: FAILED" \
   "edit src/turn.rs 's/if s\.pending\.another\(g\)\.is_none\(\) \{/if s.pending.another(g).is_some() {/'" \
@@ -2260,7 +2320,7 @@ expect a_copy_keeps_the_target_s_groups "test result: FAILED" \
   "edit src/state.rs 's/self\.groups\.copy_live\(groups\);/let _ = groups;/'" \
   "a_copy_over_longer_and_shorter_tables_is_equal"
 expect a_group_outlives_its_duration "test result: FAILED" \
-  "edit src/turn.rs 's/while let Some\(group\) = gone\(s\) \{/while let Some(group) = gone(s).filter(|_| s.turn.number == 0) {/'" \
+  "edit src/turn.rs 's/\n    lose_lasting\(s, chance\);//'" \
   "the_group_of_an_archive_that_left_play_stays_aside"
 expect a_group_from_the_deck_set_aside_face_up "test result: FAILED" \
   "edit src/zones.rs 's/\n            \| Move::TopToWaiting\(_\)//; s/\| Move::ToMat\(\.\.\) => Vis::Public,/| Move::ToMat(..) | Move::TopToWaiting(_) => Vis::Public,/'" \
@@ -2272,7 +2332,7 @@ expect the_waiting_cap_refuses_a_kingdom "test result: FAILED" \
   "edit src/zones.rs 's/WAITING_CAP: usize = 344;/WAITING_CAP: usize = 340;/'" \
   "group_bounds_and_the_worst_kingdom"
 expect a_lost_group_taken_for_a_haven_s "test result: FAILED" \
-  "edit src/selfcheck/mats.rs 's/add\(&mut self\.lost\[at\], c, n\);//'" \
+  "edit src/selfcheck/mats.rs 's/None => add\(&mut self\.lost\[at\], c, 1\),/None => {}/'" \
   "a_gear_played_again_by_a_throne_room_out_of_play_loses_one_group"
 expect haggler_gains_a_victory_card "test result: FAILED" \
   "edit src/cards/hinterlands/haggler.rs 's/ && !s\.types_of\(card\)\.has\(Types::VICTORY\)//'" \
@@ -2718,7 +2778,7 @@ expect token_record_counts_no_coffers "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/let counted = .*/let counted = true;/'" \
   "selfcheck::tokens::"
 expect token_record_misses_way_of_the_sheep "test result: FAILED" \
-  "edit src/selfcheck/tokens.rs 's/if \[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE\]\.contains\(&way\) \{/if false {/'" \
+  "edit src/selfcheck/tokens.rs 's/if \[id::WAY_OF_THE_SHEEP, id::WAY_OF_THE_MONKEY, id::WAY_OF_THE_MULE, id::WAY_OF_THE_SEAL\]\.contains\(&way\) \{/if false {/'" \
   "selfcheck::tokens::"
 expect token_record_misses_a_card_that_gives_coins "test result: FAILED" \
   "edit src/selfcheck/tokens.rs 's/    id::VASSAL,/    id::VILLAGE,/'" \
@@ -2880,11 +2940,17 @@ expect a_trashed_castle_s_silver_counted_twice "test result: FAILED" \
   "edit src/selfcheck/menagerie.rs 's/gives\.silvers \+ others\)/gives.silvers + 0 * others)/'" \
   "the_silver_of_a_castle_trashed_comes_after_sewers"
 expect beside_without_the_watchtower "test result: FAILED" \
-  "edit src/selfcheck/beside.rs 's/=> about\(Verb::Trash, from_hand\)/=> None/'" \
+  "edit src/selfcheck/beside.rs 's/=> about\(id::WATCHTOWER, Verb::Trash\)/=> None/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
 expect farmland_record_waits_for_the_next_turn_s_window "test result: FAILED" \
-  "edit src/selfcheck/villages.rs 's/\(k\.step == 0 \|\| ended\)/k.step == 0/'" \
+  "edit src/selfcheck/villages.rs 's/if !ended && !s/if (!ended || s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)))) \&\& !s/'" \
   "a_farmland_s_gain_is_judged_at_the_costs_of_its_own_turn"
+expect farmland_record_waits_for_a_card_s_question_of_the_next_turn "test result: FAILED" \
+  "edit src/selfcheck/villages.rs 's/if !ended && !s/if (!ended || s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Card(_)))) \&\& !s/'" \
+  "a_farmland_s_gain_is_judged_when_its_turn_ends_at_a_card_s_question"
+expect followed_record_reads_the_log_at_its_question_only "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/\[id::AMASS, id::GATHER\]\.iter\(\)\.any\(\|&e\| super::has_landscape\(s, e\)\)/s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Card(id::AMASS | id::GATHER)))/'" \
+  "the_experiment_after_the_one_of_an_amass_is_read"
 expect an_answer_of_the_next_turn_names_a_gain "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/ \&\& p\.turn <= turn/ \&\& p.turn < turn + 9/'" \
   "a_card_the_next_turn_returns_names_no_gain_of_this_one"
@@ -2907,8 +2973,8 @@ expect way_record_without_the_gains_of_a_trashed_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/\.chain\(\&beside\.gained_by_trashed\)//'" \
   "what_a_watchtower_s_trash_brings_is_not_the_way_s"
 expect way_record_leaves_out_a_den_of_sin "test result: FAILED" \
-  "edit src/selfcheck.rs 's/id::LOST_CITY \} else \{ id::DEN_OF_SIN \}/id::LOST_CITY } else { id::LOST_CITY }/'" \
-  "a_den_of_sin_a_copy_brings_comes_to_the_hand_of_the_way"
+  "edit src/selfcheck.rs 's/else \{ GAINED_TO_HAND\.contains\(&card\) \}/else { false }/'" \
+  "a_card_a_copy_brings_comes_to_the_hand_of_the_way"
 expect old_witch_record_asks_for_a_curse_sewers_took "test result: FAILED" \
   "edit src/selfcheck/tallies.rs 's/f\.holds = their_curses > 0;\n(\s*\}\n\s*let Some\(f\))/let _ = f;\n\$1/'" \
   "an_old_witch_asks_once_the_gain_s_windows_have_closed"
@@ -3336,14 +3402,82 @@ expect enchantress_s_card_to_its_owner "test result: FAILED" \
   "edit src/cards/empires/enchantress.rs 's/p\.draw\(f\.subject, 1\)/p.draw(f.player, 1)/'" \
   "cards::empires::enchantress::"
 expect lasting_record_reads_no_lighthouse "test result: FAILED" \
-  "edit src/selfcheck/lasting.rs 's/if self\.holds\.shields\[victim\.index\(\)\] \{/if false \&\& self.holds.shields[victim.index()] {/'" \
+  "edit src/selfcheck/lasting.rs 's/if self\.holds\.any\(victim, id::LIGHTHOUSE\) \{/if false \&\& self.holds.any(victim, id::LIGHTHOUSE) {/'" \
   "the_record_reports_an_effect_that_does_not_happen_and_one_that_happens_twice"
 expect records_skip_every_action_under_enchantress "test result: FAILED" \
   "edit src/selfcheck.rs 's/let mut found = if asks_way\(before, p\) \{/let mut found = if before.slot_of(id::ENCHANTRESS).is_some() {/'" \
   "only_the_first_action_of_a_charmed_turn_is_replaced"
+expect replayed_horse_of_an_enchantress_uncounted "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/how == Play::Again && kept/false \&\& kept/'" \
+  "a_horse_an_enchantress_kept_in_play_goes_back_when_played_again"
+expect horse_stays_under_an_enchantress "by the plays and choices" \
+  "edit src/cards/menagerie/horse.rs 's/let mut p = h\.plan\(\);/let keep = h.state().slot_of(id::ENCHANTRESS).is_some();\n    let mut p = h.plan();/; s/p\.to_pile\(me\);/if !keep { p.to_pile(me); }/'" \
+  "a_horse_an_enchantress_kept_in_play_goes_back_when_played_again"
+expect enchantress_waits_in_the_action_phase_only "test result: FAILED" \
+  "edit src/state.rs 's/self\.turn\.player == p && !self\.turn\.has\(Flag::ActionPlayed\)/self.turn.player == p \&\& self.turn.phase == crate::turn::Phase::Action \&\& !self.turn.has(Flag::ActionPlayed)/'" \
+  "the_first_action_may_come_in_the_buy_phase_or_at_night"
+expect a_lost_play_keeps_its_protection "test result: FAILED" \
+  "edit src/frame.rs 's/d\.policy\.life == Life::ThisTurn/d.policy.life != Life::NextStart/'" \
+  "a_lost_play_protects_no_longer_than_its_turn"
 expect records_take_a_called_card_for_the_first_action "test result: FAILED" \
   "edit src/selfcheck.rs 's/!calls && player == p && before/player == p \&\& before/; s/let calls = called/let _ = called/'" \
   "only_the_first_action_of_a_charmed_turn_is_replaced"
+
+# Unit m2-moved-b: the cards that use the card just gained.
+expect a_gain_offered_to_the_deck_once_the_card_has_left "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_seal.rs 's/f\.lies$/true/m'" \
+  "selfcheck::moved_b::"
+expect the_yes_to_the_deck_moves_nothing "test result: FAILED" \
+  "edit src/cards/menagerie/way_of_the_seal.rs 's/h\.plan\(\)\.take_moved\(TakeTo::DeckTop\);//'" \
+  "selfcheck::moved_b::"
+expect tracker_registers_nothing "test result: FAILED" \
+  "edit src/cards/nocturne/tracker.rs 's/p\.each_time\(me\.owner\(\), When::Gain, Gained\);/p.add_coins(0);/'" \
+  "selfcheck::moved_b::"
+expect pouch_without_its_buy "test result: FAILED" \
+  "edit src/cards/nocturne/pouch.rs 's/p\.add_buys\(1\);//'" \
+  "selfcheck::moved_b::"
+expect travelling_fair_with_one_buy "test result: FAILED" \
+  "edit src/cards/adventures/travelling_fair.rs 's/add_buys\(2\)/add_buys(1)/'" \
+  "selfcheck::moved_b::"
+expect tiara_plays_its_treasure_three_times "test result: FAILED" \
+  "edit src/cards/prosperity/tiara.rs 's/Some\(self\.me\), 2\)/Some(self.me), 3)/'" \
+  "selfcheck::moved_b::"
+expect ghost_town_draws_two "test result: FAILED" \
+  "edit src/cards/nocturne/ghost_town.rs 's/draw\(f\.player, 1\)/draw(f.player, 2)/'" \
+  "selfcheck::moved_b::"
+expect night_watchman_looks_at_four "test result: FAILED" \
+  "edit src/cards/nocturne/night_watchman.rs 's/look_top\(me\.owner\(\), 5\)/look_top(me.owner(), 4)/'" \
+  "selfcheck::moved_b::"
+expect beside_without_the_yes_to_the_deck "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/=> about\(by, Verb::TakeMoved\)/=> None/'" \
+  "a_tracker_moves_a_lost_city_before_its_draw"
+expect the_moved_record_lets_any_number_of_questions "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/\.filter\(\|&i\| self\.open\[i\]\.asked < self\.open\[i\]\.due\)//'" \
+  "the_record_reports_a_question_too_many"
+expect the_moved_record_gives_a_question_to_any_gain_of_the_name "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/ && g\.window == window;/;/'" \
+  "the_record_reports_a_question_too_many"
+expect the_moved_record_asks_the_first_gain_first "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/ && g\.window == window;/;/; s/\.rposition\(asked_about\)/.position(asked_about)/'" \
+  "two_gains_of_one_name_are_asked_about_apart"
+expect the_moved_record_misses_no_question "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/g\.asked < g\.due && g\.piled/false \&\& g.piled/'" \
+  "the_record_reports_a_question_missing"
+expect the_moved_record_drops_a_gain_a_watchtower_left "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/Some\(i\) if m == 0 =>/Some(i) =>/'" \
+  "the_record_keeps_a_gain_a_watchtower"
+expect sewers_bound_hears_no_landscape "test result: FAILED" \
+  "edit src/setup.rs 's/usize::from\(self\.rows\(table\)\.any/usize::from(rows().any/'" \
+  "sewers_loop_counts_the_marks"
+expect night_watchman_shows_its_discards "test result: FAILED" \
+  "edit src/cards/nocturne/night_watchman.rs 's/discard_selected\(sel\)/discard_selected_shown(sel)/'" \
+  "selfcheck::moved_b_scenes::"
+expect any_card_may_discard_face_up "test result: FAILED" \
+  "edit src/obscheck.rs 's/by\.is_some_and\(\|c\| DISCARDS_FACE_UP\.contains\(&c\)\)/true/'" \
+  "a_discard_of_several_is_face_up"
+expect a_boon_s_gain_counted_onto_the_discard_pile "test result: FAILED" \
+  "edit src/selfcheck/beside.rs 's/m\.hand == 0 \{ to_hand \}/m.hand == 0 { 0 }/'" \
+  "a_boon_gains_a_card_to_the_hand_as_the_turn_starts"
 
 # Unit T: where a moved card goes.
 expect watchtower_puts_on_the_deck_what_it_should_trash "test result: FAILED" \

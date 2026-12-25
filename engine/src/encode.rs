@@ -562,7 +562,7 @@ pub(crate) const TOKEN_GIVERS: [CardId; 10] = [
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 24] = [
+const NO_FIELD: [(CardId, &str); 26] = [
     (id::VILLA, "encoding version 7 has no field for an Event bought before the turn returned to its Action phase"),
     (id::TREASURY, "encoding version 7 has no field for a Victory card gained in a Buy phase of the turn"),
     (id::ISLAND, "encoding version 7 has no field for the Island mats"),
@@ -587,6 +587,8 @@ const NO_FIELD: [(CardId, &str); 24] = [
     (id::WATCHTOWER, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
     (id::TUNNEL, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
     (id::DEN_OF_SIN, "encoding version 7 has no field for the card a window is about or whether it still lies there"),
+    (id::TRACKER, "encoding version 7 has no field for the effects that act on each gain of the turn"),
+    (id::TIARA, "encoding version 7 has no field for the effects that act on each gain of the turn"),
 ];
 
 /// `Capacity` when the game holds more cards than one deck's positions in a row (`DECK`): a deck
@@ -600,9 +602,9 @@ const NO_FIELD: [(CardId, &str); 24] = [
 /// Haven, Archive, Gear, Crypt, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
 /// cards on the players' mats, nor those that wait set aside. Highway, Bridge and Inventor are refused: no field holds how
 /// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. A pile of
-/// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler and
-/// Hoard are refused, and Collection by its tokens: no field holds how many effects of theirs act
-/// on a gain of the turn. Desperation is refused: no field says
+/// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler,
+/// Hoard, Tracker, Tiara, Way of the Seal and Travelling Fair are refused, and Collection by its
+/// tokens: no field holds how many effects of theirs act on a gain of the turn. Desperation is refused: no field says
 /// it was bought this turn. Procession and Specialist are refused: no field
 /// says what waits below a play of theirs, or which card a Specialist asks about. Crown and Crystal
 /// Ball are refused until rows of a Buy phase with Actions in it are checked. Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
@@ -636,6 +638,12 @@ pub fn check_setup(obs: &Observation) -> Result<(), SetupError> {
         return Err(SetupError::NotEncoded {
             card: id::DESPERATION,
             why: "encoding version 7 has no field for the Events bought this turn",
+        });
+    }
+    if let Some(&card) = [id::WAY_OF_THE_SEAL, id::TRAVELLING_FAIR].iter().find(|c| obs.landscapes().contains(c)) {
+        return Err(SetupError::NotEncoded {
+            card,
+            why: "encoding version 7 has no field for the effects that act on each gain of the turn",
         });
     }
     if obs.has_hexes() {

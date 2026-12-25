@@ -42,7 +42,7 @@ use crate::frame::{Frame, Hidden, Holds};
 use crate::ids::{Artifact, CardId, Player, Slot, StateCard, Types, HEXES};
 use crate::state::{Heir, State, MAX_KINDS};
 use crate::turn::{EngineFrame, Flag, Phase, TurnKind, When};
-use crate::zones::{mix, Cell, Counts, Deck, Loc, PlayRef, Relabel, Seen, Waiting, Zones, IN_PLAY_CAP};
+use crate::zones::{mix, Cell, Counts, Deck, Group, Loc, PlayRef, Relabel, Seen, Waiting, Zones, IN_PLAY_CAP};
 
 /// The kind a masked deck position shows when the viewer has not seen it. The position keeps
 /// who has seen it, and `observe` reads such positions by their seen bits, never by this kind.
@@ -176,7 +176,6 @@ impl<const N: usize> Mask<'_, N> {
             f.hidden(self);
         }
         for e in self.s.pending.entries() {
-            self.places.hold(e.hosts.iter());
             if let Some(f) = e.frame {
                 let mut copy = f;
                 copy.hidden(self);
@@ -185,8 +184,8 @@ impl<const N: usize> Mask<'_, N> {
                 }
             }
         }
-        for e in self.s.pending.groups() {
-            self.places.record(&e.host);
+        for (place, ix) in self.s.pending.handles() {
+            self.places.hold_at(1 << 32 | place, ix);
         }
     }
 }
@@ -207,11 +206,16 @@ impl<const N: usize> Places<'_, N> {
     fn hold(&mut self, ixs: impl Iterator<Item = usize>) {
         self.next += 1;
         for ix in ixs {
-            self.handles = true;
-            if self.zones.is_live(ix) {
-                let k = self.zones.live_rank(ix);
-                self.at[k] = self.at[k].wrapping_add(mix(self.next));
-            }
+            self.hold_at(self.next, ix);
+        }
+    }
+
+    /// `place` holds the record `ix`, if it is in play.
+    fn hold_at(&mut self, place: u64, ix: usize) {
+        self.handles = true;
+        if self.zones.is_live(ix) {
+            let k = self.zones.live_rank(ix);
+            self.at[k] = self.at[k].wrapping_add(mix(place));
         }
     }
 
@@ -234,6 +238,10 @@ impl Hidden for Moved<'_> {
     fn record(&mut self, r: &mut PlayRef) {
         *r = self.0.handle(*r);
     }
+
+    fn repeater(&mut self, ix: &mut u8) {
+        *ix = self.0.index_of(*ix);
+    }
 }
 
 /// Puts the in-play records of `masked` in their canonical form, and every handle to them with
@@ -242,6 +250,7 @@ impl Hidden for Moved<'_> {
 /// `places` hold each record, read by `Mask::frames`; `refine` as `Zones::canonical_records`.
 fn canonical_records<const N: usize>(masked: &mut State, places: &mut Places<'_, N>, refine: bool) {
     let mut moved = Moved(masked.zones.canonical_records(&mut places.at, refine));
+    masked.pending.moved(|ix| moved.0.index_of(ix));
     if !places.handles {
         return;
     }
@@ -249,13 +258,9 @@ fn canonical_records<const N: usize>(masked: &mut State, places: &mut Places<'_,
         f.hidden(&mut moved);
     }
     for e in masked.pending.entries_mut() {
-        e.hosts = moved.0.hosts(e.hosts);
         if let Some(f) = &mut e.frame {
             f.hidden(&mut moved);
         }
-    }
-    for e in masked.pending.groups_mut() {
-        moved.record(&mut e.host);
     }
 }
 
@@ -342,6 +347,11 @@ impl State {
         let mut unknown = hide_unseen(&mut o.deck, viewer);
         let hidden_village = hide_mat(&mut o.village, &o.village_seen, &mut unknown);
         let hidden_stranded = hide_mat(&mut o.stranded, &o.stranded_seen, &mut unknown);
+        // A controller of this turn saw which play set which card aside in it, and not in turns before,
+        // whose effects are over once the turn's start is.
+        if !sees_hand || self.turn.phase == Phase::Start {
+            masked.pending.hide_aside(other);
+        }
         if !masked.zones.waiting.as_slice().is_empty() {
             unknown = sum(unknown, &hide_waiting(masked.zones.waiting.as_mut_slice(), viewer));
         }
@@ -558,6 +568,14 @@ impl Observation {
                 s.zones.waiting.as_mut_slice()[i].card = Cell::known(k, seen);
             }
         }
+        let mut next = [0; Player::COUNT];
+        let State { pending, zones, .. } = &mut s;
+        pending.reveal(|p| {
+            let of = zones.waiting.as_slice().iter().filter(|w| w.group == Group::haven(p));
+            let card = of.filter_map(|w| w.card.card()).nth(next[p.index()]);
+            next[p.index()] += 1;
+            card.map(|(k, _)| k)
+        });
         s.zones.waiting.as_mut_slice().sort_unstable();
         deal.positions(&mut s, o, v, &mut left);
         s.zones.own[o.index()].deck.pool = left;

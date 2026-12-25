@@ -188,7 +188,9 @@ impl TriggerRecord {
         }
         for (i, e) in log.iter().enumerate() {
             let Entry::Moved { player, verb, cards, .. } = e else { continue };
-            if *verb != Verb::Shuffle {
+            // The gainer's yes to put the Lost City on the deck comes before the other player's draw.
+            let put = *verb == Verb::TakeMoved && causes[i].is_some();
+            if *verb != Verb::Shuffle && !put {
                 if *verb == Verb::Draw && self.city[player.index()] > 0 {
                     self.city[player.index()] -= 1;
                 } else if !listened {
