@@ -78,7 +78,7 @@ impl After<Vassal> for Flipped {
 
 データの形が先にある（foundational-thinking に従う）。
 
-**状態は1つの `Copy` の値である。** `State`（`engine/src/state.rs`）は、全部の区画を固定長の配列か固定容量の列で持つ。複製は `let b = a;` のメモリコピーで（同じ場所に何度も写す呼び出し側は、使っていないフレームを写さない `b.clone_from(&a)` を使う）、`Vec` や `Box` の欄を足すと derive が通らない（E0204）。大きさは 19,336 バイト、最大のフレームは 12 バイト（上限 `FRAME_MAX` は 12）（下の「サイズの測り方」）。
+**状態は1つの `Copy` の値である。** `State`（`engine/src/state.rs`）は、全部の区画を固定長の配列か固定容量の列で持つ。複製は `let b = a;` のメモリコピーで（同じ場所に何度も写す呼び出し側は、使っていないフレームを写さない `b.clone_from(&a)` を使う）、`Vec` や `Box` の欄を足すと derive が通らない（E0204）。大きさは 19,340 バイト、最大のフレームは 12 バイト（上限 `FRAME_MAX` は 12）（下の「サイズの測り方」）。
 
 **区画は種類ごとの枚数で持つ。** 手札、捨て札、Supply、廃棄置き場、脇の群は `Counts`（種類ごとの枚数、63 バイト）である。山札は、1枚ごとの位置の列（下が先頭、上が末尾）で、各位置は「分かった種類と、誰が見たか」か「不明」を持つ。不明の位置の札は、誰かが引くか見る時に、`pool`（不明な位置の種類ごとの数）から `Chance` が決める。分かった札は山札のどこにでも置ける。捨て札の一番上は公開なので（Dominion2nd の PDF 9 ページ目）、`Own::discard_top` に1枚分を持つ。場のカードは1枚ずつの記録で持つ。
 
@@ -437,7 +437,7 @@ Vassal は、捨てた後の捨て札の札を使うので、見ている札を�
 
 ## 受け入れた交換条件
 
-- 状態は 19,336 バイトで、案 B の 2,860 バイトの約 6.7 倍である。内訳は下の「サイズの測り方」の表にある。代わりに、山札の位置、場の記録、保留効果、追加ターンの容量に、上限での扱いが決まり、入れ子の使用とその残る理由を表せる。複製の時間は「フレームの積みの大きさと、測った費用」にある。
+- 状態は 19,340 バイトで、案 B の 2,860 バイトの約 6.7 倍である。内訳は下の「サイズの測り方」の表にある。代わりに、山札の位置、場の記録、保留効果、追加ターンの容量に、上限での扱いが決まり、入れ子の使用とその残る理由を表せる。複製の時間は「フレームの積みの大きさと、測った費用」にある。
 - 同じ種類のカードを区別しない区画を受け入れる。代わりに状態が小さく、山札の順番が引くまで存在せず、ログの再生が1枚ずつの引きでできる。
 - 複数枚の選択は決定の数が増える（Militia で2枚捨てるなら2回）。代わりに行動空間が 792 の固定長で、組み合わせごとに道が1本になる。
 - 全部の効果が手順なので、フックの中で自分の手順の結果を読めない。読むには続きを登録する。代わりに、書いた順が実行の順になり、後の拡張で割り込みや置き換えの窓を足しても、カードの形が変わらない。
@@ -537,7 +537,7 @@ Vassal は、捨てた後の捨て札の札を使うので、見ている札を�
 
 ### 観測の形
 
-`Observation` は、見えないものを抜いた `State`（`masked`）と、次のものを持つ。大きさは 19,472 バイトである。
+`Observation` は、見えないものを抜いた `State`（`masked`）と、次のものを持つ。大きさは 19,476 バイトである。
 
 - `unknown`: 相手の札のうち、手札、捨て札、山札のどこにあるかが見る側に分からないもの（種類ごとの枚数）。手札と捨て札から印の分を引いたものと、見る側が見ていない山札の位置と、山札の未知の部分の合計である。これは公開の出来事だけで決まる。相手の手札、山札、捨て札を合わせた中身は、出入りが全部公開なので見る側に分かり、`unknown` はそこから印と見た位置を引いた残りだからである。
 - `hidden_hand` と `hidden_discard`: そのうち手札と捨て札にある枚数。
@@ -1420,7 +1420,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 - 再生（B の指摘）: G5 の別の乱数だけではサイトのログを再生できない。観測の単位で、抜けた結果は札のない出来事として位置を残す形にした（`Event::Drew { card: None }`）。相手がログに出ない札を後で使った時点で、`Script` は `Mismatch::Draw` を記録する。ログを読む道具が、後の公開の出来事から隠れた引きを埋め戻し、最後まで見えない札だけに別の乱数を使う必要がある。見る、公開する、山札から捨てる時の `Chance::card` の呼び出しも、ログの別の動詞と対応させる。
 - 一人のプレイヤーが見てよいログ: この版は定義しない。履歴をモデルに渡す単位、またはサイトのログと合わせる単位が、相手の決定点での選択を持たず、私的な答えが示す札の名前を持たない形を定義し、「ログと再生」の最初の項の組で確かめる。
 - 性能の見積もり（B の見積もり、測っていない）: 単純な使用1回は、試作の 1 手 38.8 ns の 1.2 から 3 倍。窓の確認をタイミングごとの印で行えば 1.2 から 1.5 倍、種類を走査すれば 2 から 3 倍。状態で最も大きいのはフレームのスタックである。最初に測るもの: Village、Smithy、財宝の王国で、決定1回あたりの ns と、決定ごとのフレームと窓の数。実際の対局途中の `State` の `let b = a;`。窓の走査と `legal()` に使う時間の割合。
-- 大きさをさらに減らす案（`State` 19,336 バイトについて。値は型の大きさからの計算で、測っていない）:
+- 大きさをさらに減らす案（`State` 19,340 バイトについて。値は型の大きさからの計算で、測っていない）:
   - フレームの積み 9,602 バイト（800 × 12 + 2）。段の数を減らす道は、上の「フレームの積みの大きさと、測った費用」の後にある。フレームを 10 バイトにすれば 1,600 バイト減るが、整列を1にし（`MayAct` の `CardId` をバイトの配列にする）、`Marks`、`Step`、札の組（`Cards0` など）を 9 バイト以内にしなければならない。`Marks` は1人の窓に 9 種類まで、札の `enum Frame` は 8 バイトまでになる（今は Hunter と Populate が 9）。tag を除いた大きさは、`Marks` が 11 バイト、`Step` と札の組が 10、`Window` が 9 である。
   - 保留効果の項目 52 バイトのうち 12 は `Option<Frame>` である。`later` のフレームは大きさ 0 なので（カード、変種）の3バイトで足り、24 項目で 216 バイト減る。値を番号から作り直すために、`later` の構造体の全部に `Default` が要る。1% なので、していない。
   - `Played`（8 バイト、256 件）の `by` と `kept` は `u16` で、番号 256 個と「なし」を持つ。場の記録の上限を 255 にすれば1バイトずつになり、512 バイト減る。
@@ -1450,7 +1450,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 - 山とプレイヤーのトークン: `Pile::tokens` と `Tokens`。+1 カードなどの山のトークンは `When::Played` で働く。核の変更なし。
 - 交換する Traveller: 場から捨てる時の窓と、交換の手順。核の変更なし。
-- Ally と Prophecy: 窓では `Source::Landscape` で名前を持つ。Ally は両者の `Live::Table` で Favor を払える時だけ、Prophecy は Sun が 0 になった後だけ候補にする。
+- Ally と Prophecy: 窓では `Source::Landscape` で名前を持つ。Ally は両者の `Live::Table` で Favor を払える時だけ、Prophecy は最後の Sun を取った後だけ候補にする。
 - Villager と Coffers: `Tokens` の数。使うのはアクションと財宝の段のモード。核の変更なし。
 - Exile: `Loc::Exile` と `Counts` をプレイヤーごとに。列挙の値を足す。
 - Horse: 非 Supply の山と、山へ戻す手順。核の変更なし。
@@ -1474,8 +1474,8 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 | 型 | 大きさ（バイト） |
 |---|---:|
-| `State` | 19,336 |
-| `Observation` | 19,472 |
+| `State` | 19,340 |
+| `Observation` | 19,476 |
 | `Frame`（最大のフレーム、`FRAME_MAX` は 12） | 12 |
 | `Zones`（`WAITING_CAP` = 352 枚） | 7,324 |
 | `Own`（1人分） | 1,912 |
@@ -1484,7 +1484,7 @@ B が上限に届かせた最小の状態が、今どうなるか。
 | `Stack`（`STACK_CAP` = 800 フレーム） | 9,602 |
 | `Answers`（`ANSWERS_CAP` = 8 効果） | 98 |
 | `Deck`（`DECK_CAP` = 1024 位置） | 1,090 |
-| `KindTable` | 256 |
+| `KindTable` | 260 |
 | `Turn` | 82 |
 | `Played`、`Listener`、`ExtraTurns`、`Step`、`Me`、`Counts` | 8、52、14、10、5、63 |
 
@@ -1614,7 +1614,7 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Intrigue の記録: Duke の点は持ち札の Duchy の枚数から数え直す。Harem、Mill、Nobles の点も数え直しに入る。Swindler の廃棄は選択ではないので、`TrashRecord` は Attack が届いた回ごとに、相手の山札か捨て札に札があれば1枚の廃棄が起きるはずと数える。届いた回はエンジンの Attack の繰り返し（`EachOther`）が測定の時だけ書き出すもの（`Steps::take_hits`）を読み、札の行いは読まない。捨てるだけの誤りと2枚廃棄する誤りは、終わりの廃棄置き場の枚数との食い違いになる。Potion を含むコストは、Ironworks を `COINS_ALONE`、Replace と Upgrade を `TRASH_TO_GAIN` に入れて見る。
 - Wishing Well の名前の選択肢は、その対局にある全部の札（`Among::kinds`）である。名指した名前は両方のプレイヤーのログに残る（`view::said_aloud`）。観測の行には入らない。
 - Alchemy の記録: Vineyard の点は、終わりに区画ごとに数えた札の印刷された種別から数え直す。Philosopher's Stone の増やしたコインは、両方のプレイヤーが知る山札と捨て札の枚数と比べる。コインだけで「以下」を言う選択（Workshop、Artisan、University、Overlord、Band of Misfits、Inheritance の脇に置く札、The Earth's Gift の獲得）と、Potion を含まないコストの札を廃棄した後の Remodel と Mine の獲得には、Potion を含むコストの札が並ばないことを、印刷されたコストで確かめる。ターンの持つ Potion は、ターンの始めは 0 で、同じターンの中では Potion の使用（エンジンの使用の数）で 1 増え、Potion を含むコストの札の購入で 1 減ることを、1手ごとに比べる。
-- `State::owned_printed` は持ち札を印刷された種別で数える。`types_of` はゲームの終わりの前、手番の人の Inheritance で Estate を Action にするので、Vineyard には使わない。
+- `State::owned_typed` は持ち札を、対局で決まる種別（`KindTable::types`）で数える。`types_of` はゲームの終わりの前、手番の人の Inheritance で Estate を Action にするので、Vineyard には使わない。
 - 自己検査のプール 56（`RENAISSANCE_RISING_POOL`）: プール 52 の札と、Hideout、Scholar、Seer、Old Witch、Aristocrat、Artist、Rice、Rice Broker の 8 種と、Event の Amass、Gather、Sea Trade。Event は王国を選んだ後に、何枚足すかを 0 からランドスケープの欄（6）の空きに入る数まで同じ確率で決め、次にどれを足すかを同じ確率で選び、容量に収まるものを置く。52 までのプールの対局は変わらない。
 - 独立の記録（`Tallies`、`selfcheck/tallies.rs`）: Aristocrat、Artist、Rice は場の札の名前、枚数、種別から、Rice Broker は廃棄した札の種別から、Sea Trade は場の Action の数から、手札、Action、Buy、コインを数え、すぐ次の決定で比べる。そこで比べないのは、Way のある対局、途中で別の問いを挟む使用、ほかの札が使った Throne Room と Rice Broker、Reckless の Throne Room と Rice Broker、自分の誘発を持つ札を廃棄する Rice Broker である。Hideout、Scholar、Old Witch は、1手ごとのログと手の前の状態から追う（`Followed`）。引く枚数、Hideout の廃棄1枚と Victory の時だけの Curse と2 Action、Scholar が手札の全部を捨てること、Old Witch の相手への Curse と問いと廃棄は Curse 1枚までであることを比べる。ターンが終わる手も比べるが、Way のある対局と Reckless の山は比べない。Amass と Gather は、選んだ札が獲得してよいコストと種別で、その札が獲得されたことを確かめる。
 
@@ -1727,9 +1727,22 @@ Supply の山の枚数は、獲得と Inheritance で減り、`ReturnFromPlay` �
 - Ally: `Live::Table` の任意のトリガーで、`WANTS` が `State::favors` を読み、払える人にだけ並ぶ。1つの窓で1度だけ選べる。何度でも使える Cave Dwellers は、1度選んだ後に自分で「もう1つ払うか」を尋ねる（Q-0490）。払った後に、することがなくてもよい。
 - `When::ActionResolved` は、それを聞く Ally のある対局では、Treasure の使用、置いたまま使った札の使用、Royal Carriage の使い直しの後にも開く。その窓（`About::InPlace`）は Ally だけを出し、酒場マットの札は出さない（`Window::for_an_ally`）。
 - `When::HandCleanup` は、手札を捨てる直前の時点で、それを聞く Ally のある対局だけで開く。`Plan::keep_selected` が印を付けた手札は、`Move::Cleanup` が手札に残す。Possession のターンでは、手札を見て選んだ相手は、残った札を知ったままである。
-- 積みの上限: 使い直しは Ally の窓を下に残すので、使用を聞くランドスケープがある時（`Kingdom::landscape_hears`。窓を開く側の `turn::landscape_hears` と同じ問い）、`Kingdom::under_levels` が Royal Carriage の1枚に1段を足す（テスト `an_ally_that_hears_each_play_adds_a_window_for_each_replay`）。
+- 積みの上限: 使い直しは Ally の窓を下に残すので、使用を聞くランドスケープがある時（`Kingdom::landscape_hears`。窓を開く側の `turn::landscape_hears` と同じ問い）、`Kingdom::under_levels` が Royal Carriage の1枚に1段を足す（テスト `a_landscape_that_hears_each_play_adds_a_window_for_each_replay`）。
 - 自己検査の独立の記録は `selfcheck/favors.rs` で、選択と、各決定が出す選択肢と、ログから、払った Favor が買ったものを1度ずつ確かめる。スタックから読むのは、見ている間デッキの脇にある札の数（`apart`）だけである。払える人に Ally が出ないまま時点が過ぎたことも、4枚のどれについても報告する（`not_offered`）。Favor の数は `TokenRecord` がほかのトークンと一緒に数える。
 - 自己検査のプール 72（`FAVOR_POOL`）: プール 63（`VILLAGE_POOL`）の札、Baker と、この5枚。
+
+## Omen と Prophecy の単位
+
+規則は [cards/rising_sun.md](../rules/cards/rising_sun.md) にある。動く札は Omen の Rustic Village と Poet、Prophecy の Great Leader、Growth、Kind Emperor である。
+
+- 準備: Omen のある対局には Prophecy がちょうど1枚ある。Omen は、何種類かの札でできた山の中の札と、Way of the Mouse の脇の札も数える。足りない時、余る時、2枚ある時は `SetupError::Prophecy` が札の名前で断る。
+- Sun: `Landscapes::sun` の数で、公開である。5 で始まり、`Plan::take_sun`（`Step::TakeSun`）が1つ取る。Omen の `PLAY` の最初の手順なので、使用の指示に従うたびに1つ取る。Reckless の山の Omen は2つ取り、Way を使えば取らない。
+- 最後の Sun: `turn::come_true` が聞き手のビットを立て、取った人のために `Behavior::LAST_SUN` を動かす。その時に開いている窓には Prophecy は並ばない（Q-0229、Q-0620）。その後は、ふつうの `Live::Table` のトリガーとして働く。
+- `When::ActionResolved` の窓は、Ally と同じ問い（`landscape_hears`）で開くので、Great Leader は、置いたまま使った札と使い直しの後にも働く。
+- 積みの上限: Growth は、獲得した Treasure より安い札を獲得させる。`Kingdom::links_from` がその列の長さを値段から数え（Quarry のある王国では、Action だけが安くなった値段でも数える）、`Kingdom::growth_bound` が、列の途中で高い札がまた手に入る所を1つずつ足す。Skulk の Gold、Farmland の獲得、Cursed Village の Hex、廃棄で働く Market Square、Squire、Catacombs がそれに当たる。獲得の窓はどれも別の札のものなので、窓の数は Supply の山の枚数でも抑える。Hex は、入れ子の途中になりうるもの（`LEADING_HEXES` と、Tunnel を捨てさせる Poverty）だけを数え、テスト `the_hexes_that_lead_to_a_gain` が12枚を1枚ずつ確かめる。獲得した時に働く札が増えると、テスト `every_card_that_acts_as_it_is_gained_is_judged_for_growth` が落ちる。
+- 符号化: 版 8 には残りの Sun の欄がないので、`encode::check_setup` は Omen のある対局を拒む。
+- 自己検査の独立の記録は `selfcheck/prophecy.rs` で、選択と公開のログから、取った Sun、Growth の獲得、Great Leader の Action、Kind Emperor の獲得を数える。Sun が残る間に働くこと、働かないこと、2度働くことを報告する。
+- 自己検査のプール 79（`OMEN_POOL`）: プール 72（`FAVOR_POOL`）の札と、この5枚。
 
 ## Dark Ages の単位
 
@@ -1885,7 +1898,7 @@ Inventor、Expedition、Mountain Village、Experiment、Quest、Raze、Scouting 
 - Inventor は Bridge と同じ `Turn::cheaper` を上げる。行にこの欄がないので、Python の準備は Inventor を Bridge と同じく拒む。
 - Clean-up で引く枚数は増減で持つ（`Step::CleanupDraw` は符号付き）。Outpost はターンに1回 2 減らし、Expedition は買うたびに 2 増やすので、どちらが先でも同じになる。
 - Mountain Village は `Plan::take_discard`（`Move::DiscardToHand` の見せない形）で捨て札から手札に移す。山札は通らない。相手がその札を知るのは、取った札が捨て札の一番上だった時だけである。Settlers と Bustling Village は見せる形（`discard_to_hand`）を使う。
-- 自己検査: `LooksRecord`（`selfcheck/looks.rs`）が、Quest の捨てる枚数と Gold、Scouting Party の Buy と捨てる枚数、Raze が見る枚数（廃棄した時のコスト）を、選択と公開のログから数える。Expedition の次の手札は次の手札の大きさの記録が、Inventor の値下げは `TurnCounts` が持つ。
+- 自己検査: `LooksRecord`（`selfcheck/looks.rs`）が、Quest の捨てる枚数と Gold、Scouting Party の Buy と捨てる枚数、Raze が見る枚数（廃棄した時のコスト）を、選択と公開のログから数える。Expedition の次の手札は次の手札の大きさの記録が、Inventor の値下げは `PriceRecord` が持つ。
 
 ## ターンをまたぐ効果の単位
 

@@ -11,7 +11,7 @@
 
 use core::cell::Cell;
 
-use super::{cards_due, coins_due, goes_on_around, mate_left, reckless_pile, TRIGGERS};
+use super::{cards_due, coins_due, goes_on_around, mate_left, reckless_pile, types_in_game, TRIGGERS};
 use crate::decision::{Asker, Choice, Decision};
 use crate::ids::{id, info, CardId, Player, Types};
 use crate::state::{Heir, State};
@@ -19,14 +19,14 @@ use crate::turn::Phase;
 use crate::view::{Entry, Play, Verb};
 use crate::zones::Loc;
 
-/// The types of a card of kind `c` in the turn of `p`: the printed ones, and for an Estate under
+/// The types of a card of kind `c` in the turn of `p`: those of this game, and for an Estate under
 /// `p`'s Inheritance those of an Action and a Command.
-fn types(s: &State, p: Player, c: CardId) -> Types {
-    let printed = info(c).types;
+pub(super) fn types(s: &State, p: Player, c: CardId) -> Types {
+    let types = types_in_game(s, c);
     if c == id::ESTATE && s.tokens[p.index()].inherited != Heir::NotBought {
-        printed.with(Types::ACTION.with(Types::COMMAND))
+        types.with(Types::ACTION.with(Types::COMMAND))
     } else {
-        printed
+        types
     }
 }
 

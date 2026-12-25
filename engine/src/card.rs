@@ -36,7 +36,7 @@ use core::marker::PhantomData;
 
 use crate::decision::{After, Decide, Later, Selects, Then};
 use crate::frame::{Answered, Frame, Steps};
-use crate::ids::{Artifact, Boon, CardId, Held, Player, Slot, StateCard, Types};
+use crate::ids::{Artifact, Boon, CardId, Cost, Held, Player, Slot, StateCard, Types};
 use crate::state::{GroupEffect, Policy, State};
 use crate::turn::{Act, Counter, Drawing, EngineFrame, Flag, GainTo, MayAct, Source, Step, TakeTo, TurnKind, When};
 use crate::zones::{Group, Loc, PlayRef};
@@ -44,8 +44,13 @@ use crate::zones::{Group, Loc, PlayRef};
 pub(crate) type PlayFn<C> = for<'a> fn(Hook<'a, C>, Me);
 pub(crate) type BuyFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type GroupFn<C> = for<'a> fn(Hook<'a, C>, Group);
+pub(crate) type SunFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type ReceiveFn<C> = for<'a> fn(Hook<'a, C>, Player);
 pub(crate) type ScoreFn = fn(&State, Player) -> i16;
+/// The cost of a card by its own rule, from the state and its printed cost.
+pub(crate) type CostFn = fn(&State, Cost) -> Cost;
+/// Whether the player may buy the card now.
+pub(crate) type MayBuyFn = fn(&State, Player) -> bool;
 pub(crate) type FireFn<C> = for<'a> fn(Hook<'a, C>, Fired);
 pub(crate) type WantsFn = fn(&State, &Fired) -> bool;
 
@@ -85,6 +90,10 @@ pub(crate) trait Behavior: Sized + 'static {
     /// instead of going to the Boon discard pile (Dominion-Nocturne-Rules p.3). A Boon received
     /// through Druid stays with Druid either way (p.6).
     const KEEP_UNTIL_CLEANUP: bool = false;
+    /// Prophecy: what it does at the moment the last Sun is taken, for the player who took it, before
+    /// the next instruction of the Omen (Kind Emperor). `TRIGGERS` that are `Live::Table` do the rest:
+    /// no window offers them while a Sun is left, nor does one that was open when the last was taken.
+    const LAST_SUN: Option<SunFn<Self>> = None;
     /// Victory, Curse: the points one copy is worth to its owner at game end. State: the points
     /// to a player who holds it, counted once per player (Miserable). Landmark: the points it
     /// gives or takes from each player at game end, counted once per player (Wall).
@@ -97,6 +106,26 @@ pub(crate) trait Behavior: Sized + 'static {
     /// does (Royal Carriage: only an Action still in play). Read for a landscape too (Sewers: only
     /// while its owner has a card in hand); not for `Live::Moved` and `Held`.
     const WANTS: Option<WantsFn> = None;
+    /// What a copy costs by the card's own rule, wherever it is, in place of the printed cost
+    /// (Peddler). `State::cost_of` calls it each time a cost is read and then takes the reductions of
+    /// the turn and of a Trait off, so it takes none of them off itself. It keeps Debt and Potion and
+    /// stops at 0 coins. For later cards: Fisherman reads whether the turn player's discard pile is
+    /// empty; Destrier and Wayfarer read the gains of the turn, which no field counts yet.
+    ///
+    /// What lowers other cards is not for this hook. A reduction for the rest of the turn is
+    /// `Plan::lower_costs` or `Plan::lower_action_costs`. A standing one is a term of its own in
+    /// `cost_of`: Bridge Troll, for each copy in play in its owner's turns, and Canal, by
+    /// `State::owns_project` of the turn's player. Ferry's token on a pile stands beside the Traits.
+    const COST: Option<CostFn> = None;
+    /// Whether a player may buy the card, asked for every copy the player could pay (Grand Market).
+    /// It bars the purchase alone, no gain.
+    const MAY_BUY: Option<MayBuyFn> = None;
+    /// A type that every copy of another kind has too in a game with this card, from setup to the
+    /// scores, whoever has the card (Charlatan: a Curse is a Treasure). A type that comes and goes
+    /// with the turn (Capitalism, Enlightenment) is a term of `State::types_of` instead, as
+    /// Inheritance's Estate is: a test of `turn.player` first, so that a game without it pays one
+    /// comparison, and only then what the card's kind asks.
+    const MAKES: Option<(CardId, Types)> = None;
     /// Kinds this card brings into the game beside its own pile, in the one place setup reads
     /// (B9): an Heirloom that replaces a starting Copper, or a non-Supply pile it gains from.
     const COMPANIONS: &'static [Companion] = &[];
@@ -231,7 +260,7 @@ pub(crate) enum Live {
     /// On the Tavern mat. Choosing it calls the card into play first (`turn::fire`).
     Tavern,
     /// Landscapes in the game, for both players (Tomb; an Ally, whose `WANTS` asks for a Favor to
-    /// spend, and a Prophecy, whose `WANTS` asks whether it has come true, when those run).
+    /// spend, and a Prophecy, which is offered once the last Sun is taken).
     Table,
     /// A Project, for a player who has a cube on it (Barracks, Sewers). A start-of-turn trigger
     /// of one bought this turn first acts at its owner's next turn: this turn's window is over.
@@ -619,6 +648,12 @@ impl<'a, C> Plan<'a, C> {
         self.step(Step::Counter(Counter::Cheaper(n)))
     }
 
+    /// Every card that is an Action when its cost is read costs `n` coins less for the rest of this
+    /// turn (Quarry, Prosperity-2022 p.6).
+    pub(crate) fn lower_action_costs(&mut self, n: u8) -> Did<'_, 'a, C> {
+        self.step(Step::Counter(Counter::CheaperActions(n)))
+    }
+
     /// Victory tokens (Tomb). In a possessed turn they stay with `p`, the possessed player too.
     pub(crate) fn add_vp(&mut self, p: Player, n: i8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::VpTokens(p, n)))
@@ -647,6 +682,13 @@ impl<'a, C> Plan<'a, C> {
     /// plans no payment.
     pub(crate) fn spend_favors(&mut self, p: Player, n: u8) -> Did<'_, 'a, C> {
         self.step(Step::Counter(Counter::SpendFavors(p, n)))
+    }
+
+    /// `p` takes a Sun from the Prophecy ("+1 Sun"): the first step of an Omen's `PLAY`, with
+    /// `me.owner()`, so that each time its instructions are followed takes one. With the last one the
+    /// Prophecy comes true, and its `LAST_SUN` runs before the next step. With none left it does nothing.
+    pub(crate) fn take_sun(&mut self, p: Player) -> Did<'_, 'a, C> {
+        self.step(Step::TakeSun { player: p })
     }
 
     /// `p` returns `n` Coffers for no coin (Butcher). The card asks how many, at most
@@ -1681,6 +1723,15 @@ macro_rules! registry {
                 }
             }
 
+            pub(crate) fn last_sun(self, s: &$crate::state::State, steps: &mut $crate::frame::Steps, p: $crate::ids::Player) -> bool {
+                match self {
+                    $( Impl::$Name => match <$Name as $crate::card::Behavior>::LAST_SUN {
+                        Some(f) => { f($crate::card::Hook::new(s, steps), p); true }
+                        None => false,
+                    } ),*
+                }
+            }
+
             /// The `i`-th trigger, without its hook, for a window's candidate list.
             pub(crate) fn trigger(self, i: usize) -> Option<$crate::card::TriggerSpec> {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::TRIGGERS.get(i).map(|t| t.spec()) ),* }
@@ -1733,6 +1784,18 @@ macro_rules! registry {
 
             pub(crate) fn trait_rule(self) -> Option<$crate::card::TraitRule> {
                 match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::TRAIT ),* }
+            }
+
+            pub(crate) fn cost(self) -> Option<$crate::card::CostFn> {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::COST ),* }
+            }
+
+            pub(crate) fn may_buy(self) -> Option<$crate::card::MayBuyFn> {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::MAY_BUY ),* }
+            }
+
+            pub(crate) fn makes(self) -> Option<($crate::ids::CardId, $crate::ids::Types)> {
+                match self { $( Impl::$Name => <$Name as $crate::card::Behavior>::MAKES ),* }
             }
 
             pub(crate) fn score(self) -> Option<$crate::card::ScoreFn> {
@@ -1927,8 +1990,9 @@ pub(crate) use knight;
 /// What a card module imports.
 pub(crate) mod prelude {
     pub(crate) use crate::card::{
-        frames, holds, knight, Autoplay, Behavior, BuyFn, Companion, EachOther, Fired, GroupFn, Hook, Live, Me, PlayFn,
-        PlayId, PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, TraitRule, Trigger, Victim, WantsFn,
+        frames, holds, knight, Autoplay, Behavior, BuyFn, Companion, CostFn, EachOther, Fired, GroupFn, Hook, Live,
+        MayBuyFn, Me, PlayFn, PlayId, PlaysCards, ReceiveFn, ScoreFn, Selection, Spent, SunFn, TraitRule, Trigger,
+        Victim, WantsFn,
     };
     pub(crate) use crate::decision::{modes, After, Among, Decide, Later, Selects, SetSpec, Then, Turned};
     pub(crate) use crate::ids::{id, Artifact, Boon, CardId, Cost, Held, Player, Slot, StateCard, Types};

@@ -277,7 +277,7 @@ impl KingdomRule for ListedKingdoms {
 /// The kingdom cards a game of the batch environment can have today: each one alone makes a
 /// kingdom that setup accepts and whose observations a row can say (`encode::check_setup`, which
 /// refuses Druid, Werewolf and the cards on a mat or set aside). A Liaison is none of them: a game
-/// with one has an Ally, which a kingdom of piles alone does not name.
+/// with one has an Ally, which a kingdom of piles alone does not name. Nor is an Omen, for its Prophecy.
 pub fn accepted_kingdom_cards() -> Vec<CardId> {
     (0..CARD_COUNT as u16)
         .filter_map(|n| match Choice::from_index(Choice::FIRST_CARD + n) {
@@ -788,9 +788,11 @@ pub mod check {
             pool.retain(|&n| n != card.name());
             let has =
                 |pool: &[&str], t: Types| pool.iter().any(|n| CardId::by_name(n).is_some_and(|c| info(c).types.has(t)));
-            if !has(&pool, Types::LIAISON) {
-                // An Ally is in a game only with a Liaison.
-                pool.retain(|&n| !has(&[n], Types::ALLY));
+            // An Ally is in a game only with a Liaison, and a Prophecy only with an Omen.
+            for (card, landscape) in [(Types::LIAISON, Types::ALLY), (Types::OMEN, Types::PROPHECY)] {
+                if !has(&pool, card) {
+                    pool.retain(|&n| !has(&[n], landscape));
+                }
             }
             assert!(pool.len() < before, "{e:?} names a card outside the pool");
             refused.push(e);
@@ -1902,6 +1904,7 @@ mod tests {
             "Bishop",
             "Bridge",
             "Chariot Race",
+            "Charlatan",
             "Collection",
             "Crypt",
             "Cultist",
@@ -1915,7 +1918,9 @@ mod tests {
             "Fool",
             "Galleria",
             "Gear",
+            "Great Leader",
             "Groundskeeper",
+            "Growth",
             "Haggler",
             "Haven",
             "Highway",
@@ -1923,13 +1928,18 @@ mod tests {
             "Humble Castle",
             "Inventor",
             "Island",
+            "Kind Emperor",
             "Lighthouse",
             "Monument",
             "Native Village",
             "Obelisk",
             "Patrician",
+            "Peddler",
+            "Poet",
             "Priest",
+            "Quarry",
             "Ritual",
+            "Rustic Village",
             "Sacrifice",
             "Salt the Earth",
             "Settlers",

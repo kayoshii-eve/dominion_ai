@@ -568,7 +568,7 @@ const WINDOW_CARD: &str =
 
 /// The cards that put cards in a place this version has no field for. Each has a pile, full when
 /// `check_setup` reads it.
-const NO_FIELD: [(CardId, &str); 22] = [
+const NO_FIELD: [(CardId, &str); 27] = [
     (id::ENCHANTRESS, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::LIGHTHOUSE, "encoding version 8 has no field for the effects that last until a player's next turn"),
     (id::SWAMP_HAG, "encoding version 8 has no field for the effects that last until a player's next turn"),
@@ -583,12 +583,17 @@ const NO_FIELD: [(CardId, &str); 22] = [
     (id::HIGHWAY, "encoding version 8 has no field for the turn's cost reduction"),
     (id::BRIDGE, "encoding version 8 has no field for the turn's cost reduction"),
     (id::INVENTOR, "encoding version 8 has no field for the turn's cost reduction"),
+    (id::QUARRY, "encoding version 8 has no field for the turn's cost reduction"),
+    (id::PEDDLER, "encoding version 8 has no field for the cost of a kind now"),
+    (id::CHARLATAN, "encoding version 8 has no field for the types of a kind in this game"),
     (id::FOOL, "encoding version 8 has no field for the States"),
     (id::HAGGLER, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::HOARD, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::WATCHTOWER, WINDOW_CARD),
     (id::TUNNEL, WINDOW_CARD),
     (id::DEN_OF_SIN, WINDOW_CARD),
+    (id::RUSTIC_VILLAGE, "encoding version 8 has no field for the Suns left on the Prophecy"),
+    (id::POET, "encoding version 8 has no field for the Suns left on the Prophecy"),
     (id::TRACKER, "encoding version 8 has no field for the effects that act on each gain of the turn"),
     (id::TIARA, "encoding version 8 has no field for the effects that act on each gain of the turn"),
 ];
@@ -605,13 +610,15 @@ const LOOTERS: [CardId; 1] = [id::CULTIST];
 /// and the row names no Boon of theirs to tell it by. Werewolf, Skulk, Cursed Village and Fool are
 /// refused: no field holds the States, nor which Hexes are left. So are
 /// Haven, Archive, Gear, Crypt, Island and Native Village, in the kingdom or as Way of the Mouse's card: no field holds the
-/// cards on the players' mats, nor those that wait set aside. Highway, Bridge and Inventor are refused: no field holds how
-/// much the costs are lowered. Obelisk is refused: no field holds the pile it chose. A pile of
+/// cards on the players' mats, nor those that wait set aside. Highway, Bridge, Inventor and Quarry are refused: no field holds how
+/// much the costs are lowered; Peddler, whose cost no field holds; and Charlatan, since no field says that a Curse
+/// is a Treasure. Obelisk is refused: no field holds the pile it chose. A pile of
 /// several kinds is refused: no field holds the order of its cards, whose top alone can be had. Haggler,
 /// Hoard, Galleria, Tracker, Tiara, Way of the Seal and Travelling Fair are refused, and Collection by its
 /// tokens: no field holds how many effects of theirs act on a gain of the turn. Desperation is refused: no field says
 /// it was bought this turn. Trappers' Lodge is refused for Watchtower's reason: its window asks about
 /// a card gained that the row does not name. The other Allies are accepted: `favors` holds what pays them.
+/// The Omens are refused, and with them the Prophecies: no field holds the Suns left.
 /// Asceticism is refused: no field holds the number agreed to so far.
 /// Pooka is no refusal: its Heirloom is a kind of the row (`card`), placed
 /// as any other card is, and the Supply never holds one.

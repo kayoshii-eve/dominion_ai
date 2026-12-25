@@ -3,7 +3,7 @@
 //! the engine's scoring reads them through.
 
 use super::columns::{heading, heading_slot, left_in_pile};
-use super::{cards_of, LANDMARKS};
+use super::{cards_of, types_in_game, LANDMARKS};
 use crate::ids::{id, info, CardId, Class, Player, Slot, Types};
 use crate::state::State;
 use crate::zones::Counts;
@@ -30,7 +30,7 @@ pub(super) fn points(s: &State, p: Player) -> i16 {
 
 fn one(s: &State, landmark: CardId, mine: &Counts, theirs: &Counts) -> i16 {
     let held: Vec<(Slot, i16)> = mine.iter().map(|(k, n)| (k, i16::from(n))).collect();
-    let types = |k: Slot| info(s.id(k)).types;
+    let types = |k: Slot| types_in_game(s, s.id(k));
     let of = |c: CardId| held.iter().find(|&&(k, _)| s.id(k) == c).map_or(0, |&(_, n)| n);
     let sum = |f: &dyn Fn(Slot, i16) -> i16| held.iter().map(|&(k, n)| f(k, n)).sum::<i16>();
     match landmark {

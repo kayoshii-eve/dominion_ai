@@ -6,9 +6,10 @@
 //! `OwedRecord`'s.
 
 use super::events::{self, EventRecord};
+use super::types_in_game;
 use crate::decision::{Asker, Choice, Decision};
 use crate::frame::Frame;
-use crate::ids::{id, info, CardId, Cost, Player, Slot, Types};
+use crate::ids::{id, CardId, Cost, Player, Slot, Types};
 use crate::state::{Heir, State};
 use crate::turn::{Counter, EngineFrame, Phase, Step, TurnKind, When};
 use crate::view::{Entry, Play, Verb};
@@ -150,7 +151,7 @@ impl MenagerieRecord {
             (Asker::Card(id::GROOM), 0, Choice::Card(card)) => {
                 self.groomed();
                 let possessed = turn == TurnKind::Possessed;
-                let t = info(card).types;
+                let t = types_in_game(s, card);
                 let heir = card == id::ESTATE && s.inherited(d.subject) != Heir::NotBought;
                 self.gives.get_or_insert_default().silvers += u8::from(card == id::SILVER);
                 if !possessed {
@@ -380,7 +381,8 @@ impl MovingWays {
             }
             (Asker::Card(id::WAY_OF_THE_BUTTERFLY), 0, Choice::Mode(0) | Choice::Stop) => {
                 let back = self.offered.take().filter(|_| c != Choice::Stop);
-                self.owes = back.map(|k| Owes::Gain(s.cost_of(k).plus(1)));
+                // The cost at the gain, with the card out of play (Q-0390).
+                self.owes = back.map(|k| Owes::Gain(super::prices::cost_without(s, k, k).plus(1)));
                 back
             }
             _ => {
@@ -414,6 +416,7 @@ impl MovingWays {
         let asks = |way, step| next == Some((Asker::Card(way), step));
         let same_turn = super::turn_goes_on(before, s);
         let returned = self.back.map(|b| before.pile_of(b.1));
+        let gone = self.back.map(|b| b.1);
         if let Some((p, card, pile, played)) = self.back.take() {
             // With no gain made yet, the pile holds the card: what a gain brings can take another.
             let unmoved = !matches!(self.owes, Some(Owes::Gain(_))) || asks(id::WAY_OF_THE_BUTTERFLY, 1);
@@ -430,9 +433,11 @@ impl MovingWays {
             Some(Owes::Gain(cost)) if !asks(id::WAY_OF_THE_BUTTERFLY, 1) => {
                 // Read before the step, which can end the turn and with it a Highway's discount. The
                 // card sent back lies on what its pile offered then, and costs one less.
+                let cost_then =
+                    |k| gone.map_or_else(|| before.cost_of(k), |gone| super::prices::cost_without(before, gone, k));
                 let at_cost = |k| {
                     let there = before.in_supply(k) && before.count(Loc::Supply, k) > 0;
-                    there && Some(before.pile_of(k)) != returned && before.cost_of(k) == cost
+                    there && Some(before.pile_of(k)) != returned && cost_then(k) == cost
                 };
                 let found = before.kinds.slots().any(at_cost);
                 if !found {

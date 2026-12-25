@@ -49,7 +49,7 @@
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,336 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 19,942 バイトである。下の表のうちまだ作っていない分の和は、表の下に書く。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,340 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 19,942 バイトである。下の表のうちまだ作っていない分の和は、表の下に書く。
 
 フレームの積みの上限は `STACK_CAP` = 800 である。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
 
@@ -63,11 +63,26 @@
 
 Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる。`moved_bound` が、廃棄で札を得る札と Rats の1枚ごとに段を数えるからである。上の3つの王国の1山を Watchtower に替えた最大は、順に 678、762、1,107 である。Watchtower を残した局所探索（使い捨てのテスト）の最大は、Sewers ありで 1,527、Sewers なしで 746 である。超える王国は準備が拒む（`SetupError::Capacity`）。無作為に引いた Watchtower と Sewers の王国 100,000 個では超えるものがなく、最大は 634 だった（使い捨てのテスト。Inheritance も持つ 100,000 個では 553）。上の3つの王国は、Watchtower がないので、この段を持たない。
 
+Growth のある王国は、Priest がなければ、見つけた限りどれも収まる。Priest は廃棄の窓1つに `Marks` を1フレーム足し、Watchtower と Sewers が廃棄を重ねる鎖の1段ごとに効くので、Sewers もある王国は `STACK_CAP`（800）を超えうる。局所探索（使い捨てのテスト。受け入れる王国カードの全部から1山ずつ替え、Trait は Cheap と Reckless の7通りを試す）で見つけた最大は次のとおりである。真の最大の下限なので、証明ではない。
+
+| Growth と一緒にあるもの | 見つけた最大の `stack_bound` |
+|---|---|
+| なし | 675 |
+| Sewers | 803 |
+| Sewers、Tomb、Vassal を置いた Way of the Mouse | 807 |
+| 上の行と Inheritance | 849 |
+| 上の行と Travelling Fair | 881 |
+| Sewers、Way of the Seal、Travelling Fair | 832 |
+| Sewers、Circle of Witches。Poet、Underling、Priest、Cultist、Dame Anna を固定 | 563 |
+| 上の行と、Vassal を置いた Way of the Mouse、Inheritance | 693 |
+
+800 を超える王国は準備が拒む（`SetupError::Capacity`）。どれも Watchtower、Market Square、Rats、Priest、Hunting Grounds、Squire、Catacombs と Growth、Sewers を一緒に持つ。テスト `the_largest_bounds_found_with_growth` が、収まる王国と超える王国の Trait なしの値を持つ。無作為に引いた 20,000 個では、拒む王国はない。数え方の根拠は `Kingdom::growth_bound` の説明にある。深くなるように選ぶ使用（テスト `dives_stay_under_the_bound` を 28,000 回に増やした実測。Priest などが入る前の版）で上限を超えたものはなく、最も深い積みは、上限 434 の王国の 216 フレームだった。
+
 | | データ | バイト | 積み、保留、場の記録 |
 |---|---|---:|---|
 | L 聞き手の表 | `Listener` の `Policy`。`Moved` に人と購入の印 | +96（実測、L1 と L2 で 48 ずつ） | 窓1つに `Marks` 1段。相手の窓で獲得1回に +1 段。項目は 24、そのうち `EachTime` は1人の窓に 11 まで |
 | T 動いた札の行き先 | `Moved` に「まだそこにある」の印。獲得先を変える手順 | 0 | 動いた札の使用で、獲得の窓の上に使用1回分の段 |
-| C 値段と種別 | `Turn` に種別ごとの値引き、種別を変える印 | +4 | なし |
+| C 値段と種別（作った） | `Turn` に Action の値引き、`KindTable` に種別が増える種類とその種別 | +4（実測、`State` は 19,340） | なし |
 | P フェイズの境目 | `When` に 2 つ、`Turn` に「Action に戻る」の印 | +1 | Clean-up の窓 1 段。戻る時は Buy のフレームを積み残さない |
 | K トークンと支払い | `Tokens` に Coffers、Villagers、Favors、印の 1 バイト | +12（Favors は人ごとの `u16` で、`Tokens` の並びの余りを入れて 8） | 過払いの決定 1 段 |
 | Z 脇の札と追放 | 追放のマット（人ごとの `Counts`）。脇は今の `Waiting` の束と、束ごとの効果の表 `GroupEffect` | +126、脇は +1,246（実測） | 使用ごとに束の効果が1項目（5 バイト）、最も悪い王国で 120 |
@@ -81,7 +96,7 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 | D 山札の順と名指し | Shadow の裏面の印（位置ごとに 1 ビット、2人分） | +256 | なし |
 | E 追加ターンと終わり | `TurnKind` を足し、飛ばす数と終わりの一巡 | +4 | 追加ターンの列の容量 4 を数え直す |
 
-L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、Z の追放のマットの 126、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 606 バイトである（計算。Sun は見積り）。全部を作ると `State` は 19,942 バイトになり、`print_sizes` の上限はこの和である。見積りより大きいのは M で、見積りは M1 が 134、M2 が 3 だった。M1 の 244 は列 222 と使った順 22 の和（計算）、M2 の 60 は列に足した 44 と待つ札の 16 の和で、実測とも合う。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
+L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、P の 1、Z の追放のマットの 126、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 602 バイトである（計算。Sun は見積り）。全部を作ると `State` は 19,942 バイトになり、`print_sizes` の上限はこの和である。見積りより大きいのは M で、見積りは M1 が 134、M2 が 3 だった。M1 の 244 は列 222 と使った順 22 の和（計算）、M2 の 60 は列に足した 44 と待つ札の 16 の和で、実測とも合う。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
 
 以下、仕組みごとに、データ、手順、窓、誰が決めるか、誰が見るか、検査が覚えることを書く。
 
@@ -112,11 +127,27 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### C 値段と種別の計算
 
-- 今の読み手は `State::cost_of` と `types_of` の1つずつで、これを保つ。足すのは、値段の式の項だけである。順は、印刷された値段、札自身の式（Peddler、Destrier、Fisherman、Wayfarer の `Behavior::COST`）、ターンの値引き（Quarry は Action だけ、Canal）、場の札の値引き（Bridge Troll）、山のトークン（Ferry、単位 B）である。
-- 種別は、対局で決まるもの（Charlatan）を準備で `KindTable` に入れ、ターンで変わるもの（Capitalism、Enlightenment）を `types_of` が読む。`info(..).types` を直接読む所は、印刷された種別を意図する所だけに残す。
-- 買えるかの判定（Grand Market、Flourishing Trade）は `Buys` の `among` に、札の `MAY_BUY` を足す。
-- 観測は計算の元だけを持つ。行には、種類ごとの今の値段を足す（今は `check_setup` が Highway を拒む理由がこの欄の不足である）。
-- 検査: 値段は手の前の状態で読む。自己検査は、値引きの数を使用から独立に数える。
+単位 C で作った形である。
+
+- 読み手は `State::cost_of` と `types_of` の1つずつである。値段の順は、印刷された値段か札自身の式（`Behavior::COST`、Peddler）、次に値引き（Trait の Cheap、ターンの `Turn::cheaper`、その時に Action である札だけの `Turn::cheaper_actions`）で、0 未満にはならず、Debt と Potion は変わらない。式は `KindTable::own_costs` が立つ対局だけで引く。
+- 値引きの動詞は `Plan::lower_costs` と `Plan::lower_action_costs`（Quarry）である。場に残る値引き（Bridge Troll）、持ち主のターンの値引き（Canal）、山のトークン（Ferry、単位 B）は、`cost_of` に1項ずつ足す。
+- 対局で決まる種別は `Behavior::MAKES`（Charlatan）が言い、準備が `KindTable::made` に入れ、`KindTable::types` が読む。終了時の得点もこれを読む。ターンで変わる種別（Capitalism、Enlightenment）は `types_of` の項にする。Inheritance の Estate と同じく、先にターンのプレイヤーを1度比べるので、それらのない対局の費用は比較1つである。`info(..).types` は、印刷された種別か山の種別を意図する所だけが読む。
+- 買えるかの判定は `Behavior::MAY_BUY`（Grand Market）で、`BuyAnswer::each` が、払える札だけに聞く。獲得は妨げない。
+- 観測は計算の元だけを持つ。行に種類ごとの今の値段と種別の欄がないので、`check_setup` は Quarry、Peddler、Charlatan を Highway と同じ理由で拒む。Grand Market は合法手が条件を表すので受け付ける。
+- 自己検査の独立の記録は `selfcheck/prices.rs`（`PriceRecord`）である。決定のたびに、全部の種類の値段と種別を、公開のログの使用（Quarry、Highway、Bridge、Inventor）、積みの底で待つフェイズ、場の Action、Cheap、`types_in_game`、Inheritance から計算し、`cost_of` と `types_of` に比べる。まだ指示に従っていない使用は引く。購入の決定では、買える札の並びも比べる。値段か種別を変える札を足す単位は、ここに項を足す。
+- 自己検査のプール 90（`PRICE_POOL`）: プール 79 の札、この4枚、値段か種別を読むか、値引きに関わる札 22 枚。
+- 準備の上限: `Kingdom::treasures` は Charlatan の対局で Curse を数える。Crypt が脇に置ける札が 10 枚増える。
+- 次にこの読みを使う札に足りないもの:
+
+  | 札 | 足りないもの |
+  |---|---|
+  | Fisherman | なし。`COST` の式が、ターンのプレイヤーの捨て札が空かを読む。値段は Buy フェイズの外でも変わる |
+  | Canal | `cost_of` の項1つ（`owns_project` をターンのプレイヤーに聞く）と、符号化の欄 |
+  | Bridge Troll | 使ったターンの分は `lower_costs` で足りる。次のターンの分は、始めの窓に並ぶ前から効くので、待つ効果の数を読む項が要る |
+  | Ferry | 山の上のトークン（B）。`cost_of` で Trait の隣に足す |
+  | Capitalism | `types_of` の項、文面に +コイン がある札の表、Action の札を財宝の段で使う手順（使用は Action でもあるので Way を選べる）、その札の `AUTOPLAY` |
+  | Enlightenment | `types_of` の項（Prophecy が働いているか）、Action フェイズに使った Treasure の指示を +1 Card、+1 Action に替える手順、財宝を Action と数える `setup.rs` の上限 |
+  | Flourishing Trade | `cost_of` の項（Prophecy が働いているか）と、`Buys` が残りの Action を Buy の代わりに使う手順 |
 
 ### P フェイズの境目
 
@@ -179,7 +210,23 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### R 持ち主のあるランドスケープ
 
-- Project は、人ごとのビット（ランドスケープの番号）で持ち、窓は `Live::Table` に「持ち主だけ」を足した `Live::Owned` で聞く。Ally は両者の `Live::Table` で、Favor を払える時だけ候補になる。札を使う単位が書くのは、`WANTS` で `State::favors` を読むことと、始めの手順の `Plan::spend_favors` である（engine-architecture.md の「Ally と Favor の単位」）。Prophecy は、Sun が 0 になった後だけ候補になる。どれも表に写さない。
+- Project は、人ごとのビット（ランドスケープの番号）で持ち、窓は `Live::Table` に「持ち主だけ」を足した `Live::Owned` で聞く。Ally は両者の `Live::Table` で、Favor を払える時だけ候補になる。札を使う単位が書くのは、`WANTS` で `State::favors` を読むことと、始めの手順の `Plan::spend_favors` である（engine-architecture.md の「Ally と Favor の単位」）。Prophecy は、最後の Sun を取った時に聞き手のビットが立ち、その時に開いている窓には並ばない（`turn::come_true`、Q-0229、Q-0620）。取った時に働く分は `Behavior::LAST_SUN` に書く。どれも表に写さない。
+- `turn::come_true` が印を付けるのは、開いている窓だけである。一度に動いた札の、まだ開いていない窓（`EngineFrame::WindowEach`）には付けない。廃棄か捨てを聞く Prophecy を足す時は、そこにも付ける。下の表の Prophecy に、廃棄か捨てを聞くものはない。
+- まだ動かない Prophecy に要る動詞:
+
+  | Prophecy | 要るもの |
+  |---|---|
+  | Bureaucracy | 今の動詞で足りる。獲得の窓で、値段が 0 でない札なら Copper を獲得する |
+  | Sickness | 今の動詞で足りる。ターンの始めの窓で、Curse の獲得か 3 枚の捨てを選ぶ |
+  | Progress | 今の動詞で足りる。獲得の窓の `take_moved` で山札の上に置く |
+  | Good Harvest | 今の動詞で足りる。`When::Played` の窓は使用の指示より先に開き、そのターンの種類ごとの使用の数（`played_this_turn`）が最初の1回を見分ける |
+  | Panic | 使用の窓の +2 Buys は今の動詞で足りる。場から捨てる Treasure を元の山に戻す手順がない（`Plan::to_pile` が戻すのは、使った札自身だけである）（X） |
+  | Approaching Army | 準備で加える Attack の山（X）。Attack の使用が終わった後の窓は `When::ActionResolved` で足りる |
+  | Biding Time、Rapid Expansion | 次の自分のターンまで脇に置く群。Rapid Expansion は、その群の札の使用も要る（Z） |
+  | Divine Wind | `LAST_SUN` の中で Supply の山を入れ替える手順。種類の表と容量の確認が対局の途中で変わる |
+  | Enlightenment、Flourishing Trade | 種別と値段の読みが、Prophecy が働いているかを見る項（C）。Flourishing Trade は Action を Buy の代わりに使うことも要る |
+  | Harsh Winter | 山の上の Debt（B） |
+
 - Artifact は持ち主の番号で、`Live::Held` を State と同じ形で使う。
 - 問い: Q-0200、Q-0203、Q-0214、Q-0215、Q-0225、Q-0229。
 - 観測は公開の欄だけである。行のランドスケープの欄に、持ち主とトークンを足す。

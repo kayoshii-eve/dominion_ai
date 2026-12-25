@@ -12,7 +12,7 @@ impl Behavior for Vineyard {
 }
 
 fn score(s: &State, p: Player) -> i16 {
-    (s.owned_printed(p, Types::ACTION) / 3) as i16
+    (s.owned_typed(p, Types::ACTION) / 3) as i16
 }
 
 frames!(Vineyard => enum Frame {});
