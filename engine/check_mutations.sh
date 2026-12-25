@@ -1932,7 +1932,7 @@ expect trade_record_reads_before_the_trashed_card_answered "test result: FAILED"
   "edit src/selfcheck.rs 's/Asker::Card\(_\) => true,/Asker::Card(_) => false,/'" \
   "trade_s_silvers_wait_for_what_the_trashed_card_asks"
 expect trade_record_leaves_out_a_catacombs_silver "test result: FAILED" \
-  "edit src/selfcheck.rs 's/self\.brought \+= self\.beside;/self.brought += 0;/'" \
+  "edit src/selfcheck.rs 's/self\.brought \+= self\.beside \+ grown\[2\];/self.brought += 0;/'" \
   "trade_s_silvers_wait_for_what_the_trashed_card_asks"
 expect maroon_record_leaves_out_the_rats_card "test result: FAILED" \
   "edit src/selfcheck.rs 's/i64::from\(before\.id\(k\) == id::RATS\)/i64::from(before.id(k) == id::RATS \&\& false)/'" \
@@ -3441,7 +3441,7 @@ expect growth_s_bound_forgets_the_chain "test result: FAILED" \
   "edit src/setup.rs 's/marks \* self\.links_from\(\|_, _\| true\) \+ r\.on_gain/0 * marks + r.on_gain/'" \
   "growth_s_bound_refuses_only_kingdoms_made_for_it"
 expect prophecy_record_gives_an_answer_a_later_treasure "test result: FAILED" \
-  "edit src/selfcheck/prophecy.rs 's/given\.next_if_eq\(&\(p, card\)\)/given.next_if(|_| false)/'" \
+  "edit src/selfcheck/prophecy.rs 's/given\.peek\(\) == Some\(&\(p, card\)\) &&/false \&\& given.peek() == Some(\&(p, card)) \&\&/'" \
   "a_treasure_gained_after_growth_s_answer_waits_for_its_own"
 expect prophecy_record_takes_a_sun_for_a_way "test result: FAILED" \
   "edit src/selfcheck/prophecy.rs 's/self\.left \+= std::mem::take\(&mut self\.latest\);/_ = std::mem::take(\&mut self.latest);/'" \
