@@ -597,9 +597,9 @@ impl Relabel<'_> {
         }
     }
 
-    /// The records of `h` that are in play, at their new indices.
-    pub(crate) fn hosts(&self, h: HostSet) -> HostSet {
-        h.iter().filter_map(|ix| self.index(ix as u16)).map(usize::from).collect()
+    /// The new index of the record `ix`, or that of `STALE` when it is not in play.
+    pub(crate) fn index_of(&self, ix: u8) -> u8 {
+        self.index(ix.into()).map_or(STALE.ix, |to| to as u8)
     }
 
     fn index(&self, ix: u16) -> Option<u16> {
@@ -677,8 +677,6 @@ pub(crate) struct Played {
     gen: u8,
     owner: Player,
     card: Slot,
-    /// Players unaffected by the current play of this card (Moat).
-    unaffected: u8,
     /// `keep` (G2), never derived from the frame stack: the record that leaves play no earlier
     /// than this one, the first to keep it, the Throne Room or Band of Misfits whose play put it
     /// into play. `NO` when none.
@@ -698,13 +696,8 @@ impl Played {
         self.card
     }
 
-    /// Whether a reaction made `p` unaffected by the current play of this card (Moat).
-    pub(crate) fn unaffected(&self, p: Player) -> bool {
-        self.unaffected >> p.index() & 1 != 0
-    }
-
     pub(in crate::kernel) const EMPTY: Played =
-        Played { gen: 0, owner: Player::P0, card: Slot::FIRST, unaffected: 0, by: NO, kept: NO };
+        Played { gen: 0, owner: Player::P0, card: Slot::FIRST, by: NO, kept: NO };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1029,6 +1022,8 @@ pub(crate) enum Move {
     /// The selected cards of `from`, the player's hand or cards in play, to a group, face down.
     /// Owner from hand; which cards left play is public.
     SelectedToWaiting(Loc, HostSet, Group),
+    /// One card of a group to those no effect brings back. Owner, as `Return`.
+    StrandOne(Slot, Group),
     /// Every card of a group to hand. Owner: the other player's marks go with the cards.
     ReturnGroup(Group),
     /// Every card of a group to those no effect brings back. Owner, as `ReturnGroup`.
@@ -1040,6 +1035,19 @@ pub(crate) enum Move {
 }
 
 impl Move {
+    /// Whether the move can take a card out of play before Clean-up does.
+    pub(crate) fn leaves_play(self) -> bool {
+        matches!(
+            self,
+            Move::LeavePlay(..)
+                | Move::SelectedToWaiting(Loc::InPlay(_), ..)
+                | Move::Trash(_, Loc::InPlay(_))
+                | Move::Discard(_, Loc::InPlay(_))
+                | Move::TrashMany(Loc::InPlay(_))
+                | Move::DiscardMany(Loc::InPlay(_))
+        )
+    }
+
     /// Whether the move names cards by their place on top of the deck, as a card does with the
     /// ones it is looking at.
     pub(crate) fn names_the_top(self) -> bool {
@@ -1072,6 +1080,7 @@ impl Move {
             | Move::VillageToHand
             | Move::SetAsideDown(..)
             | Move::Return(..)
+            | Move::StrandOne(..)
             | Move::TopToWaiting(_)
             | Move::SelectedToWaiting(..)
             | Move::ReturnGroup(_)
@@ -1183,7 +1192,7 @@ fn did(moved: u16, card: Option<Slot>) -> Done {
 }
 
 #[cfg(test)]
-const NOTHING: Outcome = Outcome { moved: 0, card: None, by: crate::turn::By::effect(Player::P0) };
+const NOTHING: Outcome = Outcome { moved: 0, card: None, by: crate::turn::By::effect(Player::P0), play: None };
 
 #[cfg(test)]
 fn outcome(moved: u16, card: Option<Slot>) -> Outcome {
@@ -1408,14 +1417,15 @@ impl Zones {
                 did(mat.total(), None)
             }
             Move::SetAsideDown(card, to) => self.mv(Loc::Hand(p), card, to, l, pick),
-            Move::Return(card, group) => {
+            Move::Return(card, group) | Move::StrandOne(card, group) => {
                 let at = Loc::Waiting(group);
+                let to = if matches!(m, Move::Return(..)) { Loc::Hand(p) } else { Loc::Stranded(p) };
                 // When every card there is of this kind and seen, the one that leaves is known.
                 let told = self.waiting_in(group).all(|(k, seen)| k == card && seen.by(p.other()));
                 if !l.by(p.other()) && !told && self.count(at, card) > 0 {
                     self.forget_waiting(group, p.other());
                 }
-                self.mv(at, card, Loc::Hand(p), l, pick)
+                self.mv(at, card, to, l, pick)
             }
             Move::TopToWaiting(group) => self.from_deck(p, 0, Loc::Waiting(group), l, pick),
             Move::SelectedToWaiting(from, hosts, group) => {
@@ -1542,20 +1552,24 @@ impl Zones {
     /// (a Throne Room played twice keeps two); a card that keeps a card already kept replays it,
     /// once per record (Royal Carriage), and fills its own `kept`.
     ///
-    /// The assertion fires when `r` has a keeper and `host` already holds a `kept`. No game of
-    /// the cards on the tree reaches it:
+    /// When both are taken, the keeper `r` has moves to its own `kept` and leaves `by` to `host`: a
+    /// Specialist played twice, each of its two cards called upon by a Royal Carriage before it
+    /// plays them again. Of the keepers of one card only one keeps others (the card that played it),
+    /// so the one that moves has room.
+    ///
+    /// The assertion fires when it has none. No game of the cards on the tree reaches it:
     /// - `Step::Play` (`turn.rs`) calls it on the record `enter_play` has just returned. That
     ///   record is `Played::EMPTY` with its own `gen` and no keeper, and the handle goes to no
     ///   one else before the call, so the first branch runs and `by` fills.
-    /// - `Step::Replay` (Royal Carriage) calls it with `host` the called Carriage, which replays
-    ///   one card: a Reserve is called once, from the Tavern mat, and each call is a record of
-    ///   its own. Its `kept` is free when the target already has a keeper. A later card that
-    ///   replays two records from one record widens `kept` here, which the assertion says.
+    /// - `Step::Replay` calls it with `host` a called Royal Carriage or a Specialist. A Carriage
+    ///   replays one card: a Reserve is called once, from the Tavern mat, and each call is a
+    ///   record of its own, so its `kept` is free. A Specialist replays a card it played itself,
+    ///   which has no keeper but the Carriages called on it; the move above makes room for a second one.
+    ///   A later card that replays two records it did not play widens `kept`, which the assertion says.
     ///
     /// The tests `a_record_kept_by_a_throne_room_is_replayed_by_each_record_that_keeps_it` and
     /// `a_record_that_replays_two_records_with_keepers_stops_the_game` build the nearest case,
-    /// and `the_deepest_chain_reaches_the_stack_bound` (`setup.rs`) runs the chains of today's
-    /// cards and checks that only a called Royal Carriage replays a record.
+    /// and `the_deepest_chain_reaches_the_stack_bound` (`setup.rs`) runs the chains of the deepest cards.
     pub(crate) fn keep(&mut self, r: PlayRef, host: PlayRef) {
         let (Some(ix), Some(h)) = (self.live(r), self.live(host)) else { return };
         let [r, host] = [ix, h].map(|i| &self.play.cards[i]);
@@ -1565,27 +1579,21 @@ impl Zones {
         if r.by == NO {
             self.play.cards[ix].by = h as u16;
         } else {
-            assert_eq!(host.kept, NO, "a record keeps two records that each have a keeper: see Played::kept");
-            self.play.cards[h].kept = ix as u16;
+            let (keeper, full) = (r.by, host.kept != NO);
+            if full {
+                let first = &mut self.play.cards[keeper as usize];
+                assert_eq!(first.kept, NO, "two records each keep two that have a keeper: see Played::kept");
+                first.kept = ix as u16;
+                self.play.cards[ix].by = h as u16;
+            } else {
+                self.play.cards[h].kept = ix as u16;
+            }
         }
     }
 
     /// `None` when the card has left play since `r` was taken.
     pub(crate) fn find(&self, r: PlayRef) -> Option<&Played> {
         self.live(r).map(|ix| &self.play.cards[ix])
-    }
-
-    pub(crate) fn mark_unaffected(&mut self, r: PlayRef, p: Player) {
-        if let Some(ix) = self.live(r) {
-            self.play.cards[ix].unaffected |= 1 << p.index();
-        }
-    }
-
-    /// A new play of `r` starts: no player is unaffected by it yet.
-    pub(in crate::kernel) fn clear_unaffected(&mut self, r: PlayRef) {
-        if let Some(ix) = self.live(r) {
-            self.play.cards[ix].unaffected = 0;
-        }
     }
 
     /// Clean-up: the cards that stay. A card stays if a pending effect names it as a host, or if
@@ -1598,9 +1606,8 @@ impl Zones {
     /// and Way of the Mouse name non-Duration cards; Necromancer and Captain already did), so a
     /// card never hosts the effect of a Duration card it did not play, and this one-step rule
     /// needs no mark on the pending entry. Read from the pages; Inheritance and Way of the Mouse
-    /// run, and setup refuses the other cards (`NotRunYet`). What the next units meet instead is
-    /// the 2025 rule that a Duration card, or a card that repeated one, loses what it set up when
-    /// it is not in play at the end of the turn.
+    /// run, and setup refuses the other cards (`NotRunYet`). What a card that has left play set up or
+    /// repeated is out of `hosts` by then (`turn::lose_lasting`).
     pub(crate) fn staying(&self, hosts: HostSet) -> HostSet {
         let hosts = hosts.and(self.play.live);
         let mut stay = hosts;
@@ -2690,7 +2697,7 @@ impl Zones {
     /// `Played::EMPTY`, whose generation is 0, not what was there before (a count of earlier
     /// plays, which no player may see). The live records come first, generation 0, in an order
     /// read from what they are: its place in the order of play where that order is kept
-    /// (`InPlay::order`), owner, card, unaffected players, whether busy, the places that hold them, and the records they point to and that point to them by `by` and `kept`,
+    /// (`InPlay::order`), owner, card, whether busy, the places that hold them, and the records they point to and that point to them by `by` and `kept`,
     /// refined until no record is told apart from another any more (colour refinement). The
     /// index a play takes is the lowest free one, so it depends on which records were in play
     /// and left before; this order does not. Records left in a tie are told apart by nothing
@@ -2722,8 +2729,7 @@ impl Zones {
             let c = p.cards[ix];
             let (owner, card) = (c.owner.index() as u64, c.card.index() as u64);
             let place = p.order.as_slice().iter().position(|&r| usize::from(r) == ix).map_or(0, |i| i as u64 + 1);
-            what[n] =
-                place << 32 | owner << 24 | card << 16 | u64::from(c.unaffected) << 8 | u64::from(p.busy.contains(ix));
+            what[n] = place << 32 | owner << 24 | card << 16 | u64::from(p.busy.contains(ix));
             (live[n], old[n], at[n]) = (ix as u16, c, places[n]);
             linked |= c.by != NO || c.kept != NO;
             n += 1;
@@ -2838,15 +2844,13 @@ impl Zones {
     pub(in crate::kernel) fn scribble_free_records(&mut self) {
         for ix in (0..IN_PLAY_CAP).filter(|&ix| !self.play.live.contains(ix)) {
             let c = &mut self.play.cards[ix];
-            *c = Played {
-                gen: c.gen.wrapping_add(ix as u8 | 1),
-                owner: Player::P1,
-                unaffected: 3,
-                by: 0,
-                kept: 1,
-                ..*c
-            };
+            *c = Played { gen: c.gen.wrapping_add(ix as u8 | 1), owner: Player::P1, by: 0, kept: 1, ..*c };
         }
+    }
+
+    /// Test only: the handle of the live record `ix`.
+    pub(in crate::kernel) fn handle(&self, ix: usize) -> PlayRef {
+        PlayRef { ix: ix as u8, gen: self.play.cards[ix].gen }
     }
 
     /// Test only: a live record points to another by `by` or `kept`.
@@ -3932,20 +3936,40 @@ mod tests {
         assert_eq!(stay & bit(loose), 0);
     }
 
-    /// What `keep` refuses: a record that replays two records which each have a keeper. The
-    /// cards on the tree never make this call (the comment on `keep`); a unit that could widens
+    /// A record that plays two records again after others did (Specialist's two, each replayed by a
+    /// Royal Carriage first): the first keeper of the second gives up its `by`, and all stay.
+    #[test]
+    fn a_record_that_replays_two_records_with_keepers_stays_for_both() {
+        let mut fx = Fx::new();
+        let mut play =
+            |k: usize| fx.z.enter_play(&fx.k, P0, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
+        let (first, second, one, other, twice) = (play(8), play(9), play(15), play(11), play(10));
+        fx.z.keep(first, one);
+        fx.z.keep(first, twice);
+        fx.z.keep(second, other);
+        fx.z.keep(second, twice);
+        let bit = |r: PlayRef| 1u64 << r.ix();
+        let stay = |r: PlayRef| fx.z.staying(HostSet::of(Some(r))).bits();
+        assert_eq!(stay(first), bit(first) | bit(one) | bit(twice));
+        assert_eq!(stay(second), bit(second) | bit(other) | bit(twice));
+    }
+
+    /// What `keep` refuses: two records that both play again two records or more of the same ones.
+    /// The cards on the tree never make this call (the comment on `keep`); a unit that could widens
     /// `Played::kept`.
     #[test]
-    #[should_panic(expected = "each have a keeper")]
+    #[should_panic(expected = "each keep two that have a keeper")]
     fn a_record_that_replays_two_records_with_keepers_stops_the_game() {
         let mut fx = Fx::new();
         let mut play =
             |k: usize| fx.z.enter_play(&fx.k, P0, s(k), Loc::Supply, HostSet::EMPTY, &mut fx.rng).expect("a record");
-        let (throne, first, second, replayer) = (play(15), play(8), play(9), play(10));
-        fx.z.keep(first, throne);
-        fx.z.keep(second, throne);
-        fx.z.keep(first, replayer);
-        fx.z.keep(second, replayer);
+        let (throne, first, second, third, replayer) = (play(15), play(8), play(9), play(11), play(10));
+        for r in [first, second, third] {
+            fx.z.keep(r, throne);
+        }
+        for r in [first, second, third] {
+            fx.z.keep(r, replayer);
+        }
     }
 
     /// A source that answers every draw with a kind the set lacks.
@@ -4518,6 +4542,7 @@ mod tests {
         VillageToHand,
         SetAsideDown,
         Return,
+        StrandOne,
         LookMat,
         LookWaiting,
         ToTavern,
@@ -4752,13 +4777,13 @@ mod tests {
                 "TopToVillage" if deck > 0 => Move::TopToVillage,
                 "VillageToHand" if self.fx.z.size(Loc::VillageMat(p)) > 0 => Move::VillageToHand,
                 "LookMat" if self.fx.z.size(Loc::VillageMat(p)) > 0 => Move::LookMat(Loc::VillageMat(p)),
-                "Return" | "LookWaiting" => {
+                "Return" | "StrandOne" | "LookWaiting" => {
                     let g = Group::haven(p);
                     let Some(k) = self.one_of(&self.present(Loc::Waiting(g))) else { return false };
-                    if VERBS[v] == "Return" {
-                        Move::Return(k, g)
-                    } else {
-                        Move::LookWaiting(k, g)
+                    match VERBS[v] {
+                        "Return" => Move::Return(k, g),
+                        "StrandOne" => Move::StrandOne(k, g),
+                        _ => Move::LookWaiting(k, g),
                     }
                 }
                 "Shuffle" if self.fx.z.size(Loc::Discard(p)) > 0 => Move::Shuffle,
@@ -4881,6 +4906,7 @@ mod tests {
                 "VillageToHand" if z.size(Loc::VillageMat(p)) == 0 => Move::VillageToHand,
                 "LookMat" if z.size(Loc::VillageMat(p)) == 0 => Move::LookMat(Loc::VillageMat(p)),
                 "Return" => Move::Return(any(self, Loc::Waiting(Group::haven(p)))?, Group::haven(p)),
+                "StrandOne" => Move::StrandOne(any(self, Loc::Waiting(Group::haven(p)))?, Group::haven(p)),
                 "LookWaiting" => Move::LookWaiting(any(self, Loc::Waiting(Group::haven(p)))?, Group::haven(p)),
                 "ToTavern" => Move::ToTavern(any(self, Loc::Hand(p))?),
                 "RevealHand" if z.size(Loc::Hand(p)) == 0 => Move::RevealHand,
@@ -5153,7 +5179,7 @@ mod tests {
                 "Reveal" | "Topdeck" | "RevealTopdeck" | "SetAside" | "ToMat" | "SetAsideDown" | "ToTavern" => {
                     self.near(Loc::Hand(p))
                 }
-                "Return" | "LookWaiting" => self.near(Loc::Waiting(Group::haven(p))),
+                "Return" | "StrandOne" | "LookWaiting" => self.near(Loc::Waiting(Group::haven(p))),
                 "AsideToDeck" => self.near(Loc::Aside(p)),
                 "DiscardToDeck" | "DiscardToDeckShown" | "DiscardToHand" => self.near(Loc::Discard(p)),
                 "Gain" | "Inherit" => self.near(Loc::Supply),
@@ -5211,6 +5237,7 @@ mod tests {
                 "VillageToHand" => Move::VillageToHand,
                 "SetAsideDown" => Move::SetAsideDown(card, Loc::Waiting(Group::haven(p))),
                 "Return" => Move::Return(card, Group::haven(p)),
+                "StrandOne" => Move::StrandOne(card, Group::haven(p)),
                 "LookMat" => Move::LookMat(Loc::VillageMat(p)),
                 "LookWaiting" => Move::LookWaiting(card, Group::haven(p)),
                 "TopToWaiting" => Move::TopToWaiting(Group::haven(p)),
@@ -5332,7 +5359,8 @@ mod tests {
 
     /// The verbs the two-world test plays for P0. `DiscardManyFromTop` is `DiscardMany` over the
     /// top 3 deck positions.
-    const TWO_WORLD_VERBS: [&str; 43] = [
+    const TWO_WORLD_VERBS: [&str; 44] = [
+        "StrandOne",
         "TopToWaiting",
         "SelectAside",
         "ReturnGroup",
@@ -5526,6 +5554,7 @@ mod tests {
                 "StrandGroup" => Move::StrandGroup(Group::haven(P0)),
                 "Strand" => Move::SetAsideDown(self.one_in(hand)?, Loc::Stranded(P0)),
                 "Return" => Move::Return(self.one_in(Loc::Waiting(Group::haven(P0)))?, Group::haven(P0)),
+                "StrandOne" => Move::StrandOne(self.one_in(Loc::Waiting(Group::haven(P0)))?, Group::haven(P0)),
                 _ => return None,
             })
         }
@@ -5539,7 +5568,7 @@ mod tests {
     /// up to 40 moves, `Reveal` included; each verb is compared at least 300 times.
     #[test]
     fn marks_never_tell_apart_two_worlds_the_other_player_cannot() {
-        const WEIGHTED: [&str; 33] = [
+        const WEIGHTED: [&str; 34] = [
             "DiscardToDeckShown",
             "DiscardToHand",
             "AsideToHand",
@@ -5573,6 +5602,7 @@ mod tests {
             "SetAsideDown",
             "Return",
             "Return",
+            "StrandOne",
         ];
         let k = kinds();
         let mut choose = Rng::new(0xbad_c0de);

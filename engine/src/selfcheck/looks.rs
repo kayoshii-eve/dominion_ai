@@ -159,9 +159,9 @@ impl LooksRecord {
 
         // Raze's trash: the choice's own, or the one the engine made with no card in hand.
         let razed = match (d.kind.asker, d.kind.step, c) {
-            (Asker::Card(id::RAZE), 0, Choice::Mode(0)) | (Asker::Card(id::RAZE), 1, Choice::Card(_)) => {
-                Some(cost(trashed(None)))
-            }
+            // A Raze played where it lies trashes nothing, though Procession may trash another card.
+            (Asker::Card(id::RAZE), 0, Choice::Mode(0)) => Some(cost(trashed(Some(id::RAZE)))),
+            (Asker::Card(id::RAZE), 1, Choice::Card(_)) => Some(cost(trashed(None))),
             _ => None,
         };
         // A trash the engine chose itself, with one card or none in hand.

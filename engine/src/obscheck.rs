@@ -647,12 +647,19 @@ fn visible(s: &State, viewer: Player) -> Visible {
 /// the pending effects, the landscapes, the Boons and Hexes, the result. Each changes only
 /// through public events, so two worlds whose zones look the same to the viewer agree on every
 /// one; a difference is a hidden card read into a public field, which the observation copies.
-fn counter_differing(a: &State, b: &State) -> Option<&'static str> {
+/// One field of the pending effects is no public one: which card a Haven of the other player holds.
+/// It is taken out, and how many effects and shares there are is compared as it is.
+fn counter_differing(a: &State, b: &State, viewer: Player) -> Option<&'static str> {
+    let [pending_a, pending_b] = [a, b].map(|s| {
+        let mut pending = s.pending;
+        pending.hide_aside(viewer.other());
+        pending
+    });
     [
         ("turn", a.turn != b.turn),
         ("extra", a.extra != b.extra),
         ("tokens", a.tokens != b.tokens),
-        ("pending", a.pending != b.pending),
+        ("pending", pending_a != pending_b),
         ("landscapes", a.landscapes != b.landscapes),
         ("fate", a.fate != b.fate),
         ("result", a.result != b.result),
@@ -1318,13 +1325,11 @@ fn shown_by(st: Step, before: &State, after: &State) -> Option<Shown> {
         Step::SetAside { player, .. } => ("set aside", player, arrived(before, after, Loc::Aside(player))),
         Step::HandToTavern { player, .. } => ("to the mat", player, arrived(before, after, Loc::Tavern(player))),
         Step::Play { owner, card, from, .. } => {
+            let from = if let Loc::DeckTop(p, _) = from { Loc::Deck(p) } else { from };
             let entered = before.zones.size(from) > after.zones.size(from);
             (PLAY, owner, if entered { one(card) } else { Counts::default() })
         }
-        Step::Replay { target, .. } => {
-            let owner = target.and_then(|r| before.zones.find(r))?.owner();
-            (PLAY_AGAIN, owner, played_in_place(before, after))
-        }
+        Step::Replay { target, .. } => (PLAY_AGAIN, target.owner(), played_in_place(before, after)),
         Step::PlaySupply { me, .. } => (PLAY_SUPPLY, me.owner(), played_in_place(before, after)),
         Step::PlayAside { me, card: _ } => (PLAY_ASIDE, me.owner(), played_in_place(before, after)),
         Step::Inherit { player, card: Some(k) } => {
@@ -2227,7 +2232,7 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
             }
             break;
         }
-        if let Some(field) = counter_differing(&a, &b) {
+        if let Some(field) = counter_differing(&a, &b, viewer) {
             r.counters_differ += 1;
             fail(r, format!("the public counter `{field}` differs while the zones the viewer sees are equal"));
             break;
@@ -2314,7 +2319,7 @@ fn step_both(pair: Pair, agent: &mut Rng, r: &mut TwoWorlds) {
                 for (ib, (_, y)) in options[1].iter().enumerate() {
                     let (seen, read) = &reads_b[ib];
                     let alike = reads_a.0.but_the_marks(seen) && reads_a.1 == *read;
-                    if alike && counter_differing(&xa.1 .0, &y.0).is_none() {
+                    if alike && counter_differing(&xa.1 .0, &y.0, viewer).is_none() {
                         matching.push((ia, ib));
                     }
                 }
@@ -3297,12 +3302,32 @@ mod tests {
             ("fate", |t| t.fate.boons += 1),
             ("result", |t| t.result = Some(crate::turn::score(t))),
         ];
-        assert_eq!(counter_differing(&s, &s), None);
+        assert_eq!(counter_differing(&s, &s, Player::P0), None);
         for (name, change) in changes {
             let mut t = s;
             change(&mut t);
-            assert_eq!(counter_differing(&s, &t), Some(name));
+            assert_eq!(counter_differing(&s, &t, Player::P0), Some(name));
         }
+    }
+
+    /// Which card a Haven holds is no public counter for the other player, and is one for its owner. How
+    /// many effects wait is public.
+    #[test]
+    fn the_card_a_haven_holds_is_no_public_counter_for_the_other_player() {
+        use crate::selfcheck::kit::{Game, P0, P1};
+        let [a, b, both] = [&[id::GOLD][..], &[id::SILVER], &[id::GOLD, id::GOLD]].map(|held| {
+            let mut g = Game::new(&["Haven"]);
+            g.arrange(P0, &[id::HAVEN, id::HAVEN, id::GOLD, id::GOLD, id::SILVER], &[id::COPPER; 6], &[], &[]);
+            g.action_phase();
+            for &c in held {
+                g.play(id::HAVEN);
+                g.play(c);
+            }
+            g.s
+        });
+        assert_eq!([P0, P1].map(|p| counter_differing(&a, &b, p)), [Some("pending"), None]);
+        let more = State { pending: both.pending, ..a };
+        assert_eq!(counter_differing(&a, &more, P1), Some("pending"));
     }
 
     /// The identity check fails on one card too many or too few of a kind, and on one hidden

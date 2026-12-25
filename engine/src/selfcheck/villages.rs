@@ -182,14 +182,16 @@ fn inn_shuffles(s: &State, d: Decision, c: Choice, log: &[Entry]) -> Option<Stri
 /// for a Mining Village its own offer trashed, wherever the step stopped: those of the cards that
 /// `log` shows moved, less what a window still holds back, and what one held back before. The -1
 /// coin token takes one of them (`coins_due`).
-pub(super) fn gave(before: &State, s: &State, log: &[Entry]) -> u16 {
+pub(super) fn gave(before: &State, s: &State, (d, c): (Decision, Choice), log: &[Entry]) -> u16 {
+    // Procession trashes one too, for no coins.
+    let offered = (d.kind.asker, c) == (Asker::Card(id::MINING_VILLAGE), Choice::Mode(1));
     let moved: usize = log
         .iter()
         .map(|e| match e {
             Entry::Moved { player, verb, cards, .. } if *player == before.turn.player => {
                 let pays = |c: CardId| match verb {
                     Verb::Gain | Verb::Trash | Verb::TrashTogether | Verb::TrashFromDeck => c == id::NOMADS,
-                    Verb::TrashThis => c == id::NOMADS || c == id::MINING_VILLAGE,
+                    Verb::TrashThis => c == id::NOMADS || offered && c == id::MINING_VILLAGE,
                     _ => false,
                 };
                 cards.iter().filter(|&&c| pays(c)).count()
@@ -449,7 +451,7 @@ fn counters(before: &State, s: &State, d: Decision, c: Choice, log: &[Entry]) ->
     }
     // Debt is paid off a coin at a time, by the run loop where nothing else is legal.
     let paid_off = debt(before) + i64::from(paid.debt) - debt(s);
-    coins += earn(gave(before, s, log)) - paid_off;
+    coins += earn(gave(before, s, (d, c), log)) - paid_off;
     let got = i64::from(s.turn.coins);
     // Priest pays in twos; the -1 coin token can take one of them.
     let more = got - coins;

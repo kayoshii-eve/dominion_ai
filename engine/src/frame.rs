@@ -4,13 +4,13 @@
 //! `State::stack` is the whole paused position. `step` answers the top frame and runs until the
 //! next decision that the caller must see.
 
-use crate::card::{Fired, Me};
+use crate::card::{Fired, Me, PlayAt, PlayId};
 use crate::cards::of_frame;
 pub(crate) use crate::cards::Frame;
 use crate::chance::Chance;
 use crate::decision::{Asker, Choice, Decision, DecisionKind, Illegal, Legal, Selects, Status};
 use crate::ids::{Boon, CardId, Cost, Player, Slot, Types};
-use crate::state::{GroupEffect, Inline, Life, Pending, Policy, State, STACK_CAP};
+use crate::state::{GroupEffect, Inline, Life, Pending, Policy, Share, State, STACK_CAP};
 use crate::turn::{
     offers_coffers, offers_debt, pay_off_debt, spend_coffers, spend_villager, About, ActionPhase, Buys, ChooseWay,
     EngineFrame, MayAct, NightPhase, Outcome, Source, Step, Treasures, TurnKind, When, WhichFirst, Window,
@@ -130,6 +130,8 @@ pub(crate) struct Auto {
     pub turn: TurnKind,
     /// The number of the turn it was asked in: one step can end a turn and start the next.
     pub number: u16,
+    /// Whose turn that was.
+    pub player: Player,
     /// The play whose card asked it (`State::deciding_play`).
     pub play: Option<Me>,
     /// The types and the cost the card the choice names had when it was asked (`State::named`): the
@@ -199,10 +201,11 @@ impl<T: Copy + Default> Spill<T> {
 #[derive(Clone, Copy, Debug)]
 struct Deferred {
     owner: Player,
-    host: Option<PlayRef>,
+    /// The play it hangs on, and the card that play set aside in a shared group. `None`: on no card.
+    play: Option<(Me, Option<Slot>)>,
     when: When,
     policy: Policy,
-    /// `None`: an entry that only keeps `host` in play (`Plan::hold_until_next_turn`).
+    /// `None`: an entry that only keeps its card in play (`Plan::hold_until_next_turn`).
     frame: Option<Frame>,
 }
 
@@ -364,15 +367,18 @@ impl Steps {
         self.groups.push(e);
     }
 
-    pub(crate) fn defer(
-        &mut self,
-        owner: Player,
-        host: Option<PlayRef>,
-        when: When,
-        policy: Policy,
-        frame: Option<Frame>,
-    ) {
-        self.deferred.push(Deferred { owner, host, when, policy, frame });
+    /// A later effect of the play `me`, whose card it keeps in play.
+    pub(crate) fn defer(&mut self, me: Me, when: When, policy: Policy, frame: Option<Frame>) {
+        self.defer_for(me, when, policy, frame, None);
+    }
+
+    pub(crate) fn defer_for(&mut self, me: Me, when: When, policy: Policy, frame: Option<Frame>, aside: Option<Slot>) {
+        self.deferred.push(Deferred { owner: me.owner(), play: Some((me, aside)), when, policy, frame });
+    }
+
+    /// A later effect that hangs on no card in play.
+    pub(crate) fn defer_this_turn(&mut self, owner: Player, when: When, policy: Policy, frame: Option<Frame>) {
+        self.deferred.push(Deferred { owner, play: None, when, policy, frame });
     }
 
     /// Moves the planned steps onto the stack and the deferred effects into `State::pending`,
@@ -393,7 +399,8 @@ impl Steps {
             s.pending.add_group(e);
         }
         for d in self.deferred.drain(..) {
-            s.pending.add(d.owner, d.when, d.policy, d.host, d.frame);
+            let share = d.play.map(|(me, aside)| Share::of(me, aside, s.zones.find(me.host).is_some()));
+            s.pending.add(d.owner, d.when, d.policy, share, d.frame);
         }
         if let Some(m) = &mut self.measure {
             let (records, pinned) = s.zones.records(s.pending.hosts());
@@ -493,6 +500,10 @@ pub(crate) trait Hidden {
     /// face up), but its index and generation are the engine's bookkeeping: the observation
     /// rewrites each handle to the records' canonical form (`Zones::canonical_records`).
     fn record(&mut self, _r: &mut PlayRef) {}
+    /// The index of the record that repeats a play (`Me::hangs_on`), as `record`.
+    fn repeater(&mut self, _ix: &mut u8) {}
+    /// The card of a play the frame may still act on (`PlayId`): every player saw it played.
+    fn play(&mut self, _card: Slot) {}
 }
 
 /// A field type that tells every player the same thing. `Slot` and `Cost` are not: a field
@@ -526,7 +537,25 @@ impl<T: Public> Public for Option<T> {
 /// handles go to `Hidden::record`.
 impl Public for Me {
     fn records(&mut self, v: &mut dyn Hidden) {
-        v.record(&mut self.host);
+        let (host, by) = self.handles();
+        let own = usize::from(*by) == host.ix();
+        v.record(host);
+        if own {
+            *by = host.ix() as u8;
+        } else {
+            v.repeater(by);
+        }
+    }
+}
+
+/// A play that is over, or that a window is about: its card was put into play face up.
+impl Public for PlayId {
+    fn records(&mut self, v: &mut dyn Hidden) {
+        v.play(self.card());
+        match &mut self.at {
+            PlayAt::InPlay(r) | PlayAt::Gone(r) | PlayAt::Over(r) => v.record(r),
+            PlayAt::InPlace => {}
+        }
     }
 }
 
@@ -597,7 +626,8 @@ impl Holds for EngineFrame {
                 | Source::Group(_)
                 | Source::PossessedTrash => {}
             },
-            EngineFrame::Deliver { outcome: Outcome { moved: _, card, by: _ }, shown } => {
+            EngineFrame::Deliver { outcome: Outcome { moved: _, card, by: _, play }, shown } => {
+                public(play, v);
                 if card.is_some() && !*shown {
                     v.unreached("a delivered outcome's card");
                 }
@@ -650,11 +680,11 @@ fn step_holds(st: &mut Step, v: &mut dyn Hidden) {
         | Step::SetAsideSelected { from: _, group: _ }
         | Step::ReturnGroup { group: _ }
         | Step::StrandGroup { group: _ } => {}
-        Step::Replay { target, by } => {
-            if let Some(t) = target {
-                v.record(t);
+        Step::Replay { target, by, lasts: _ } => {
+            public(target, v);
+            if let Some(b) = by {
+                v.record(b);
             }
-            v.record(by);
         }
         Step::PlayAside { me, card: _ } | Step::MoveThis { me, to: _ } | Step::HexOthers(me) => public(me, v),
         // A gain takes a pile's card, which every player sees (Dominion2nd p.8).
@@ -966,9 +996,19 @@ impl State {
                             if let Some(a) = top.asking(self) {
                                 let d = Decision { actor: self.actor(a.subject), subject: a.subject, kind: a.kind };
                                 let (turn, number, play) = (self.turn.kind, self.turn.number, self.deciding_play());
+                                let player = self.turn.player;
                                 let card = self.named(only);
                                 let plays = self.turn.played.total();
-                                steps.auto.push(Auto { decision: d, choice: only, turn, number, play, card, plays });
+                                steps.auto.push(Auto {
+                                    decision: d,
+                                    choice: only,
+                                    turn,
+                                    number,
+                                    player,
+                                    play,
+                                    card,
+                                    plays,
+                                });
                             }
                         }
                         let answered = top.answer(self, steps, only).expect("the only legal choice is accepted");
@@ -1495,8 +1535,8 @@ mod paths {
     fn deferred_effects_enter_the_table_in_registration_order() {
         let (mut s, _) = game(&[], &[]);
         let mut steps = Steps::new();
-        steps.defer(Player::P1, None, When::StartOfTurn, Policy::NEXT_START, None);
-        steps.defer(P0, None, When::StartOfTurn, Policy::NEXT_START, None);
+        steps.defer_this_turn(Player::P1, When::StartOfTurn, Policy::NEXT_START, None);
+        steps.defer_this_turn(P0, When::StartOfTurn, Policy::NEXT_START, None);
         steps.flush(&mut s);
         let players: Vec<Player> = s.pending.entries().iter().map(|e| e.player).collect();
         assert_eq!(players, [Player::P1, P0]);

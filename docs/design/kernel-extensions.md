@@ -1,6 +1,6 @@
 # カーネルの拡張（残りのカードが要る仕組み）
 
-まだ動かないカードとランドスケープが要る仕組みを、1度ずつ作れる形に決め、作る順を書く。単位 L1 と T のコードがある。L の節と「聞き手の1つの形」のうち L1 の部分と、T の節は、作った形である。今のカーネルの決まりは [engine-architecture.md](engine-architecture.md)、手順の番号と窓の決まり W1 から W11 は [turn-structure.md](../rules/turn-structure.md)、カードの規則は [docs/rules/cards/](../rules/cards/) にある。
+まだ動かないカードとランドスケープが要る仕組みを、1度ずつ作れる形に決め、作る順を書く。単位 L1、L2、T、A のコードがある。L の節と「聞き手の1つの形」と、T の節と、A の節は、作った形である。今のカーネルの決まりは [engine-architecture.md](engine-architecture.md)、手順の番号と窓の決まり W1 から W11 は [turn-structure.md](../rules/turn-structure.md)、カードの規則は [docs/rules/cards/](../rules/cards/) にある。
 
 数には出し方を付ける。「実測」はこの文書を書いた木でコマンドが出した値、「計算」は実測の値からの計算、「見積り」は動かしていない値である。
 
@@ -49,7 +49,7 @@
 
 ## 仕組み
 
-どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,444 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 19,942 バイトである。下の表のうちまだ作っていない分の和は、表の下に書く。
+どの行も、バイトは `State` に足す分である。L と脇の群の行は作ってあり、今の `State` は 19,880 バイトで（実測、`cargo test --release --lib print_sizes`）、テスト `print_sizes` の上限は 20,378 バイトである。下の表のうちまだ作っていない分の和は、表の下に書く。
 
 フレームの積みの上限は `STACK_CAP` = 800 である。局所探索（使い捨てのテスト）で見つけた大きい王国を次の表に示す。どれも Tomb、Sewers、Vassal を置いた Way of the Mouse、Inheritance、Reckless を持つ。右の列は、Sewers を外した同じ王国の `stack_bound` を main のコードで測った値である。
 
@@ -77,11 +77,11 @@ Watchtower と Sewers の両方を持つ王国は、`STACK_CAP` を超えうる�
 | R 持ち主のあるランドスケープ | 人ごとのキューブのビット、Artifact の持ち主、聞き手のあるランドスケープのビット、Sun | +16（実測、Sun を除く） | ランドスケープの聞き手は表に入れない |
 | O 手番でない人の使用 | なし。数を足す手順にプレイヤーを付ける | 0 | 相手の使用の段が、手番の使用の上に積まれる |
 | H ターンの記録 | 今のターンの獲得の `Counts`、各人の前のターンの獲得の `Counts`、小さい数 3 | +192 | なし |
-| A 使い直しと別の場所からの使用 | `Step::Play` の `from` を広げる | 0 | `Impl::plays_cards` の段が増える |
+| A 使い直しと別の場所からの使用 | `Step::Play` の `from` を広げる。保留効果の登録を、Duration の札と使い直した札の組ごとに持つ（`Share`） | +436（実測。項目の `hosts` の 768 を除いた差） | `Impl::plays_cards` の段が増える |
 | D 山札の順と名指し | Shadow の裏面の印（位置ごとに 1 ビット、2人分） | +256 | なし |
 | E 追加ターンと終わり | `TurnKind` を足し、飛ばす数と終わりの一巡 | +4 | 追加ターンの列の容量 4 を数え直す |
 
-L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、Z の追放のマットの 126、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 606 バイトである（計算。Sun は見積り）。全部を作ると `State` は 19,942 バイトになり、`print_sizes` の上限はこの和である。見積りより大きいのは M で、見積りは M1 が 134、M2 が 3 だった。M1 の 244 は列 222 と使った順 22 の和（計算）、M2 の 60 は列に足した 44 と待つ札の 16 の和で、実測とも合う。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
+L と脇の群のほかのバイトは、欄の大きさの和である（計算）。まだ作っていないのは、C の 4、P の 1、Z の追放のマットの 126、B の 18、R の Sun の 1、X の 4、H の 192、D の 256、E の 4 で、和は 606 バイトである（計算。Sun は見積り）。全部を作ると `State` は 20,378 バイトになり、`print_sizes` の上限はこの和である。見積りより大きいのは M で、見積りは M1 が 134、M2 が 3 だった。M1 の 244 は列 222 と使った順 22 の和（計算）、M2 の 60 は列に足した 44 と待つ札の 16 の和で、実測とも合う。大きさが速さに及ぼす分は、engine-architecture.md の「サイズの測り方」にある。
 
 以下、仕組みごとに、データ、手順、窓、誰が決めるか、誰が見るか、検査が覚えることを書く。
 
@@ -203,10 +203,11 @@ L と脇の群のほかのバイトは、欄の大きさの和である（計算
 
 ### A 使い直しと別の場所からの使用
 
-- `Step::Play` の `from` に、山札の上、廃棄置き場、開いた脇の群を足す。置いたまま使う形は今の `This::Supply` と `This::Aside` である。Procession は使った後の廃棄、Scepter は場の札を選ぶ `Replay`、Citadel は使い直しの札のない `Replay` である（`by` を `Option` にする）。
+- 単位 A のコードがあり、Crown、Procession、Crystal Ball、Specialist が動く。`Plan::play` の `from` は、手札、捨て札、山札の上、見ている札の中である。廃棄置き場と開いた脇の群は、それを使う札の単位が足す。置いたまま使う形は `This::Supply` と `This::Aside` である。
+- `PlayId` は使用を指し、札が場を離れた後も残る。`Plan::replay(PlayId, by)` はその札をもう一度使い（Scepter は場の札を選んで、Citadel は `by` なしで呼ぶ）、`Plan::trash_played(PlayId)` は、まだ場にあれば廃棄する（Procession）。場を離れた札の使用は `This::Gone` で、自分を動かす指示は何もしない。
 - 積みの上限は `plays_cards` の段で、Golem と Zombie は1枚で2回の使用を下に残さない。
 - 問い: Q-0130、Q-0210、Q-0220、Q-0226。
-- 検査: 使用の記録（`enter_play`、`keep`）は今のままで、場にない札の使用をログに足す。
+- 検査: `selfcheck/again.rs` が、選択と公開のログから使用の入れ子を組み立て直し、使い直しの回数、尋ねること、Procession の廃棄（札で照合する）と獲得、Specialist の写し、使った札が手札か山札のどちらから出たかを比べる。
 
 ### D 山札の順と名指し
 
@@ -237,8 +238,7 @@ struct Listener {
     //  acts:  Owner | Subject                            誰の窓に並び、誰が順を選ぶか
     //  life:  ThisTurn | NextStart | UntilMyTurn | Game  場にある間（WhileInPlay）は Champion の単位が足す
     //  uses:  Once | EachTime | Standing
-    count: u16,              // Once では残りの数、EachTime では作られた数
-    hosts: HostSet,          // 場に残す札
+    count: u16,              // Once では残りの数、EachTime では作られた数。場に残す札は Share が持つ
     frame: Option<Frame>,    // 札の中断。場に残すだけの項目では None
 }
 ```
@@ -248,12 +248,13 @@ struct Listener {
 - 条件（最初の Action か、購入か、勝利点か）は、カードの `WANTS` が状態から読む。「ターンで最初の Action」は、表でなく `State::first_action`（`Flag::ActionPlayed`）から読む。登録の前に使った札も数え（Q-0321）、`Turn::played` は2人の使用を一緒に数えるからである。獲得の数を読む Cauldron と Taskmaster は、単位 H も待つ。
 - `EachTime` の写しのうち、この出来事にまだ働いていない数は、窓のすぐ下の `EngineFrame::Marks([u8; 11])` が持つ。出来事が起きた時に、その窓のプレイヤーの窓に並ぶ `EachTime` の項目だけを表の順に数えた番号ごとに、`count` を1バイトずつ写し、1つの写しが働くたびに1つ減らす。働けるものがなければ積まない。後から登録したものは写しに入らないので、登録の前の出来事には働かない（[prosperity.md](../rules/cards/prosperity.md) の Collection）。入れ子の獲得は自分の窓と `Marks` を持つので、同じ聞き手がもう一度働く。番号は同じ人の窓に並ぶ `EachTime` の項目だけの順なので、窓の途中で `Once` の項目が消えて表が詰まっても変わらない。`EachTime` の項目が消えるのはターンとターンの間で、窓は開いていない。窓の途中で消える `EachTime`（`WhileInPlay`）を足す時は、消える番号より後を、積みの中の `Marks` の全部で詰める。
 - 一度に動いた札の窓は、同じ出来事の時に `Marks` を持つので、全部が持つか、どれも持たない。`WindowEach` の下の `Marks` は、開く窓ごとに写す。`Window::group` は間の `Marks` を読み飛ばし、`take_own` は窓と一緒に `Marks` も入れ替える。
-- 場を離れた Duration は、ターンの終わりに後の効果を失う（[seaside.md](../rules/cards/seaside.md)）。受け入れた札では、登録した Duration が場を離れることはない（読んで確かめた。探してはいない）。
-- Horse と Butterfly の準備の拒否（`setup.rs`）を外すには、登録の数を Duration の札ごと、かつそれを使い直した札ごとに持ち、空いた場の記録をターンの終わりに項目の持ち主の一覧から落とす。
-- これがないと2つの対局が誤る。Throne Room の Caravan の2回目を Way of the Horse にすると次の手札が6枚になり、次の Smithy が場に残る。Throne Room の使った Throne Room の2回目を同じ Way にすると次の手札が7枚になる。
+- 場を離れた Duration と、場を離れた札が使い直した Duration は、ターンの終わりに後の効果を失う（[seaside.md](../rules/cards/seaside.md) の「場を離れた Duration」）。項目は、だれの登録かを `Share` の表に持つ。`Share` は、項目の番号、登録した札の記録、それを使い直した札の記録、写しの数、共通の束に脇に置いた札（Haven）の組で、4 バイトである。使用（`Me::by`）が使い直した札を知るので、カードの動詞は変わらない。脇の束は `GroupEffect` が同じ2つの記録を持つ。
+- 場から札を出した手順のすぐ後に、その記録を指す `Share` と束に印を付ける（`Pending::left_play`）。記録の番号が使い回される前なので、番号だけで足りる。Clean-up の始めに `turn::lose_lasting` が印の分を引く。`Life::Game` の `Once` の項目を足す単位は、そのターンのうちに使われた写しをどの `Share` から引くかを決める（今の札は、登録したターンに `Share` のある写しを使わない）。
+- `Share` は2人合わせて 300 まで（`Kingdom::shares_bound`、最も悪い 11 山の王国の値。テスト `share_bounds_and_the_worst_kingdom`）。
+- Horse と Butterfly の準備の拒否（`setup.rs`）を外す単位（HB）に残る仕事は、Duration 自身が戻る場合を自己検査の記録（`OwedRecord`、`LastingRecord`、`GroupRecord`、`MatRecord`）に数えさせることと、拒否を外して変わる古いプールの対局の扱いである。エンジンは足りている。
 - 獲得、廃棄、使用の後には、出来事の本人でない人の窓も開く。上に来るのは手番の人の窓である（W2）。本人の trigger（`Moved::own`）は本人の窓だけが持つ。相手の窓は、相手の表の項目が今それを聞いている時だけ積む（`turn::open_both`）。まとめて動いた札の窓は1人のもので、2つ目を持たない。
 
-大きさ（実測。`print_sizes`）: 項目は 52 バイト、24 項目の表は 1,250 バイトである。
+大きさ（実測。`print_sizes`）: 項目は 20 バイト、24 項目の表は 482 バイト、`Share` は 300 組で 1,202 バイトである。
 
 ### 待つ効果の欄（提案）
 
@@ -286,7 +287,7 @@ struct Listener {
 | Project（Academy、Road Network） | 自分の獲得、相手の獲得 | 持ち主の窓 | キューブがある間 | 表に入れない。`Live::Owned` |
 | Guard Dog | 相手の Attack の使用 | 持ち主の窓 | 手札にある間 | 表に入れない。`Live::HandPlay`（単位 O） |
 
-表に入らない2枚も、窓の中では同じ源の列に並び、順を選ぶ決まり（W1、W2）は1つである。Blockade の「脇にある間だけ」は、`WANTS` が束を読む。Moat で守られた相手には、相手を聞く項目を登録しない。2回目の使用が `Played::unaffected` を消しても、1回目の項目は変わらない。
+表に入らない2枚も、窓の中では同じ源の列に並び、順を選ぶ決まり（W1、W2）は1つである。Blockade の「脇にある間だけ」は、`WANTS` が束を読む。Moat で守られた相手には、相手を聞く項目を登録しない。影響を受けない印は使用ごとにあるので、2回目の使用は1回目の項目を変えない。
 
 ### 2つの案
 
@@ -329,7 +330,7 @@ struct Listener {
 | L2 | 同じ。ほかに `obscheck.rs` の相手の窓 | Swamp Hag、Lighthouse、Enchantress |
 | T | `turn.rs`、`zones.rs`、`card.rs`、`obscheck.rs` の `places` | Watchtower、Den of Sin、Tunnel |
 | P | `turn.rs`、`docs/rules/turn-structure.md`、`verify_turns.rs` | Villa、Treasury、Wine Merchant |
-| A | `turn.rs`、`card.rs`、`setup.rs` の段 | Crown、Procession、Crystal Ball |
+| A | `turn.rs`、`card.rs`、`setup.rs` の段 | Crown、Procession、Crystal Ball、Specialist |
 | O | `turn.rs`、`card.rs`、`observe.rs`、`obscheck.rs` | Guard Dog、Fool's Gold、Masquerade |
 | H | `turn.rs`、`state.rs`、`observe.rs` | Smugglers、Monastery |
 | E | `turn.rs` の `ExtraTurns`、`verify_turns.rs` | Mission、Seize the Day |

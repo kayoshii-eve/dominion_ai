@@ -245,6 +245,8 @@ impl KnightRecord {
                         fight.here = false;
                         self.gone[player.index()] += u64::from(due);
                         let name = fight.card.name();
+                        // Whether a Procession was to trash it is for `AgainRecord` to say.
+                        let due = due || before.slot_of(id::PROCESSION).is_some();
                         return wrong.or_else(|| (!due).then(|| format!("{name} is trashed and trashed no Knight")));
                     }
                     // A Way took it out of play.
