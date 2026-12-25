@@ -3455,6 +3455,9 @@ expect prophecy_record_lets_a_prophecy_act_early "test result: FAILED" \
 expect the_bound_of_replays_asks_the_allies_alone "test result: FAILED" \
   "edit src/setup.rs 's/self\.landscape_hears\(When::ActionResolved\)/self.landscapes_of(Types::ALLY).any(|c| hears(c, When::ActionResolved))/'" \
   "a_landscape_that_hears_each_play_adds_a_window_for_each_replay"
+expect hex_record_forgets_the_card_shown_on_the_deck "test result: FAILED" \
+  "edit src/selfcheck.rs 's/placed\.pop\(\);\n\s+placed\.push\(top\);/_ = top;/'" \
+  "a_poet_shows_the_deck_that_famine_shuffled_before"
 
 if [[ $list == yes ]]; then
   exit 0

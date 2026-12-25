@@ -1664,8 +1664,15 @@ impl HexRecord {
                     let to_hand = |c| !log[i..].iter().any(&drawn) && in_hand(s, c) > in_hand(before, c);
                     placed.extend(cards.iter().copied().filter(|&c| !to_hand(c)));
                 }
-                Entry::Moved { player, verb: Verb::Draw, count, .. } if *player == p => {
+                Entry::Moved { player, verb: Verb::Draw | Verb::TopToHand, count, .. } if *player == p => {
                     placed.truncate(placed.len().saturating_sub(usize::from(*count)));
+                }
+                // The top card, shown where it lies: the Hex can come before the rest of a Poet.
+                Entry::Moved { player, verb: Verb::RevealInPlace, cards, .. } if *player == p => {
+                    if let [top] = cards[..] {
+                        placed.pop();
+                        placed.push(top);
+                    }
                 }
                 _ => {}
             }
@@ -9382,6 +9389,19 @@ mod tests {
                 g.to_mat(kit::P0, id::COIN_OF_THE_REALM);
             }
             run(&format!("Great Leader beside {piles:?}"), g, wanted, 2);
+        }
+    }
+
+    /// Kind Emperor's Cursed Village brings a Famine in the middle of a Poet, which then shows the top
+    /// card of the shuffled deck: a dear one stays there, known, and a cheap one goes to the hand.
+    #[test]
+    fn a_poet_shows_the_deck_that_famine_shuffled_before() {
+        for deck in [id::GOLD, id::COPPER] {
+            let k = Kingdom::from_names(&["Poet", "Cursed Village"], &["Kind Emperor"]).expect("runs");
+            let mut g = fated(k, &[id::POET], &[], &[id::FAMINE]);
+            g.arrange(kit::P0, &[id::POET], &[deck; 12], &[], &[]);
+            g.set_sun(1);
+            assert_eq!(said(g, &[id::POET, id::CURSED_VILLAGE], 1), None, "{}", deck.name());
         }
     }
 
