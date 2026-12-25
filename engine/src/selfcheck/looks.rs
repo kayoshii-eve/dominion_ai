@@ -51,6 +51,12 @@ fn pile(s: &State, p: Player) -> u16 {
 }
 
 impl LooksRecord {
+    /// A record whose Raze has looked at `n` cards and not yet taken one.
+    #[cfg(test)]
+    pub(super) fn taking(n: u16) -> LooksRecord {
+        LooksRecord { taking: Some(n), ..LooksRecord::default() }
+    }
+
     /// The first difference after the choice `c` of `d`, made in `before`, led to `s` through the
     /// answers `autos`.
     pub(super) fn stepped(
@@ -211,6 +217,8 @@ impl LooksRecord {
         if let Some(n) = took.then(|| self.taking.take()).flatten() {
             let acts: Vec<_> = log.iter().filter_map(by_player).collect();
             let from = acts.iter().rposition(|a| a.0 == Verb::Look).unwrap_or(0);
+            let mut before_take = acts[from..].iter().take_while(|a| a.0 != Verb::Draw);
+            let early = before_take.any(|a| matches!(a.0, Verb::Discard | Verb::DiscardTogether));
             // The log in order holds one entry for each card drawn.
             let mut after = acts[from..].iter().skip_while(|a| a.0 != Verb::Draw).peekable();
             let mut taken = 0;
@@ -221,7 +229,7 @@ impl LooksRecord {
                 after.next().filter(|a| matches!(a.0, Verb::Discard | Verb::DiscardTogether)).map_or(0, |a| a.1);
             // With no other card to discard, a First Mate's draws up to six follow the take at once.
             let mate = n == 1 && taken > 1 && super::mate_left(before, s) && s.size(Loc::Hand(player)) <= 6;
-            if (taken, discarded) != (1, n - 1) && !(mate && discarded == 0) {
+            if early || (taken, discarded) != (1, n - 1) && !(mate && discarded == 0) {
                 wrong = Some(format!("Raze took {taken} and discarded {discarded} of the {n} cards it looked at"));
             }
         }

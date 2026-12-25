@@ -209,7 +209,8 @@ mod tests {
     /// it costs two or three coins and nothing else, and a game without one does not start.
     #[test]
     fn the_bane_is_a_pile_of_the_kingdom() {
-        let ten = ["Young Witch", "Village", "Smithy", "Moat", "Market", "Mine", "Militia", "Chapel", "Cellar", "Bandit"];
+        let ten =
+            ["Young Witch", "Village", "Smithy", "Moat", "Market", "Mine", "Militia", "Chapel", "Cellar", "Bandit"];
         let k = Kingdom::from_names(&ten, &[]).expect("runs");
         let refused = |k: Result<Kingdom, SetupError>| matches!(k, Err(SetupError::Added { .. }));
         assert!(refused(k.start(Rules::default(), &mut crate::chance::Rng::new(1)).map(|_| k)));
@@ -275,7 +276,8 @@ mod tests {
         ];
         for (host, due) in hosts {
             let piles = ["Young Witch", "Overlord", "Band of Misfits", "Royal Carriage", "Village"];
-            let mut k = Kingdom::from_names(&piles, &["Inheritance"]).and_then(|k| k.with_added("Young Witch", "Hamlet"));
+            let mut k =
+                Kingdom::from_names(&piles, &["Inheritance"]).and_then(|k| k.with_added("Young Witch", "Hamlet"));
             if host == id::YOUNG_WITCH {
                 k = k.and_then(|k| k.with_trait("Reckless", "Young Witch"));
             }

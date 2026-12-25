@@ -1490,6 +1490,17 @@ B が上限に届かせた最小の状態が、今どうなるか。
 
 大きさの大半は、容量の表の上限で決まる（フレームの積み、場の記録、山札の位置、保留効果）。複製の時間は「フレームの積みの大きさと、測った費用」にある。
 
+## 準備が足す山と初期札の単位
+
+決まりは [dark_ages.md](../rules/cards/dark_ages.md)、[prosperity.md](../rules/cards/prosperity.md)、[cornucopia_guilds.md](../rules/cards/cornucopia_guilds.md) にある。札は Bandit Camp と Spoils、Shelters の3種、Platinum と Colony、Young Witch である。
+
+- 対局の設定: `Kingdom::with_colony` と `Kingdom::with_shelters`。どちらも頼まなければ使わない。Bane は `Kingdom::with_added` が名指しし、名指しのない王国は準備が断る。無作為の王国は `with_drawn` が当てはまる山から一様に引く（Q-0600）。
+- 山: Spoils は `Companion::Pile` の Supply の外の山（15 枚）。Shelters は `Companion::Shelter` で、山を持たず、各プレイヤーの Estate 3 枚と入れ替わる。Estate の山は 8 枚のままである。Bane は王国の11番目の山で、自分の準備（Heirloom、脇の山、Trait、Obelisk）を持つ。
+- 足した山は `Landscapes::added` が、足した理由の札と一緒に持つ。札は `State::added_for` で読む。Ferryman や Approaching Army を足す時は `ADDS` に行を足す。
+- 終わり: Colony の山が空になったターンの終わりにも対局が終わる（[turn-structure.md](../rules/turn-structure.md)）。
+- 符号化: Young Witch と Shelters の対局は欄がないので断る（Q-0601）。Colony と Bandit Camp は受け入れる。
+- 自己検査の記録（`selfcheck/setup_piles.rs`）は、次を数える。Spoils の山の枚数が、獲得と手札からの使用（山へ戻る）に合うこと。Bandit Camp の使用1回に Spoils の獲得が1回（Reckless なら2回）であること。Hovel が、手札にある人の勝利点の獲得ごとに尋ね、ほかでは尋ねず、廃棄すると1枚だけ廃棄置き場に行くこと。廃棄した Overgrown Estate が1枚引くこと。Young Witch の当たり1回に、Bane の公開か Curse がちょうど1つであること。準備の時の Shelters、Estate、Colony、Platinum、Spoils の枚数と Bane の山。2枚引きは、引かない手順の廃棄（Chapel など）と同じ手順でだけ見分ける。山札の上の見た札や公開した札から廃棄した時は、その枚数より山札と捨て札が多い場合だけ引くと数える（見ている札は引けない）。
+
 ## Way of the Mouse の単位
 
 決まりは上の「M1 が動かす仕組みの通し」の Way of the Mouse の項。ここには、ログ、観測、容量、確かめを書く。

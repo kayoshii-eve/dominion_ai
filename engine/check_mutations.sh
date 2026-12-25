@@ -2230,7 +2230,7 @@ expect a_group_s_acts_name_one_card "test result: FAILED" \
   "edit src/view.rs 's/Move::SelectedToWaiting\(\.\.\) => less\(kinds, &before\.selected, &after\.selected\),//'" \
   "the_acts_of_a_group_name_each_of_its_cards"
 expect the_waiting_cap_refuses_a_kingdom "test result: FAILED" \
-  "edit src/zones.rs 's/WAITING_CAP: usize = 365;/WAITING_CAP: usize = 340;/'" \
+  "edit src/zones.rs 's/WAITING_CAP: usize = 387;/WAITING_CAP: usize = 360;/'" \
   "group_bounds_and_the_worst_kingdom"
 expect a_lost_group_taken_for_a_haven_s "test result: FAILED" \
   "edit src/selfcheck/mats.rs 's/add\(&mut self\.lost\[at\], c, n\);//'" \
@@ -2844,7 +2844,7 @@ expect beside_without_the_watchtower "test result: FAILED" \
   "edit src/selfcheck/beside.rs 's/=> about\(id::WATCHTOWER, Verb::Trash\)/=> None/'" \
   "the_golds_of_two_maps_are_counted_over_the_steps_of_their_windows"
 expect start_window_forgets_the_silver_of_a_castle "test result: FAILED" \
-  "edit src/selfcheck.rs 's/let castle_silver = Act::ToDiscard\(in_pile\(id::SILVER\)\.min\(1\)\);/let castle_silver = Act::ToDiscard(0);/'" \
+  "edit src/selfcheck.rs 's/id::CRUMBLING_CASTLE => Some\(Act::ToDiscard\(in_pile\(id::SILVER\)\.min\(1\)\)\),/id::CRUMBLING_CASTLE => Some(Act::ToDiscard(0)),/'" \
   "a_castle_trashed_as_a_turn_starts_leaves_a_silver_to_draw"
 expect rope_draws_none_as_a_turn_starts "test result: FAILED" \
   "edit src/cards/plunder/rope.rs 's/p\.draw\(f\.player, 1\);/let _ = f;/'" \
@@ -3554,6 +3554,33 @@ expect waiting_tunnels_left_unmarked_for_the_other_player "and the observation t
 expect tunnels_waiting_to_be_shown_counted_by_the_observation_check "test result: FAILED" \
   "edit src/obscheck.rs 's/\.filter\(\|g\| !unseen\(g\)\)//'" \
   "the_number_of_tunnels_waiting"
+expect an_answer_forgotten_in_one_world_alone "test result: FAILED" \
+  "edit src/obscheck.rs 's/let \[read_a, read_b\] = \&answers_forgotten_together\(\[read_a, read_b\]\);//'" \
+  "an_answer_forgotten_in_one_world_is_forgotten_in_both"
+expect any_buy_phase_question_taken_for_a_purchase "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/\(d\.kind\.asker, d\.kind\.step\) == \(Asker::Turn\(Phase::Buy\), 0\)/d.kind.asker == Asker::Turn(Phase::Buy)/'" \
+  "a_question_of_the_buy_phase_that_buys_nothing_keeps_the_soothsayer"
+expect a_hunting_lodge_record_one_card_off "test result: FAILED" \
+  "edit src/selfcheck/menagerie.rs 's/let left = has \+ /let left = has - 1 + /'" \
+  "a_hunting_lodge_s_new_hand_draws_the_gold_of_its_tunnel"
+expect a_raze_discard_before_its_take_unread "test result: FAILED" \
+  "edit src/selfcheck/looks.rs 's/if early \|\| /if /'" \
+  "a_raze_discards_nothing_before_its_take"
+expect gains_dropped_as_the_turn_ends "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/let ended = s\.turn\.number != before\.turn\.number;/let ended = false;/'" \
+  "the_record_reports_a_question_missing_when_the_turn_ends"
+expect a_copy_the_clean_up_discards_taken_for_the_gained_one "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/let hidden = ended \&\& /let hidden = false \&\& ended \&\& /'" \
+  "the_record_reports_a_question_missing_when_the_turn_ends"
+expect a_gain_judged_only_at_a_phase_s_question "test result: FAILED" \
+  "edit src/selfcheck/moved_b.rs 's/asking \&\& windows\(s, g\.by\) == 0/asking \&\& g.by != g.by/'" \
+  "the_record_reports_a_question_missing_once_the_window_is_gone"
+expect a_farmland_that_owes_nothing_once_costs_are_cut "test result: FAILED" \
+  "edit src/cards/hinterlands/farmland.rs 's/s\.id\(card\) != id::FARMLAND$/s.id(card) != id::FARMLAND \&\& Some(s.cost_of(card)) == crate::ids::info(s.id(card)).cost/m'" \
+  "a_farmland_under_a_highway_still_owes_its_gain"
+expect a_hideout_curses_for_a_catacombs "test result: FAILED" \
+  "edit src/cards/renaissance/hideout.rs 's/s\.types_of\(card\)\.has\(Types::VICTORY\)\.then/(s.types_of(card).has(Types::VICTORY) || s.id(card) == id::CATACOMBS).then/'" \
+  "a_hideout_that_trashes_a_catacombs_gains_no_curse"
 expect underling_gives_two_favors "test result: FAILED" \
   "edit src/cards/allies/underling.rs 's/p\.add_favors\(me\.owner\(\), 1\);/p.add_favors(me.owner(), 2);/'" \
   "cards::allies::underling::"
@@ -3746,6 +3773,45 @@ expect an_empty_buy_phase_ends_a_soothsayers_play "test result: FAILED" \
 expect scrap_forgets_a_priest "test result: FAILED" \
   "edit src/selfcheck.rs 's/priests_paid\(\&before, s, \&log\)/priests_paid(\&before, s, \&[])/'" \
   "priest_pays_for_the_trash_of_a_scrap"
+expect a_bandit_camp_gains_no_spoils "test result: FAILED" \
+  "edit src/cards/dark_ages/bandit_camp.rs 's/p\.gain\(me\.owner\(\), spoils, GainTo::Discard\);/let _ = spoils;/'" \
+  "setup_piles"
+expect a_bandit_camp_gains_two_spoils "test result: FAILED" \
+  "edit src/cards/dark_ages/bandit_camp.rs 's/(p\.gain\(me\.owner\(\), spoils, GainTo::Discard\);)/\1 \1/'" \
+  "setup_piles"
+expect a_spoils_stays_in_play "test result: FAILED" \
+  "edit src/cards/dark_ages/spoils.rs 's/p\.to_pile\(me\);/let _ = me;/'" \
+  "setup_piles"
+expect a_trashed_overgrown_estate_draws_nothing "test result: FAILED" \
+  "edit src/cards/dark_ages/overgrown_estate.rs 's/draw\(f\.player, 1\)/draw(f.player, 0)/'" \
+  "setup_piles"
+expect a_trashed_overgrown_estate_draws_two "test result: FAILED" \
+  "edit src/cards/dark_ages/overgrown_estate.rs 's/draw\(f\.player, 1\)/draw(f.player, 2)/'" \
+  "setup_piles"
+expect hovel_hears_no_victory_card "test result: FAILED" \
+  "edit src/cards/dark_ages/hovel.rs 's/has\(Types::VICTORY\)/has(Types::NIGHT)/'" \
+  "setup_piles"
+expect hovel_hears_any_card "test result: FAILED" \
+  "edit src/cards/dark_ages/hovel.rs 's/s\.types_of\(k\)\.has\(Types::VICTORY\)/s.types_of(k).has(Types::VICTORY) || k == k/'" \
+  "setup_piles"
+expect young_witch_gives_no_curse "test result: FAILED" \
+  "edit src/cards/cornucopia/young_witch.rs 's/p\.gain\(self\.victim, curse, GainTo::Discard\);/let _ = curse;/'" \
+  "setup_piles"
+expect young_witch_gives_two_curses "test result: FAILED" \
+  "edit src/cards/cornucopia/young_witch.rs 's/(p\.gain\(self\.victim, curse, GainTo::Discard\);)/\1 \1/'" \
+  "setup_piles"
+expect the_spoils_pile_holds_a_card_more "test result: FAILED" \
+  "edit src/setup.rs 's/\(id::SPOILS, 15\)/(id::SPOILS, 16)/'" \
+  "setup_piles"
+expect a_replaced_play_told_to_the_token_record "test result: FAILED" \
+  "edit src/selfcheck/tokens.rs 's/if other != Some\(i\) \{/if other != Some(i) \|\| true {/'" \
+  "a_play_enchantress_replaced_leaves_the_other_player_s_card_token"
+expect a_rice_broker_record_without_a_priest "test result: FAILED" \
+  "edit src/selfcheck/tallies.rs 's/priests_paid\(before, s, log\)/priests_paid(before, s, \&[])/'" \
+  "priest_pays_for_the_trash_of_a_rice_broker"
+expect a_sir_vander_s_gold_left_out_of_what_a_hand_draws "test result: FAILED" \
+  "edit src/selfcheck.rs 's/id::SIR_VANDER => Some\(Act::ToDiscard/id::SIR_VANDER if false => Some(Act::ToDiscard/'" \
+  "a_sir_vander_trashed_as_a_turn_starts_leaves_a_gold_to_draw"
 
 if [[ $list == yes ]]; then
   exit 0

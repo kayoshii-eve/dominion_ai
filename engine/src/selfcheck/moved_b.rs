@@ -140,7 +140,12 @@ impl MovedBRecord {
         if self.wrong.is_some() {
             return self.wrong.take();
         }
-        if s.turn.number != before.turn.number || s.status().over().is_some() {
+        let over = s.status().over().is_some();
+        // A turn that ends in the step: its gains are those before the Clean-up.
+        let ended = s.turn.number != before.turn.number;
+        let cleanup = |e: &Entry| matches!(e, Entry::Moved { verb: Verb::Cleanup, .. });
+        let (log, _) = log.split_at(log.iter().position(|e| ended && cleanup(e)).unwrap_or(log.len()));
+        if over {
             *self = MovedBRecord { counts: self.counts, ..Default::default() };
             return None;
         }
@@ -176,14 +181,28 @@ impl MovedBRecord {
                 _ => {}
             }
         }
+        // Gains are asked about in their windows: with none of its player's open a gain is judged, and
+        // at a phase's own question every gain is.
         let quiet = s.decision().is_some_and(|d| matches!(d.kind.asker, Asker::Turn(_)) && d.kind.step == 0);
-        if !quiet {
-            return None;
+        let asking = s.decision().is_some();
+        let (judged, open): (Vec<_>, Vec<_>) =
+            self.open.drain(..).partition(|g| ended || quiet || asking && windows(s, g.by) == 0);
+        self.open = open;
+        // The Clean-up of a turn that ended put cards on the pile that the log does not name: a card
+        // its player then held or had in play cannot be told from the gained one.
+        let lying = |g: &Gain| {
+            let held = |k| before.count(Loc::Hand(g.by), k) + before.count(Loc::InPlay(g.by), k);
+            let hidden = ended && before.slot_of(g.card).is_some_and(|k| held(k) > 0);
+            if hidden {
+                0
+            } else {
+                discarded(s, g.by, g.card)
+            }
+        };
+        let missed = judged.into_iter().find(|g| g.asked < g.due && g.piled.is_some_and(|n| n > 0 && lying(g) >= n));
+        if ended {
+            *self = MovedBRecord { counts: self.counts, ..Default::default() };
         }
-        let missed = self
-            .open
-            .drain(..)
-            .find(|g| g.asked < g.due && g.piled.is_some_and(|n| n > 0 && discarded(s, g.by, g.card) >= n));
         missed.map(|g| format!("a gain is asked about less often than effects stand registered: {g:?}"))
     }
 }
@@ -192,6 +211,7 @@ impl MovedBRecord {
 mod tests {
     use crate::selfcheck::kit::*;
     use crate::turn::{GainTo, Step};
+    use crate::view::{Entry, Verb};
     use crate::Observation;
 
     const LEAVE: Choice = Choice::Mode(0);
@@ -591,6 +611,37 @@ mod tests {
             let mut r = super::MovedBRecord { open, ..Default::default() };
             assert_eq!(r.differs(&g.s, &g.s, &[]).is_some(), missing, "asked {asked}, {piled} on the pile");
         }
+    }
+
+    /// A turn that ends in the step leaves no gain unjudged; a copy that the Clean-up discards is not
+    /// taken for the gained one, which had left the pile.
+    #[test]
+    fn the_record_reports_a_question_missing_when_the_turn_ends() {
+        let cleaned = Entry::Moved { player: P0, verb: Verb::Cleanup, count: 1, cards: vec![], top: None };
+        for (hand, pile, missing) in [(&[][..], &[id::SILVER][..], true), (&[id::SILVER][..], &[][..], false)] {
+            let mut g = Game::new(&["Tracker"]);
+            g.arrange(P0, hand, &[id::COPPER; 12], &[], pile);
+            g.action_phase();
+            let before = g.s;
+            g.next_turn();
+            let open = vec![super::Gain { by: P0, card: id::SILVER, window: 1, asked: 0, due: 1, piled: Some(1) }];
+            let mut r = super::MovedBRecord { open, ..Default::default() };
+            assert_eq!(r.differs(&before, &g.s, std::slice::from_ref(&cleaned)).is_some(), missing, "{hand:?}");
+        }
+    }
+
+    /// Once no gain window is open a gain is judged, at whatever question: later another copy can
+    /// leave the pile.
+    #[test]
+    fn the_record_reports_a_question_missing_once_the_window_is_gone() {
+        let mut g = Game::new(&["Tracker", "Chapel"]);
+        g.arrange(P0, &[id::CHAPEL, id::ESTATE, id::COPPER], &[id::COPPER; 5], &[], &[id::SILVER]);
+        g.action_phase();
+        g.play(id::CHAPEL);
+        assert!(matches!(g.asks(), Some((_, Asker::Card(_), _))), "{:?}", g.asks());
+        let open = vec![super::Gain { by: P0, card: id::SILVER, window: 1, asked: 0, due: 1, piled: Some(1) }];
+        let mut r = super::MovedBRecord { open, ..Default::default() };
+        assert!(r.differs(&g.s, &g.s, &[]).is_some());
     }
 
     /// Q-0541: a Watchtower that "puts on the deck" a card gained there moves nothing, so the other
