@@ -4699,21 +4699,42 @@ mod tests {
         assert_eq!(of(&|hex| some(hex, "Tunnel").0).len(), LEADING_HEXES + 1, "Poverty's Tunnel");
     }
 
-    /// The largest bounds that climbs over every card and Trait found with Growth, alone and with the
-    /// landscapes that add the most: setup refuses none of them, and none of 20,000 kingdoms that hold
-    /// Watchtower, Market Square and Rats.
+    /// Growth's bound reads what a landscape does at each gain, whose marks lie under each window of a
+    /// chain, and counts a trashed Cultist as a Rats: its draw brings a Market Square back.
     #[test]
-    fn no_kingdom_found_with_growth_passes_the_stack_cap() {
+    fn growth_s_bound_reads_landscapes_and_cultists() {
+        let bound = |last: &str, more: &[&str]| {
+            let piles = ["Poet", "Watchtower", "Market Square", last];
+            Kingdom::from_names(&piles, &[&["Growth"], more].concat()).expect("runs").growth_bound(&RUNS)
+        };
+        let plain = bound("Smithy", &[]);
+        assert!(bound("Cultist", &[]) >= plain + kingdom_pile_size(id::CULTIST) as usize, "a chain for each");
+        assert!(bound("Smithy", &["Travelling Fair"]) > plain, "marks");
+    }
+
+    /// The largest bounds without a Trait that climbs over every card found with Growth, alone and with
+    /// the landscapes that add the most. A Priest gives each trash window its marks: beside it and
+    /// Sewers setup refuses the kingdoms that chain the most trashes. It refuses none of 20,000 kingdoms
+    /// that hold Watchtower, Market Square and Rats.
+    #[test]
+    fn the_largest_bounds_found_with_growth() {
         let held = ["Poet", "Watchtower", "Market Square", "Rats"];
         let most = ["Hunting Grounds", "Squire", "Philosopher's Stone", "Collection", "Catacombs"];
+        let priest = ["Hunting Grounds", "Squire", "Priest", "Tiara", "Catacombs"];
         let mouse = ["Growth", "Sewers", "Tomb", "Way of the Mouse", "Inheritance"];
-        for (last, more, bound) in
-            [("Count", &["Growth"][..], 594), ("Count", &["Growth", "Sewers"], 659), ("Souk", &mouse, 749)]
-        {
-            let k = Kingdom::from_names(&[&held[..], &most, &[last]].concat(), more).expect("cards the loop runs");
+        let sewers = &mouse[..2];
+        for (most, last, more, bound) in [
+            (&most, "Count", &mouse[..1], 594),
+            (&most, "Count", sewers, 659),
+            (&most, "Souk", &mouse, 749),
+            (&priest, "Count", &mouse[..1], 674),
+            (&priest, "Count", sewers, 802),
+            (&priest, "Souk", &mouse, 848),
+        ] {
+            let k = Kingdom::from_names(&[&held[..], most, &[last]].concat(), more).expect("cards the loop runs");
             let k = if more.contains(&"Way of the Mouse") { k.with_mouse("Vassal").expect("runs") } else { k };
-            assert_eq!(k.stack_bound(), bound, "{more:?}");
-            assert_eq!(k.capacity(), Ok(()));
+            assert_eq!(k.stack_bound(), bound, "{more:?} {most:?}");
+            assert_eq!(k.capacity().is_ok(), bound <= STACK_CAP, "{more:?} {most:?}");
         }
         let names: Vec<&str> = crate::selfcheck::EVERY_CARD
             .into_iter()

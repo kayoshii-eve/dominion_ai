@@ -1073,7 +1073,7 @@ expect way_record_allows_no_first_mate_draw "test result: FAILED" \
   "edit src/selfcheck.rs 's/!\(due\.mate \&\& has == drawn_up\)/!(due.mate \&\& has == drawn_up \&\& false)/'" \
   "the_way_record_allows_the_cards_first_mate_draws_up_to"
 expect owed_record_owes_for_a_plain_way "test result: FAILED" \
-  "edit src/selfcheck.rs 's/if way != id::WAY_OF_THE_MOUSE \{\n                self\.used_a_way\(\);/if way != id::WAY_OF_THE_MOUSE \&\& false {\n                self.used_a_way();/'" \
+  "edit src/selfcheck.rs 's/if way != id::WAY_OF_THE_MOUSE && s\.has_way\(\) \{\n                self\.used_a_way\(\);/if way != id::WAY_OF_THE_MOUSE \&\& false {\n                self.used_a_way();/'" \
   "a_throne_room_is_not_kept_for_a_duration_played_by_a_plain_way"
 expect way_record_reads_the_hand_after_clean_up "test result: FAILED" \
   "edit src/selfcheck.rs 's/s\.turn\.phase == Phase::Cleanup \{\n                    \(has\[2\]/false {\n                    (has[2]/'" \
@@ -3670,10 +3670,10 @@ expect growth_s_bound_forgets_what_a_trash_gains "test result: FAILED" \
   "the_bound_holds_the_chains_that_start_anew"
 expect growth_s_bound_forgets_the_chain "test result: FAILED" \
   "edit src/setup.rs 's/marks \* self\.links_from\(\|_, _\| true\) \+ r\.on_gain/0 * marks + r.on_gain/'" \
-  "no_kingdom_found_with_growth_passes_the_stack_cap"
+  "the_largest_bounds_found_with_growth"
 expect growth_s_bound_forgets_the_supply "test result: FAILED" \
   "edit src/setup.rs 's/\.map\(by_chains\)\.sum::<usize>\(\)\.min\(by_supply\)/.map(by_chains).sum::<usize>().max(by_supply)/'" \
-  "no_kingdom_found_with_growth_passes_the_stack_cap"
+  "the_largest_bounds_found_with_growth"
 expect growth_s_bound_counts_a_hex_too_few "test result: FAILED" \
   "edit src/setup.rs 's/const LEADING_HEXES: usize = 4;/const LEADING_HEXES: usize = 3;/'" \
   "the_hexes_that_lead_to_a_gain"
@@ -3707,6 +3707,24 @@ expect prophecy_record_lets_a_prophecy_act_early "test result: FAILED" \
 expect the_bound_of_replays_asks_the_allies_alone "test result: FAILED" \
   "edit src/setup.rs 's/self\.landscape_hears\(When::ActionResolved\)/self.landscapes_of(Types::ALLY).any(|c| hears(c, When::ActionResolved))/'" \
   "a_landscape_that_hears_each_play_adds_a_window_for_each_replay"
+expect prophecy_record_takes_a_sun_for_a_replaced_omen "test result: FAILED" \
+  "edit src/selfcheck/prophecy.rs 's/ \|\| other == Some\(i\) \{/ || other == Some(usize::MAX) {/'" \
+  "an_omen_under_enchantress_takes_no_sun"
+expect soothsayer_record_counts_a_draw_before_the_curse "test result: FAILED" \
+  "edit src/selfcheck/names.rs 's/if attacked && cursed && /if attacked \&\& (cursed || true) \&\& /'" \
+  "growth_brings_what_the_card_it_follows_gains_too"
+expect owed_record_lets_a_replaced_play_owe "test result: FAILED" \
+  "edit src/selfcheck.rs 's/ && !lost && other != Some\(i\) \{/ \&\& !lost \&\& other != Some(usize::MAX) {/'" \
+  "a_replaced_play_owes_nothing_and_takes_nothing_back"
+expect obscheck_credits_the_omen_s_reveal_to_the_last_asker "test result: FAILED" \
+  "edit src/obscheck.rs 's/\{ of_omen\.or\(by\) \}/{ _ = of_omen; by }/'" \
+  "the_reveal_after_the_last_sun_s_card_is_the_omen_s"
+expect growth_s_bound_forgets_the_marks_of_a_landscape "test result: FAILED" \
+  "edit src/setup.rs 's/self\.rows\(table\)\.any\(\|r\| acts_each_time\(r\.card\) && r\.on_gain > 0\);\n(\s+let marks = if each)/kinds.iter().filter_map(|\&c| find(table, c)).any(|r| acts_each_time(r.card) \&\& r.on_gain > 0);\n\${1}/'" \
+  "growth_s_bound_reads_landscapes_and_cultists"
+expect growth_s_bound_forgets_a_cultist_s_draw "test result: FAILED" \
+  "edit src/setup.rs 's/copies\(id::RATS\) \+ copies\(id::CULTIST\)/copies(id::RATS)/'" \
+  "growth_s_bound_reads_landscapes_and_cultists"
 expect hex_record_forgets_the_card_shown_on_the_deck "test result: FAILED" \
   "edit src/selfcheck.rs 's/placed\.pop\(\);\n\s+placed\.push\(top\);/_ = top;/'" \
   "a_poet_shows_the_deck_that_famine_shuffled_before"
