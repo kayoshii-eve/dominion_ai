@@ -1102,16 +1102,16 @@ fn left_the_hand(e: Option<Shown>, before: &State, after: &State) -> Option<Show
     each_shown.then_some(Shown { verb: LEFT_HAND, player: e.player, cards, moved: 0, at: None })
 }
 
-/// The last card of an open group, put back onto the deck when each card before it was shown
-/// leaving: the group lies face up, so everybody knows which card is on top now. Of several put
-/// back, the order is the owner's to know, and `unshown` tells of the first. Read from the cards
-/// that lay there, not from what the step says it shows.
-fn last_put_back(st: Step, before: &State, after: &State, unshown: &[bool; 2]) -> Option<Shown> {
+/// A card of an open group put back onto the deck when the group holds one kind and each card
+/// before it was shown leaving: the group lies face up, so everybody knows which card is on top now.
+/// Of several kinds put back, the order is the owner's to know, and `unshown` tells of the first.
+/// Read from the cards that lay there, not from what the step says it shows.
+fn put_back_openly(st: Step, before: &State, after: &State, unshown: &[bool; 2]) -> Option<Shown> {
     let Step::AsideToDeck { player, .. } = st else { return None };
     let (group, at) = (Loc::Aside(player), before.zones.size(Loc::Deck(player)));
-    let last = before.zones.size(group) == 1 && !unshown[player.index()];
+    let open = all(before, group).iter().count() == 1 && !unshown[player.index()];
     let cards = arrived(after, before, group);
-    (last && cards.total() == 1).then_some(Shown { verb: PUT_BACK, player, cards, moved: 0, at: Some(at) })
+    (open && cards.total() == 1).then_some(Shown { verb: PUT_BACK, player, cards, moved: 0, at: Some(at) })
 }
 
 /// The groups of waiting cards that a step took cards from.
@@ -1507,7 +1507,7 @@ fn step_seen(s: &mut State, c: Choice, chance: &mut dyn Chance, viewer: Player) 
                     let before = *s;
                     top.proceed(s, &mut steps, chance);
                     let e = shown_by(st, &before, s).filter(|_| may_show(st, by, &before));
-                    let e = e.or_else(|| last_put_back(st, &before, s, &unshown));
+                    let e = e.or_else(|| put_back_openly(st, &before, s, &unshown));
                     face_up = e.filter(|e| e.verb == "discard face up");
                     open =
                         e.filter(|e| matches!(e.verb, REVEALED | "discard face up" | "trash" | "reveal into the hand"));
@@ -1705,15 +1705,16 @@ const TAKEN_OPENLY: &str = "taken from the deck face up";
 /// lowest position it touched.
 const PUT_ON_DECK: &str = "put onto the deck";
 
-/// The last card of the open group, put back onto the deck alone (`last_put_back`), with its
-/// position.
+/// A card of the open group put back onto the deck when no order is to hide (`put_back_openly`),
+/// with its position.
 const PUT_BACK: &str = "put back from the open group";
 
 /// The marker `step_seen` puts where a player's open group ends, each of its cards shown again by
 /// the act that took it out.
 const GROUP_SHOWN_OUT: &str = "the open group shown out";
 
-/// Where it ends otherwise: Famine shuffles cards of it back, or several go back onto the deck.
+/// Where it ends otherwise: Famine shuffles cards of it back, or several kinds go back onto the
+/// deck.
 const GROUP_GONE: &str = "the open group gone";
 
 /// The marker `step_seen` puts where a card left a discard pile, but for a shuffle.

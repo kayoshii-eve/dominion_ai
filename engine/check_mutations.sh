@@ -1796,11 +1796,14 @@ expect a_group_gone_unshown_forgotten "test result: FAILED" \
   "edit src/obscheck.rs 's/\(GROUP_GONE, Place::TurnedUp\) => Place::Discard/(GROUP_GONE, Place::TurnedUp) => Place::Nowhere/'" \
   "cards_passed_over_by_two_plays_are_read_where_they_end"
 expect a_card_put_back_alone_not_read "test result: FAILED" \
-  "edit src/obscheck.rs 's/\(last && cards\.total\(\) == 1\)\.then_some/(last \&\& cards.total() == 99).then_some/'" \
+  "edit src/obscheck.rs 's/\(open && cards\.total\(\) == 1\)\.then_some/(open \&\& cards.total() == 99).then_some/'" \
   "a_card_put_back_alone_and_turned_up_again_is_forgotten"
-expect the_first_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
-  "edit src/obscheck.rs 's/before\.zones\.size\(group\) == 1 && !unshown/before.zones.size(group) >= 1 \&\& !unshown/'" \
-  "a_card_put_back_alone_and_turned_up_again_is_forgotten"
+expect the_first_of_two_kinds_read_as_put_back_openly "test result: FAILED" \
+  "edit src/obscheck.rs 's/iter\(\)\.count\(\) == 1 && !unshown/iter().count() >= 1 \&\& !unshown/'" \
+  "the_order_of_two_cards_put_back_is_not_read"
+expect only_a_card_alone_read_as_put_back_openly "test result: FAILED" \
+  "edit src/obscheck.rs 's/all\(before, group\)\.iter\(\)\.count\(\) == 1 && !unshown/all(before, group).total() == 1 \&\& !unshown/'" \
+  "cards_of_one_kind_put_back_in_the_open_read_the_same"
 expect the_last_of_two_put_back_read_as_put_back_alone "test result: FAILED" \
   "edit src/obscheck.rs 's/ == 1 && !unshown\[player\.index\(\)\];/ == 1 \&\& (!unshown[player.index()] || true);/'" \
   "the_order_of_two_cards_put_back_is_not_read"
