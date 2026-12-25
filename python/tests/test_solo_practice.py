@@ -45,3 +45,48 @@ def test_an_update_learns_and_the_exam_covers_every_action():
     assert len(decks) == 25 and all(dict(x.start.deck)[c] == 2 for c, xs in decks.items() for x in xs)
     e = evaluate(without(policy_of(net, rng), "Village"), decks["Village"])
     assert all(sum(x.played.values()) >= 0 and "Village" for x in e)
+
+
+def test_the_trash_rule_takes_estates_and_coppers_but_leaves_money():
+    from dominion import FIRST_CARD, STOP, card_number, layout
+    from dominion.selfplay.solo import Start
+    from dominion.selfplay.solo_practice import trash_rule
+
+    kingdom = tuple(sorted(("Chapel", "Sentry", "Village", "Smithy", "Moat", "Mine", "Militia", "Workshop", "Market", "Remodel")))
+    rng = np.random.default_rng(0)
+
+    def end(deck):
+        """Plays everything, buys nothing, trashes by the rule; the cards left after six turns."""
+        g = Games(iter([Spec(kingdom, 3, None, 0, Start(2, deck))]), 1)
+        while not len(g.rows) or layout.get(g.obs, "turn_number")[0] < 16:
+            if not len(g.rows):
+                g.step(np.zeros(0, np.int64))
+                continue
+            obs, mask = g.obs[0], g.mask[0]
+            told = trash_rule(obs, mask)
+            buying = layout.get(obs, "asker_kind") == 0 and layout.get(obs, "asker") == layout.PHASES.index("buy")
+            legal = np.flatnonzero(mask)
+            cards = legal[legal >= FIRST_CARD]
+            free = STOP if mask[STOP] and (buying or not len(cards) or layout.get(obs, "asker_kind") == 1) else rng.choice(legal if not len(cards) else cards)
+            g.step(np.array([told if told >= 0 else free]))
+        obs = g.obs[0]
+        own = layout.get(obs, "known")[[layout.ZONES.index(f"{z}0") for z in ("hand", "deck", "discard", "in_play")]].sum(0) + layout.get(obs, "unknown") * 0
+        return {int(c): int(n) for c, n in zip(layout.get(obs, "card"), own) if c >= 0 and n}
+
+    left = end((("Copper", 7), ("Estate", 3), ("Chapel", 1)))
+    assert left.get(card_number("Estate"), 0) == 0 and left[card_number("Copper")] == 4
+    rich = end((("Copper", 7), ("Estate", 3), ("Chapel", 2), ("Gold", 3)))
+    assert rich.get(card_number("Copper"), 0) <= 1 and rich[card_number("Gold")] == 3
+    sentry = end((("Copper", 7), ("Estate", 3), ("Sentry", 4)))
+    assert sentry.get(card_number("Estate"), 0) == 0 and sentry[card_number("Copper")] >= 4
+
+
+def test_what_the_rule_chose_is_copied_and_fades():
+    rng, net = np.random.default_rng(2), Net(NetConfig(16, 1, facts=True))
+    s = Settings(rows=32, decisions=600, minibatch=200, ruled=(100.0, 200.0))
+    c = Collector(Games(source(rng, [0.0]), 32), net, s, rng)
+    data, _ = c.collect()
+    assert data["ruled"].any() and np.isfinite(list(Learner(net, s).learn(data).values())).all()
+    c.seen = 300.0
+    c.held = [[] for _ in c.held]
+    assert not c.collect()[0]["ruled"].any()

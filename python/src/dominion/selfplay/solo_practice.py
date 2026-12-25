@@ -115,11 +115,44 @@ class Settings:
     norm: float = 1.0
     drift: float = 0.03
     average: float = 0.995  # of the weights, by step, for evaluation
+    ruled: tuple[float, float] | None = None
+    """Decisions learnt until which ``trash_rule`` always holds, and by which it has faded out. What it
+    chose is learnt by its likelihood, and is no evidence for or against the policy's own taste."""
+    copy: float = 0.5
 
 
 def changes_deck(obs: np.ndarray) -> np.ndarray:
     kind, asker = layout.get(obs, "asker_kind"), layout.get(obs, "asker")
     return np.where(kind == 1, _CHANGES[np.clip(asker, 0, len(_CHANGES) - 1)], (kind == 0) & (asker == _BUY))
+
+
+_COIN = np.nan_to_num(effects._TABLE)[:, effects.COLUMNS.index("coins")]
+_NUMBER = {n: effects.card_number(n) for n in ("Estate", "Copper", "Chapel", "Remodel", "Moneylender", "Sentry")}
+KEEP_COINS = 3
+
+
+def trash_rule(obs: np.ndarray, mask: np.ndarray) -> int:
+    """The user's rule for the beginning of learning: when a card trashes, every Estate and Copper goes, but
+    a Copper stays if the deck would be left with ``KEEP_COINS`` coins or fewer (what all its cards always
+    give). The action it asks for at one row, or -1 where it says nothing. A Mine is left out: it improves
+    a Treasure and thins nothing."""
+    if layout.get(obs, "asker_kind") != 1 or layout.get(obs, "step") != 0:
+        return -1
+    asker, card, known = int(layout.get(obs, "asker")), layout.get(obs, "card"), layout.get(obs, "known")
+    if asker not in _NUMBER.values():
+        return -1
+    estate, copper = _NUMBER["Estate"], _NUMBER["Copper"]
+    owned = known[[layout.ZONES.index(f"{z}0") for z in _AT]].sum(0) + 0
+    coins = float((owned * _COIN[np.clip(card, 0, len(_COIN) - 1)] * (card >= 0)).sum())
+    coins -= float((layout.get(obs, "picked") * (card == copper)).sum())  # chosen for the trash already
+    if asker == _NUMBER["Sentry"]:  # asks about the card on top: 0 trashes it
+        top = layout.get(obs, "deck_position")[0]
+        if layout.get(obs, "answered")[0] and top[1] == copper:
+            coins -= 1
+        return 0 if top[0] == estate or (top[0] == copper and coins - 1 > KEEP_COINS) else -1
+    if mask[FIRST_CARD + estate]:
+        return FIRST_CARD + estate
+    return FIRST_CARD + copper if mask[FIRST_CARD + copper] and coins - 1 > KEEP_COINS else -1
 
 
 def two_clocks(value: np.ndarray, deep: np.ndarray, end: float, trace: float) -> tuple[np.ndarray, np.ndarray]:
@@ -141,10 +174,13 @@ def two_clocks(value: np.ndarray, deep: np.ndarray, end: float, trace: float) ->
 class Collector:
     def __init__(self, games: Games, net: Net, settings: Settings, rng: np.random.Generator):
         self.games, self.net, self.s, self.rng = games, net, settings, rng
+        self.seen = 0.0  # decisions learnt so far
         self.held: list[list] = [[] for _ in range(games.n)]
 
     def collect(self, wait=lambda: None) -> tuple[dict, list[Ended]]:
-        ended, chains, count, g = [], [], 0, self.games
+        ended, chains, count, g, share = [], [], 0, self.games, 0.0
+        if self.s.ruled:
+            share = float(np.interp(self.seen, self.s.ruled, (1, 0)))
         while count < self.s.decisions:
             wait()
             rows, actions = g.rows, np.zeros(0, np.int64)
@@ -155,7 +191,10 @@ class Collector:
                 column, deep, many = drawn(p, self.rng), changes_deck(obs), mask.sum(1) > 1
                 for j, i in enumerate(rows):
                     if many[j]:
-                        self.held[i].append((tuple(x[j] for x in t), int(column[j]), float(p[j, column[j]]), float(value[j]), bool(deep[j])))
+                        ruled = share > 0 and (want := trash_rule(obs[j], mask[j])) >= 0 and self.rng.random() < share
+                        if ruled:
+                            column[j] = np.flatnonzero(t.action[j] == want)[0]
+                        self.held[i].append((tuple(x[j] for x in t), int(column[j]), float(p[j, column[j]]), float(value[j]), bool(deep[j]), ruled))
                 count += int(many.sum())
                 actions = t.action[np.arange(len(rows)), column]
             for i, e in g.step(actions):
@@ -183,7 +222,7 @@ class Collector:
                 col = wide
             fields.append(np.asarray(col))
         return {
-            "tokens": Tokens(*fields), "column": np.array([d[1] for d in taken]), "deep": np.array([d[4] for d in taken]),
+            "tokens": Tokens(*fields), "column": np.array([d[1] for d in taken]), "deep": np.array([d[4] for d in taken]), "ruled": np.array([d[5] for d in taken]),
             "before": np.log(np.maximum([d[2] for d in taken], 1e-30)).astype(np.float32),
             "value": np.array([d[3] for d in taken], np.float32),
             "gain": np.concatenate(gain).astype(np.float32), "target": np.concatenate(target).astype(np.float32),
@@ -200,11 +239,14 @@ class Learner:
     def learn(self, data: dict) -> dict:
         s, n, deep = self.s, len(data["column"]), data["deep"]
         normal = data["gain"].copy()
-        for part in (deep, ~deep):
+        own = ~data["ruled"]
+        for part in (deep & own, ~deep & own):
             if part.any():
                 normal[part] = (normal[part] - normal[part].mean()) / max(float(normal[part].std()), 0.1)
         put = lambda x: torch.from_numpy(x).to(self.device)  # noqa: E731
         tokens = Tokens(*map(put, widened(data["tokens"])))
+        normal[~own] = 0
+        free = put(own.astype(np.float32))
         gain, column, before = put(normal), put(data["column"]), put(data["before"])
         open_ = put(np.where(deep, s.entropy_deck, s.entropy_play).astype(np.float32))
         target, size, rows, epochs = put((data["target"] - np.float32(MIDDLE)) / np.float32(SPREAD)), min(s.minibatch, n), [], 0
@@ -218,8 +260,10 @@ class Learner:
                 policy = -torch.minimum(ratio * g, ratio.clamp(1 - s.clip, 1 + s.clip) * g).mean()
                 value = nn.functional.smooth_l1_loss(out.win, target[part])
                 entropy = -(out.policy.exp() * out.policy.masked_fill(out.policy == -torch.inf, 0)).sum(1)
+                told = 1 - free[part]
+                copied = -(told * out.policy.gather(1, column[part, None])[:, 0]).sum() / told.sum().clamp(min=size / 64)
                 self.optimizer.zero_grad()
-                (policy + s.value * value - (open_[part] * entropy).mean()).backward()
+                (policy + s.copy * copied + s.value * value - (open_[part] * entropy).mean()).backward()
                 norm = nn.utils.clip_grad_norm_(self.net.parameters(), s.norm)
                 self.steps += 1
                 for group in self.optimizer.param_groups:
@@ -230,7 +274,7 @@ class Learner:
                     now = self.net.state_dict()
                     for k, v in self.mean.items():
                         v.lerp_(now[k], 1 - keep) if v.is_floating_point() else v.copy_(now[k])
-                    rows.append(torch.stack([policy, value, entropy.mean(), (ratio - 1 - moved).mean(), norm]))
+                    rows.append(torch.stack([policy, value, entropy.mean(), ((ratio - 1 - moved) * free[part]).mean(), norm]))
             epochs += 1
             if float(torch.stack(rows[first:])[:, 3].mean()) > s.drift:
                 break
@@ -239,7 +283,7 @@ class Learner:
             torch.mps.empty_cache()
         left = np.var(data["target"] - data["value"]) / max(float(np.var(data["target"])), 1e-8)
         return {**dict(zip(("policy", "value", "entropy", "kl", "grad_norm"), said)), "explained": float(1 - left),
-                "epochs": epochs, "learned": n, "deep": float(deep.mean())}  # fmt: skip
+                "epochs": epochs, "learned": n, "ruled": float(data["ruled"].mean()), "deep": float(deep.mean())}  # fmt: skip
 
 
 # The exam of using cards: decks nobody chose, and no card singled out.
