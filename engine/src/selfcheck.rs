@@ -1762,7 +1762,8 @@ fn ends_for_a_reason(s: &State) -> bool {
 
 /// The decisions whose answer that names a card trashes that card, one card an answer: Chapel's
 /// picks, and the one card of the others.
-const TRASHING: [(CardId, u8); 57] = [
+const TRASHING: [(CardId, u8); 58] = [
+    (id::SECLUDED_SHRINE, 1),
     (id::FARMLAND, 0),
     (id::SOUK, 0),
     (id::SMALL_CASTLE, 1),
@@ -2042,6 +2043,14 @@ impl TrashRecord {
     }
 
     fn see(&mut self, turn: TurnKind, d: Decision, c: Choice) {
+        // Corsair's trash is the one choice of a window of a play, step 1 of the turn's: its player's
+        // Silver or Gold goes.
+        let in_the_turn = matches!(d.kind.asker, Asker::Turn(p) if p != Phase::Start);
+        if in_the_turn && d.kind.step == 1 && c == Choice::Card(id::CORSAIR) {
+            self.by[d.subject.index()] += 1;
+            self.possessed += u64::from(turn == TurnKind::Possessed && d.actor != d.subject);
+            return;
+        }
         // A Horn of Plenty is played from the hand, in the Treasure phase or by King's Cache, or
         // from the discard pile by Courier.
         let plays = match d.kind.asker {
@@ -2200,7 +2209,14 @@ impl TurnCounts {
 /// (`docs/rules/cards/menagerie.md`), and Outpost owes none. Haven is not here: it owes one card
 /// back to the hand for each card it sets aside. Amulet
 /// owes a choice (`docs/rules/cards/adventures.md`).
-const OWING: [(CardId, [i64; 5]); 23] = [
+const OWING: [(CardId, [i64; 5]); 29] = [
+    (id::MONKEY, [0, 0, 0, 1, 0]),
+    (id::GUARDIAN, [0, 0, 1, 0, 0]),
+    (id::HAUNTED_WOODS, [0, 0, 0, 3, 0]),
+    (id::CORSAIR, [0, 0, 0, 1, 0]),
+    // As the Projects below, for each play, for good (`FOR_GOOD`).
+    (id::HIRELING, [0, 0, 0, 1, 0]),
+    (id::SAMURAI, [0, 0, 1, 0, 0]),
     (id::SWAMP_HAG, [0, 0, 3, 0, 0]),
     (id::LIGHTHOUSE, [0, 0, 1, 0, 0]),
     (id::ENCHANTRESS, [0, 0, 0, 2, 0]),
@@ -2230,6 +2246,9 @@ const OWING: [(CardId, [i64; 5]); 23] = [
     (id::BARRACKS, [1, 0, 0, 0, 0]),
     (id::FAIR, [0, 1, 0, 0, 0]),
 ];
+
+/// The Durations that owe their effect at every later start of their owner's turns.
+const FOR_GOOD: [CardId; 2] = [id::HIRELING, id::SAMURAI];
 
 /// A Duration a Throne Room or King's Cache in play picked: it stays with the card it played
 /// while that card owes an effect (`docs/rules/cards/plunder.md`, 共通の決まり).
@@ -2481,7 +2500,10 @@ impl OwedRecord {
     /// Tactician's and Barge's plays are counted by what follows them, which now does not.
     fn used_a_way(&mut self) {
         if let Some((p, card, n)) = self.latest.take() {
-            if card != id::TACTICIAN && card != id::BARGE {
+            if FOR_GOOD.contains(&card) {
+                let owed = &mut self.projects[p.index()];
+                owed.truncate(owed.len() - n as usize);
+            } else if card != id::TACTICIAN && card != id::BARGE {
                 *self.by[p.index()].entry(card).or_default() -= n;
                 if let Some(i) = self.latest_kept {
                     self.kept[i].owes -= n;
@@ -2518,7 +2540,13 @@ impl OwedRecord {
                     }
                     self.latest = None;
                     self.latest_kept = None;
-                    if card == id::HAVEN {
+                    if FOR_GOOD.contains(&card) {
+                        if !lost {
+                            let n = 1 + usize::from(reckless_pile(s) == Some(card));
+                            self.projects[player.index()].extend(std::iter::repeat_n(card, n));
+                            self.latest = Some((player, card, n as i64));
+                        }
+                    } else if card == id::HAVEN {
                         self.haven_lost = lost;
                     } else if OWING.iter().any(|&(c, _)| c == card) && !lost {
                         // Tactician's and Barge's are owed by what follows the play.
@@ -2602,7 +2630,9 @@ impl OwedRecord {
         }
         self.kept.retain(|k| k.player != next);
         self.latest_kept = None;
-        owed.extend(self.projects[next.index()].iter().map(|&c| (c, 1)));
+        for &c in &self.projects[next.index()] {
+            *owed.entry(c).or_default() += 1;
+        }
         if s.holder(crate::ids::Artifact::Key) == Some(next) {
             self.acts.push((t.number, Act::Coin));
         }
