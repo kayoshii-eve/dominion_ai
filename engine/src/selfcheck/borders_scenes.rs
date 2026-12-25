@@ -863,3 +863,13 @@ fn a_turn_that_ends_with_the_treasury_or_the_coins_gone() {
     t.step(pays[pays.len() - 1]);
     t.over();
 }
+
+/// A Rice Broker that trashes a Fortress draws for it and has it in the hand again.
+#[test]
+fn a_rice_broker_trashes_a_fortress() {
+    let hand = [id::RICE_BROKER, id::FORTRESS, id::COPPER];
+    let mut t = plain(&["Rice Broker", "Fortress"], &hand, 0, 1);
+    t.step(card(id::RICE_BROKER));
+    t.step(card(id::FORTRESS));
+    assert_eq!((t.g.count(Loc::Hand(P0), id::FORTRESS), t.g.size(Loc::Hand(P0))), (1, 7));
+}

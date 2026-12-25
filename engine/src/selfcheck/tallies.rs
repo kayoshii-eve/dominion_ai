@@ -451,8 +451,12 @@ impl Tallies {
                 coins += coins_due(before, u16::from(all.get().count_ones() as u8 * j.times));
             }
             id::RICE_BROKER => {
-                hand -= 1;
                 let trashed = j.trashed?;
+                // In a possessed turn the possessor is asked where a Fortress goes.
+                if trashed == id::FORTRESS && before.turn.controller != p {
+                    return None;
+                }
+                hand -= u16::from(trashed != id::FORTRESS);
                 let t = types(before, p, trashed);
                 draws = 2 * u16::from(t.has(Types::TREASURE)) + 5 * u16::from(t.has(Types::ACTION));
                 draws += super::draws_when_trashed(trashed) as u16;
