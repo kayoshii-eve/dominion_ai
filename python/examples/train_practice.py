@@ -89,7 +89,7 @@ def main() -> None:
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed)
-    settings = Settings(rate=a.rate, piece=2048 if a.width * a.layers < 2000 else 512, ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
+    settings = Settings(rate=a.rate, piece=2048 if a.width * a.layers < 1000 else 512, ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
     config, table = NetConfig(a.width, a.layers, facts=True), effects_more.table() if a.intrigue else None
     net = (GoalNet(config, table) if a.goal_rows else Net(config, table, a.goals)).to(device)
     if a.start:
