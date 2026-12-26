@@ -59,7 +59,7 @@ def test_base_rows_keep_their_numbers_and_a_grown_network_its_play():
     from dominion.selfplay.net import NetConfig
     from dominion.selfplay.solo import Games
     from dominion.selfplay.solo_learn import answer
-    from dominion.selfplay.solo_practice import NEVER, LEARNT, Net, mixed, source
+    from dominion.selfplay.solo_practice import INTRIGUE, Net, source
     from dominion.selfplay.tokens import tokenize
 
     n = len(effects.COLUMNS)
@@ -75,8 +75,7 @@ def test_base_rows_keep_their_numbers_and_a_grown_network_its_play():
     games = Games(source(np.random.default_rng(1), [0.0]), 64)
     t = tokenize(games.obs, games.mask)
     assert all(np.allclose(a, b, atol=1e-5) for a, b in zip(answer(old, t), answer(new, t)))
-    assert len(NEVER) + len(LEARNT) == 19 and all(set(k) & set(NEVER) for k in mixed(20, NEVER))
-    pool = (*BASE, *LEARNT)
+    pool = (*BASE, *INTRIGUE)
     games = source(np.random.default_rng(2), [1e9], pool=pool)
     seen = {c for _ in range(300) for c in next(games).kingdom}
     assert seen == set(pool)

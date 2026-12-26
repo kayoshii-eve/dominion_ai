@@ -59,7 +59,7 @@ SCENE_NUMBERS: tuple[str, ...] = (
     *(f"answered_{m}" for m in range(_MODES)),
     *(f"{who}_deck_{i}_shown" for who in ("me", "other") for i in (*range(LOOK), "below")),
 )
-"""The columns of ``Tokens.scene_numbers``. Points are of the cards the player owns, base set.
+"""The columns of ``Tokens.scene_numbers``. Points are of the cards the player owns, base set and Intrigue.
 ``answered_m`` is how often mode ``m`` was chosen in the effect that asks. ``deck_i_shown`` is 1 when
 the player who is not deciding has seen the card ``i`` from the top of that deck, known to the deciding
 player or not; ``deck_below_shown`` adds ``2 ** -(d - LOOK)`` for each seen one deeper."""
@@ -84,7 +84,9 @@ _SCALE = np.float32(10)
 # Every place a player owns cards in: the ones a card row shows first.
 _OWNED = (*_PLACES, "tavern", "possessed_trash")
 _ZONES = np.array([[layout.ZONES.index(f"{z}{seat}") for z in _OWNED] for seat in (0, 1)], np.intp)
-_POINTS = {card_number(c): p for c, p in (("Estate", 1), ("Duchy", 3), ("Province", 6), ("Curse", -1))}
+_FIXED = (("Estate", 1), ("Duchy", 3), ("Province", 6), ("Curse", -1), ("Harem", 2), ("Mill", 1), ("Nobles", 2))
+_POINTS = {card_number(c): p for c, p in _FIXED}
+_DUKE, _DUCHY = card_number("Duke"), card_number("Duchy")
 _GARDENS = card_number("Gardens")
 _COLUMN = {name: i for i, name in enumerate(CARD_NUMBERS)}
 _SCENE = {name: i for i, name in enumerate(SCENE_NUMBERS)}
@@ -164,6 +166,7 @@ def tokenize(obs: np.ndarray, mask: np.ndarray) -> Tokens:
     owned[:, 1] += unknown
     points = sum(p * (owned * (raw == c)[:, None]).sum(2) for c, p in _POINTS.items())
     points += (owned * (raw == _GARDENS)[:, None]).sum(2) * (owned.sum(2) // 10)
+    points += (owned * (raw == _DUKE)[:, None]).sum(2) * (owned * (raw == _DUCHY)[:, None]).sum(2)
 
     number = layout.get(obs, "turn_number").astype(np.int64)
     scene = np.empty((n, len(SCENE_NUMBERS)), np.float32)

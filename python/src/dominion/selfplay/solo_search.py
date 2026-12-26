@@ -15,7 +15,7 @@ import numpy as np
 
 from dominion import layout
 from dominion.batch import VecEnv
-from dominion.selfplay.solo import _BUY, _MINE, _PROVINCE, _SUPPLY, CAP, FIRST_GAME, GOAL, MISSING
+from dominion.selfplay.solo import _BUY, _MINE, CAP, FIRST_GAME, GOAL, MISSING, _owned, points
 from dominion.solitaire import decline, own_turn_of
 
 SPREAD = 2.5
@@ -140,16 +140,13 @@ class Reader:
             turn = own_turn_of(layout.get(batch.obs, "turn_number").astype(np.int64), 0)
             # A row whose reading just ended is stepped once more and then dealt anew: its game no longer counts.
             self.env.step(answers, out=batch)
-            card = layout.get(batch.obs, "card")
-            supply = np.where(batch.done[:, None], batch.ended_supply, layout.get(batch.obs, "known")[:, _SUPPLY])
-            card = np.where(batch.done[:, None], batch.ended_card, card)
-            gone = 8 - (supply.astype(np.int64) * (card == _PROVINCE)).sum(1)
+            worth = np.where(batch.done, 0, points(layout.get(batch.obs, "card"), _owned(batch.obs)))
             now = own_turn_of(layout.get(batch.obs, "turn_number").astype(np.int64), 0)
             live = (of >= 0) & ~ended
-            good = live & (gone >= GOAL)
+            good = live & (worth >= GOAL)
             bad = live & ~good & (batch.done | ((now > CAP) & (layout.get(batch.obs, "turn_player") == 0)))
             over = np.flatnonzero(good | bad)
-            finish(over, np.where(good, -turn, -CAP - MISSING * (GOAL - gone))[over])
+            finish(over, np.where(good, -turn, -CAP - MISSING * (GOAL - worth) / 6)[over])
             ended[over] = True
             if ended.any():
                 deal(np.flatnonzero(ended))

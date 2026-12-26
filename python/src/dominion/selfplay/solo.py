@@ -1,14 +1,14 @@
-"""One-player games for training: the turns until the learner has gained four Provinces, plus a bounded
+"""One-player games for training: the turns until the learner owns cards worth ``GOAL`` points, plus a bounded
 bonus. NumPy only; ``solo_learn`` holds the learner.
 
 The learner sits at seat 0 of an engine game and the other seat is idle (``solitaire.decline``). Every
-game has its own ten kingdom cards. It ends when the fourth Province has left the Supply (the idle seat
-gains none, so the learner gained it), or badly: when the learner's own turn would pass ``CAP``, or by
-the rules first (three empty piles).
+game has its own ten kingdom cards. It ends when the cards the learner owns are worth ``GOAL`` points (a
+Province it trashed is worth nothing), or badly: when the learner's own turn would pass ``CAP``, or by the
+rules first (three empty piles).
 
 The result of a game is ``bonus - turns``, and the bonus is at most ``BONUS_MAX`` turns in all. A bad end
 has no bonus, or buying nothing would pay (the smallest deck): it counts as ``CAP`` turns and ``MISSING``
-more for each Province not gained, less up to one ``MISSING`` for how near the deck's Treasures are to 8
+more for each six points not owned, less up to one ``MISSING`` for how near the deck's Treasures are to 8
 coins a hand. That grades bad ends among themselves only: every good end is better. Nothing is discounted.
 
 In an exploring game a random ``Plan`` is drawn before the game: kingdom cards to buy and starting cards
@@ -25,7 +25,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from dominion import layout
+from dominion import ACTIONS, layout
 from dominion._core import FIRST_CARD, KINDS, Game, card_number
 from dominion.batch import VecEnv
 from dominion.policies import PLAY_ALL
@@ -33,7 +33,9 @@ from dominion.selfplay import effects_more
 from dominion.selfplay.kingdoms import BASE, Kingdom, _ten
 from dominion.solitaire import SETS, decline, own_turn_of
 
-GOAL = 4
+KINDS_ALL = ACTIONS - FIRST_CARD
+GOAL = 24
+"""Points of the cards owned: with the three Estates kept, three Provinces and a Duchy."""
 CAP = 40
 MISSING = 3.0
 FOLLOW = 0.7
@@ -46,6 +48,24 @@ _SUPPLY, _TRASH = layout.ZONES.index("supply"), layout.ZONES.index("trash")
 _BUY, _TREASURE = layout.PHASES.index("buy"), layout.PHASES.index("treasure")
 _MONEY = [FIRST_CARD + card_number(c) for c in ("Gold", "Silver")]
 _COINS = {card_number(c): v for c, v in (("Copper", 1), ("Silver", 2), ("Gold", 3))}
+
+_FIXED = np.zeros(KINDS_ALL, np.int64)
+for _n, _p in (("Estate", 1), ("Duchy", 3), ("Province", 6), ("Curse", -1), ("Harem", 2), ("Mill", 1), ("Nobles", 2)):
+    _FIXED[card_number(_n)] = _p
+_GARDENS, _DUKE, _DUCHY = (card_number(c) for c in ("Gardens", "Duke", "Duchy"))
+_VILLAGES = [card_number(c) for c in ("Village", "Festival", "Mining Village", "Shanty Town", "Nobles")]
+_TERMINAL = [int(c) for c in _ACTIONS if not effects_more.gives_action(int(c))]
+
+
+def points(card: np.ndarray, owned: np.ndarray) -> np.ndarray:
+    """What the cards ``owned`` are worth at the end of a game; ``card`` numbers by slot, -1 for none."""
+
+    def of(c: int) -> np.ndarray:
+        return (owned * (card == c)).sum(-1)
+
+    fixed = (owned * np.where(card >= 0, _FIXED[card], 0)).sum(-1)
+    return fixed + of(_GARDENS) * (owned.sum(-1) // 10) + of(_DUKE) * of(_DUCHY)
+
 
 SHARE, PER_TURN, PER_GAME, SMALL = 0.4, 0.4, 0.4, 0.8
 """The most each part of the bonus is worth, in turns."""
@@ -60,6 +80,9 @@ class Bonus(NamedTuple):
 
     def total(self):
         return self.share + self.per_turn + self.per_game + self.small
+
+
+COMBOS = ("with_2_actions", "with_3_actions", "with_5_actions", "village_and_terminal", "two_terminals")
 
 
 def bonus(actions_owned, owned, played, turns) -> Bonus:
@@ -115,8 +138,9 @@ class Start:
     trash: tuple[tuple[str, int], ...] = ()
 
     @property
-    def provinces(self) -> int:
-        return dict(self.deck).get("Province", 0)
+    def points(self) -> int:
+        card, owned = zip(*((card_number(c), n) for c, n in self.deck))
+        return int(points(np.array(card), np.array(owned)))
 
 
 @dataclass(frozen=True)
@@ -135,13 +159,15 @@ class Ended:
     spec: Spec
     reached: bool
     turns: int  # CAP when not reached
-    provinces: int
+    points: int  # of the cards owned
     result: float
     bonus: Bonus  # as the cards say; ``result`` holds it only when reached
     owned: dict[int, int]  # card number -> copies at the end
     gained: dict[int, int]  # by the learner; Curses are left out, the idle seat takes them from a Witch
     played: dict[int, int]  # Actions
     trashed: int
+    combos: tuple[int, ...] = (0,) * 5
+    """Turns with 2, 3 and 5 Actions or more, with a village and a terminal Action, with two terminals."""
 
     @property
     def deck(self) -> int:
@@ -175,7 +201,7 @@ class Games:
         self.supply0 = np.zeros((rows, KINDS), np.int64)
         self.plays = np.zeros((rows, KINDS), np.int64)
         self.now = np.zeros((rows, KINDS), np.int64)
-        self.had = np.zeros(rows, np.int64)  # Provinces owned at the start
+        self.combos = np.zeros((rows, 5), np.int64)
         self._deal(np.arange(rows))
         self._look()
 
@@ -192,11 +218,11 @@ class Games:
                 idle = [("Copper", 7), ("Estate", 3)]
                 decks = (list(s.deck), idle)
                 games.append(Game.later(list(spec.kingdom), spec.seed, 2 * s.turn - 1, decks, list(s.trash)))
-            self.had[i] = spec.start.provinces if spec.start else 0
             seeds.append(spec.seed + 1)
         self.env.place(rows, games, np.array(seeds, np.uint64), self.batch)
         self.supply0[rows] = _piles(self.batch.obs[rows])[:, 0]
         self.plays[rows] = self.now[rows] = 0
+        self.combos[rows] = 0
 
     def _look(self) -> None:
         self.live = np.array([s is not None for s in self.spec])
@@ -229,35 +255,50 @@ class Games:
             owned[done] = owned0[done] + np.where(cards[done] == _CURSE, 0, came)
         number1, player1 = get(batch.obs, "turn_number").astype(np.int64), get(batch.obs, "turn_player")
         passed = ~done & (number1 != number)
+        self.combos[passed] += self._combos(passed)
         self.plays[passed] += self.now[passed]
         self.now[passed] = 0
         mine = ~done & (player1 == 0)
         self.now[mine] = np.maximum(self.now[mine], get(batch.obs, "turn_played")[mine])
 
-        provinces = self.had + ((self.supply0 - piles[:, 0]) * (cards == _PROVINCE)).sum(1)
+        worth = points(cards, owned)
         late = ~done & mine & (own_turn_of(number1, 0) > CAP)
-        over = np.flatnonzero(self.live & (done | late | (provinces >= GOAL)))
-        ended = [(int(i), self._end(i, cards[i], owned[i], piles[i], int(provinces[i]), int(turn[i]))) for i in over]
+        over = np.flatnonzero(self.live & (done | late | (worth >= GOAL)))
+        ended = [(int(i), self._end(i, cards[i], owned[i], piles[i], int(worth[i]), int(turn[i]))) for i in over]
         self._deal(np.union1d(over, np.flatnonzero(done)))
         self._look()
         return ended
 
-    def _end(self, i, card, owned, piles, provinces: int, turn: int) -> Ended:
-        reached = provinces >= GOAL
+    def _combos(self, rows: np.ndarray) -> np.ndarray:
+        """``Ended.combos`` of the turn just played in each of ``rows``, a mask or numbers."""
+        card, now = layout.get(self.batch.obs[rows], "card"), self.now[rows]
+        many, terminal = (now * np.isin(card, _ACTIONS)).sum(1), (now * np.isin(card, _TERMINAL)).sum(1)
+        village = (now * np.isin(card, _VILLAGES)).sum(1)
+        return np.stack([many >= 2, many >= 3, many >= 5, (village > 0) & (terminal > 0), terminal >= 2], 1).astype(np.int64)
+
+    def _end(self, i, card, owned, piles, worth: int, turn: int) -> Ended:
+        reached = worth >= GOAL
         turns = turn if reached else CAP
         action = np.isin(card, _ACTIONS)
         plays = (self.plays[i] + self.now[i]) * action
         extra = bonus(owned[action].sum(), owned.sum(), plays.sum(), turn)
+        now, kinds = self.now[i] * action, (_VILLAGES, _TERMINAL)
+        village, terminal = (int((now * np.isin(card, k)).sum()) for k in kinds)
+        many = int(now.sum())
+        last = np.array([many >= 2, many >= 3, many >= 5, village > 0 < terminal, terminal >= 2])
         gained = np.where(card == _CURSE, 0, self.supply0[i] - piles[0])
 
         def named(counts: np.ndarray) -> dict[int, int]:
             return {int(c): int(m) for c, m in zip(card, counts) if c >= 0 and m}
 
         hand = 5 * sum(v * owned[card == c].sum() for c, v in _COINS.items()) / max(owned.sum(), 5)
-        far = 0.0 if reached else GOAL - provinces - min(hand / 8, 1)
+        far = 0.0 if reached else (GOAL - worth) / 6 - min(hand / 8, 1)
         result = (float(extra.total()) if reached else 0.0) - turns - MISSING * float(far)
         extra = Bonus(*map(float, extra))
-        return Ended(self.spec[i], reached, turns, provinces, result, extra, named(owned), named(gained), named(plays), int(piles[1].sum()))
+        combos = tuple(int(x) for x in self.combos[i] + last)
+        return Ended(
+            self.spec[i], reached, turns, worth, result, extra, named(owned), named(gained), named(plays), int(piles[1].sum()), combos
+        )
 
 
 HELD_OUT_SEED = 20261225
@@ -315,4 +356,5 @@ def summary(ended: list[Ended]) -> dict:
         "actions_per_game": mean(lambda e: e.actions_played),
         "deck": mean(lambda e: e.deck),
         "trashed": mean(lambda e: e.trashed),
+        **{f"turns_{n}": mean(lambda e, i=i: e.combos[i] / e.turns) for i, n in enumerate(COMBOS)},
     }

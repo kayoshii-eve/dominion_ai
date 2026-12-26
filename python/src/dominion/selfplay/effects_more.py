@@ -64,6 +64,14 @@ VICTORY = tuple(n for n, r in ROWS.items() if r[COLUMNS.index("victory")])
 PLAYED = tuple(n for n, r in ROWS.items() if r[COLUMNS.index("action")])
 
 
+def gives_action(card: int) -> bool:
+    """Whether a play of the card gives an Action back, always or by a choice; so not, for a terminal one."""
+    row = next((r for n, r in ROWS.items() if card_number(n) == card), None)
+    if row is None:
+        return bool(effects._TABLE[card][effects.COLUMNS.index("actions")] > 0)
+    return bool(row[COLUMNS.index("actions")] + row[COLUMNS.index("actions_more")] > 0)
+
+
 def table() -> np.ndarray:
     """``(ACTIONS - FIRST_CARD + 1, len(COLUMNS))``: ``effects.table()`` with the new cards on its scale."""
     base = effects.table()

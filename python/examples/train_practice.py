@@ -23,7 +23,7 @@ from dominion.selfplay.solo_learn import policy_of
 from dominion.selfplay import effects_more
 from dominion.selfplay.kingdoms import BASE
 from dominion.selfplay.solo import Spec
-from dominion.selfplay.solo_practice import ACTIONS, LEARNT, NEVER, Collector, Learner, Net, Settings, exam_decks, source, mixed, trash_rule, without
+from dominion.selfplay.solo_practice import ACTIONS, INTRIGUE, Collector, Learner, Net, Settings, exam_decks, source, mixed, trash_rule, village_first, without
 
 
 def exam(net, each: int = 32, wait=lambda: None, names=ACTIONS) -> dict:
@@ -39,13 +39,9 @@ def exam(net, each: int = 32, wait=lambda: None, names=ACTIONS) -> dict:
 
 
 def further(net, wait=lambda: None) -> dict:
-    """The kingdoms and cards of Intrigue: those of the training games, and those no training game had."""
-    out = {}
-    for name, new in (("learnt", LEARNT), ("never", NEVER)):
-        ended = evaluate(policy_of(net), [Spec(k, 4_000_000 + i) for i, k in enumerate(mixed(200, new))], wait=wait)
-        played = tuple(c for c in new if c in effects_more.PLAYED)
-        out[name] = {"kingdoms": summary(ended), "exam": exam(net, wait=wait, names=played)}
-    return out
+    """Held-out kingdoms with five cards of Intrigue, and the exam of its Actions."""
+    ended = evaluate(policy_of(net), [Spec(k, 4_000_000 + i) for i, k in enumerate(mixed())], wait=wait)
+    return {"kingdoms": summary(ended), "exam": exam(net, wait=wait, names=effects_more.PLAYED), "village_first": village_first(net)}
 
 
 def main() -> None:
@@ -62,6 +58,7 @@ def main() -> None:
     p.add_argument("--until", type=float, default=math.inf, help="stop at so many decisions")
     p.add_argument("--intrigue", action="store_true", help="kingdoms of the base set and Intrigue")
     p.add_argument("--start", type=Path, help="begin from these weights, learnt on the base set")
+    p.add_argument("--rate", type=float, default=Settings.rate, help="learning rate")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--pause", default="")
     p.add_argument("--battery", type=Path)
@@ -76,7 +73,7 @@ def main() -> None:
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed)
-    settings = Settings(piece=2048 if a.width * a.layers < 2000 else 512, ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
+    settings = Settings(rate=a.rate, piece=2048 if a.width * a.layers < 2000 else 512, ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
     net = Net(NetConfig(a.width, a.layers, facts=True), effects_more.table() if a.intrigue else None).to(device)
     if a.start:
         old = torch.load(a.start, weights_only=True, map_location=device)["net"]
@@ -97,7 +94,7 @@ def main() -> None:
     more = [a.seed] if a.seed > 1 else []
     wait, progress = Pause(a.pause, a.battery, say), [float(state["decisions"])]
     rng = np.random.default_rng([5, state["resumed"], *more])
-    collector = Collector(Games(source(rng, progress, pool=(*BASE, *LEARNT) if a.intrigue else BASE), settings.rows), net, settings, np.random.default_rng([6, state["resumed"], *more]))
+    collector = Collector(Games(source(rng, progress, pool=(*BASE, *INTRIGUE) if a.intrigue else BASE), settings.rows), net, settings, np.random.default_rng([6, state["resumed"], *more]))
     whole, practice, averaged = collections.deque(maxlen=200), collections.deque(maxlen=200), copy.deepcopy(net)
 
     def judged() -> None:

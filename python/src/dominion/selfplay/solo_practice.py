@@ -1,5 +1,5 @@
 """One-player learning with practice: half of the games are taken up in the middle, with a deck drawn at
-random, so that cards are played before the policy would buy them. The goal stays four Provinces.
+random, so that cards are played before the policy would buy them. The goal stays the same.
 
 Credit runs on two clocks, after AlphaDefect (arXiv 2611.31076, section 2.3). A decision that changes the
 deck (buying, and what a card trashes or gains) is judged along such decisions alone: the first purchase
@@ -24,7 +24,7 @@ from dominion import card_name, layout
 from dominion.selfplay import effects, effects_more
 from dominion.selfplay.kingdoms import BASE, Kingdom, _ten
 from dominion.selfplay.net import EntityTransformer, NetConfig, Output
-from dominion.selfplay.solo import _BUY, CAP, FIRST_GAME, Ended, Games, Spec, Start, held_out
+from dominion.selfplay.solo import _BUY, _TERMINAL, _VILLAGES, CAP, FIRST_GAME, GOAL, Ended, Games, Spec, Start, evaluate, held_out
 from dominion.selfplay.solo_learn import MIDDLE, SPREAD, answer, drawn, widened
 from dominion.selfplay.tokens import CARD_NUMBERS, FIRST_CARD, Tokens, tokenize
 
@@ -70,6 +70,13 @@ class Net(EntityTransformer):
 
 
 def middle(rng: np.random.Generator, kingdom: Kingdom, turn: int) -> Start:
+    """A drawn deck worth at least one Province less than the goal."""
+    while (start := _drawn_deck(rng, kingdom, turn)).points > GOAL - 6:
+        pass
+    return start
+
+
+def _drawn_deck(rng: np.random.Generator, kingdom: Kingdom, turn: int) -> Start:
     """A deck of about a card a turn: Silver and Gold and one to six of the ten kinds, each as likely, in
     random shares; in half the decks some starting cards are trashed; later ones hold up to three Provinces."""
     deck, gone = {"Copper": 7, "Estate": 3}, {}
@@ -87,13 +94,10 @@ def middle(rng: np.random.Generator, kingdom: Kingdom, turn: int) -> Start:
     return Start(turn, tuple((c, n) for c, n in deck.items() if n), tuple(gone.items()))
 
 
-NEVER = ("Courtyard", "Mining Village", "Nobles", "Steward")
-"""Cards of Intrigue that no training game has: drawn at random, seed 26. What a network makes of them is
-what it makes of a new card."""
-LEARNT = tuple(c for c in effects_more.INTRIGUE if c not in NEVER)
+INTRIGUE = tuple(effects_more.INTRIGUE)
 
 
-def mixed(kingdoms: int = 200, new: tuple[str, ...] = LEARNT) -> tuple[Kingdom, ...]:
+def mixed(kingdoms: int = 200, new: tuple[str, ...] = INTRIGUE) -> tuple[Kingdom, ...]:
     """Kingdoms for evaluation, half of the ten from ``new`` or as many as it has, the others of the base set."""
     rng, found, many = np.random.default_rng([20261226, len(new)]), {}, min(5, len(new))
     while len(found) < kingdoms:
@@ -343,6 +347,26 @@ def without(policy, name: str):
         return policy(obs, mask)
 
     return played
+
+
+def village_first(net) -> tuple[int, int]:
+    """With one Action left and both a village and a terminal Action to play: how often the village was, and
+    how often there was the choice, over the held-out kingdoms."""
+    from dominion.selfplay.solo_learn import policy_of
+
+    policy, said = policy_of(net), [0, 0]
+    villages, terminals = ([FIRST_CARD + c for c in k] for k in (_VILLAGES, _TERMINAL))
+
+    def counted(obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
+        action = policy(obs, mask)
+        turn = (layout.get(obs, "asker_kind") == 0) & (layout.get(obs, "asker") == layout.PHASES.index("action"))
+        both = turn & (layout.get(obs, "turn_actions") == 1) & mask[:, villages].any(1) & mask[:, terminals].any(1)
+        said[0] += int(np.isin(action[both], villages).sum())
+        said[1] += int(both.sum())
+        return action
+
+    evaluate(counted, [Spec(k, 8_000_000 + i) for i, k in enumerate((*held_out(), *mixed()))])
+    return said[0], said[1]
 
 
 __all__ = ["CAP", "Net", "card_name"]

@@ -24,12 +24,12 @@ def games(kingdom, n=40):
     return [Spec(kingdom, 100 + i) for i in range(n)]
 
 
-def test_treasures_only_reach_four_provinces_in_the_known_time():
+def test_treasures_only_reach_the_points_in_the_known_time():
     ended = evaluate(BigMoneyRule(1), games(FIRST_GAME, 400))
     said = summary(ended)
     assert said["reached"] == 1 and 16.3 < said["turns"] < 17.4  # 16.86 in docs/design/one-player-form.md
     for e in ended:
-        assert e.gained[card_number("Province")] == 4 == e.provinces and e.actions_played == 0
+        assert e.gained[card_number("Province")] == 4 and e.points == 27 and e.actions_played == 0
         assert e.deck == 10 + sum(e.gained.values()) - e.trashed
         assert e.result == pytest.approx(e.bonus.total() - e.turns)
 
@@ -45,8 +45,8 @@ def test_plays_and_trashes_are_counted():
 def test_a_game_without_a_buy_ends_at_the_cap_as_a_bad_result():
     ended = evaluate(lambda obs, mask: np.where(mask[:, STOP], STOP, mask.argmax(1)), games(FIRST_GAME, 3))
     for e in ended:
-        assert (e.reached, e.turns, e.provinces, e.deck) == (False, CAP, 0, 10)
-        assert e.result == pytest.approx(-CAP - (4 - 3.5 / 8) * MISSING)  # 7 Coppers in 10 cards, no bonus
+        assert (e.reached, e.turns, e.points, e.deck) == (False, CAP, 3, 10)
+        assert e.result == pytest.approx(-CAP - (3.5 - 3.5 / 8) * MISSING)  # 7 Coppers in 10 cards, no bonus
 
 
 def test_among_bad_ends_the_richer_deck_is_better_and_every_good_end_is_better_still():
@@ -56,7 +56,7 @@ def test_among_bad_ends_the_richer_deck_is_better_and_every_good_end_is_better_s
         return np.where(out == province, STOP, out)
 
     for e in evaluate(silver, games(FIRST_GAME, 3)):
-        assert not e.reached and -CAP - (4 - 3.5 / 8) * MISSING < e.result <= -CAP - 3 * MISSING
+        assert not e.reached and -CAP - (3.5 - 3.5 / 8) * MISSING < e.result <= -CAP - 2.5 * MISSING
 
 
 def test_three_empty_piles_before_the_fourth_province_are_a_bad_end():
@@ -211,3 +211,23 @@ def test_a_run_saves_and_goes_on(tmp_path):
 
 def test_specs_are_plain_data():
     assert dataclasses.asdict(Spec(FIRST_GAME, 1))["tag"] == 0
+
+
+def test_points_are_those_of_the_engine_and_a_trashed_province_is_worth_nothing():
+    from random import Random
+
+    from dominion import Game, layout
+    from dominion.selfplay import effects_more
+    from dominion.selfplay.kingdoms import BASE
+    from dominion.selfplay.solo import Start, _owned, points
+
+    r = Random(3)
+    for seed in range(60):
+        kingdom = ["Gardens", "Duke", "Harem", "Mill", "Nobles", *r.sample([c for c in BASE if c != "Gardens"], 5)]
+        deck = [(c, r.randint(1, 4)) for c in ("Copper", "Estate", "Duchy", "Province", "Curse", "Gardens", "Duke", "Harem", "Mill", "Nobles")]
+        game = Game.later(kingdom, seed, 5, (deck, [("Copper", 7), ("Estate", 3)]), [], 6)
+        while game.decision is not None:
+            obs = game.observe(0)[0][None]
+            worth, legal = int(points(layout.get(obs, "card"), _owned(obs))[0]), np.flatnonzero(game.legal_mask())
+            game.step(0 if 0 in legal else int(legal[0]))
+        assert worth == game.result[0][0] == Start(3, tuple(deck)).points
