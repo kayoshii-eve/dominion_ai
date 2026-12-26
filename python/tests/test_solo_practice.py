@@ -28,8 +28,8 @@ def test_midgame_starts_play_on_to_the_points():
         specs.append(Spec(k, len(specs), None, 0, middle(rng, k, 10)))
     net = Net(NetConfig(16, 1, facts=True))
     ended = evaluate(policy_of(net, rng), specs)
-    assert all(e.turns >= 10 and e.points >= -20 for e, s in zip(ended, specs))
-    assert any(e.reached and s.start.points > 6 for e, s in zip(ended, specs))
+    assert all(e.turns >= 10 and e.worth >= 0 for e, s in zip(ended, specs))
+    assert any(e.reached and s.start.worth for e, s in zip(ended, specs))
     assert all(e.owned.get(7, 0) >= 0 for e in ended)
 
 

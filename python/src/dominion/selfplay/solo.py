@@ -1,4 +1,4 @@
-"""One-player games for training: the turns until the learner owns cards worth ``GOAL`` points, plus a bounded
+"""One-player games for training: the turns until the learner owns ``GOAL`` points in Provinces, plus a bounded
 bonus. NumPy only; ``solo_learn`` holds the learner.
 
 The learner sits at seat 0 of an engine game and the other seat is idle (``solitaire.decline``). Every
@@ -35,7 +35,10 @@ from dominion.solitaire import SETS, decline, own_turn_of
 
 KINDS_ALL = ACTIONS - FIRST_CARD
 GOAL = 24
-"""Points of the cards owned: with the three Estates kept, three Provinces and a Duchy."""
+"""What ``worth`` must come to: four Provinces owned, or by all points ``GOAL`` of them."""
+ALL_POINTS = False
+"""Whether every point counts, or Provinces alone. With 24 of all points the networks bought Duchies from the
+start and were done in 12 turns, too few for a better deck to pay."""
 CAP = 40
 MISSING = 3.0
 FOLLOW = 0.7
@@ -65,6 +68,11 @@ def points(card: np.ndarray, owned: np.ndarray) -> np.ndarray:
 
     fixed = (owned * np.where(card >= 0, _FIXED[card], 0)).sum(-1)
     return fixed + of(_GARDENS) * (owned.sum(-1) // 10) + of(_DUKE) * of(_DUCHY)
+
+
+def worth(card: np.ndarray, owned: np.ndarray) -> np.ndarray:
+    """The points that count towards ``GOAL``."""
+    return points(card, owned) if ALL_POINTS else 6 * (owned * (card == _PROVINCE)).sum(-1)
 
 
 SHARE, PER_TURN, PER_GAME, SMALL = 0.4, 0.4, 0.4, 0.8
@@ -138,9 +146,9 @@ class Start:
     trash: tuple[tuple[str, int], ...] = ()
 
     @property
-    def points(self) -> int:
+    def worth(self) -> int:
         card, owned = zip(*((card_number(c), n) for c, n in self.deck))
-        return int(points(np.array(card), np.array(owned)))
+        return int(worth(np.array(card), np.array(owned)))
 
 
 @dataclass(frozen=True)
@@ -159,7 +167,7 @@ class Ended:
     spec: Spec
     reached: bool
     turns: int  # CAP when not reached
-    points: int  # of the cards owned
+    worth: int
     result: float
     bonus: Bonus  # as the cards say; ``result`` holds it only when reached
     owned: dict[int, int]  # card number -> copies at the end
@@ -261,10 +269,10 @@ class Games:
         mine = ~done & (player1 == 0)
         self.now[mine] = np.maximum(self.now[mine], get(batch.obs, "turn_played")[mine])
 
-        worth = points(cards, owned)
+        value = worth(cards, owned)
         late = ~done & mine & (own_turn_of(number1, 0) > CAP)
-        over = np.flatnonzero(self.live & (done | late | (worth >= GOAL)))
-        ended = [(int(i), self._end(i, cards[i], owned[i], piles[i], int(worth[i]), int(turn[i]))) for i in over]
+        over = np.flatnonzero(self.live & (done | late | (value >= GOAL)))
+        ended = [(int(i), self._end(i, cards[i], owned[i], piles[i], int(value[i]), int(turn[i]))) for i in over]
         self._deal(np.union1d(over, np.flatnonzero(done)))
         self._look()
         return ended
@@ -276,8 +284,8 @@ class Games:
         village = (now * np.isin(card, _VILLAGES)).sum(1)
         return np.stack([many >= 2, many >= 3, many >= 5, (village > 0) & (terminal > 0), terminal >= 2], 1).astype(np.int64)
 
-    def _end(self, i, card, owned, piles, worth: int, turn: int) -> Ended:
-        reached = worth >= GOAL
+    def _end(self, i, card, owned, piles, value: int, turn: int) -> Ended:
+        reached = value >= GOAL
         turns = turn if reached else CAP
         action = np.isin(card, _ACTIONS)
         plays = (self.plays[i] + self.now[i]) * action
@@ -292,12 +300,12 @@ class Games:
             return {int(c): int(m) for c, m in zip(card, counts) if c >= 0 and m}
 
         hand = 5 * sum(v * owned[card == c].sum() for c, v in _COINS.items()) / max(owned.sum(), 5)
-        far = 0.0 if reached else (GOAL - worth) / 6 - min(hand / 8, 1)
+        far = 0.0 if reached else (GOAL - value) / 6 - min(hand / 8, 1)
         result = (float(extra.total()) if reached else 0.0) - turns - MISSING * float(far)
         extra = Bonus(*map(float, extra))
         combos = tuple(int(x) for x in self.combos[i] + last)
         return Ended(
-            self.spec[i], reached, turns, worth, result, extra, named(owned), named(gained), named(plays), int(piles[1].sum()), combos
+            self.spec[i], reached, turns, value, result, extra, named(owned), named(gained), named(plays), int(piles[1].sum()), combos
         )
 
 

@@ -71,7 +71,7 @@ class Net(EntityTransformer):
 
 def middle(rng: np.random.Generator, kingdom: Kingdom, turn: int) -> Start:
     """A drawn deck worth at least one Province less than the goal."""
-    while (start := _drawn_deck(rng, kingdom, turn)).points > GOAL - 6:
+    while (start := _drawn_deck(rng, kingdom, turn)).worth > GOAL - 6:
         pass
     return start
 

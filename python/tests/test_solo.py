@@ -29,7 +29,7 @@ def test_treasures_only_reach_the_points_in_the_known_time():
     said = summary(ended)
     assert said["reached"] == 1 and 16.3 < said["turns"] < 17.4  # 16.86 in docs/design/one-player-form.md
     for e in ended:
-        assert e.gained[card_number("Province")] == 4 and e.points == 27 and e.actions_played == 0
+        assert e.gained[card_number("Province")] == 4 and e.worth == 24 and e.actions_played == 0
         assert e.deck == 10 + sum(e.gained.values()) - e.trashed
         assert e.result == pytest.approx(e.bonus.total() - e.turns)
 
@@ -45,8 +45,8 @@ def test_plays_and_trashes_are_counted():
 def test_a_game_without_a_buy_ends_at_the_cap_as_a_bad_result():
     ended = evaluate(lambda obs, mask: np.where(mask[:, STOP], STOP, mask.argmax(1)), games(FIRST_GAME, 3))
     for e in ended:
-        assert (e.reached, e.turns, e.points, e.deck) == (False, CAP, 3, 10)
-        assert e.result == pytest.approx(-CAP - (3.5 - 3.5 / 8) * MISSING)  # 7 Coppers in 10 cards, no bonus
+        assert (e.reached, e.turns, e.worth, e.deck) == (False, CAP, 0, 10)
+        assert e.result == pytest.approx(-CAP - (4 - 3.5 / 8) * MISSING)  # 7 Coppers in 10 cards, no bonus
 
 
 def test_among_bad_ends_the_richer_deck_is_better_and_every_good_end_is_better_still():
@@ -56,7 +56,7 @@ def test_among_bad_ends_the_richer_deck_is_better_and_every_good_end_is_better_s
         return np.where(out == province, STOP, out)
 
     for e in evaluate(silver, games(FIRST_GAME, 3)):
-        assert not e.reached and -CAP - (3.5 - 3.5 / 8) * MISSING < e.result <= -CAP - 2.5 * MISSING
+        assert not e.reached and -CAP - (4 - 3.5 / 8) * MISSING < e.result <= -CAP - 3 * MISSING
 
 
 def test_three_empty_piles_before_the_fourth_province_are_a_bad_end():
@@ -213,7 +213,7 @@ def test_specs_are_plain_data():
     assert dataclasses.asdict(Spec(FIRST_GAME, 1))["tag"] == 0
 
 
-def test_points_are_those_of_the_engine_and_a_trashed_province_is_worth_nothing():
+def test_points_are_those_of_the_engine():
     from random import Random
 
     from dominion import Game, layout
@@ -228,6 +228,28 @@ def test_points_are_those_of_the_engine_and_a_trashed_province_is_worth_nothing(
         game = Game.later(kingdom, seed, 5, (deck, [("Copper", 7), ("Estate", 3)]), [], 6)
         while game.decision is not None:
             obs = game.observe(0)[0][None]
-            worth, legal = int(points(layout.get(obs, "card"), _owned(obs))[0]), np.flatnonzero(game.legal_mask())
+            said, legal = int(points(layout.get(obs, "card"), _owned(obs))[0]), np.flatnonzero(game.legal_mask())
             game.step(0 if 0 in legal else int(legal[0]))
-        assert worth == game.result[0][0] == Start(3, tuple(deck)).points
+        assert said == game.result[0][0]
+        assert Start(3, tuple(deck)).worth == 6 * dict(deck)["Province"]
+
+
+def test_a_trashed_province_no_longer_counts():
+    from dominion.selfplay.solo import Start
+
+    kingdom = tuple(sorted(("Chapel", *FIRST_GAME[:9])))
+    chapel, province = FIRST_CARD + card_number("Chapel"), FIRST_CARD + card_number("Province")
+
+    def burn(obs, mask):
+        play = BigMoneyRule(1)(obs, mask)
+        for a in (chapel, province):
+            play = np.where(mask[:, a], a, play)
+        return play
+
+    start = Start(9, (("Gold", 8), ("Province", 3), ("Chapel", 4)))
+    lost = []
+    for e in evaluate(burn, [Spec(kingdom, s, None, 0, start) for s in range(30)]):
+        own, came = (d.get(card_number("Province"), 0) for d in (e.owned, e.gained))
+        assert e.worth == 6 * own and e.reached == (own >= 4)
+        lost.append((3 + came - own, e.reached))
+    assert any(n for n, reached in lost if not reached)  # four gained in all, and not four left
