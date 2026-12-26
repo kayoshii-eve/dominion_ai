@@ -176,9 +176,25 @@ def mixed(kingdoms: int = 200, new: tuple[str, ...] = INTRIGUE) -> tuple[Kingdom
     return tuple(found)
 
 
-def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6, pool: tuple[str, ...] = BASE, goals: bool = False) -> Iterator[Spec]:
+_COST = {c: int(effects._TABLE[effects.card_number(c)][effects.COLUMNS.index("cost_coins")]) for c in (*BASE, "Silver")}
+_COST |= {c: int(r[effects.COLUMNS.index("cost_coins")]) for c, r in effects_more.ROWS.items()}
+
+
+def opening(rng: np.random.Generator, kingdom: Kingdom) -> Start:
+    """The third turn, two purchases made: with 4 and 3 coins in five games of six, else with 5 and 2, each
+    drawn evenly from the ten kinds and Silver at that price or less. With 2 there may be nothing to buy."""
+    deck = {"Copper": 7, "Estate": 3}
+    for coins in (4, 3) if rng.random() < 5 / 6 else (5, 2):
+        if on_offer := [c for c in (*kingdom, "Silver") if _COST[c] <= coins]:
+            c = str(rng.choice(on_offer))
+            deck[c] = deck.get(c, 0) + 1
+    return Start(3, tuple(deck.items()))
+
+
+def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6, pool: tuple[str, ...] = BASE, goals: bool = False, openings: float = 0.0) -> Iterator[Spec]:
     """Training games without end; ``progress[0]`` is the decisions learnt. At first all are practice from
-    late turns; by ``ramp`` half are whole games and practice begins anywhere from turn 2."""
+    late turns; by ``ramp`` half are whole games and practice begins anywhere from turn 2. A share ``openings``
+    of all begins after a drawn ``opening``."""
     kept = {*held_out(), *mixed(), FIRST_GAME}
     while True:
         kingdom = _ten(rng, pool)
@@ -187,6 +203,8 @@ def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6, p
         x = min(1.0, progress[0] / ramp)
         goal = goal_drawn(rng) if goals else Goal()
         start = middle(rng, kingdom, int(rng.integers(round(9 - 7 * x), 15)), goal) if rng.random() < 1 - 0.5 * x else None
+        if openings and rng.random() < openings:
+            start = opening(rng, kingdom)
         if goal.kind in (PILES, PILES_AHEAD):
             start = low_piles(rng, kingdom, start)
         yield Spec(kingdom, int(rng.integers(1 << 62)), None, 0, start, goal)
