@@ -80,8 +80,8 @@ PROVINCES, POINTS, PILES, PILES_AHEAD = range(4)
 class Goal:
     """What a game is about, always in as few turns as can be; the network is told it (``tokens.GOAL``).
     PROVINCES: ``need`` points in Provinces owned. POINTS: ``need`` points of any kind owned. PILES: three
-    piles empty. PILES_AHEAD: the game ended by the rules with ``need`` points owned; ended with fewer, it
-    is lost."""
+    piles empty. PILES_AHEAD: three piles empty with ``need`` points owned; ended with fewer, or by the last
+    Province, it is lost."""
 
     kind: int = PROVINCES
     need: int = GOAL
@@ -321,10 +321,8 @@ class Games:
 
         every = np.arange(self.n)
         value, (left, empty) = self._value(every, cards, owned), self._left(every, piles[:, 0])
-        by_rules = done & ((empty >= 3) | (((cards == _PROVINCE) & (piles[:, 0] == 0)).any(1)))
-        reached = np.select(
-            [self.kind == PILES, self.kind == PILES_AHEAD], [done & (empty >= 3), by_rules & (value >= self.need)], value >= self.need
-        )
+        piled = done & (empty >= 3)
+        reached = np.select([self.kind == PILES, self.kind == PILES_AHEAD], [piled, piled & (value >= self.need)], value >= self.need)
         late = ~done & mine & (own_turn_of(number1, 0) > CAP)
         over = np.flatnonzero(self.live & (done | late | reached))
         ended = [(int(i), self._end(i, cards[i], owned[i], piles[i], int(value[i]), int(turn[i]), bool(reached[i]), int(left[i]))) for i in over]

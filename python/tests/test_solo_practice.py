@@ -177,3 +177,12 @@ def test_every_goal_is_reached_as_it_says_and_the_network_is_told():
     was = net.goal.weight.detach().clone()
     Learner(net, s).learn(data)
     assert (net.goal.weight != was).any()
+
+
+def test_the_last_province_is_no_three_piles():
+    from dominion import card_number
+    from dominion.bots import BigMoneyRule
+    from dominion.selfplay.solo_practice import goal_games
+
+    for e in evaluate(BigMoneyRule(1), goal_games(20)["piles with 12"]):
+        assert e.owned[card_number("Province")] == 8 and not e.reached
