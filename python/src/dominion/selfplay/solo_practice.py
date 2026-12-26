@@ -24,7 +24,7 @@ from dominion import card_name, layout
 from dominion.selfplay import effects, effects_more
 from dominion.selfplay.kingdoms import BASE, Kingdom, _ten
 from dominion.selfplay.net import EntityTransformer, NetConfig, Output
-from dominion.selfplay.solo import _BUY, _TERMINAL, _VILLAGES, CAP, FIRST_GAME, PILES, PILES_AHEAD, POINTS, PROVINCES, Ended, Games, Goal, Spec, Start, evaluate, held_out
+from dominion.selfplay.solo import _BUY, _TERMINAL, _VILLAGES, _owned, CAP, FIRST_GAME, PILES, PILES_AHEAD, POINTS, PROVINCES, Ended, Games, Goal, Spec, Start, evaluate, held_out
 from dominion.selfplay.solo_learn import MIDDLE, SPREAD, answer, drawn, widened
 from dominion.selfplay.tokens import CARD_NUMBERS, FIRST_CARD, Tokens, tokenize
 from dominion.selfplay.tokens import GOAL as GOAL_COLUMNS
@@ -248,6 +248,12 @@ class Settings:
     """Decisions learnt until which ``trash_rule`` always holds, and by which it has faded out. What it
     chose is learnt by its likelihood, and is no evidence for or against the policy's own taste."""
     copy: float = 0.5
+    power: float = 0.0
+    """How much a turn saved by a better deck (``solo_power``) adds to the advantage of what made it so, at
+    first; it falls to 0 between the two numbers of decisions ``power_fade``. The value does not learn it,
+    or it would take it back: so while it is on it bends the aim a little, and it is for the beginning only."""
+    power_fade: tuple[float, float] = (10e6, 20e6)
+    power_trace: float = 0.8  # by decision, back to the beginning of the turn
 
 
 def changes_deck(obs: np.ndarray) -> np.ndarray:
@@ -284,6 +290,33 @@ def trash_rule(obs: np.ndarray, mask: np.ndarray) -> int:
     return FIRST_CARD + copper if mask[FIRST_CARD + copper] and coins - 1 > KEEP_COINS else -1
 
 
+_TRASHES = np.nan_to_num(effects._TABLE)[:, effects.COLUMNS.index("trash_hand")] > 0
+
+
+def power_left(power, obs: np.ndarray) -> np.ndarray:
+    """``Power.turns`` for the goal and the deck of each row, less the cards already chosen for the trash; 0
+    for the goals of piles."""
+    from dominion.selfplay.solo_power import NUMBERS
+
+    card, owned = layout.get(obs, "card"), _owned(obs)
+    asker = np.clip(layout.get(obs, "asker"), 0, len(_TRASHES) - 1)
+    trashing = (layout.get(obs, "asker_kind") == 1) & _TRASHES[asker]
+    owned = owned - layout.get(obs, "picked") * trashing[:, None]
+    kind, need, value = layout.get(obs, "known")[:, layout.ZONES.index("trash"), -5:-2].astype(np.float64).T
+    count = np.stack([(owned * (card == c)).sum(1) for c in NUMBERS], 1)
+    return np.where(kind <= POINTS + 1, power.turns(count, np.maximum(need - value, 0)), 0.0)
+
+
+def credit(left: np.ndarray, turn: np.ndarray, after: float, trace: float) -> np.ndarray:
+    """For one game's decisions in order, the turns ``left`` by the deck's power that each saved, and with
+    ``trace`` what the later ones of the same turn saved. ``after`` is what is left when they are over."""
+    saved = left - np.append(left[1:], after)
+    for i in range(len(saved) - 2, -1, -1):
+        if turn[i] == turn[i + 1]:
+            saved[i] += trace * saved[i + 1]
+    return saved
+
+
 def two_clocks(value: np.ndarray, deep: np.ndarray, end: float, trace: float) -> tuple[np.ndarray, np.ndarray]:
     """Advantages and value targets of one game's decisions in order; ``end`` is its result, or the value
     of the decision that follows this piece."""
@@ -315,7 +348,8 @@ def stacked(taken: list[tuple]) -> Tokens:
 
 
 class Collector:
-    def __init__(self, games: Games, net: Net, settings: Settings, rng: np.random.Generator):
+    def __init__(self, games: Games, net: Net, settings: Settings, rng: np.random.Generator, power=None):
+        self.power = power  # ``solo_power.Power``, for ``Settings.power``
         self.games, self.net, self.s, self.rng = games, net, settings, rng
         self.seen = 0.0  # decisions learnt so far
         self.held: list[list] = [[] for _ in range(games.n)]
@@ -335,12 +369,14 @@ class Collector:
                 t = tokenize(obs, mask)
                 p, value = answer(self.net, t)
                 column, deep, many = drawn(p, self.rng), changes_deck(obs), mask.sum(1) > 1
+                left = power_left(self.power, obs) if self.power is not None else np.zeros(len(rows))
+                number = layout.get(obs, "turn_number")
                 for j, i in enumerate(rows):
                     if many[j]:
                         ruled = share > 0 and (want := trash_rule(obs[j], mask[j])) >= 0 and self.rng.random() < share
                         if ruled:
                             column[j] = np.flatnonzero(t.action[j] == want)[0]
-                        self.held[i].append((tuple(x[j] for x in t), int(column[j]), float(p[j, column[j]]), float(value[j]), bool(deep[j]), ruled))
+                        self.held[i].append((tuple(x[j] for x in t), int(column[j]), float(p[j, column[j]]), float(value[j]), bool(deep[j]), ruled, float(left[j]), int(number[j])))
                         if not self.story[i] or self.rng.random() < 0.5:
                             self.story[i].append(self.held[i][-1][0])
                 count += int(many.sum())
@@ -350,18 +386,21 @@ class Collector:
                 past += [(d, end_class(e)) for d in self.story[i]]
                 self.story[i] = []
                 if self.held[i]:
-                    chains.append((self.held[i], e.result))
+                    chains.append((self.held[i], e.result, 0.0 if e.reached else self.held[i][-1][6]))
                 self.held[i] = []
         for i, c in enumerate(self.held):
             if len(c) > 1:
-                chains.append((c[:-1], c[-1][3]))
+                chains.append((c[:-1], c[-1][3], c[-1][6]))
                 self.held[i] = c[-1:]
         gain, target = [], []
-        for c, end in chains:
+        weight = self.s.power * float(np.interp(self.seen, self.s.power_fade, (1, 0)))
+        for c, end, after in chains:
             a, b = two_clocks(np.array([d[3] for d in c]), np.array([d[4] for d in c]), end, self.s.trace)
+            if weight:
+                a = a + weight * credit(np.array([d[6] for d in c]), np.array([d[7] for d in c]), after, self.s.power_trace)
             gain.append(a)
             target.append(b)
-        taken = [d for c, _ in chains for d in c]
+        taken = [d for c, _, _ in chains for d in c]
         return {
             "past": (stacked([d for d, _ in past]), np.array([c for _, c in past], np.int64)) if past else None,
             "tokens": stacked([d[0] for d in taken]), "column": np.array([d[1] for d in taken]), "deep": np.array([d[4] for d in taken]), "ruled": np.array([d[5] for d in taken]),

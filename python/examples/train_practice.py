@@ -21,7 +21,7 @@ from dominion.selfplay import effects
 from dominion.selfplay.net import EntityTransformer, NetConfig
 from dominion.selfplay.solo import Games, evaluate, held_out, summary
 from dominion.selfplay.solo_learn import policy_of
-from dominion.selfplay import effects_more
+from dominion.selfplay import effects_more, solo_power
 from dominion.selfplay.kingdoms import BASE
 from dominion.selfplay.solo import Spec
 from dominion.selfplay.solo_practice import ACTIONS, INTRIGUE, Collector, GoalNet, Learner, Net, Settings, exam_decks, goal_games, source, mixed, trash_rule, village_first, without
@@ -75,6 +75,8 @@ def main() -> None:
     p.add_argument("--goal-rows", action="store_true", help="the goal as a row of its own (GoalNet); with --goals")
     p.add_argument("--openings", type=float, default=0.0, help="share of games begun after two drawn purchases")
     p.add_argument("--fade", type=float, nargs=2, default=(1e15, 2e15), help="decisions between which the openings fade out")
+    p.add_argument("--power", type=Path, help="weights of solo_power.Power: a better deck is praised at the beginning")
+    p.add_argument("--power-weight", type=float, default=0.5)
     p.add_argument("--start", type=Path, help="begin from these weights, learnt on the base set")
     p.add_argument("--rate", type=float, default=Settings.rate, help="learning rate")
     p.add_argument("--seed", type=int, default=1)
@@ -91,7 +93,8 @@ def main() -> None:
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed)
-    settings = Settings(rate=a.rate, piece=2048 if a.width * a.layers < 1000 else 512, ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
+    power = solo_power.load(a.power) if a.power else None
+    settings = Settings(power=a.power_weight if a.power else 0.0, rate=a.rate, piece=2048 if a.width * a.layers < 1000 else 512, ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
     config, table = NetConfig(a.width, a.layers, facts=True), effects_more.table() if a.intrigue else None
     net = (GoalNet(config, table) if a.goal_rows else Net(config, table, a.goals)).to(device)
     if a.start:
@@ -113,7 +116,7 @@ def main() -> None:
     more = [a.seed] if a.seed > 1 else []
     wait, progress = Pause(a.pause, a.battery, say), [float(state["decisions"])]
     rng = np.random.default_rng([5, state["resumed"], *more])
-    collector = Collector(Games(source(rng, progress, pool=(*BASE, *INTRIGUE) if a.intrigue else BASE, goals=a.goals, openings=a.openings, fade=tuple(a.fade)), settings.rows), net, settings, np.random.default_rng([6, state["resumed"], *more]))
+    collector = Collector(Games(source(rng, progress, pool=(*BASE, *INTRIGUE) if a.intrigue else BASE, goals=a.goals, openings=a.openings, fade=tuple(a.fade)), settings.rows), net, settings, np.random.default_rng([6, state["resumed"], *more]), power)
     whole, practice, averaged = collections.deque(maxlen=200), collections.deque(maxlen=200), copy.deepcopy(net)
 
     def judged() -> None:

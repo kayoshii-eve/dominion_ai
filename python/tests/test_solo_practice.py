@@ -236,3 +236,44 @@ def test_openings_are_what_the_first_two_turns_could_buy():
     assert 0.2 < share < 0.36
     specs = source(np.random.default_rng(5), [90.0], goals=True, openings=1.0, fade=(10, 80))
     assert np.mean([s.start is not None and s.start.turn == 3 for s in (next(specs) for _ in range(300))]) < 0.15
+
+
+def test_a_better_deck_is_credited_to_what_made_it():
+    from dominion.selfplay.solo import PILES, Goal, Start
+    from dominion.selfplay.solo_practice import credit, power_left
+    from dominion.selfplay.solo_power import NAMES, Power, coins
+
+    said = credit(np.array([7.5, 7.5, 7.0, 6.0]), np.array([3, 3, 3, 5]), 5.0, 0.5)
+    assert np.allclose(said, [0.0 + 0.5 * (0.5 + 0.5 * 1.0), 0.5 + 0.5 * 1.0, 1.0, 1.0])
+    deck = dict(Copper=7, Estate=3, Silver=2)
+    kingdom = ("Chapel", "Village", "Smithy", "Workshop", "Market", "Festival", "Laboratory", "Militia", "Moat", "Cellar")
+    thin = {"Copper": 7, "Silver": 2}
+    assert coins(kingdom, deck, 200) + 0.8 < coins(kingdom, thin, 200) and coins(kingdom, {"Silver": 2, "Chapel": 1}, 50) < 4.5
+
+    class Money(Power):
+        def turns(self, count, short):
+            return short / 6 * 8 / np.maximum(5 * (count[:, 0] + 2 * count[:, 1] + 3 * count[:, 2]) / count.sum(1), 1)
+
+    start = Start(3, (("Copper", 7), ("Estate", 3), ("Chapel", 6)))
+    from dominion import FIRST_CARD, card_number, layout
+
+    games = Games(iter([Spec(tuple(sorted(kingdom)), 5, None, 0, start, g) for g in (Goal(), Goal(PILES, 0))]), 2)
+    chapel, estate = FIRST_CARD + card_number("Chapel"), FIRST_CARD + card_number("Estate")
+    before = power_left(Money(), games.obs)
+    assert before[0] > 0 and before[1] == 0
+    games.step(np.array([chapel, chapel]))
+    asked = power_left(Money(), games.obs)[0]
+    assert np.isclose(asked, before[0])
+    if games.mask[0, estate]:
+        games.step(np.array([estate if m[estate] else 0 if m[0] else int(np.flatnonzero(m)[0]) for m in games.mask]))
+        if len(games.rows) and layout.get(games.obs, "asker_kind")[0] == 1:
+            assert power_left(Money(), games.obs)[0] < asked  # chosen for the trash, it no longer weighs
+    assert NAMES[:3] == ("Copper", "Silver", "Gold")
+    rng, net = np.random.default_rng(2), Net(NetConfig(16, 1, facts=True), None, True)
+    runs = []
+    for power, w in ((None, 0.0), (Money(), 0.5)):
+        torch.manual_seed(1)
+        s = Settings(rows=32, decisions=600, minibatch=200, power=w)
+        data, _ = Collector(Games(source(np.random.default_rng(2), [1e9], goals=True), 32), net, s, np.random.default_rng(3), power).collect()
+        runs.append(data)
+    assert np.allclose(runs[0]["target"], runs[1]["target"]) and not np.allclose(runs[0]["gain"], runs[1]["gain"])
