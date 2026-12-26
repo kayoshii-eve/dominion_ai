@@ -234,3 +234,5 @@ def test_openings_are_what_the_first_two_turns_could_buy():
     specs = source(np.random.default_rng(5), [1e9], goals=True, openings=0.25)
     share = np.mean([s.start is not None and s.start.turn == 3 and sum(n for _, n in s.start.deck) in (10, 11, 12) for s in (next(specs) for _ in range(800))])
     assert 0.2 < share < 0.36
+    specs = source(np.random.default_rng(5), [90.0], goals=True, openings=1.0, fade=(10, 80))
+    assert np.mean([s.start is not None and s.start.turn == 3 for s in (next(specs) for _ in range(300))]) < 0.15

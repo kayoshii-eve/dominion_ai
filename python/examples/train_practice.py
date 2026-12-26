@@ -74,6 +74,7 @@ def main() -> None:
     p.add_argument("--goals", action="store_true", help="another goal every game, told to the network")
     p.add_argument("--goal-rows", action="store_true", help="the goal as a row of its own (GoalNet); with --goals")
     p.add_argument("--openings", type=float, default=0.0, help="share of games begun after two drawn purchases")
+    p.add_argument("--fade", type=float, nargs=2, default=(1e15, 2e15), help="decisions between which the openings fade out")
     p.add_argument("--start", type=Path, help="begin from these weights, learnt on the base set")
     p.add_argument("--rate", type=float, default=Settings.rate, help="learning rate")
     p.add_argument("--seed", type=int, default=1)
@@ -112,7 +113,7 @@ def main() -> None:
     more = [a.seed] if a.seed > 1 else []
     wait, progress = Pause(a.pause, a.battery, say), [float(state["decisions"])]
     rng = np.random.default_rng([5, state["resumed"], *more])
-    collector = Collector(Games(source(rng, progress, pool=(*BASE, *INTRIGUE) if a.intrigue else BASE, goals=a.goals, openings=a.openings), settings.rows), net, settings, np.random.default_rng([6, state["resumed"], *more]))
+    collector = Collector(Games(source(rng, progress, pool=(*BASE, *INTRIGUE) if a.intrigue else BASE, goals=a.goals, openings=a.openings, fade=tuple(a.fade)), settings.rows), net, settings, np.random.default_rng([6, state["resumed"], *more]))
     whole, practice, averaged = collections.deque(maxlen=200), collections.deque(maxlen=200), copy.deepcopy(net)
 
     def judged() -> None:

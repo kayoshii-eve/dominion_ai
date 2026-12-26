@@ -191,10 +191,11 @@ def opening(rng: np.random.Generator, kingdom: Kingdom) -> Start:
     return Start(3, tuple(deck.items()))
 
 
-def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6, pool: tuple[str, ...] = BASE, goals: bool = False, openings: float = 0.0) -> Iterator[Spec]:
+def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6, pool: tuple[str, ...] = BASE, goals: bool = False, openings: float = 0.0, fade: tuple[float, float] = (1e15, 2e15)) -> Iterator[Spec]:
     """Training games without end; ``progress[0]`` is the decisions learnt. At first all are practice from
     late turns; by ``ramp`` half are whole games and practice begins anywhere from turn 2. A share ``openings``
-    of all begins after a drawn ``opening``."""
+    of all begins after a drawn ``opening``: a chance to learn the use of cards, and seldom the opening to
+    play, so it falls to 0 between the two numbers of decisions ``fade``."""
     kept = {*held_out(), *mixed(), FIRST_GAME}
     while True:
         kingdom = _ten(rng, pool)
@@ -203,7 +204,7 @@ def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6, p
         x = min(1.0, progress[0] / ramp)
         goal = goal_drawn(rng) if goals else Goal()
         start = middle(rng, kingdom, int(rng.integers(round(9 - 7 * x), 15)), goal) if rng.random() < 1 - 0.5 * x else None
-        if openings and rng.random() < openings:
+        if openings and rng.random() < openings * float(np.interp(progress[0], fade, (1, 0))):
             start = opening(rng, kingdom)
         if goal.kind in (PILES, PILES_AHEAD):
             start = low_piles(rng, kingdom, start)
