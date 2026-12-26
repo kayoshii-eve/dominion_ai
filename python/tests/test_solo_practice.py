@@ -6,7 +6,7 @@ import pytest
 torch = pytest.importorskip("torch")
 from dominion.selfplay.kingdoms import BASE, _ten  # noqa: E402
 from dominion.selfplay.net import NetConfig  # noqa: E402
-from dominion.selfplay.solo import Games, Spec, evaluate  # noqa: E402
+from dominion.selfplay.solo import CAP, Games, Spec, evaluate  # noqa: E402
 from dominion.selfplay.solo_learn import policy_of  # noqa: E402
 from dominion.selfplay.solo_practice import (  # noqa: E402
     Collector, Learner, Net, Settings, changes_deck, exam_decks, middle, source, two_clocks, without,
@@ -29,7 +29,7 @@ def test_midgame_starts_play_on_to_the_points():
     net = Net(NetConfig(16, 1, facts=True))
     ended = evaluate(policy_of(net, rng), specs)
     assert all(e.turns >= 10 and e.worth >= 0 for e, s in zip(ended, specs))
-    assert any(e.reached and s.start.worth for e, s in zip(ended, specs))
+    assert any(e.reached and s.start.value(s.goal) for e, s in zip(ended, specs))
     assert all(e.owned.get(7, 0) >= 0 for e in ended)
 
 
@@ -127,3 +127,53 @@ def test_a_minibatch_in_pieces_learns_the_same():
         said.append((Learner(twin, replace(s, piece=piece)).learn(data), twin.state_dict()))
     assert all(np.isclose(said[0][0][k], said[1][0][k], atol=1e-4) for k in said[0][0])
     assert all(torch.allclose(a, b, atol=1e-5) for a, b in zip(said[0][1].values(), said[1][1].values()))
+
+
+def test_every_goal_is_reached_as_it_says_and_the_network_is_told():
+    from dominion import card_number
+    from dominion.bots import BigMoneyRule
+    from dominion.selfplay.solo import PILES, PILES_AHEAD, POINTS, PROVINCES, Goal
+    from dominion.selfplay.solo_practice import goal_games
+    from dominion.selfplay.tokens import SCENE_NUMBERS, tokenize
+
+    money = BigMoneyRule(1)
+    cheap = [8 + 1 + card_number(c) for c in ("Estate", "Cellar", "Chapel", "Moat", "Village", "Workshop", "Copper")]
+
+    def buyer(obs, mask):
+        from dominion import layout
+
+        out = money(obs, mask)
+        buying = (layout.get(obs, "asker_kind") == 0) & (layout.get(obs, "asker") == layout.PHASES.index("buy"))
+        for a in reversed(cheap):
+            out = np.where(buying & mask[:, a], a, out)
+        return out
+
+    games = goal_games(40)
+    for name, specs in games.items():
+        ended = evaluate(buyer if "piles" in name else money, specs)
+        for e in ended:
+            g = e.spec.goal
+            if not e.reached:
+                assert e.turns == CAP and e.result < -30
+                continue
+            assert e.result <= -e.turns + 2 and (g.kind == PILES or e.worth >= g.need)
+            if g.kind == PROVINCES:
+                assert e.owned[card_number("Province")] * 6 >= g.need
+            if g.kind in (PILES, POINTS):
+                assert e.bonus.small == e.bonus.share == 0
+        share = np.mean([e.reached for e in ended])
+        assert share == 1 if name.startswith(("provinces 2", "provinces 4", "points 24")) else share > 0 or "ahead" in name or "with" in name, name
+    rows = Games(iter(sum((s[:3] for s in games.values()), [])), 24)
+    told = tokenize(rows.obs, rows.mask).scene_numbers[:, len(SCENE_NUMBERS) :]
+    kinds = [s.goal.kind for s in rows.spec]
+    assert told[:, :4].argmax(1).tolist() == kinds and (told[:, :4].sum(1) == 1).all()
+    for row, s in zip(told, rows.spec):
+        assert np.isclose(row[4], s.goal.need / 48) and (row[6] < 24 / 24) == (s.goal.kind in (PILES, PILES_AHEAD))
+    net = Net(NetConfig(16, 1, facts=True), None, True)
+    seen = {next(source(np.random.default_rng(i), [1e9], goals=True)).goal for i in range(200)}
+    assert {g.kind for g in seen} == {0, 1, 2, 3} and Goal(PROVINCES, 48) in seen
+    rng, s = np.random.default_rng(2), Settings(rows=32, decisions=600, minibatch=200)
+    data, _ = Collector(Games(source(rng, [0.0], goals=True), 32), net, s, rng).collect()
+    was = net.goal.weight.detach().clone()
+    Learner(net, s).learn(data)
+    assert (net.goal.weight != was).any()

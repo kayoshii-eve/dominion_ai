@@ -14,7 +14,7 @@ row and the scene together. No card is named.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import torch
@@ -24,9 +24,10 @@ from dominion import card_name, layout
 from dominion.selfplay import effects, effects_more
 from dominion.selfplay.kingdoms import BASE, Kingdom, _ten
 from dominion.selfplay.net import EntityTransformer, NetConfig, Output
-from dominion.selfplay.solo import _BUY, _TERMINAL, _VILLAGES, CAP, FIRST_GAME, GOAL, Ended, Games, Spec, Start, evaluate, held_out
+from dominion.selfplay.solo import _BUY, _TERMINAL, _VILLAGES, CAP, FIRST_GAME, PILES, PILES_AHEAD, POINTS, PROVINCES, Ended, Games, Goal, Spec, Start, evaluate, held_out
 from dominion.selfplay.solo_learn import MIDDLE, SPREAD, answer, drawn, widened
 from dominion.selfplay.tokens import CARD_NUMBERS, FIRST_CARD, Tokens, tokenize
+from dominion.selfplay.tokens import GOAL as GOAL_COLUMNS
 
 _DEEP = [i for i, c in enumerate(effects.COLUMNS) if c in ("trash_hand", "trash_top", "gain_cost")]
 _CHANGES = np.array([bool(row[_DEEP].any()) for row in np.nan_to_num(effects._TABLE)])
@@ -36,10 +37,12 @@ _AT = {n: CARD_NUMBERS.index(f"me_{n}") for n in ("hand", "deck", "discard", "in
 
 
 class Net(EntityTransformer):
-    def __init__(self, config: NetConfig, table: np.ndarray | None = None):
+    def __init__(self, config: NetConfig, table: np.ndarray | None = None, goals: bool = False):
+        """``goals``: whether it is told the goal of the game."""
         table = effects.table() if table is None else table
         super().__init__(config, table)
         w = config.width
+        self.goal = nn.Linear(len(GOAL_COLUMNS), w) if goals else None
         self.sums = nn.Linear(3 * (table.shape[1] + 1), w)
         self.card_mlp = nn.Sequential(nn.Linear(2 * w, w), nn.GELU(), nn.Linear(w, 1))
         self.mode_mlp = nn.Sequential(nn.Linear(w, w), nn.GELU(), nn.Linear(w, FIRST_CARD))
@@ -55,8 +58,10 @@ class Net(EntityTransformer):
         parts = []
         for count in (owned, hand, drawable):
             parts += [torch.einsum("nk,nkd->nd", count, does), count.sum(1, keepdim=True)]
-        scene = self.scene_numbers(t.scene_numbers) + self.phase(t.phase) + self.step(t.step) + self.given(t.given)
+        scene = self.scene_numbers(t.scene_numbers[:, : self.scene_columns]) + self.phase(t.phase) + self.step(t.step) + self.given(t.given)
         scene = scene + self.sums(torch.cat(parts, 1))
+        if self.goal is not None:
+            scene = scene + self.goal(t.scene_numbers[:, self.scene_columns :])
         x = torch.cat([scene[:, None], self.card_vectors(t.card) + self.card_numbers(n)], 1)
         seen = nn.functional.pad(t.card != self.card.num_embeddings - 1, (1, 0), value=True)
         for block in self.blocks:
@@ -69,11 +74,31 @@ class Net(EntityTransformer):
         return Output(policy, self.win(x[:, 0]).squeeze(-1))
 
 
-def middle(rng: np.random.Generator, kingdom: Kingdom, turn: int) -> Start:
-    """A drawn deck worth at least one Province less than the goal."""
-    while (start := _drawn_deck(rng, kingdom, turn)).worth > GOAL - 6:
+def middle(rng: np.random.Generator, kingdom: Kingdom, turn: int, goal: Goal = Goal()) -> Start:
+    """A drawn deck at least one Province short of the goal's points."""
+    while (start := _drawn_deck(rng, kingdom, turn)).value(goal) > (goal.need - 6 if goal.kind in (PROVINCES, POINTS) else 99):
         pass
     return start
+
+
+def goal_drawn(rng: np.random.Generator) -> Goal:
+    """Two to eight Provinces (40 in 100), 18 to 48 points (25), three piles (15), three piles with 6 to 24
+    points (20)."""
+    kind = int(rng.choice(4, p=(0.40, 0.25, 0.15, 0.20)))
+    need = {PROVINCES: 6 * int(rng.integers(2, 9)), POINTS: 6 * int(rng.integers(3, 9)), PILES: 0, PILES_AHEAD: 6 * int(rng.integers(1, 5))}
+    return Goal(kind, need[kind])
+
+
+def low_piles(rng: np.random.Generator, kingdom: Kingdom, start: Start | None) -> Start:
+    """``start``, or a new game, with four piles down to two to eight cards: the other player bought the rest."""
+    start = start or Start(1, (("Copper", 7), ("Estate", 3)))
+    deck, trash, other = dict(start.deck), dict(start.trash), []
+    for c in map(str, rng.choice([*kingdom, "Estate", "Duchy"], 4, replace=False)):
+        full = 8 if c in ("Estate", "Duchy", "Gardens") or c in effects_more.VICTORY else 10
+        gone = full - int(rng.integers(2, 9)) - max(deck.get(c, 0) + trash.get(c, 0) - 3 * (c == "Estate"), 0)
+        if gone > 0:
+            other.append((c, gone))
+    return replace(start, other=tuple(other))
 
 
 def _drawn_deck(rng: np.random.Generator, kingdom: Kingdom, turn: int) -> Start:
@@ -106,7 +131,7 @@ def mixed(kingdoms: int = 200, new: tuple[str, ...] = INTRIGUE) -> tuple[Kingdom
     return tuple(found)
 
 
-def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6, pool: tuple[str, ...] = BASE) -> Iterator[Spec]:
+def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6, pool: tuple[str, ...] = BASE, goals: bool = False) -> Iterator[Spec]:
     """Training games without end; ``progress[0]`` is the decisions learnt. At first all are practice from
     late turns; by ``ramp`` half are whole games and practice begins anywhere from turn 2."""
     kept = {*held_out(), *mixed(), FIRST_GAME}
@@ -115,8 +140,23 @@ def source(rng: np.random.Generator, progress: list[float], ramp: float = 3e6, p
         if kingdom in kept:
             continue
         x = min(1.0, progress[0] / ramp)
-        start = middle(rng, kingdom, int(rng.integers(round(9 - 7 * x), 15))) if rng.random() < 1 - 0.5 * x else None
-        yield Spec(kingdom, int(rng.integers(1 << 62)), None, 0, start)
+        goal = goal_drawn(rng) if goals else Goal()
+        start = middle(rng, kingdom, int(rng.integers(round(9 - 7 * x), 15)), goal) if rng.random() < 1 - 0.5 * x else None
+        if goal.kind in (PILES, PILES_AHEAD):
+            start = low_piles(rng, kingdom, start)
+        yield Spec(kingdom, int(rng.integers(1 << 62)), None, 0, start, goal)
+
+
+def goal_games(each: int = 100) -> dict[str, list[Spec]]:
+    """Held-out kingdoms from the first turn, the same for every goal and network."""
+    asked = {"provinces 2": Goal(PROVINCES, 12), "provinces 4": Goal(), "provinces 6": Goal(PROVINCES, 36), "provinces 8": Goal(PROVINCES, 48),
+             "points 24": Goal(POINTS, 24), "points 42": Goal(POINTS, 42), "piles": Goal(PILES, 0), "piles with 12": Goal(PILES_AHEAD, 12)}  # fmt: skip
+    out = {}
+    for name, goal in asked.items():
+        rng = np.random.default_rng(27)
+        low = goal.kind in (PILES, PILES_AHEAD)
+        out[name] = [Spec(k, 6_500_000 + i, None, 0, low_piles(rng, k, None) if low else None, goal) for i, k in enumerate(held_out()[:each])]
+    return out
 
 
 @dataclass(frozen=True)

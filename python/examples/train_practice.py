@@ -16,6 +16,7 @@ import numpy as np
 import torch
 from train_solo import Pause, append, evaluation, save
 
+from dominion import card_number
 from dominion.selfplay import effects
 from dominion.selfplay.net import EntityTransformer, NetConfig
 from dominion.selfplay.solo import Games, evaluate, held_out, summary
@@ -23,7 +24,7 @@ from dominion.selfplay.solo_learn import policy_of
 from dominion.selfplay import effects_more
 from dominion.selfplay.kingdoms import BASE
 from dominion.selfplay.solo import Spec
-from dominion.selfplay.solo_practice import ACTIONS, INTRIGUE, Collector, Learner, Net, Settings, exam_decks, source, mixed, trash_rule, village_first, without
+from dominion.selfplay.solo_practice import ACTIONS, INTRIGUE, Collector, Learner, Net, Settings, exam_decks, goal_games, source, mixed, trash_rule, village_first, without
 
 
 def exam(net, each: int = 32, wait=lambda: None, names=ACTIONS) -> dict:
@@ -36,6 +37,19 @@ def exam(net, each: int = 32, wait=lambda: None, names=ACTIONS) -> dict:
         turns += [e.turns for e in may]
     helped = [c for c, (m, se) in cards.items() if m > 2 * se and m > 0]
     return {"turns": float(np.mean(turns)), "helped": len(helped), "saved": float(np.mean([m for m, _ in cards.values()])), "cards": cards}
+
+
+def by_goal(net, wait=lambda: None) -> dict:
+    """The held-out kingdoms under each goal, and what was bought for it."""
+    bought = ("Province", "Duchy", "Estate", "Gardens", "Gold", "Workshop", "Market", "Festival")
+    out = {}
+    for name, specs in goal_games().items():
+        ended = evaluate(policy_of(net), specs, wait=wait)
+        out[name] = {k: round(v, 3) for k, v in summary(ended).items()}
+        out[name]["gained_a_turn"] = round(float(np.mean([sum(e.gained.values()) / e.turns for e in ended])), 3)
+        for c in bought:
+            out[name][c] = round(float(np.mean([e.gained.get(card_number(c), 0) for e in ended])), 3)
+    return out
 
 
 def further(net, wait=lambda: None) -> dict:
@@ -57,6 +71,7 @@ def main() -> None:
     p.add_argument("--always-rule", action="store_true", help="the trash rule from beginning to end, and in the exams")
     p.add_argument("--until", type=float, default=math.inf, help="stop at so many decisions")
     p.add_argument("--intrigue", action="store_true", help="kingdoms of the base set and Intrigue")
+    p.add_argument("--goals", action="store_true", help="another goal every game, told to the network")
     p.add_argument("--start", type=Path, help="begin from these weights, learnt on the base set")
     p.add_argument("--rate", type=float, default=Settings.rate, help="learning rate")
     p.add_argument("--seed", type=int, default=1)
@@ -74,7 +89,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed)
     settings = Settings(rate=a.rate, piece=2048 if a.width * a.layers < 2000 else 512, ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
-    net = Net(NetConfig(a.width, a.layers, facts=True), effects_more.table() if a.intrigue else None).to(device)
+    net = Net(NetConfig(a.width, a.layers, facts=True), effects_more.table() if a.intrigue else None, a.goals).to(device)
     if a.start:
         old = torch.load(a.start, weights_only=True, map_location=device)["net"]
         net.load_state_dict(effects_more.grown(old) if a.intrigue else old)
@@ -94,13 +109,15 @@ def main() -> None:
     more = [a.seed] if a.seed > 1 else []
     wait, progress = Pause(a.pause, a.battery, say), [float(state["decisions"])]
     rng = np.random.default_rng([5, state["resumed"], *more])
-    collector = Collector(Games(source(rng, progress, pool=(*BASE, *INTRIGUE) if a.intrigue else BASE), settings.rows), net, settings, np.random.default_rng([6, state["resumed"], *more]))
+    collector = Collector(Games(source(rng, progress, pool=(*BASE, *INTRIGUE) if a.intrigue else BASE, goals=a.goals), settings.rows), net, settings, np.random.default_rng([6, state["resumed"], *more]))
     whole, practice, averaged = collections.deque(maxlen=200), collections.deque(maxlen=200), copy.deepcopy(net)
 
     def judged() -> None:
         averaged.load_state_dict(learner.mean)
         said, use = evaluation(averaged, wait), exam(averaged, wait=wait)
         said["village_first"] = village_first(averaged, held_out())
+        if a.goals:
+            said["goals"] = by_goal(averaged, wait)
         if a.intrigue:
             said["more"] = further(averaged, wait)
         append(out / "evals.jsonl", {**state, "hours": round((time.time() - state["begun"]) / 3600, 3), "exam": use, **said})

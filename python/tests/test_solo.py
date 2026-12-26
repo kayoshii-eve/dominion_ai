@@ -219,7 +219,7 @@ def test_points_are_those_of_the_engine():
     from dominion import Game, layout
     from dominion.selfplay import effects_more
     from dominion.selfplay.kingdoms import BASE
-    from dominion.selfplay.solo import Start, _owned, points
+    from dominion.selfplay.solo import Goal, Start, _owned, points
 
     r = Random(3)
     for seed in range(60):
@@ -231,7 +231,7 @@ def test_points_are_those_of_the_engine():
             said, legal = int(points(layout.get(obs, "card"), _owned(obs))[0]), np.flatnonzero(game.legal_mask())
             game.step(0 if 0 in legal else int(legal[0]))
         assert said == game.result[0][0]
-        assert Start(3, tuple(deck)).worth == 6 * dict(deck)["Province"]
+        assert Start(3, tuple(deck)).value(Goal()) == 6 * dict(deck)["Province"]
 
 
 def test_a_trashed_province_no_longer_counts():

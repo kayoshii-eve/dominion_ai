@@ -71,6 +71,30 @@ FACTS: tuple[str, ...] = (
 """The columns of the facts that row version 7 brought. A network reads them with
 ``net.NetConfig.facts``; without it, what it is given does not depend on them."""
 
+GOAL: tuple[str, ...] = ("provinces", "points", "piles", "piles_ahead", "need", "short", "left", "empty")
+"""The goal of a one-player game, at the end of ``Tokens.scene_numbers`` and all 0 without one: its kind, the
+points it needs and those still short, in 48; the cards in the three lowest piles, in 24; piles empty, in 3.
+A network that does not know them reads the columns before."""
+
+
+def write_goal(obs: np.ndarray, goal: np.ndarray) -> None:
+    """Writes kind + 1, need, points so far, cards left and empty piles into slots of the trash that no kind
+    of card has; ``obs`` must be a copy that only ``tokenize`` reads."""
+    if layout.get(obs, "kinds").max() > layout.FIELDS["card"].length - goal.shape[1]:
+        raise ValueError("a game with so many kinds has no room for a goal")
+    layout.get(obs, "known")[:, layout.ZONES.index("trash"), -goal.shape[1] :] = goal
+
+
+def _goal(obs: np.ndarray) -> np.ndarray:
+    kind, need, value, left, empty = layout.get(obs, "known")[:, layout.ZONES.index("trash"), -5:].astype(np.float32).T
+    room = layout.get(obs, "kinds") <= layout.FIELDS["card"].length - 5
+    out = np.zeros((len(obs), len(GOAL)), np.float32)
+    for k in range(4):
+        out[:, k] = kind == k + 1
+    out[:, 4:] = np.stack([need / 48, np.maximum(need - value, 0) / 48, left / 24, empty / 3], 1)
+    return out * (room & (kind > 0))[:, None]
+
+
 MISSING: tuple[str, ...] = ("given",)
 """Columns of ``card_numbers`` and fields of ``Tokens`` that nothing fills. ``given`` is the mode
 answered last, plus 1: a row does not say which of the answered modes came last. It says how often
@@ -104,7 +128,7 @@ class Tokens(NamedTuple):
 
     card: Any  # (n, k) int64, card number; NO_CARD where the row is absent
     card_numbers: Any  # (n, k, len(CARD_NUMBERS)) float32
-    scene_numbers: Any  # (n, len(SCENE_NUMBERS)) float32
+    scene_numbers: Any  # (n, len(SCENE_NUMBERS) + len(GOAL)) float32
     phase: Any  # (n,) int64, phase of the turn
     step: Any  # (n,) int64, which question of the asker
     given: Any  # (n,) int64, the mode the asker was just answered with, plus 1; 0 for none
@@ -200,6 +224,7 @@ def tokenize(obs: np.ndarray, mask: np.ndarray) -> Tokens:
 
     phase = layout.get(obs, "phase").astype(np.int64)
     step = np.minimum(layout.get(obs, "step"), STEPS - 1).astype(np.int64)
+    scene = np.hstack([scene, _goal(obs)])
     return Tokens(card, numbers, scene, phase, step, np.zeros(n, np.int64), action, read)
 
 
