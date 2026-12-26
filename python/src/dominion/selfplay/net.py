@@ -76,8 +76,12 @@ class Block(nn.Module):
         self.feed = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, 4 * width), nn.GELU(), nn.Linear(4 * width, width))
 
     def forward(self, x: torch.Tensor, seen: torch.Tensor) -> torch.Tensor:
+        return self.masked(x, seen[:, None, None])
+
+    def masked(self, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """``mask`` broadcasts to ``(n, HEADS, rows, rows)``: true where the first row attends to the second."""
         q, k, v = self.project(self.norm(x)).unflatten(-1, (3, HEADS, -1)).permute(2, 0, 3, 1, 4)
-        mixed = nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=seen[:, None, None])
+        mixed = nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=mask)
         x = x + self.out(mixed.transpose(1, 2).flatten(2))
         return x + self.feed(x)
 

@@ -50,7 +50,8 @@ class Net(EntityTransformer):
             nn.init.zeros_(mlp[-1].weight)
             nn.init.zeros_(mlp[-1].bias)
 
-    def forward(self, t: Tokens) -> Output:
+    def board(self, t: Tokens) -> tuple[torch.Tensor, torch.Tensor]:
+        """The rows before the blocks, the scene first, and which are there."""
         n = t.card_numbers
         hand, drawable = n[..., _AT["hand"]], n[..., _AT["deck"]]
         owned = sum(n[..., i] for i in _AT.values())
@@ -60,10 +61,13 @@ class Net(EntityTransformer):
             parts += [torch.einsum("nk,nkd->nd", count, does), count.sum(1, keepdim=True)]
         scene = self.scene_numbers(t.scene_numbers[:, : self.scene_columns]) + self.phase(t.phase) + self.step(t.step) + self.given(t.given)
         scene = scene + self.sums(torch.cat(parts, 1))
-        if self.goal is not None:
-            scene = scene + self.goal(t.scene_numbers[:, self.scene_columns :])
         x = torch.cat([scene[:, None], self.card_vectors(t.card) + self.card_numbers(n)], 1)
-        seen = nn.functional.pad(t.card != self.card.num_embeddings - 1, (1, 0), value=True)
+        return x, nn.functional.pad(t.card != self.card.num_embeddings - 1, (1, 0), value=True)
+
+    def forward(self, t: Tokens) -> Output:
+        x, seen = self.board(t)
+        if self.goal is not None:
+            x = torch.cat([x[:, :1] + self.goal(t.scene_numbers[:, self.scene_columns :])[:, None], x[:, 1:]], 1)
         for block in self.blocks:
             x = block(x, seen)
         x = self.norm(x)
@@ -72,6 +76,47 @@ class Net(EntityTransformer):
         scores = torch.cat([self.mode_mlp(x[:, 0]), cards], 1)
         policy = scores.gather(1, t.read).masked_fill(t.action < 0, -torch.inf).log_softmax(-1)
         return Output(policy, self.win(x[:, 0]).squeeze(-1))
+
+
+ENDS = 1 + 3 * CAP
+"""The ways a game may end: 0 for a goal not reached, then ``Ended.end`` 1 to 3 at each turn 1 to ``CAP``."""
+
+
+def end_class(e: Ended) -> int:
+    return 1 + (e.end - 1) * CAP + min(e.turns, CAP) - 1 if e.end else 0
+
+
+class GoalNet(Net):
+    """The goal is a row of its own. It attends to the board and the board not to it, so what the network
+    makes of the board is one for all goals, and further goals asked at the same decision change nothing in
+    each other's answers. An action's score is read from its card's row and the goal's together; the goal's
+    row says the value and, as ``Output.ending``, logits ``(n, ENDS)`` of when and how the game ends."""
+
+    def __init__(self, config: NetConfig, table: np.ndarray | None = None):
+        super().__init__(config, table, goals=True)
+        w = config.width
+        self.ends = nn.Linear(w, ENDS)
+        self.card_mlp = nn.Sequential(nn.Linear(3 * w, w), nn.GELU(), nn.Linear(w, 1))
+        self.mode_mlp = nn.Sequential(nn.Linear(2 * w, w), nn.GELU(), nn.Linear(w, FIRST_CARD))
+        for last in (self.card_mlp[-1], self.mode_mlp[-1], self.ends):
+            nn.init.zeros_(last.weight)
+            nn.init.zeros_(last.bias)
+
+    def forward(self, t: Tokens) -> Output:
+        board, seen = self.board(t)
+        n, k, _ = board.shape
+        x = torch.cat([board, self.goal(t.scene_numbers[:, self.scene_columns :])[:, None]], 1)
+        mask = nn.functional.pad(seen, (0, 1), value=False)[:, None, :].repeat(1, k + 1, 1)
+        mask[:, -1, -1] = True  # the goal's row sees itself; ``Block`` adds the axis of the heads
+        for block in self.blocks:
+            x = block.masked(x, mask[:, None])
+        x = self.norm(x)
+        scene, rows, goal = x[:, 0], x[:, 1:-1], x[:, -1]
+        wide = goal[:, None].expand_as(rows)
+        cards = self.card_mlp(torch.cat([rows, wide, rows * wide], -1)).squeeze(-1)
+        scores = torch.cat([self.mode_mlp(torch.cat([scene, goal], -1)), cards], 1)
+        policy = scores.gather(1, t.read).masked_fill(t.action < 0, -torch.inf).log_softmax(-1)
+        return Output(policy, self.win(goal).squeeze(-1), self.ends(goal))
 
 
 def middle(rng: np.random.Generator, kingdom: Kingdom, turn: int, goal: Goal = Goal()) -> Start:
@@ -164,6 +209,7 @@ class Settings:
     rows: int = 512
     decisions: int = 32_768
     epochs: int = 2
+    ends: float = 0.25  # weight of the loss of ``GoalNet.ends``
     minibatch: int = 2048
     piece: int = 2048  # of a minibatch at once; smaller for a large network
     trace: float = 0.95
@@ -235,14 +281,31 @@ def two_clocks(value: np.ndarray, deep: np.ndarray, end: float, trace: float) ->
     return gain, gain + value
 
 
+def stacked(taken: list[tuple]) -> Tokens:
+    """Single decisions as one batch."""
+    fields = []
+    for f, name in enumerate(Tokens._fields):
+        col = [d[f] for d in taken]
+        if name in ("action", "read"):
+            wide = np.full((len(col), max(map(len, col))), -1 if name == "action" else 0, np.int64)
+            for row, x in zip(wide, col):
+                row[: len(x)] = x
+            col = wide
+        fields.append(np.asarray(col))
+    return Tokens(*fields)
+
+
 class Collector:
     def __init__(self, games: Games, net: Net, settings: Settings, rng: np.random.Generator):
         self.games, self.net, self.s, self.rng = games, net, settings, rng
         self.seen = 0.0  # decisions learnt so far
         self.held: list[list] = [[] for _ in range(games.n)]
+        self.story: list[list] = [[] for _ in range(games.n)]
+        """Decisions of the games in play, for what is only known at their end: the first of each and half of
+        the others. A game lasts longer than a ``collect``, so its early decisions have no end in ``chains``."""
 
     def collect(self, wait=lambda: None) -> tuple[dict, list[Ended]]:
-        ended, chains, count, g, share = [], [], 0, self.games, 0.0
+        ended, chains, count, g, share, past = [], [], 0, self.games, 0.0, []
         if self.s.ruled:
             share = float(np.interp(self.seen, self.s.ruled, (1, 0)))
         while count < self.s.decisions:
@@ -259,10 +322,14 @@ class Collector:
                         if ruled:
                             column[j] = np.flatnonzero(t.action[j] == want)[0]
                         self.held[i].append((tuple(x[j] for x in t), int(column[j]), float(p[j, column[j]]), float(value[j]), bool(deep[j]), ruled))
+                        if not self.story[i] or self.rng.random() < 0.5:
+                            self.story[i].append(self.held[i][-1][0])
                 count += int(many.sum())
                 actions = t.action[np.arange(len(rows)), column]
             for i, e in g.step(actions):
                 ended.append(e)
+                past += [(d, end_class(e)) for d in self.story[i]]
+                self.story[i] = []
                 if self.held[i]:
                     chains.append((self.held[i], e.result))
                 self.held[i] = []
@@ -276,17 +343,9 @@ class Collector:
             gain.append(a)
             target.append(b)
         taken = [d for c, _ in chains for d in c]
-        fields = []
-        for f, name in enumerate(Tokens._fields):
-            col = [d[0][f] for d in taken]
-            if name in ("action", "read"):
-                wide = np.full((len(col), max(map(len, col))), -1 if name == "action" else 0, np.int64)
-                for row, x in zip(wide, col):
-                    row[: len(x)] = x
-                col = wide
-            fields.append(np.asarray(col))
         return {
-            "tokens": Tokens(*fields), "column": np.array([d[1] for d in taken]), "deep": np.array([d[4] for d in taken]), "ruled": np.array([d[5] for d in taken]),
+            "past": (stacked([d for d, _ in past]), np.array([c for _, c in past], np.int64)) if past else None,
+            "tokens": stacked([d[0] for d in taken]), "column": np.array([d[1] for d in taken]), "deep": np.array([d[4] for d in taken]), "ruled": np.array([d[5] for d in taken]),
             "before": np.log(np.maximum([d[2] for d in taken], 1e-30)).astype(np.float32),
             "value": np.array([d[3] for d in taken], np.float32),
             "gain": np.concatenate(gain).astype(np.float32), "target": np.concatenate(target).astype(np.float32),
@@ -314,6 +373,10 @@ class Learner:
         gain, column, before = put(normal), put(data["column"]), put(data["before"])
         open_ = put(np.where(deep, s.entropy_deck, s.entropy_play).astype(np.float32))
         target, size, rows, epochs = put((data["target"] - np.float32(MIDDLE)) / np.float32(SPREAD)), min(s.minibatch, n), [], 0
+        past, ends = data["past"] if isinstance(self.net, GoalNet) else None, []
+        if past:
+            told, classes = Tokens(*map(put, widened(past[0]))), put(past[1])
+            shares = torch.randperm(len(classes), device=self.device).tensor_split(max(n // size, 1))
         for _ in range(s.epochs):
             order, first = torch.randperm(n, device=self.device), len(rows)
             for at in range(0, n - size + 1, size):
@@ -331,6 +394,11 @@ class Learner:
                     (policy + s.copy * copied + s.value * value - (open_[part] * entropy).sum() / size).backward()
                     drift = ((ratio - 1 - moved) * free[part]).sum() / size
                     sums = sums + torch.stack([policy, value, entropy.sum() / size, drift]).detach()
+                if past and epochs == 0 and len(share := shares[at // size]):  # once: it is no guess of the policy's
+                    for part in share.split(s.piece):
+                        loss = nn.functional.cross_entropy(self.net(Tokens(*(x[part] for x in told))).ending, classes[part], reduction="sum") / len(share)
+                        (s.ends * loss).backward()
+                        ends.append(loss.detach() * len(share) / len(part))
                 norm = nn.utils.clip_grad_norm_(self.net.parameters(), s.norm)
                 self.steps += 1
                 for group in self.optimizer.param_groups:
@@ -349,7 +417,7 @@ class Learner:
         if self.device.type == "mps":
             torch.mps.empty_cache()
         left = np.var(data["target"] - data["value"]) / max(float(np.var(data["target"])), 1e-8)
-        return {**dict(zip(("policy", "value", "entropy", "kl", "grad_norm"), said)), "explained": float(1 - left),
+        return {**dict(zip(("policy", "value", "entropy", "kl", "grad_norm"), said)), "explained": float(1 - left), "ends": float(torch.stack(ends).mean()) if ends else 0.0,
                 "epochs": epochs, "learned": n, "ruled": float(data["ruled"].mean()), "deep": float(deep.mean())}  # fmt: skip
 
 

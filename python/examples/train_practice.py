@@ -24,7 +24,7 @@ from dominion.selfplay.solo_learn import policy_of
 from dominion.selfplay import effects_more
 from dominion.selfplay.kingdoms import BASE
 from dominion.selfplay.solo import Spec
-from dominion.selfplay.solo_practice import ACTIONS, INTRIGUE, Collector, Learner, Net, Settings, exam_decks, goal_games, source, mixed, trash_rule, village_first, without
+from dominion.selfplay.solo_practice import ACTIONS, INTRIGUE, Collector, GoalNet, Learner, Net, Settings, exam_decks, goal_games, source, mixed, trash_rule, village_first, without
 
 
 def exam(net, each: int = 32, wait=lambda: None, names=ACTIONS) -> dict:
@@ -72,6 +72,7 @@ def main() -> None:
     p.add_argument("--until", type=float, default=math.inf, help="stop at so many decisions")
     p.add_argument("--intrigue", action="store_true", help="kingdoms of the base set and Intrigue")
     p.add_argument("--goals", action="store_true", help="another goal every game, told to the network")
+    p.add_argument("--goal-rows", action="store_true", help="the goal as a row of its own (GoalNet); with --goals")
     p.add_argument("--start", type=Path, help="begin from these weights, learnt on the base set")
     p.add_argument("--rate", type=float, default=Settings.rate, help="learning rate")
     p.add_argument("--seed", type=int, default=1)
@@ -89,7 +90,8 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed)
     settings = Settings(rate=a.rate, piece=2048 if a.width * a.layers < 2000 else 512, ruled=(1e15, 2e15) if a.always_rule else tuple(a.trash_rule) if a.trash_rule else None)
-    net = Net(NetConfig(a.width, a.layers, facts=True), effects_more.table() if a.intrigue else None, a.goals).to(device)
+    config, table = NetConfig(a.width, a.layers, facts=True), effects_more.table() if a.intrigue else None
+    net = (GoalNet(config, table) if a.goal_rows else Net(config, table, a.goals)).to(device)
     if a.start:
         old = torch.load(a.start, weights_only=True, map_location=device)["net"]
         net.load_state_dict(effects_more.grown(old) if a.intrigue else old)

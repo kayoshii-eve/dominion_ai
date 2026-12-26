@@ -186,3 +186,34 @@ def test_the_last_province_is_no_three_piles():
 
     for e in evaluate(BigMoneyRule(1), goal_games(20)["piles with 12"]):
         assert e.owned[card_number("Province")] == 8 and not e.reached
+
+
+def test_a_goal_row_leaves_the_board_alone_and_learns_the_ends():
+    from dominion.selfplay.solo import CAP
+    from dominion.selfplay.solo_practice import ENDS, GoalNet, end_class, goal_games
+    from dominion.selfplay.solo_learn import widened
+    from dominion.selfplay.tokens import SCENE_NUMBERS, Tokens, tokenize
+
+    torch.manual_seed(3)
+    rng, net = np.random.default_rng(3), GoalNet(NetConfig(16, 2, facts=True))
+    games = Games(source(rng, [0.0], goals=True), 32)
+    t = Tokens(*map(torch.from_numpy, widened(tokenize(games.obs, games.mask))))
+    kept = []
+    net.norm.register_forward_hook(lambda _, __, out: kept.append(out.detach()))
+    net(t)
+    other = t.scene_numbers.clone()
+    other[:, len(SCENE_NUMBERS) :] = 1
+    net(t._replace(scene_numbers=other))
+    assert torch.allclose(kept[0][:, :-1], kept[1][:, :-1], atol=1e-6) and not torch.allclose(kept[0][:, -1], kept[1][:, -1])
+    collector, learner, losses = Collector(games, net, s := Settings(rows=32, decisions=1500, minibatch=256, warmup=1, rate=3e-3), rng), Learner(net, s := replace(s, slower=(9e9, 1))), []
+    for _ in range(12):
+        data, ended = collector.collect()
+        if data["past"]:
+            assert len(data["past"][1]) >= len([e for e in ended if e.turns > 1]) * 0.9
+        losses.append(learner.learn(data)["ends"])
+    said = [x for x in losses if x]
+    assert len(said) > 5 and said[-1] < said[0] - 0.5
+    money = __import__("dominion.bots", fromlist=["BigMoneyRule"]).BigMoneyRule(1)
+    for name, how in (("provinces 4", 1), ("provinces 8", 2), ("points 24", 1)):
+        for e in evaluate(money, goal_games(5)[name]):
+            assert e.end == how and end_class(e) == (how - 1) * CAP + e.turns < ENDS

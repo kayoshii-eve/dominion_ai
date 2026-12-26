@@ -206,6 +206,7 @@ class Ended:
     gained: dict[int, int]  # by the learner; Curses are left out, the idle seat takes them from a Witch
     played: dict[int, int]  # Actions
     trashed: int
+    end: int = 0  # 0 not reached; reached: 1 with the game going on, 2 by the last Province, 3 by three piles
     combos: tuple[int, ...] = (0,) * 5
     """Turns with 2, 3 and 5 Actions or more, with a village and a terminal Action, with two terminals."""
 
@@ -323,9 +324,10 @@ class Games:
         value, (left, empty) = self._value(every, cards, owned), self._left(every, piles[:, 0])
         piled = done & (empty >= 3)
         reached = np.select([self.kind == PILES, self.kind == PILES_AHEAD], [piled, piled & (value >= self.need)], value >= self.need)
+        how = np.where(reached, np.where(done, np.where(empty >= 3, 3, 2), 1), 0)
         late = ~done & mine & (own_turn_of(number1, 0) > CAP)
         over = np.flatnonzero(self.live & (done | late | reached))
-        ended = [(int(i), self._end(i, cards[i], owned[i], piles[i], int(value[i]), int(turn[i]), bool(reached[i]), int(left[i]))) for i in over]
+        ended = [(int(i), self._end(i, cards[i], owned[i], piles[i], int(value[i]), int(turn[i]), bool(reached[i]), int(left[i]), int(how[i]))) for i in over]
         self._deal(np.union1d(over, np.flatnonzero(done)))
         self._look()
         return ended
@@ -337,7 +339,7 @@ class Games:
         village = (now * np.isin(card, _VILLAGES)).sum(1)
         return np.stack([many >= 2, many >= 3, many >= 5, (village > 0) & (terminal > 0), terminal >= 2], 1).astype(np.int64)
 
-    def _end(self, i, card, owned, piles, value: int, turn: int, reached: bool, left: int) -> Ended:
+    def _end(self, i, card, owned, piles, value: int, turn: int, reached: bool, left: int, how: int) -> Ended:
         goal = self.spec[i].goal
         turns = turn if reached else CAP
         action = np.isin(card, _ACTIONS)
@@ -363,7 +365,7 @@ class Games:
         extra = Bonus(*map(float, extra))
         combos = tuple(int(x) for x in self.combos[i] + last)
         return Ended(
-            self.spec[i], reached, turns, value, result, extra, named(owned), named(gained), named(plays), int(piles[1].sum()), combos
+            self.spec[i], reached, turns, value, result, extra, named(owned), named(gained), named(plays), int(piles[1].sum()), how, combos
         )
 
 
