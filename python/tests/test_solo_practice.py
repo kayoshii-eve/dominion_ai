@@ -228,7 +228,7 @@ def test_openings_are_what_the_first_two_turns_could_buy():
         s = opening(rng, k)
         bought = [c for c, n in s.deck for _ in range(n)][10:]
         assert s.turn == 3 and dict(s.deck)["Copper"] == 7 and len(bought) <= 2 and set(bought) <= {*k, "Silver"}
-        assert sorted(_COST[c] for c in bought) <= [4, 5] and sum(_COST[c] for c in bought) <= 7
+        assert sum(_COST[c] for c in bought) <= 7 and max((_COST[c] for c in bought), default=0) <= 5
         seen |= set(bought)
     assert "Chapel" in seen and len(seen) > 20
     specs = source(np.random.default_rng(5), [1e9], goals=True, openings=0.25)
