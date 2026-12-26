@@ -18,7 +18,7 @@ from train_solo import Pause, append, evaluation, save
 
 from dominion.selfplay import effects
 from dominion.selfplay.net import EntityTransformer, NetConfig
-from dominion.selfplay.solo import Games, evaluate, summary
+from dominion.selfplay.solo import Games, evaluate, held_out, summary
 from dominion.selfplay.solo_learn import policy_of
 from dominion.selfplay import effects_more
 from dominion.selfplay.kingdoms import BASE
@@ -41,7 +41,7 @@ def exam(net, each: int = 32, wait=lambda: None, names=ACTIONS) -> dict:
 def further(net, wait=lambda: None) -> dict:
     """Held-out kingdoms with five cards of Intrigue, and the exam of its Actions."""
     ended = evaluate(policy_of(net), [Spec(k, 4_000_000 + i) for i, k in enumerate(mixed())], wait=wait)
-    return {"kingdoms": summary(ended), "exam": exam(net, wait=wait, names=effects_more.PLAYED), "village_first": village_first(net)}
+    return {"kingdoms": summary(ended), "exam": exam(net, wait=wait, names=effects_more.PLAYED), "village_first": village_first(net, mixed())}
 
 
 def main() -> None:
@@ -100,6 +100,7 @@ def main() -> None:
     def judged() -> None:
         averaged.load_state_dict(learner.mean)
         said, use = evaluation(averaged, wait), exam(averaged, wait=wait)
+        said["village_first"] = village_first(averaged, held_out())
         if a.intrigue:
             said["more"] = further(averaged, wait)
         append(out / "evals.jsonl", {**state, "hours": round((time.time() - state["begun"]) / 3600, 3), "exam": use, **said})

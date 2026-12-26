@@ -349,9 +349,9 @@ def without(policy, name: str):
     return played
 
 
-def village_first(net) -> tuple[int, int]:
+def village_first(net, kingdoms: tuple[Kingdom, ...]) -> tuple[int, int]:
     """With one Action left and both a village and a terminal Action to play: how often the village was, and
-    how often there was the choice, over the held-out kingdoms."""
+    how often there was the choice, over a game in each of ``kingdoms``."""
     from dominion.selfplay.solo_learn import policy_of
 
     policy, said = policy_of(net), [0, 0]
@@ -365,7 +365,7 @@ def village_first(net) -> tuple[int, int]:
         said[1] += int(both.sum())
         return action
 
-    evaluate(counted, [Spec(k, 8_000_000 + i) for i, k in enumerate((*held_out(), *mixed()))])
+    evaluate(counted, [Spec(k, 8_000_000 + i) for i, k in enumerate(kingdoms)])
     return said[0], said[1]
 
 
