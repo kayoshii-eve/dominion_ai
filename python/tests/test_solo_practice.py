@@ -277,3 +277,38 @@ def test_a_better_deck_is_credited_to_what_made_it():
         data, _ = Collector(Games(source(np.random.default_rng(2), [1e9], goals=True), 32), net, s, np.random.default_rng(3), power).collect()
         runs.append(data)
     assert np.allclose(runs[0]["target"], runs[1]["target"]) and not np.allclose(runs[0]["gain"], runs[1]["gain"])
+
+
+def test_lessons_are_learnt_first_and_the_value_judges_before_the_policy_moves(tmp_path):
+    from dominion.bots import BigSmithy
+    from dominion.selfplay.solo import FIRST_GAME
+    from dominion.selfplay.solo_practice import GoalNet, lessons, mimic
+
+    teacher, rows = BigSmithy(1), []
+    games = Games(iter([Spec(FIRST_GAME, i) for i in range(16)]), 16)
+    for _ in range(400):
+        if not games.live.any():
+            break
+        obs, mask = games.batch.obs[games.rows].copy(), games.mask
+        act = teacher(obs, mask) if len(obs) else np.zeros(0, np.int64)
+        rows += [(o, m, a) for o, m, a in zip(obs, mask, act) if m.sum() > 1]
+        games.step(act)
+    o, m, a = (np.array(x) for x in zip(*rows))
+    np.savez(tmp_path / "l.npz", obs=o, mask=m, action=a)
+    taught = lessons(tmp_path / "l.npz")
+    assert (taught[0].action[np.arange(len(taught[1])), taught[1]] >= 0).all() and len(taught[1]) < len(a)
+    torch.manual_seed(1)
+    net = GoalNet(NetConfig(32, 2, facts=True))
+    assert mimic(net, taught, 12) > 0.85
+    rng = np.random.default_rng(2)
+    s = Settings(rows=32, decisions=600, minibatch=200, mimic=0.0, judge_first=100.0, warmup=1)
+    data, _ = Collector(Games(source(rng, [0.0], goals=True), 32), net, s, rng).collect()
+    learner = Learner(net, s, taught)
+    was = {k: v.clone() for k, v in net.state_dict().items()}
+    learner.learn(data)
+    now = net.state_dict()
+    assert (now["win.weight"] != was["win.weight"]).any()
+    assert torch.allclose(now["card_mlp.2.weight"], was["card_mlp.2.weight"], atol=1e-4)  # weight decay alone
+    learner.seen = 200.0
+    learner.learn(data)
+    assert not torch.allclose(net.state_dict()["card_mlp.2.weight"], was["card_mlp.2.weight"], atol=1e-4)

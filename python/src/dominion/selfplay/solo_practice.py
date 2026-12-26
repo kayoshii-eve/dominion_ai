@@ -248,6 +248,12 @@ class Settings:
     """Decisions learnt until which ``trash_rule`` always holds, and by which it has faded out. What it
     chose is learnt by its likelihood, and is no evidence for or against the policy's own taste."""
     copy: float = 0.5
+    mimic: float = 0.5
+    """Weight of the loss of ``Learner.lessons``, a player's own decisions; it falls to 0 between the two
+    numbers of decisions ``mimic_fade``, for the lessons are where to begin and not where to end."""
+    mimic_fade: tuple[float, float] = (5e6, 20e6)
+    judge_first: float = 5e5
+    """With lessons, so many decisions teach the value alone: one that knows nothing would undo the lessons."""
     power: float = 0.0
     """How much a turn saved by a better deck (``solo_power``) adds to the advantage of what made it so, at
     first; it falls to 0 between the two numbers of decisions ``power_fade``. The value does not learn it,
@@ -410,8 +416,46 @@ class Collector:
         }, ended  # fmt: skip
 
 
+def lessons(path) -> tuple[Tokens, np.ndarray]:
+    """A player's decisions from a file of ``obs`` rows, ``mask`` and ``action``, all for four Provinces, as
+    tokens and the column of the action taken. Playing out Treasures is left out: it teaches nothing."""
+    from dominion.selfplay.solo import _piles, worth
+    from dominion.selfplay.tokens import write_goal
+
+    with np.load(path) as z:
+        obs, mask, action = z["obs"], z["mask"], z["action"]
+    treasure = (layout.get(obs, "asker_kind") == 0) & (layout.get(obs, "asker") == layout.PHASES.index("treasure"))
+    obs, mask, action = obs[~treasure], mask[~treasure], action[~treasure]
+    card, pile, goal = layout.get(obs, "card"), _piles(obs)[:, 0], Goal()
+    low = np.sort(np.where(card >= 0, pile, 99), 1)[:, :3].sum(1)
+    empty = ((pile == 0) & (card >= 0)).sum(1)
+    write_goal(obs, np.stack([np.full(len(obs), goal.kind + 1), np.full(len(obs), goal.need), worth(card, _owned(obs)), low, empty], 1))
+    tokens = widened(tokenize(obs, mask))
+    return tokens, (tokens.action == action[:, None]).argmax(1)
+
+
+def mimic(net: Net, taught: tuple[Tokens, np.ndarray], epochs: int = 25, rate: float = 1e-3, seed: int = 1) -> float:
+    """Fits the policy to ``lessons`` and says the share it then chooses alike."""
+    device, rng, (tokens, column) = next(net.parameters()).device, np.random.default_rng(seed), taught
+    optimizer = torch.optim.AdamW(net.parameters(), rate, weight_decay=0.05)
+    tokens, right = Tokens(*(torch.from_numpy(x).to(device) for x in tokens)), torch.from_numpy(column).to(device)
+    for _ in range(epochs):
+        for part in np.array_split(rng.permutation(len(column)), max(len(column) // 64, 1)):
+            part = torch.from_numpy(part).to(device)
+            optimizer.zero_grad()
+            nn.functional.nll_loss(net(Tokens(*(x[part] for x in tokens))).policy, right[part]).backward()
+            nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+            optimizer.step()
+    with torch.no_grad():
+        return float((net(tokens).policy.argmax(1) == right).float().mean())
+
+
 class Learner:
-    def __init__(self, net: Net, settings: Settings):
+    def __init__(self, net: Net, settings: Settings, taught: tuple[Tokens, np.ndarray] | None = None):
+        self.lessons = None
+        if taught:
+            device = next(net.parameters()).device
+            self.lessons = Tokens(*(torch.from_numpy(x).to(device) for x in taught[0])), torch.from_numpy(taught[1]).to(device)
         self.net, self.s, self.steps, self.seen = net, settings, 0, 0.0
         self.device = next(net.parameters()).device
         self.optimizer = torch.optim.AdamW(net.parameters(), settings.rate, weight_decay=settings.decay)
@@ -435,6 +479,9 @@ class Learner:
         if past:
             told, classes = Tokens(*map(put, widened(past[0]))), put(past[1])
             shares = torch.randperm(len(classes), device=self.device).tensor_split(max(n // size, 1))
+        teach, play, alike = 0.0, 1.0, []
+        if self.lessons:
+            teach, play = s.mimic * float(np.interp(self.seen, s.mimic_fade, (1, 0))), float(self.seen >= s.judge_first)
         for _ in range(s.epochs):
             order, first = torch.randperm(n, device=self.device), len(rows)
             for at in range(0, n - size + 1, size):
@@ -449,7 +496,7 @@ class Learner:
                     value = nn.functional.smooth_l1_loss(out.win, target[part], reduction="sum") / size
                     entropy = -(out.policy.exp() * out.policy.masked_fill(out.policy == -torch.inf, 0)).sum(1)
                     copied = -((1 - free[part]) * out.policy.gather(1, column[part, None])[:, 0]).sum() / told_all
-                    (policy + s.copy * copied + s.value * value - (open_[part] * entropy).sum() / size).backward()
+                    (play * (policy + s.copy * copied - (open_[part] * entropy).sum() / size) + s.value * value).backward()
                     drift = ((ratio - 1 - moved) * free[part]).sum() / size
                     sums = sums + torch.stack([policy, value, entropy.sum() / size, drift]).detach()
                 if past and epochs == 0 and len(share := shares[at // size]):  # once: it is no guess of the policy's
@@ -457,6 +504,11 @@ class Learner:
                         loss = nn.functional.cross_entropy(self.net(Tokens(*(x[part] for x in told))).ending, classes[part], reduction="sum") / len(share)
                         (s.ends * loss).backward()
                         ends.append(loss.detach() * len(share) / len(part))
+                if teach:
+                    part = torch.randint(len(self.lessons[1]), (128,), device=self.device)
+                    loss = nn.functional.nll_loss(self.net(Tokens(*(x[part] for x in self.lessons[0]))).policy, self.lessons[1][part])
+                    (teach * loss).backward()
+                    alike.append(loss.detach())
                 norm = nn.utils.clip_grad_norm_(self.net.parameters(), s.norm)
                 self.steps += 1
                 for group in self.optimizer.param_groups:
@@ -475,7 +527,7 @@ class Learner:
         if self.device.type == "mps":
             torch.mps.empty_cache()
         left = np.var(data["target"] - data["value"]) / max(float(np.var(data["target"])), 1e-8)
-        return {**dict(zip(("policy", "value", "entropy", "kl", "grad_norm"), said)), "explained": float(1 - left), "ends": float(torch.stack(ends).mean()) if ends else 0.0,
+        return {**dict(zip(("policy", "value", "entropy", "kl", "grad_norm"), said)), "explained": float(1 - left), "lessons": float(torch.stack(alike).mean()) if alike else 0.0, "ends": float(torch.stack(ends).mean()) if ends else 0.0,
                 "epochs": epochs, "learned": n, "ruled": float(data["ruled"].mean()), "deep": float(deep.mean())}  # fmt: skip
 
 

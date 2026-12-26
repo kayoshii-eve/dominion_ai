@@ -24,7 +24,7 @@ from dominion.selfplay.solo_learn import policy_of
 from dominion.selfplay import effects_more, solo_power
 from dominion.selfplay.kingdoms import BASE
 from dominion.selfplay.solo import Spec
-from dominion.selfplay.solo_practice import ACTIONS, INTRIGUE, Collector, GoalNet, Learner, Net, Settings, exam_decks, goal_games, source, mixed, trash_rule, village_first, without
+from dominion.selfplay.solo_practice import ACTIONS, INTRIGUE, Collector, GoalNet, Learner, Net, Settings, exam_decks, goal_games, lessons, mimic, source, mixed, trash_rule, village_first, without
 
 
 def exam(net, each: int = 32, wait=lambda: None, names=ACTIONS) -> dict:
@@ -77,6 +77,7 @@ def main() -> None:
     p.add_argument("--fade", type=float, nargs=2, default=(1e15, 2e15), help="decisions between which the openings fade out")
     p.add_argument("--power", type=Path, help="weights of solo_power.Power: a better deck is praised at the beginning")
     p.add_argument("--power-weight", type=float, default=0.5)
+    p.add_argument("--lessons", type=Path, help="a player's decisions to begin from (solo_practice.lessons)")
     p.add_argument("--start", type=Path, help="begin from these weights, learnt on the base set")
     p.add_argument("--rate", type=float, default=Settings.rate, help="learning rate")
     p.add_argument("--seed", type=int, default=1)
@@ -100,9 +101,12 @@ def main() -> None:
     if a.start:
         old = torch.load(a.start, weights_only=True, map_location=device)["net"]
         net.load_state_dict(effects_more.grown(old) if a.intrigue else old)
+    taught = lessons(a.lessons) if a.lessons else None
+    if taught and not (out / "last.pt").exists():
+        print("alike after the lessons: %.2f" % mimic(net, taught), flush=True)
     if a.always_rule:
         net.always = trash_rule
-    learner, state = Learner(net, settings), {"update": 0, "decisions": 0, "games": 0, "begun": time.time(), "resumed": 0, "at": 0}
+    learner, state = Learner(net, settings, taught), {"update": 0, "decisions": 0, "games": 0, "begun": time.time(), "resumed": 0, "at": 0}
     if (out / "last.pt").exists():
         d = torch.load(out / "last.pt", weights_only=True, map_location=device)
         net.load_state_dict(d["net_now"])
